@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { employeeUserId } from "@/lib/employee/staff";
+import { auditAction } from "@/lib/quick-actions/audit";
 
 // ============================================================================
 // /api/employee/incidents — SA-138 Add Incident Report.
@@ -116,13 +117,15 @@ export async function POST(req: NextRequest) {
       // trail the admin audit viewer reads (best-effort: the filing
       // stands even if the audit insert fails), and admins read the
       // reports themselves via GET /api/admin/crm/staff/incidents.
-      try {
-        await client.query(
-          `INSERT INTO public.crm_audit_log (id, tenant_id, actor_user_id, actor_staff_id, entity_type, entity_id, action, after_data, occurred_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'crm_staff_incident_reports', $4::uuid, 'incident_reported', $5::jsonb, now())`,
-          [tenant, staff.user_id || null, staff.id, ins.rows[0].id, JSON.stringify({ severity, appointmentId, petId })],
-        );
-      } catch { /* audit is best-effort; the incident itself is filed */ }
+      await auditAction({
+        domain: "crm",
+        action: "incident_reported",
+        tableName: "crm_staff_incident_reports",
+        recordId: ins.rows[0].id,
+        afterData: { severity, appointmentId, petId, staffId: staff.id },
+        actorUserId: staff.user_id || undefined,
+        ipAddress: null,
+      });
       return NextResponse.json({ ok: true, incident: ins.rows[0] }, { status: 201 });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
