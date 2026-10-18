@@ -43,7 +43,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { resolveActiveTenantId } from "@/lib/admin/tenant-resolution";
 import { platformAudit, withPg } from "@/lib/crm/enterprise";
-import { SITE_TEMPLATES, isTemplateKey } from "@/lib/site-templates";
+import { SITE_TEMPLATES } from "@/lib/site-templates";
+import { isKnownTemplateKey, loadTemplateLibrary } from "@/lib/site-templates-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -183,7 +184,7 @@ export async function GET(req: NextRequest) {
             : {},
       },
       templateKey: t.template_key ?? null,
-      templates: SITE_TEMPLATES,
+      templates: await loadTemplateLibrary(),
       settings,
       banners: banners.rows,
       galleries: galleries.rows,
@@ -395,9 +396,9 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  if (body?.templateKey !== undefined && !isTemplateKey(body.templateKey)) {
+  if (body?.templateKey !== undefined && !(await isKnownTemplateKey(body.templateKey))) {
     return NextResponse.json(
-      { error: `templateKey must be one of the registered templates: ${SITE_TEMPLATES.map((t) => t.key).join(", ")}` },
+      { error: `templateKey must be one of the registered templates: ${SITE_TEMPLATES.map((t) => t.key).join(", ")}, or a published custom template` },
       { status: 400 },
     );
   }

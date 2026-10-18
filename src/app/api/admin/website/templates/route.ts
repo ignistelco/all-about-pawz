@@ -20,7 +20,8 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { ADMIN_TENANT_ID } from "@/lib/admin-api";
 import { resolveActiveTenantId } from "@/lib/admin/tenant-resolution";
 import { platformAudit, withPg } from "@/lib/crm/enterprise";
-import { SITE_TEMPLATES, isTemplateKey } from "@/lib/site-templates";
+import { SITE_TEMPLATES } from "@/lib/site-templates";
+import { isKnownTemplateKey, loadTemplateLibrary } from "@/lib/site-templates-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,7 +87,7 @@ export async function GET(req: NextRequest) {
     );
   }
   return NextResponse.json({
-    templates: SITE_TEMPLATES,
+    templates: await loadTemplateLibrary(),
     tenants: tenants.map((t) => ({
       id: String(t.id),
       name: t.name,
@@ -115,9 +116,9 @@ export async function PATCH(req: NextRequest) {
   if (!UUID_RE.test(tenantId)) {
     return NextResponse.json({ error: "tenantId must be a tenant UUID" }, { status: 400 });
   }
-  if (!isTemplateKey(templateKey)) {
+  if (!(await isKnownTemplateKey(templateKey))) {
     return NextResponse.json(
-      { error: `templateKey must be one of the registered templates: ${SITE_TEMPLATES.map((t) => t.key).join(", ")}` },
+      { error: `templateKey must be one of the registered templates: ${SITE_TEMPLATES.map((t) => t.key).join(", ")}, or a published custom template` },
       { status: 400 },
     );
   }

@@ -3,7 +3,7 @@ import { requireAdminApi } from "@/lib/admin/gate";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveActiveTenantId } from "@/lib/admin/tenant-resolution";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
-import { isTemplateKey } from "@/lib/site-templates";
+import { isKnownTemplateKey } from "@/lib/site-templates-db";
 
 /* /api/admin/franchise/[tenantId] — one franchise in the Franchise
  * Management Portal: identity, domain, branding, template, owner +
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tena
     const t = await client.query(
       `SELECT id::text AS id, name, slug, status, tenant_type,
               parent_tenant_id::text AS parent_tenant_id,
-              custom_domain, primary_domain, template_key,
+              custom_domain, primary_domain, template_key, website_mode,
               logo_url, logo_dark_url, favicon_url,
               primary_color, secondary_color, accent_color, brand_font,
               support_email, support_phone, website_url, created_at
@@ -177,7 +177,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ te
 
     if (body.templateKey !== undefined) {
       const key = body.templateKey === null ? null : String(body.templateKey);
-      if (key !== null && !isTemplateKey(key)) {
+      if (key !== null && !(await isKnownTemplateKey(key))) {
         return NextResponse.json({ error: "Unknown template" }, { status: 400 });
       }
       push("template_key", key);
