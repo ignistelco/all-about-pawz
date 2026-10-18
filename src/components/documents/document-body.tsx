@@ -19,6 +19,7 @@
 
 import React from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { BookOpen, Info, Mail, Scale, TriangleAlert } from "lucide-react";
 
 export type DocumentTone = "site" | "portal";
@@ -242,7 +243,7 @@ export function DocumentBody({
 
   return (
     <div className={nested ? "" : prose}>
-      <ReactMarkdown components={components}>{expandCallouts(body)}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{expandCallouts(body)}</ReactMarkdown>
     </div>
   );
 }
