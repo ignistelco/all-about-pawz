@@ -7,7 +7,7 @@ import {
   Phone, Mail, Clock, CalendarDays, Facebook, Instagram, Menu, ShoppingBag, User,
   LayoutDashboard, Receipt, RotateCcw, Heart, CalendarClock, Gift, Calendar,
   Stethoscope, GraduationCap, Pill, Building2, ShieldCheck, PawPrint, CreditCard,
-  House, Bell, Bot, LifeBuoy, BriefcaseBusiness, LogOut, ChevronRight, ChevronDown, X,
+  House, Bell, Bot, LifeBuoy, BriefcaseBusiness, Handshake, Hourglass, LogOut, ChevronRight, ChevronDown, X,
   Dog, Cat, Rabbit, Award, BadgePercent, BedDouble, UtensilsCrossed, Drumstick,
   Cookie, Bone, Feather, Puzzle, Scissors, Bath, Bug, HeartPulse, Tag, Shirt,
   SprayCan, Trash2, Sofa, Footprints, Waves, Turtle,
@@ -306,7 +306,18 @@ function ShopNavRow() {
 // console (a deliberate trip, never a hijack). Their work is separate from
 // their pets.
 // ---------------------------------------------------------------------------
-type SessionUser = { name: string; email?: string; role: string; scope: string; membershipRole?: string }
+type SessionUser = {
+  name: string
+  email?: string
+  role: string
+  scope: string
+  membershipRole?: string
+  /** The in-flight partner application riding this session, when one
+   *  exists (portal-session resolves it live from the case state). The
+   *  drawer carries its status in the switcher slot below until approval
+   *  replaces it with the earned work context. */
+  application?: { caseId: string; typeLabel: string; statusText: string; href: string } | null
+}
 
 /** Their WORK console (deliberate, separate from their personal portal).
  *  Role-aware (Sunny ruling 2026-10-15): the row names and opens the
@@ -363,6 +374,12 @@ const ACCOUNT_NAV: { category?: string; items: { label: string; icon: React.Elem
       { label: "Communication Preferences", icon: Bell, href: "/customer/profile/communication-preferences" },
       { label: "Pawzsly & AI", icon: Bot, href: "/customer/profile/ai-preferences" },
     ],
+  },
+  {
+    // The in-account door into partnering — same row the portal rail
+    // carries (Sidebar CUSTOMER_NAV "Partner With Us").
+    category: "Partner With Us",
+    items: [{ label: "Become a Partner", icon: Handshake, href: "/customer/become-a-partner" }],
   },
   { items: [{ label: "Need Help?", icon: LifeBuoy, href: "/customer/help" }] },
 ]
@@ -518,9 +535,14 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
               </div>
             ))}
 
-            {/* STAFF: their work console is a deliberate trip from their
-                personal portal — offered, never forced. */}
-            {workConsole && (
+            {/* THE SWITCHER SLOT: portals are contexts of this one identity
+                (Stripe pattern). STAFF: their work console is a deliberate
+                trip from their personal portal — offered, never forced.
+                APPLICANTS: while an application is in flight, the SAME slot
+                carries its live status in plain words, and tapping it
+                resumes the application. On approval the case leaves the
+                in-flight set and the earned work row takes this place. */}
+            {workConsole ? (
               <div className="mt-5 border-t border-gold/25 pt-5">
                 <p className="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-neutral-400">
                   At work
@@ -538,7 +560,25 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
                   Your work tools — separate from your pets and appointments.
                 </p>
               </div>
-            )}
+            ) : user?.application ? (
+              <div className="mt-5 border-t border-gold/25 pt-5">
+                <p className="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-neutral-400">
+                  Your application
+                </p>
+                <Link
+                  href={user.application.href}
+                  onClick={() => setOpen(false)}
+                  className="group flex min-h-[44px] items-center gap-3 rounded-md border border-ink/15 bg-cream px-3 text-[11.5px] font-bold text-ink transition-colors hover:border-gold-deep/50"
+                >
+                  <Hourglass className="h-4 w-4 shrink-0 text-ink-soft" strokeWidth={1.8} aria-hidden="true" />
+                  <span className="flex-1">{user.application.statusText}</span>
+                  <ChevronRight className="h-4 w-4 text-black" aria-hidden="true" />
+                </Link>
+                <p className="mt-1.5 px-1 text-[10px] leading-snug text-neutral-400">
+                  Your {user.application.typeLabel} application — tap to pick up right where you left off.
+                </p>
+              </div>
+            ) : null}
           </nav>
 
           <div className="border-t border-gold/25 bg-cream px-6 py-4">

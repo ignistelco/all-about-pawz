@@ -9,6 +9,7 @@ import {
   supabaseConfigured,
 } from "@/lib/pawz-auth";
 import { createServerSupabase } from "@/lib/auth/server";
+import { inFlightApplicationForUser } from "@/lib/onboarding/application-status";
 
 // ============================================================================
 // GET /api/auth/portal-session
@@ -47,6 +48,11 @@ export async function GET(req: NextRequest) {
           avatarUrl: user.avatarUrl,
           membershipRole: user.membershipRole,
           scope: user.scope,
+          // The slide-out's switcher slot, during an application: the
+          // in-flight application's live status (additive — null when
+          // the person has no open application; on approval the earned
+          // context replaces it via membershipRole above).
+          application: await inFlightApplicationForUser(user.authUserId).catch(() => null),
         },
       });
     }
@@ -68,6 +74,7 @@ export async function GET(req: NextRequest) {
               avatarUrl: resolved.avatarUrl,
               membershipRole: resolved.membershipRole,
               scope: resolved.scope,
+              application: await inFlightApplicationForUser(resolved.authUserId).catch(() => null),
             },
           });
         }
