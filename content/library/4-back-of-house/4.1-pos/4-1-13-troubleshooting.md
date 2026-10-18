@@ -1,7 +1,7 @@
 ---
 number: "4.1.13"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "POS Troubleshooting"
+slug: "pos-troubleshooting"
 audience: "internal"
 template: "D"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "4-back-of-house/4.1-pos/4-1-13-troubleshooting.md"
 ---
 
-# Troubleshooting
+# POS Troubleshooting
 
 This standard governs how register failures are handled at the point of sale. It applies to cashiers, who work each failure in the order stated, and to managers, who take over payments whose status cannot be verified and faults the store cannot fix. The rule for every failure is the same: protect the sale record first, fix the problem second. A sale recorded correctly can survive any hardware failure; a sale never recorded properly cannot be reconstructed from memory.
 

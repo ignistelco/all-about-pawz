@@ -1,7 +1,7 @@
 ---
 number: "4.2.11"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "CRM Troubleshooting"
+slug: "crm-troubleshooting"
 audience: "internal"
 template: "D"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "4-back-of-house/4.2-crm/4-2-11-troubleshooting.md"
 ---
 
-# Troubleshooting
+# CRM Troubleshooting
 
 This standard governs how failures in the customer record system are diagnosed and corrected. It applies to front desk staff, who work each failure in the order stated, and to managers, who take over infrastructure faults and code faults. Every entry states what the failure looks like, why it happens, and the fix in the order to try it. Staff shall work top to bottom and shall not skip to a clever explanation before ruling out the ordinary one. The standing rule is: assume the data is telling the truth about a process failure before assuming the data is corrupt. Empty means empty, $0 means the ledger proves $0, and a stuck status means the conversion missed. Nine times out of ten, the fix is in the process — obtain the email, set the status, configure the rule — not in the records. The tenth time, it is a system fault, and this standard names where it lies.
 

@@ -1,7 +1,7 @@
 ---
 number: "4.3.15"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "Accounting Troubleshooting"
+slug: "accounting-troubleshooting"
 audience: "internal"
 template: "D"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "4-back-of-house/4.3-accounting/4-3-15-troubleshooting.md"
 ---
 
-# Troubleshooting
+# Accounting Troubleshooting
 
 This standard is the accounting runbook for All About Pawz, LLC: symptom, where to look, and recovery, for the money problems that recur on the Platform. The Accounting Operator works the steps in order — each step eliminates a class of cause before the next is considered — and the Accounting Manager owns any problem that survives the runbook. One rule governs all of it: **the books are never corrected by editing a posted entry.** Corrections are reversing entries linked to the original, under Books (§4.3.2). A troubleshooting session that ends with an edited posted entry has created a second problem.
 

@@ -1,7 +1,7 @@
 ---
 number: "4.3.4"
-title: "Payments"
-slug: "payments"
+title: "Accounting Payments"
+slug: "accounting-payments"
 audience: "internal"
 template: "D"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "4-back-of-house/4.3-accounting/4-3-4-payments.md"
 ---
 
-# Payments
+# Accounting Payments
 
 This standard governs the payment records of All About Pawz, LLC: how money moves for first-party sales today, how it is designed to move for marketplace Seller sales, and how the Accounting Operator works the records day to day. Where funds sit at each stage determines whether a payment problem belongs to the Company, to a Seller, or to the payment processor, so every operator who touches payments shall understand both tracks below. Payment collection for Sellers is governed by the Selling Terms of Service (§2.3.1); this standard states the accounting practice under it and does not restate it.
 

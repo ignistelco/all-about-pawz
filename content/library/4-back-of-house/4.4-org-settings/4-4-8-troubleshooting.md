@@ -1,7 +1,7 @@
 ---
 number: "4.4.8"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "Organization Settings Troubleshooting"
+slug: "organization-settings-troubleshooting"
 audience: "internal"
 template: "D"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "4-back-of-house/4.4-org-settings/4-4-8-troubleshooting.md"
 ---
 
-# Troubleshooting
+# Organization Settings Troubleshooting
 
 This standard is the diagnostic runbook for organization and settings problems on the Platform: the failures that present as "it should work and it does not," worked by elimination. Administrative configuration failures rarely produce an error message; the failure mode is always something that should work and does not. The method is therefore fixed: verify each part in order, most common cause first, check the actual stored data at each step, and skip nothing because the operator is sure. The Organization Administrator and the System Administrator work this runbook; front-desk staff report symptoms and do not change settings to test a theory. Most problems below resolve in minutes when the order is followed.
 

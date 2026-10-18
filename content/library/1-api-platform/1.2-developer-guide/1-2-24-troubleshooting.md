@@ -1,7 +1,7 @@
 ---
 number: "1.2.24"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "API Troubleshooting"
+slug: "api-troubleshooting"
 audience: "developer"
 template: "C"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "1-api-platform/1.2-developer-guide/1-2-24-troubleshooting.md"
 ---
 
-# Troubleshooting
+# API Troubleshooting
 
 Integrations fail, and the difference between a good integration and a painful one is how fast you go from symptom to cause. This guide is the field manual: the failures integrators actually hit on this platform, what each one means, and what to do, in the order to check them. Read it once now so you recognize the failures later, at 2 a.m.
 

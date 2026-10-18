@@ -1,7 +1,7 @@
 ---
 number: "3.3.16"
-title: "Troubleshooting"
-slug: "troubleshooting"
+title: "Seller Center Troubleshooting"
+slug: "seller-center-troubleshooting"
 audience: "seller"
 template: "B"
 content_type: "article"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "3-help-portals/3.3-seller-center/3-3-16-troubleshooting.md"
 ---
 
-# Troubleshooting
+# Seller Center Troubleshooting
 
 This page works through the problems sellers report most often in Seller Center — an empty portal after sign-in, a listing that is not on the storefront, a missing order, a late payout, a bulk action that completed in part, a policy warning, and a portal fault — in the order to check each one.
 
