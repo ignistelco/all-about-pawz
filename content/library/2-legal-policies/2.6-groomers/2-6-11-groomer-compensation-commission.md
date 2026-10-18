@@ -46,7 +46,7 @@ source: "2-legal-policies/2.6-groomers/2-6-11-groomer-compensation-commission.md
 
 **3.1** Each Groomer's pay type is recorded on the Groomer's staff record and is one of the following: (a) hourly, at the recorded hourly rate; (b) salary, at the recorded amount and period; (c) commission, at the rate stated in the Groomer's Commission Plan; or (d) hourly plus commission, at the recorded hourly rate and the rate stated in the Groomer's Commission Plan.
 
-**3.2** The pay type is set at onboarding under the Groomer Onboarding and Qualification Policy (§2.6.2) and shall be changed only by written agreement between the Company and the Groomer. A change in pay type takes effect on the date the written agreement states and shall not apply retroactively to work already performed.
+**3.2** The pay type is set at onboarding under the Groomer Onboarding and Qualification (§2.6.2) and shall be changed only by written agreement between the Company and the Groomer. A change in pay type takes effect on the date the written agreement states and shall not apply retroactively to work already performed.
 
 **3.3** A Groomer engaged as an independent contractor is paid in accordance with the contractor's engagement terms and this document. The Company shall not withhold taxes from amounts paid to an independent contractor, and the Company shall issue the information returns applicable law requires for amounts paid to the contractor.
 

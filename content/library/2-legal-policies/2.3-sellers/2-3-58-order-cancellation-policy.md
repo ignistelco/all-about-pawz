@@ -84,7 +84,7 @@ source: "2-legal-policies/2.3-sellers/2-3-58-order-cancellation-policy.md"
 
 **7.2** A Seller shall not cancel an Order on a suspicion of fraud except through the fraud-review procedure in the Payment Fraud Prevention Policy stated in the Selling Terms of Service (§2.3.1). A unilateral fraud cancellation counts against the Seller's Pre-Fulfillment Cancel Rate unless that procedure records the cancellation as a fraud-prevention cancellation.
 
-**7.3** A Seller shall not cancel an Order fulfilled by the Company under Fulfillment by Pawz Shop (§2.3.47). The Company fulfills such an Order, and a Seller cancellation of such an Order is interference with the Company's fulfillment; the cancellation is void where the Platform permits and the interference is a violation of this document.
+**7.3** A Seller shall not cancel an Order fulfilled by the Company under Fulfillment by Pawz Shop — Program Terms (§2.3.47). The Company fulfills such an Order, and a Seller cancellation of such an Order is interference with the Company's fulfillment; the cancellation is void where the Platform permits and the interference is a violation of this document.
 
 ## Article 8 — Defect Treatment
 

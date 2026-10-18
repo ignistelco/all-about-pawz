@@ -40,7 +40,7 @@ source: "2-legal-policies/2.3-sellers/2-3-25-listing-accuracy-policy.md"
 
 **3.1** The Seller warrants that every listing is accurate and complete in all material respects: what the Product is, what the Product contains, what the Product does, what the Product is compatible with, how the Product is used, and what warnings apply. The Company makes no warranty about the content of a Seller's listing. The Seller bears the entire responsibility for the accuracy of the Seller's listings.
 
-**3.2** Accuracy is judged against the physical Product the Buyer receives, not against the Seller's intent. Where a listing and the Product received differ in any material respect, the Product is not as described, and the Buyer's remedy is return and refund charged to the Seller under the Return and Refund Policy for Sellers (§2.3.6).
+**3.2** Accuracy is judged against the physical Product the Buyer receives, not against the Seller's intent. Where a listing and the Product received differ in any material respect, the Product is not as described, and the Buyer's remedy is return and refund charged to the Seller under the Return and Refund Policy — Sellers (§2.3.6).
 
 **3.3** The Seller is responsible for listing data from every source the Seller uses, including data supplied by a supplier, a feed, an import file, or a third-party content provider. Supplier-sourced attributes do not dilute the warranty in Article 3.1. The Seller shall verify Material Attributes — in particular size, count, and ingredients — against the physical Product before a listing is published, and shall correct data the Seller knows or discovers to be wrong in accordance with Article 5.
 
@@ -54,7 +54,7 @@ source: "2-legal-policies/2.3-sellers/2-3-25-listing-accuracy-policy.md"
 
 **4.2** **Duplicate listings.** A Seller shall not publish more than one listing for the same Product, whether under a different title, a different seller stock-keeping unit, or a different Account. Variants belong in the variant family governed by the Catalog and Variant Policy (§2.3.31).
 
-**4.3** **Competitor brand names.** A Seller shall not use the name of a competing brand in a title, description, backend search term, or image for another brand's Product. Such use is an Accuracy Failure and, where the use misleads Buyers about brand, a violation of the Intellectual Property Policy (§2.3.50).
+**4.3** **Competitor brand names.** A Seller shall not use the name of a competing brand in a title, description, backend search term, or image for another brand's Product. Such use is an Accuracy Failure and, where the use misleads Buyers about brand, a violation of the Intellectual Property Policy (Sellers) (§2.3.50).
 
 **4.4** **Unverified compatibility and suitability.** A Seller shall not state a compatibility or suitability claim — including "fits all breeds," "safe for cats and dogs," or "works with every model" — unless the Seller has verified the claim for the Product offered.
 

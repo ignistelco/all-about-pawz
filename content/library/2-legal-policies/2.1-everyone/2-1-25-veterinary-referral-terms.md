@@ -20,7 +20,7 @@ source: "2-legal-policies/2.1-everyone/2-1-25-veterinary-referral-terms.md"
 
 **1.1** This document governs referral by the Company of an animal owner to a veterinarian through the Platform: what a referral is, eligibility of a veterinarian to receive referrals, the information transferred on a referral and the owner's consent to that transfer, the compensation structures that are permitted and prohibited, and records.
 
-**1.2** The tele-triage service from which a referral may arise is governed by the Tele-Triage Terms (§2.1.24). A veterinarian's participation in the Platform's veterinary programs is governed by the documents in §2.5, including the Veterinarian Eligibility and Participation Terms (§2.5.1) and the Veterinarian License Verification Policy (§2.5.2).
+**1.2** The tele-triage service from which a referral may arise is governed by the Tele-Triage Terms (§2.1.24). A veterinarian's participation in the Platform's veterinary programs is governed by the documents in §2.5, including the Veterinarian Eligibility and Participation (§2.5.1) and the License Verification (§2.5.2).
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which a party participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 
@@ -60,7 +60,7 @@ source: "2-legal-policies/2.1-everyone/2-1-25-veterinary-referral-terms.md"
 
 **4.1** A Veterinarian is eligible to receive Referrals only if the Veterinarian: (a) holds a current licence to practice veterinary medicine in the jurisdiction of the consultation or visit; (b) is in good standing in that jurisdiction, with no restriction that bars the care for which the Referral is made; and (c) has been verified by the Company before receiving a Referral.
 
-**4.2** Verification under this Article is the Company's duty. The Company shall verify licence and standing before a Veterinarian first receives Referrals, shall monitor standing on a recurring basis in accordance with the Veterinarian License Verification Policy (§2.5.2), and shall suspend Referrals to a Veterinarian whose licence lapses, is restricted, or cannot be verified, until verification is restored.
+**4.2** Verification under this Article is the Company's duty. The Company shall verify licence and standing before a Veterinarian first receives Referrals, shall monitor standing on a recurring basis in accordance with the License Verification (§2.5.2), and shall suspend Referrals to a Veterinarian whose licence lapses, is restricted, or cannot be verified, until verification is restored.
 
 **4.3** A Veterinarian shall notify the Company promptly of any change in licence status, any disciplinary action, and any change in practice information presented to Owners. Presentation of inaccurate practice information is a breach of this document.
 
@@ -82,7 +82,7 @@ source: "2-legal-policies/2.1-everyone/2-1-25-veterinary-referral-terms.md"
 
 **6.2** **Permitted structures.** The commercial relationship between the Company and a Veterinarian in connection with Referrals is limited to structures that do not scale with referral volume: (a) a flat monthly directory or marketing fee not tied to the number of leads or Referrals; (b) a fee for a Platform dashboard subscription or seat, payable by the Veterinarian at a stated rate; or (c) Referrals provided without a referral fee, with the Company's revenue arising from consultation services sold through the Platform rather than from the Referral.
 
-**6.3** Fees between the Company and a Veterinarian under this Article are governed in amount and payment by the Veterinarian Fees and Payouts Policy (§2.5.28) and, for lead and referral compensation, by the Veterinarian Lead and Referral Compensation Policy (§2.5.29), each read subject to clause 6.1, which controls in any conflict.
+**6.3** Fees between the Company and a Veterinarian under this Article are governed in amount and payment by the Vet Fees and Payouts Policy (§2.5.28) and, for lead and referral compensation, by the Vet Lead Compensation Policy (§2.5.29), each read subject to clause 6.1, which controls in any conflict.
 
 **6.4** A Veterinarian shall disclose to an Owner any fee the Veterinarian charges for care, before care is provided, as that Veterinarian's own obligation. No fee is charged to an Owner by the Company for a Referral itself.
 

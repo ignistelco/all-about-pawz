@@ -48,7 +48,7 @@ source: "2-legal-policies/2.3-sellers/2-3-64-program-rules-manual.md"
 
 **4.1** The following Program Documents are incorporated into this document by name. Enrollment in the stated Program is acceptance of the corresponding Program Document in addition to this document:
 
-(a) Fulfillment by Pawz Shop (§2.3.47), which governs custody of inventory, fulfillment, removal, and disposal for inventory the Seller places in the fulfillment program;
+(a) Fulfillment by Pawz Shop — Program Terms (§2.3.47), which governs custody of inventory, fulfillment, removal, and disposal for inventory the Seller places in the fulfillment program;
 
 (b) the Promotions and Coupons Policy (§2.3.37), which governs promotions and coupons a Seller offers through the Platform; and
 

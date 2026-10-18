@@ -46,7 +46,7 @@ source: "2-legal-policies/2.6-groomers/2-6-20-groomer-offboarding-separation.md"
 
 **3.4** The Groomer shall return, on or before the Separation Date, all Company property in the Groomer's possession, including keys, devices, and uniforms, and any physical Customer or business records. The return is documented. An amount for unreturned property shall be deducted from final compensation only where the Groomer's engagement agreement permits that deduction.
 
-**3.5** The exit record states the Separation type: resigned, contract-ended, probation-failed, terminated for cause, or laid off. Re-engagement eligibility is determined by the type: (a) a Groomer terminated for cause on an intolerable violation under the Groomer Conduct and Enforcement Policy (§2.6.19) is permanently barred from re-engagement; (b) a Groomer of any other Separation type may apply again after twelve (12) months, only through the full onboarding procedure in the Groomer Onboarding and Qualification Policy (§2.6.2), without any shortened procedure based on the prior engagement.
+**3.5** The exit record states the Separation type: resigned, contract-ended, probation-failed, terminated for cause, or laid off. Re-engagement eligibility is determined by the type: (a) a Groomer terminated for cause on an intolerable violation under the Groomer Conduct and Enforcement Policy (§2.6.19) is permanently barred from re-engagement; (b) a Groomer of any other Separation type may apply again after twelve (12) months, only through the full onboarding procedure in the Groomer Onboarding and Qualification (§2.6.2), without any shortened procedure based on the prior engagement.
 
 ## Article 4 — Final Compensation
 

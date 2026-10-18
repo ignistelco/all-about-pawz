@@ -86,7 +86,7 @@ source: "2-legal-policies/2.3-sellers/2-3-62-performance-and-account-health-poli
 
 ## Article 6 — Exclusions
 
-**6.1** The following are excluded from measurement under this document: a force majeure event; a delay caused by the Company or by a facility under Fulfillment by Pawz Shop (§2.3.47); a carrier-caused delay where the Seller handed the shipment to the carrier on time; an incorrect Buyer address; a verified payment processor outage; and an exemption the Company has approved. During a serious incident affecting Seller Center, the application interfaces, Order intake, or payments, a dependent measure is suspended for the duration of the incident.
+**6.1** The following are excluded from measurement under this document: a force majeure event; a delay caused by the Company or by a facility under Fulfillment by Pawz Shop — Program Terms (§2.3.47); a carrier-caused delay where the Seller handed the shipment to the carrier on time; an incorrect Buyer address; a verified payment processor outage; and an exemption the Company has approved. During a serious incident affecting Seller Center, the application interfaces, Order intake, or payments, a dependent measure is suspended for the duration of the incident.
 
 **6.2** An exemption shall be requested through the facility the Company provides for that purpose and is effective only when the Company approves the exemption in writing. An exclusion under clause 6.1 is applied in the measurement; no exclusion arises from a request made after measurement without an approved exemption.
 

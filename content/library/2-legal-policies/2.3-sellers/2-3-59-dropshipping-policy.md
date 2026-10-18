@@ -90,7 +90,7 @@ source: "2-legal-policies/2.3-sellers/2-3-59-dropshipping-policy.md"
 
 **6.4** Supplier cessation: where a Supplier ceases to respond or to ship, the Seller shall cancel each affected Order that cannot be fulfilled, refund each affected Buyer in full immediately, and remove that Supplier's Products from sale on the same day. Continued listing of a non-performing Supplier's Products is listing against phantom inventory under the Inventory Accuracy Policy (§2.3.57).
 
-**6.5** Where the rate of Supplier-attributable failures — late acknowledgments, stockout cancellations, and wrong-item shipments — exceeds the threshold stated in the Performance and Account Health Policy (§2.3.62), the Company may suppress the Supplier-sourced listings until the Seller demonstrates a reliable supply chain, by a new Supplier, by direct fulfillment, or by enrollment of the affected Products in Fulfillment by Pawz Shop (§2.3.47).
+**6.5** Where the rate of Supplier-attributable failures — late acknowledgments, stockout cancellations, and wrong-item shipments — exceeds the threshold stated in the Performance and Account Health Policy (§2.3.62), the Company may suppress the Supplier-sourced listings until the Seller demonstrates a reliable supply chain, by a new Supplier, by direct fulfillment, or by enrollment of the affected Products in Fulfillment by Pawz Shop — Program Terms (§2.3.47).
 
 ## Article 7 — Fees
 

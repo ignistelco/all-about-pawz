@@ -20,7 +20,7 @@ source: "2-legal-policies/2.1-everyone/2-1-24-pawzsly-ai-teletriage-terms.md"
 
 **1.1** This document governs the tele-triage service offered through the Platform: what the service is and is not, urgency classification, direction of emergencies to in-person care, fair use, data handling, and misuse. Tele-triage is a service for information and routing only.
 
-**1.2** The tele-triage service is operated under the Veterinary Referral Terms (§2.1.25), which govern referral to a veterinarian, and is subject to the rules stated in §2.5 for veterinary and pharmacy participants, including the Tele-Triage Standards (§2.5.25) and the Triage Escalation Policy (§2.5.26). Disclosure obligations concerning the service are also stated in the AI Disclosure Policy (§2.1.38).
+**1.2** The tele-triage service is operated under the Veterinary Referral Terms (§2.1.25), which govern referral to a veterinarian, and is subject to the rules stated in §2.5 for veterinary and pharmacy participants, including the Teletriage Standards Policy (§2.5.25) and the Triage Escalation Policy (§2.5.26). Disclosure obligations concerning the service are also stated in the AI Disclosure Policy (§2.1.38).
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the User participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 

@@ -62,7 +62,7 @@ source: "2-legal-policies/2.3-sellers/2-3-31-catalog-and-variant-policy.md"
 
 **4.2** **Variant stuffing.** A Seller shall not add an unrelated Product as a Variant of a family — including adding a different product type to a high-traffic family page. The family test in Article 3.2 determines stuffing. Variant stuffing is a serious violation on first finding.
 
-**4.3** **Variant hijacking.** A Seller shall not attach the Seller's Variant to another brand's family. Hijacking is brand impersonation, governed additionally by the Intellectual Property Policy (§2.3.50).
+**4.3** **Variant hijacking.** A Seller shall not attach the Seller's Variant to another brand's family. Hijacking is brand impersonation, governed additionally by the Intellectual Property Policy (Sellers) (§2.3.50).
 
 **4.4** **Phantom Variants.** A Seller shall not maintain a Variant with no inventory and no restock intent to capture search traffic or to hold a low starting price on the family page. A Variant at zero stock with no inbound purchase order for thirty (30) days is presumed to be a phantom Variant; the Seller shall restock the Variant, document a restock plan, or remove the Variant. A starting price held by a phantom Variant is bait pricing under the Seller Pricing Policy (§2.3.36).
 
@@ -74,7 +74,7 @@ source: "2-legal-policies/2.3-sellers/2-3-31-catalog-and-variant-policy.md"
 
 **5.2** The Company may merge, split, edit, and correct Catalog Data, including data a Seller contributed, and may merge duplicate pages and duplicate Variants. Catalog Data is a shared catalog asset; no Seller acquires a property right in Catalog Data, in a Detail Page, or in the placement of a family the Seller contributed.
 
-**5.3** **Contribution quality.** A Seller whose contributions are repeatedly rejected for inaccuracy, including wrong identifiers, wrong category placement, or invented attributes, may lose contribution privileges under Article 8. A deliberate corrupt contribution — including a false attribute, a wrong identifier stated knowingly, brand impersonation, or an alteration directed at a competitor's family — is governed by the Intellectual Property Policy (§2.3.50) and the Fraud and Abuse Policy (§2.3.22), and catalog sabotage is a serious violation for which suspension is available on first finding.
+**5.3** **Contribution quality.** A Seller whose contributions are repeatedly rejected for inaccuracy, including wrong identifiers, wrong category placement, or invented attributes, may lose contribution privileges under Article 8. A deliberate corrupt contribution — including a false attribute, a wrong identifier stated knowingly, brand impersonation, or an alteration directed at a competitor's family — is governed by the Intellectual Property Policy (Sellers) (§2.3.50) and the Fraud and Abuse Policy (§2.3.22), and catalog sabotage is a serious violation for which suspension is available on first finding.
 
 **5.4** **Supplier-driven change.** Where a supplier changes a Variant's specification without changing the SKU, the Seller shall update the Variant's attributes, images, and title on the day stock of the new specification begins to ship, and shall address in-flight Orders under the correction duties in the Listing Accuracy Policy (§2.3.25).
 

@@ -62,7 +62,7 @@ source: "2-legal-policies/2.3-sellers/2-3-27-product-image-policy.md"
 
 ## Article 5 — Image Rights and Licence
 
-**5.1** **Rights the Seller must hold.** The Seller shall hold the rights in every image the Seller uploads, or a licence that permits display of the image on a marketplace. The duty covers the Seller's own photography, supplier-provided images where the supplier's terms permit marketplace display, and licensed stock used as Article 3 permits. An image taken from another Seller's listing, from a brand's site without permission, or from a public source without a licence is a violation of the Intellectual Property Policy (§2.3.50) and of the Intellectual Property Policy (§2.1.6), which states the platform rule for intellectual property.
+**5.1** **Rights the Seller must hold.** The Seller shall hold the rights in every image the Seller uploads, or a licence that permits display of the image on a marketplace. The duty covers the Seller's own photography, supplier-provided images where the supplier's terms permit marketplace display, and licensed stock used as Article 3 permits. An image taken from another Seller's listing, from a brand's site without permission, or from a public source without a licence is a violation of the Intellectual Property Policy (Sellers) (§2.3.50) and of the Intellectual Property Policy (§2.1.6), which states the platform rule for intellectual property.
 
 **5.2** **Supplier images.** A supplier-provided image used with permission shall depict the Product the Seller ships. Where the supplier's image shows packaging the Seller no longer ships, the Seller shall replace the image. The source of the image is not a defence to an Accuracy Failure.
 
@@ -72,11 +72,11 @@ source: "2-legal-policies/2.3-sellers/2-3-27-product-image-policy.md"
 
 ## Article 6 — Review and Removal
 
-**6.1** Every image is subject to Company review. An image shall clear review before the listing that carries the image is published. Review addresses Articles 3 and 4; a dispute about rights in an image is addressed under the Intellectual Property Policy (§2.3.50).
+**6.1** Every image is subject to Company review. An image shall clear review before the listing that carries the image is published. Review addresses Articles 3 and 4; a dispute about rights in an image is addressed under the Intellectual Property Policy (Sellers) (§2.3.50).
 
 **6.2** Where the Company rejects an image, the Company shall state the reason by reference to the provision the image fails. The Seller shall correct the stated defect and resubmit. Repeated submission of a rejected image without correction is treated as evasion of review.
 
-**6.3** The Company may remove an image, and may suppress the listing that carries the image, where the image violates this Policy. An image that contains content prohibited by Article 4.1 may be removed on detection and the listing suppressed pending review, without a cure period. A rights violation is enforced under Article 9 and the Intellectual Property Policy (§2.3.50), with the measure proportionate to whether the use was inadvertent or deliberate, including deliberate copying of another Seller's images.
+**6.3** The Company may remove an image, and may suppress the listing that carries the image, where the image violates this Policy. An image that contains content prohibited by Article 4.1 may be removed on detection and the listing suppressed pending review, without a cure period. A rights violation is enforced under Article 9 and the Intellectual Property Policy (Sellers) (§2.3.50), with the measure proportionate to whether the use was inadvertent or deliberate, including deliberate copying of another Seller's images.
 
 ## Article 7 — Liability
 

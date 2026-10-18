@@ -24,7 +24,7 @@ This page covers the fee schedule surface at `/admin/fees` and the financial set
 The schedule view shows the current fees and, because fees vary by seller type, the seller roster for context. The schedule has three families:
 
 - **Referral fees by category** — the percentage the Company takes on each sale, varying by product category, as stated in the Referral Fee Schedule (§2.3.15).
-- **Fulfillment fees** — fees for units fulfilled under Fulfillment by Pawz Shop (§2.3.47), where applicable.
+- **Fulfillment fees** — fees for units fulfilled under Fulfillment by Pawz Shop — Program Terms (§2.3.47), where applicable.
 - **Program fees** — subscription, placement, and service fees for programs the seller participates in.
 
 Two rules follow from the exclusivity rule, and both bind at the desk:

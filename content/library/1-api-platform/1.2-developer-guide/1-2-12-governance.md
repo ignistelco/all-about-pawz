@@ -14,7 +14,7 @@ source: "1-api-platform/1.2-developer-guide/1-2-12-governance.md"
 
 The Platform's policies keep sellers honest, buyers protected, and the marketplace legally sound — enforced by software, not by hope. As an integrator, you do not write policy; you build against it. This guide teaches where the policy lives, how to check it at runtime, and what happens when it is violated.
 
-One methodology rule governs all of it: **reference, don't copy.** When your integration needs the return window, it reads it from the policy source — it does not hardcode "30 days" because someone remembered it in a meeting. Hardcoded policy is policy that cannot change without a deploy, and policy must be able to change without deploys. A developer's own obligations — fair use of the API, data use, rate-limit compliance — are stated in the Developer Agreement (§2.7.1) and the Developer API Terms (§2.7.2).
+One methodology rule governs all of it: **reference, don't copy.** When your integration needs the return window, it reads it from the policy source — it does not hardcode "30 days" because someone remembered it in a meeting. Hardcoded policy is policy that cannot change without a deploy, and policy must be able to change without deploys. A developer's own obligations — fair use of the API, data use, rate-limit compliance — are stated in the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
 
 ## The document hierarchy
 

@@ -18,7 +18,7 @@ source: "2-legal-policies/2.3-sellers/2-3-57-inventory-accuracy-policy.md"
 
 ## Article 1 — Introduction and Scope
 
-**1.1** This document states the duties of a Seller in respect of inventory accuracy: the truthfulness of the quantity a listing offers, the maintenance of inventory records and movements, reservation discipline, and the consequences of overselling. It binds every Seller that holds and fulfills its own inventory and supplements the Fulfillment Policy (§2.3.53). Inventory held by the Company under Fulfillment by Pawz Shop (§2.3.47) is governed by that document and is excluded from this document, except as clause 7.5 provides for a Seller that holds the same Product in both places.
+**1.1** This document states the duties of a Seller in respect of inventory accuracy: the truthfulness of the quantity a listing offers, the maintenance of inventory records and movements, reservation discipline, and the consequences of overselling. It binds every Seller that holds and fulfills its own inventory and supplements the Fulfillment Policy (§2.3.53). Inventory held by the Company under Fulfillment by Pawz Shop — Program Terms (§2.3.47) is governed by that document and is excluded from this document, except as clause 7.5 provides for a Seller that holds the same Product in both places.
 
 **1.2** The treatment of a cancellation caused by an oversell, including its effect on the Seller's cancellation measures, is governed by the Order Cancellation Policy (§2.3.58) and measured under the Performance and Account Health Policy (§2.3.62).
 
@@ -94,7 +94,7 @@ source: "2-legal-policies/2.3-sellers/2-3-57-inventory-accuracy-policy.md"
 
 **7.4** Pre-orders: a listing that accepts Orders before inventory exists is a pre-order and shall be identified as a pre-order with a stated ship date. A standard listing with a standard Handling Time offered against zero inventory is a listing against phantom inventory and violates clause 4.1.
 
-**7.5** A Seller that holds the same Product in Fulfillment by Pawz Shop (§2.3.47) and in Seller-fulfilled inventory shall keep the records of the two pools separate, so that the record shows which units are held in each place. Accuracy for the Company-held pool is the Company's responsibility under that document; accuracy for the Seller-held pool is the Seller's responsibility under this document.
+**7.5** A Seller that holds the same Product in Fulfillment by Pawz Shop — Program Terms (§2.3.47) and in Seller-fulfilled inventory shall keep the records of the two pools separate, so that the record shows which units are held in each place. Accuracy for the Company-held pool is the Company's responsibility under that document; accuracy for the Seller-held pool is the Seller's responsibility under this document.
 
 ## Article 8 — Deliberate Inaccuracy
 

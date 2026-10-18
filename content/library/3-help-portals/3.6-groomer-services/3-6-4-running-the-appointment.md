@@ -42,7 +42,7 @@ For anything urgent — the dog is distressed, or pickup is overdue by an hour �
 
 ## Groomer notes are part of the job
 
-The Groomer Notes Completed step is the step most often skipped under time pressure, and it is the most important step after the groom itself. This is where the profile receives its updates: behavior observed, cut details, and anything the next groomer needs. A completed appointment with no notes breaks continuity — the next appointment starts without the benefit of this one. The notes duty is governed by Grooming Records & Continuity of Care (§2.6.17), which governs.
+The Groomer Notes Completed step is the step most often skipped under time pressure, and it is the most important step after the groom itself. This is where the profile receives its updates: behavior observed, cut details, and anything the next groomer needs. A completed appointment with no notes breaks continuity — the next appointment starts without the benefit of this one. The notes duty is governed by Grooming Records and Continuity of Care (§2.6.17), which governs.
 
 Complete the notes before you mark the appointment finished:
 

@@ -12,7 +12,7 @@ source: "1-api-platform/1.1-api-reference/1-1-6-fulfillment-endpoints.md"
 
 # Fulfillment Endpoints
 
-Fulfillment in this codebase is two parallel systems that rarely touch each other. One is the **supplier-orders desk**: every paid shop order fans out into per-supplier rows, and operators (or an API push for Kole) move those rows to shipment. The other is the **ERP fulfillment document model** (`erp_fulfillment_orders` → `erp_shipments` → `erp_tracking_events`) for warehouse-style pick, pack, and ship. An integrator must know which system a route belongs to before writing code. Fulfillment obligations for sellers are stated in the Fulfillment by Pawz Shop (§2.3.47) program terms and the Fulfillment Policy (§2.3.53); this document states the endpoint mechanics.
+Fulfillment in this codebase is two parallel systems that rarely touch each other. One is the **supplier-orders desk**: every paid shop order fans out into per-supplier rows, and operators (or an API push for Kole) move those rows to shipment. The other is the **ERP fulfillment document model** (`erp_fulfillment_orders` → `erp_shipments` → `erp_tracking_events`) for warehouse-style pick, pack, and ship. An integrator must know which system a route belongs to before writing code. Fulfillment obligations for sellers are stated in the Fulfillment by Pawz Shop — Program Terms (§2.3.47) program terms and the Fulfillment Policy (§2.3.53); this document states the endpoint mechanics.
 
 Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). The routes below state their own admin module permissions as implemented; nothing in this document grants broader access.
 

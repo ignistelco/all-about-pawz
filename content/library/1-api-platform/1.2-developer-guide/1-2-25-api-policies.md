@@ -12,7 +12,7 @@ source: "1-api-platform/1.2-developer-guide/1-2-25-api-policies.md"
 
 # API Policies
 
-This guide summarizes, for builders, the developer instruments that govern use of the Pawz Shop API: the Developer Agreement (§2.7.1), the Developer API Terms (§2.7.2), and the Acceptable Use and Rate Limits (§2.7.3). It creates no terms of its own. Where this summary and any of those instruments differ, the instrument governs — read the instrument, not the summary, before you rely on a rule. The summary exists so an integrator can find the right instrument and understand, in working terms, what it requires: what you may do with platform data and capabilities, what you may not, and what happens when the line is crossed.
+This guide summarizes, for builders, the developer instruments that govern use of the Pawz Shop API: the Developer Agreement (§2.7.1), the API Access Tiers (§2.7.2), and the API Rate Limits and Quotas (§2.7.3). It creates no terms of its own. Where this summary and any of those instruments differ, the instrument governs — read the instrument, not the summary, before you rely on a rule. The summary exists so an integrator can find the right instrument and understand, in working terms, what it requires: what you may do with platform data and capabilities, what you may not, and what happens when the line is crossed.
 
 ## Access is issued, not self-serve
 
@@ -42,7 +42,7 @@ When a seller disconnects your integration, their data is deleted on the defined
 
 ## Rate limits and quotas as policy
 
-The technical limits in Core Concepts (§1.2.3) are also policy. Circumventing them — rotating keys to avoid per-key limits, distributing load across false identities, ignoring `Retry-After` — is a violation of the Acceptable Use and Rate Limits (§2.7.3) independent of any technical harm. The feed-sync code models the intended behavior: a `429` means back off for the stated window while other work continues — see Feeds and Bulk Data (§1.2.17). Quota tiers are commercial: the tier issued reflects the use described at issuance, and a material change in use calls for a new tier, not silent overage. If you are consistently near quota because the business grew, that is a success to mark with a tier upgrade, not a limit to engineer around.
+The technical limits in Core Concepts (§1.2.3) are also policy. Circumventing them — rotating keys to avoid per-key limits, distributing load across false identities, ignoring `Retry-After` — is a violation of the API Rate Limits and Quotas (§2.7.3) independent of any technical harm. The feed-sync code models the intended behavior: a `429` means back off for the stated window while other work continues — see Feeds and Bulk Data (§1.2.17). Quota tiers are commercial: the tier issued reflects the use described at issuance, and a material change in use calls for a new tier, not silent overage. If you are consistently near quota because the business grew, that is a success to mark with a tier upgrade, not a limit to engineer around.
 
 ## Deprecation and breaking changes
 
@@ -56,7 +56,7 @@ Integrations running on deprecated versions past the window are disabled — not
 
 ## Security obligations
 
-The controls in Security and Compliance (§1.2.21), restated as obligations under the Developer API Terms (§2.7.2):
+The controls in Security and Compliance (§1.2.21), restated as obligations under the API Access Tiers (§2.7.2):
 
 - Credentials stay secret and scoped; the service-role key never leaves the server — see Authentication and Authorization (§1.2.2).
 - Webhook signatures are verified, following the `constructEvent` pattern in Webhooks (§1.2.16).
@@ -75,6 +75,6 @@ Violations are handled in ordinary steps: investigation, notice, an opportunity 
 
 ## The relationship
 
-The API program works when both sides hold up their end: the platform keeps the API stable and documented, and states plainly what each surface does; the integrator builds within the contract, respects the data, and maintains the integration. The Developer Agreement (§2.7.1), the Developer API Terms (§2.7.2), and the Acceptable Use and Rate Limits (§2.7.3) are the written form of that arrangement. Cite them by section, not by memory — and when a policy changes, the change comes with the same notice and migration discipline as any API change.
+The API program works when both sides hold up their end: the platform keeps the API stable and documented, and states plainly what each surface does; the integrator builds within the contract, respects the data, and maintains the integration. The Developer Agreement (§2.7.1), the API Access Tiers (§2.7.2), and the API Rate Limits and Quotas (§2.7.3) are the written form of that arrangement. Cite them by section, not by memory — and when a policy changes, the change comes with the same notice and migration discipline as any API change.
 
 Questions about these policies: support@aapawz.com. Appeals and legal notices: legal@aapawz.com.

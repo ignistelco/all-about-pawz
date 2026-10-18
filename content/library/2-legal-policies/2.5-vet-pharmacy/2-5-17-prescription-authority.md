@@ -58,7 +58,7 @@ source: "2-legal-policies/2.5-vet-pharmacy/2-5-17-prescription-authority.md"
 
 **3.2** The VCPR type recorded for a Prescription — established by telemedicine or in person — shall match the manner in which the underlying VCPR was actually established. A VCPR established by telemedicine does not support a record that claims an in-person basis, and an in-person attestation does not support a record that claims a telemedicine basis. A type mismatch defeats the legal basis of the Prescription, and the prescribing process shall reject the Prescription, not record a warning and proceed.
 
-**3.3** No Prescription shall issue from teletriage alone. A triage encounter under the Teletriage Terms (§2.1.24) provides general information and urgency guidance; it establishes no VCPR and supports no Prescription, however clear the presentation appears.
+**3.3** No Prescription shall issue from teletriage alone. A triage encounter under the Tele-Triage Terms (§2.1.24) provides general information and urgency guidance; it establishes no VCPR and supports no Prescription, however clear the presentation appears.
 
 ## Article 4 — The Prescription Record
 

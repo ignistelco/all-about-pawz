@@ -42,11 +42,11 @@ source: "2-legal-policies/2.7-developers-partners/2-7-2-api-access-tiers.md"
 
 ## Article 4 — The Tiers as Licence Scope
 
-**4.1 Sandbox Tier.** The Sandbox Tier grants access to the Sandbox environment with test data only, in accordance with the Sandbox Acceptable Use (§2.7.20). It grants no production data, no production interface, and no production webhook delivery, and no access to personal data of a Buyer or a Seller.
+**4.1 Sandbox Tier.** The Sandbox Tier grants access to the Sandbox environment with test data only, in accordance with the Sandbox Acceptable Use Policy (§2.7.20). It grants no production data, no production interface, and no production webhook delivery, and no access to personal data of a Buyer or a Seller.
 
 **4.2 Standard Tier.** The Standard Tier grants production API access at the Standard rate limits stated in the API Rate Limits and Quotas (§2.7.3), webhook subscriptions for the subscribing Application's own tenant data under the Webhook Obligations (§2.7.6), one production Application, and email support. A Standard Application may read and act on the data of exactly one tenant: the tenant that owns the Credential.
 
-**4.3 Elevated Tier.** The Elevated Tier grants, as the written agreement states: negotiated rate limits in place of the Standard table; more than one production Application; eligibility to register an Application under the OAuth App Registration and Review (§2.7.5); eligibility to list in the App Marketplace under the App Marketplace Terms (§2.7.12); and a named support contact under the Partner Support and Incident Escalation (§2.7.24). Elevated Tier is the only Tier in which an Application may hold data for more than one tenant, and then only through the consent procedure in the OAuth App Registration and Review (§2.7.5) for each End User.
+**4.3 Elevated Tier.** The Elevated Tier grants, as the written agreement states: negotiated rate limits in place of the Standard table; more than one production Application; eligibility to register an Application under the OAuth App Registration and Review (§2.7.5); eligibility to list in the App Marketplace under the App Marketplace Terms (§2.7.12); and a named support contact under the Partner Support and Incident Escalation Policy (§2.7.24). Elevated Tier is the only Tier in which an Application may hold data for more than one tenant, and then only through the consent procedure in the OAuth App Registration and Review (§2.7.5) for each End User.
 
 **4.4** A Tier grant is a scope of the licence in the Developer Agreement (§2.7.1). It is not an entitlement, a property right, or a guarantee of continued access at the same scope. The numeric limits that attach to each Tier are stated in the API Rate Limits and Quotas (§2.7.3) and in the technical documentation incorporated there.
 
@@ -56,7 +56,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-2-api-access-tiers.md"
 
 **5.2** A Developer may request an upgrade through the developer portal. The Company shall decide a complete request within five (5) business days. A decision to deny shall state the reason, and the Developer may apply again after addressing the reason. An upgrade takes effect when the Company issues or re-scopes the Credential, not when the Developer requests it and not when the Developer deploys. Traffic sent before the new Tier takes effect is judged under the Tier then in effect.
 
-**5.3** A Developer may request a downgrade at any time. Rate limits and data scope reduce to the lower Tier immediately on the Company's confirmation; any fee effect takes effect at the next billing cycle in accordance with the API Monetization and Usage Fees (§2.7.23). A downgrade from Elevated Tier to Standard Tier ends multi-tenant grants under the OAuth App Registration and Review (§2.7.5), and the Developer shall delete the other tenants' data in accordance with the Data Use, Retention and Deletion (§2.7.7).
+**5.3** A Developer may request a downgrade at any time. Rate limits and data scope reduce to the lower Tier immediately on the Company's confirmation; any fee effect takes effect at the next billing cycle in accordance with the API Monetization and Usage Fees Policy (§2.7.23). A downgrade from Elevated Tier to Standard Tier ends multi-tenant grants under the OAuth App Registration and Review (§2.7.5), and the Developer shall delete the other tenants' data in accordance with the Data Use, Retention and Deletion (§2.7.7).
 
 **5.4** The Company may change a Tier on notice for platform protection or as an enforcement measure under Article 9. An involuntary change shall state the reason and is subject to appeal under Article 9.
 
@@ -70,7 +70,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-2-api-access-tiers.md"
 
 ## Article 7 — Fees
 
-**7.1** Tier fees, overage rates, and paid additions, if any, are governed by the API Monetization and Usage Fees (§2.7.23). A fee is payable under this document only if the fee is stated in that document. Non-payment, where a fee applies, is governed by that document, including downgrade to the Sandbox Tier as it provides.
+**7.1** Tier fees, overage rates, and paid additions, if any, are governed by the API Monetization and Usage Fees Policy (§2.7.23). A fee is payable under this document only if the fee is stated in that document. Non-payment, where a fee applies, is governed by that document, including downgrade to the Sandbox Tier as it provides.
 
 ## Article 8 — Liability
 

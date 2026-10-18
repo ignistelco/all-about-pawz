@@ -16,7 +16,7 @@ All About Pawz is a custom-built pet marketplace, not a Shopify store with plugi
 
 ## Start with issued credentials
 
-API access is issued by the Company. There is no self-serve sign-up, no open developer registration, and no self-serve key generation. Access is limited by seller type: manufacturer and supplier accounts receive credentials for importing data. Access and use of the API are governed by the Developer Agreement (§2.7.1) and the Developer API Terms (§2.7.2). This guide begins from issued credentials.
+API access is issued by the Company. There is no self-serve sign-up, no open developer registration, and no self-serve key generation. Access is limited by seller type: manufacturer and supplier accounts receive credentials for importing data. Access and use of the API are governed by the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). This guide begins from issued credentials.
 
 1. Confirm the account that will hold the integration is an eligible seller type — a manufacturer account or a supplier account.
 2. Tell the Company what you are building, which domains you need, and what data the integration will import. Direct the request to support@aapawz.com.
@@ -47,7 +47,7 @@ The route handlers under `src/app/api/` are the platform's working API surface. 
 
 - `POST /api/checkout` — creates the order and the Stripe Checkout Session. See Orders (§1.2.6) and Payments (§1.2.9).
 - The Stripe webhook at `src/app/api/stripe/webhook/route.ts` — the money pipeline: `checkout.session.completed`, `payment_intent.succeeded`, `charge.refunded`, `invoice.paid`. See Payments (§1.2.9) and Webhooks (§1.2.16).
-- `src/app/api/pawzly/chat/route.ts` — the Pawzly triage assistant. See Veterinary and Pharmacy (§1.2.15) and AI Agents and MCP (§1.2.20).
+- `src/app/api/pawzly/chat/route.ts` — the Pawzly triage assistant. See Veterinary and Pharmacy Integrations (§1.2.15) and AI Agents and MCP (§1.2.20).
 - `src/app/api/subscriptions/*` — the Bath Club membership flows.
 - The edge functions `supabase/functions/api-plp` and `api-pdp` — category and product-detail APIs, 24 items per page.
 

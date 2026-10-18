@@ -74,7 +74,7 @@ source: "2-legal-policies/2.3-sellers/2-3-33-product-claims-policy.md"
 
 **6.3** **Testimonials.** A testimonial the Seller publishes in a listing is the Seller's claim, subject to this Policy in full and to the testimonial rules in the Product Review Policy for Sellers (§2.3.35). A Buyer review that contains a Disease Claim does not authorize the Seller to repeat the claim in the listing.
 
-**6.4** Where a prohibited claim has caused Buyer harm, including reliance on a supplement in place of treatment, the matter is additionally addressed under the Return and Refund Policy for Sellers (§2.3.6) for return and refund exposure and under Article 8 for the measure applied.
+**6.4** Where a prohibited claim has caused Buyer harm, including reliance on a supplement in place of treatment, the matter is additionally addressed under the Return and Refund Policy — Sellers (§2.3.6) for return and refund exposure and under Article 8 for the measure applied.
 
 ## Article 7 — Liability
 

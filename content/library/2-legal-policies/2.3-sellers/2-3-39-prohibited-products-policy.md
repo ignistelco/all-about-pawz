@@ -66,7 +66,7 @@ source: "2-legal-policies/2.3-sellers/2-3-39-prohibited-products-policy.md"
 
 (j) **Weapons, ammunition, and explosives** — no exception applies on the Platform;
 
-(k) **Products infringing intellectual property** — as governed by the Intellectual Property Policy (§2.3.50), the Trademark Policy (§2.3.51), and the Copyright and DMCA Policy (§2.3.52); and
+(k) **Products infringing intellectual property** — as governed by the Intellectual Property Policy (Sellers) (§2.3.50), the Trademark Policy (§2.3.51), and the Copyright and DMCA Policy (§2.3.52); and
 
 (l) **Any Product whose sale violates federal, state, or local law** — including a Product banned by a federal, state, or local authority after the effective date of this Policy, which is prohibited from the date of the ban.
 

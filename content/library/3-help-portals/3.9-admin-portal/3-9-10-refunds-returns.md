@@ -12,7 +12,7 @@ source: "3-help-portals/3.9-admin-portal/3-9-10-refunds-returns.md"
 
 # Refunds and Returns
 
-This page covers the refunds surface at `/admin/refunds` and the returns surface at `/admin/returns`: how to issue a refund, how returns are recorded and decided, and the reconciliation routine that keeps refund records complete. This page summarizes the Returns and Refunds Policy (§2.1.19) and the Return and Refund Policy for Sellers (§2.3.6), which govern. A refund is not the same act as a chargeback; chargebacks are governed by the Chargeback Policy (§2.1.35).
+This page covers the refunds surface at `/admin/refunds` and the returns surface at `/admin/returns`: how to issue a refund, how returns are recorded and decided, and the reconciliation routine that keeps refund records complete. This page summarizes the Returns and Refunds Policy (§2.1.19) and the Return and Refund Policy — Sellers (§2.3.6), which govern. A refund is not the same act as a chargeback; chargebacks are governed by the Chargeback Policy (§2.1.35).
 
 ## Before you begin
 
@@ -39,7 +39,7 @@ Each refund record is tied to its order and its payment, and states the amount, 
 
 A return is not a refund. A return is the physical event that may justify a refund. The returns surface records the return request, the reason, the return shipment and tracking, the condition on receipt, and the disposition decision: restock, discard, or return to seller.
 
-- Return windows and who bears return shipping are set by the Returns and Refunds Policy (§2.1.19) for buyers and the Return and Refund Policy for Sellers (§2.3.6) for sellers, which govern. Do not set a different window at the desk. Where an exception is granted, record it as an exception with its reason; do not process it as if the window did not exist.
+- Return windows and who bears return shipping are set by the Returns and Refunds Policy (§2.1.19) for buyers and the Return and Refund Policy — Sellers (§2.3.6) for sellers, which govern. Do not set a different window at the desk. Where an exception is granted, record it as an exception with its reason; do not process it as if the window did not exist.
 - Record the condition on receipt with specifics — for example, that the packaging is opened and an item is chewed at one corner and its tags removed. The disposition decision affects who bears the cost, and "damaged" alone is not specific enough to settle a later disagreement about condition.
 
 ## Reconciliation

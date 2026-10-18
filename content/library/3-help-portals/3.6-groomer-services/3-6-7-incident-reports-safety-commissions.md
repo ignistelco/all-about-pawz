@@ -42,7 +42,7 @@ To file:
 
 Incident reports form part of the salon's safety record, governed by the Incident & Injury Reporting Policy (§2.6.9), which governs. Patterns across reports — the same groomer, the same breed, the same service — are how recurring problems are found.
 
-Safety rules are governed by the Pet Safety & Handling Standards (§2.6.7), which governs. The most serious violations include striking a pet, leaving a pet unattended on a table or in a heated dryer, working while impaired, and concealing an injury. Concealing an injury is itself in that category. Filing an honest report about your own mistake is how you stay on the right side of that line: the report protects the person who reports honestly.
+Safety rules are governed by the Pet Safety and Handling (§2.6.7), which governs. The most serious violations include striking a pet, leaving a pet unattended on a table or in a heated dryer, working while impaired, and concealing an injury. Concealing an injury is itself in that category. Filing an honest report about your own mistake is how you stay on the right side of that line: the report protects the person who reports honestly.
 
 A medical-distress event also updates the dog's handling profile and its handling notes, so the next groomer knows what happened before handling the dog again. See Intake and Handling Profiles (§3.6.3).
 

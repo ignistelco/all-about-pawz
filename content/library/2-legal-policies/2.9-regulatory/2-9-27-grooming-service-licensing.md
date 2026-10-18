@@ -20,7 +20,7 @@ source: "2-legal-policies/2.9-regulatory/2-9-27-grooming-service-licensing.md"
 
 **1.1** This document states the Company's compliance position on the licensing of grooming and pet services offered through the Platform, including grooming, bathing, boarding, sitting, daycare, and training. It states the licensing regimes that govern those services, the duty the Company bears under those regimes, the verification, expiry, and incident controls the Company maintains, the records the Company keeps, and the role responsible for each control. It is addressed to regulators and to internal readers.
 
-**1.2** The instruments that state a provider's participation duties are the Groomer Terms of Service (§2.6.1) and the Groomer Onboarding and Qualification Policy (§2.6.2). This document is the regulatory basis beneath those instruments: it states how the licensing position for a jurisdiction is determined, verified, and kept current. No single professional license governs pet services across jurisdictions; the licensing position for a provider is assembled jurisdiction by jurisdiction, and the Company's control is verification of the assembled position, not acceptance of a provider's summary of it.
+**1.2** The instruments that state a provider's participation duties are the Groomer Terms of Service (§2.6.1) and the Groomer Onboarding and Qualification (§2.6.2). This document is the regulatory basis beneath those instruments: it states how the licensing position for a jurisdiction is determined, verified, and kept current. No single professional license governs pet services across jurisdictions; the licensing position for a provider is assembled jurisdiction by jurisdiction, and the Company's control is verification of the assembled position, not acceptance of a provider's summary of it.
 
 **1.3** This document does not create a private right of action beyond a right conferred by the law it cites, as Article 7 provides. If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs.
 
@@ -50,7 +50,7 @@ source: "2-legal-policies/2.9-regulatory/2-9-27-grooming-service-licensing.md"
 
 **4.1** A Provider shall assemble and maintain current the complete Credential position for each jurisdiction in which the Provider operates, shall renew each Credential before its expiry, shall complete the verification for a new jurisdiction before accepting a booking in that jurisdiction, and shall report a lapse, a suspension, or a new legal requirement in a jurisdiction of operation to the Company promptly on learning of it. The duty is continuing; a Credential position verified at admission does not remain accurate without maintenance.
 
-**4.2** The Company shall generate the licensing checklist for a Provider's declared jurisdictions at admission, shall verify each Credential under clause 5.1 rather than merely collect it, shall track each expiry under clause 5.2, and shall confine bookings to the Provider's verified Service Area under clause 5.3. Qualification at admission is governed by the Groomer Onboarding and Qualification Policy (§2.6.2).
+**4.2** The Company shall generate the licensing checklist for a Provider's declared jurisdictions at admission, shall verify each Credential under clause 5.1 rather than merely collect it, shall track each expiry under clause 5.2, and shall confine bookings to the Provider's verified Service Area under clause 5.3. Qualification at admission is governed by the Groomer Onboarding and Qualification (§2.6.2).
 
 ## Article 5 — Controls the Company Maintains
 
@@ -118,7 +118,7 @@ source: "2-legal-policies/2.9-regulatory/2-9-27-grooming-service-licensing.md"
 
 **12.4 Severability.** If any provision of this document is held unenforceable, the provision shall be enforced to the fullest extent permitted, and the remaining provisions continue in full effect.
 
-**12.5 Entire statement.** This document, together with the documents it incorporates by reference, is the Company's entire statement of its compliance position for the subject it governs and supersedes every prior statement on that subject. The Groomer Onboarding and Qualification Policy (§2.6.2) remains the operative statement of admission and qualification duties for a Provider.
+**12.5 Entire statement.** This document, together with the documents it incorporates by reference, is the Company's entire statement of its compliance position for the subject it governs and supersedes every prior statement on that subject. The Groomer Onboarding and Qualification (§2.6.2) remains the operative statement of admission and qualification duties for a Provider.
 
 **12.6 Assignment.** The Company may assign this document to an affiliate or in connection with a sale of all or part of its business, on notice through the Document Center. No other assignment of a duty stated in this document is effective.
 

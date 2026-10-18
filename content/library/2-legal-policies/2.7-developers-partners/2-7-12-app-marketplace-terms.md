@@ -18,7 +18,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-12-app-marketplace-terms.m
 
 ## Article 1 — Introduction and Scope
 
-**1.1** This document states the distribution terms for the App Marketplace: eligibility to publish, review, the duties owed to an installer, the Company's removal rights, and the duties on uninstall and on removal. Listing content is governed in detail by the App Listing Standards (§2.7.13) and revenue is governed by the Partner Revenue Share (§2.7.14).
+**1.1** This document states the distribution terms for the App Marketplace: eligibility to publish, review, the duties owed to an installer, the Company's removal rights, and the duties on uninstall and on removal. Listing content is governed in detail by the App Listing Standards (§2.7.13) and revenue is governed by the Partner Revenue Share Policy (§2.7.14).
 
 **1.2** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for marketplace participation. If a provision of this document conflicts with the Developer Agreement (§2.7.1), this document controls for marketplace matters and the Developer Agreement (§2.7.1) controls for all other matters. Policies and help pages explain this document; they do not amend it.
 
@@ -34,7 +34,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-12-app-marketplace-terms.m
 
 ## Article 3 — Eligibility to Publish
 
-**3.1** Publishing requires all of the following: (a) Elevated Tier under the API Access Tiers (§2.7.2); (b) an approved Application under the OAuth App Registration and Review (§2.7.5); (c) a passing listing review under the App Listing Standards (§2.7.13); (d) acceptance of the revenue terms in the Partner Revenue Share (§2.7.14); and (e) a published support commitment that meets the standard in the Partner Support and Incident Escalation (§2.7.24) for the Application's category.
+**3.1** Publishing requires all of the following: (a) Elevated Tier under the API Access Tiers (§2.7.2); (b) an approved Application under the OAuth App Registration and Review (§2.7.5); (c) a passing listing review under the App Listing Standards (§2.7.13); (d) acceptance of the revenue terms in the Partner Revenue Share Policy (§2.7.14); and (e) a published support commitment that meets the standard in the Partner Support and Incident Escalation Policy (§2.7.24) for the Application's category.
 
 **3.2** One Publisher, one identity. The legal identity on the Listing shall match the identity on the Publisher's partner intake and Developer account. A shell publisher, a pass-through Listing that conceals the real operator, and a Listing filed under another firm's credentials are rejected at review and are cause for removal if discovered after publication.
 
@@ -60,7 +60,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-12-app-marketplace-terms.m
 
 ## Article 6 — Revenue
 
-**6.1** Marketplace fees, the collection method, payout timing to a Publisher, and the treatment of a refund and a chargeback are governed by the Partner Revenue Share (§2.7.14). The Company calculates a fee at the transaction, pays the Publisher on the schedule that document states, reverses a fee automatically on an Installer refund within the period in clause 5.2, and maintains a Publisher-visible record of every fee assessed, which the Publisher may inspect.
+**6.1** Marketplace fees, the collection method, payout timing to a Publisher, and the treatment of a refund and a chargeback are governed by the Partner Revenue Share Policy (§2.7.14). The Company calculates a fee at the transaction, pays the Publisher on the schedule that document states, reverses a fee automatically on an Installer refund within the period in clause 5.2, and maintains a Publisher-visible record of every fee assessed, which the Publisher may inspect.
 
 **6.2** The Company's fee is for marketplace participation: distribution, trust, and billing facilities. The fee is not a commission on the Publisher–Installer relationship and does not make the Company a party to that relationship.
 
@@ -80,7 +80,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-12-app-marketplace-terms.m
 
 ## Article 8 — Suspension and Removal of a Listing
 
-**8.1** The Company may suspend or remove a Listing for: failure at re-review under clause 4.3; a material falsehood in the Listing; scope overreach under clause 7.1; an unresolved security vulnerability; misuse of data under the Data Use, Retention and Deletion (§2.7.7); resource abuse under clause 7.3; fraud; or breach of the Partner Revenue Share (§2.7.14).
+**8.1** The Company may suspend or remove a Listing for: failure at re-review under clause 4.3; a material falsehood in the Listing; scope overreach under clause 7.1; an unresolved security vulnerability; misuse of data under the Data Use, Retention and Deletion (§2.7.7); resource abuse under clause 7.3; fraud; or breach of the Partner Revenue Share Policy (§2.7.14).
 
 **8.2** Immediate removal without a cure period is reserved for: a security vulnerability under active exploitation; disclosure or transfer of data in progress; fraud against an Installer or a Buyer; and credential collection. In such a case the Company acts first — suspension of the Listing and revocation of the Application's credentials — and notifies the Publisher with the reasons within twenty-four (24) hours.
 
@@ -130,7 +130,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-12-app-marketplace-terms.m
 
 **12.3 Termination by the Developer.** The Developer may terminate this document on thirty (30) days' written notice to support@aapawz.com, provided the Developer has no investigation outstanding and has completed the duties in clause 7.6 for every Installer.
 
-**12.4 Effect of termination.** On termination: (a) every Listing is removed and marketplace participation ends; (b) the duties in clause 7.6 apply; (c) revenue accrued through the termination date is settled in accordance with the Partner Revenue Share (§2.7.14); (d) obligations that arose before termination survive until satisfied; and (e) the Company shall pay amounts owed, less amounts the Company may set off under this document, within thirty (30) days, except amounts held in connection with an open investigation or dispute.
+**12.4 Effect of termination.** On termination: (a) every Listing is removed and marketplace participation ends; (b) the duties in clause 7.6 apply; (c) revenue accrued through the termination date is settled in accordance with the Partner Revenue Share Policy (§2.7.14); (d) obligations that arose before termination survive until satisfied; and (e) the Company shall pay amounts owed, less amounts the Company may set off under this document, within thirty (30) days, except amounts held in connection with an open investigation or dispute.
 
 **12.5 Survival.** The Definitions, Fees and revenue settlement (for accrued amounts), Liability, Indemnification, Enforcement and Appeals (for measures taken before termination), Dispute Resolution, and General Provisions articles survive termination, together with clauses 7.5 and 7.6 until satisfied.
 

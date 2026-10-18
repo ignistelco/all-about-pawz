@@ -50,7 +50,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-10-solution-provider-progr
 
 **4.1 Registered.** Requirements: a complete provider profile, acceptance of §§2.7.1–2.7.25, and one delivered merchant implementation reviewed under clause 3.4(c). Benefits: a directory listing when the directory is available, and use of the Registered badge in accordance with the Developer Brand and Trademark Use (§2.7.25).
 
-**4.2 Certified.** Requirements: Registered standing for six (6) months, certification of at least one connector under the Integration Certification (§2.7.22), two Client references the Company may contact, and support responsiveness that meets the standard for the second priority class in the Partner Support and Incident Escalation (§2.7.24). Benefits: the Certified badge, lead referrals where the Company operates a referral procedure, and co-marketing eligibility under Article 6.
+**4.2 Certified.** Requirements: Registered standing for six (6) months, certification of at least one connector under the Integration Certification Policy (§2.7.22), two Client references the Company may contact, and support responsiveness that meets the standard for the second priority class in the Partner Support and Incident Escalation Policy (§2.7.24). Benefits: the Certified badge, lead referrals where the Company operates a referral procedure, and co-marketing eligibility under Article 6.
 
 **4.3 Premier.** By invitation only. Requirements: Certified standing for twelve (12) months, five (5) Client references, a dedicated support contact at the firm, and an annual business review with the Company. Benefits: the Premier badge, priority lead flow, advance briefings under a confidentiality agreement, and Elevated Tier under the API Access Tiers (§2.7.2) for the firm's implementation work.
 
@@ -80,7 +80,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-10-solution-provider-progr
 
 **6.4** Co-marketing — including a joint presentation, a featured listing, and event presence — is available to Certified and Premier Providers by proposal. The Company may decline a proposal without stating a reason; co-marketing is a benefit, not a right.
 
-**6.5** Where the Company operates a lead-referral procedure: the Company routes a merchant inquiry to Providers matching the trade and standing; the Provider shall acknowledge a referral within two (2) business days and shall report the outcome (engaged, declined, or closed); a Provider that disregards a referral or reports an outcome falsely loses referral eligibility. Referral fees, revenue share, and lead payments, if any, are governed by the Partner Revenue Share (§2.7.14). A referral is a lead, not an assignment: the merchant chooses the Provider, and a Provider shall not pay for placement in a referral procedure.
+**6.5** Where the Company operates a lead-referral procedure: the Company routes a merchant inquiry to Providers matching the trade and standing; the Provider shall acknowledge a referral within two (2) business days and shall report the outcome (engaged, declined, or closed); a Provider that disregards a referral or reports an outcome falsely loses referral eligibility. Referral fees, revenue share, and lead payments, if any, are governed by the Partner Revenue Share Policy (§2.7.14). A referral is a lead, not an assignment: the merchant chooses the Provider, and a Provider shall not pay for placement in a referral procedure.
 
 ## Article 7 — Review, Downgrade, and Removal
 

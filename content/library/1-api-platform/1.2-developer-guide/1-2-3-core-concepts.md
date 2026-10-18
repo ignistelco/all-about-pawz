@@ -62,7 +62,7 @@ The application's own routes return plain `{ error: "..." }` JSON with HTTP stat
 
 ## Rate limits and quotas
 
-Per-credential, per-domain limits apply, answered with `429` and a `Retry-After` header. Honor the header with exponential backoff and jitter. Your use of the API, including rate-limit compliance, is governed by the Developer API Terms (§2.7.2).
+Per-credential, per-domain limits apply, answered with `429` and a `Retry-After` header. Honor the header with exponential backoff and jitter. Your use of the API, including rate-limit compliance, is governed by the API Access Tiers (§2.7.2).
 
 The codebase already models the right behavior in the feed sync: a supplier that answers `429` is marked rate-limited for thirty minutes while the other lanes keep moving. Design your integration the same way — back off the hot domain, keep the others moving. If you are hitting `429` in steady state, you are polling where you should be subscribed (see Webhooks (§1.2.16)) or exporting where you should be fed (see Feeds and Bulk Data (§1.2.17)).
 

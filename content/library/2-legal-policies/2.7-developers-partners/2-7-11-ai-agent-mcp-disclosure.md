@@ -66,11 +66,11 @@ source: "2-legal-policies/2.7-developers-partners/2-7-11-ai-agent-mcp-disclosure
 
 **5.1** Each registration includes a stop control that takes effect within sixty (60) seconds of use. Three parties may use it: the Company, the Operator, and an affected Seller or Buyer through the Company. Use of the stop control means the Agent's credentials cease to operate and an Agent Act in progress is halted; filing of a request without the halt does not satisfy this clause.
 
-**5.2** The Company may stop an Agent on: conduct outside the registered pattern, including an act rate or an act pattern outside the registration; a breach of scope; involvement in an incident; or loss of the Operator's incident contact under the Partner Support and Incident Escalation (§2.7.24). Stopping under this clause is a protective measure that preserves the state for investigation. Repeated use of this clause against the same Operator is subject to review under Article 9.
+**5.2** The Company may stop an Agent on: conduct outside the registered pattern, including an act rate or an act pattern outside the registration; a breach of scope; involvement in an incident; or loss of the Operator's incident contact under the Partner Support and Incident Escalation Policy (§2.7.24). Stopping under this clause is a protective measure that preserves the state for investigation. Repeated use of this clause against the same Operator is subject to review under Article 9.
 
 **5.3** A Connection with no traffic for ninety (90) days is treated as unused. The Company gives fifteen (15) days' notice and then ends the Connection, unless the Operator confirms a continuing need within the notice period.
 
-**5.4** The Operator's own stop control shall be tested before approval. At registration, the Operator demonstrates the stop control end to end in the Sandbox under the Sandbox Acceptable Use (§2.7.20): the Operator uses the control and shows that a later Agent Act fails. A stop control that has not been tested does not satisfy this document.
+**5.4** The Operator's own stop control shall be tested before approval. At registration, the Operator demonstrates the stop control end to end in the Sandbox under the Sandbox Acceptable Use Policy (§2.7.20): the Operator uses the control and shows that a later Agent Act fails. A stop control that has not been tested does not satisfy this document.
 
 ## Article 6 — Disclosure and Acknowledgement
 
@@ -84,7 +84,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-11-ai-agent-mcp-disclosure
 
 **7.1** The Operator shall record every Agent Act affecting a Buyer, a Seller, a listing, an Order, or a payment: the time, the Agent identity, the act taken, the inputs, the outputs, and the decision-system version. The Operator shall retain the record for twelve (12) months and shall produce it to the Company within five (5) business days of request.
 
-**7.2** An incident caused by an Agent — including a wrong Order, a wrong price, a misleading Buyer message, and a misdirected payment — shall be reported in accordance with the Breach Notification (§2.7.18) within twenty-four (24) hours.
+**7.2** An incident caused by an Agent — including a wrong Order, a wrong price, a misleading Buyer message, and a misdirected payment — shall be reported in accordance with the Breach Notification Requirements (§2.7.18) within twenty-four (24) hours.
 
 **7.3** On an incident, the Operator's first duty is containment: stop the Agent, determine the extent of the effect from the records clause 7.1 requires, and then report. Destruction of a record after an incident is concealment, is a material breach without a cure period under Article 9, and is a separate violation from the incident itself.
 

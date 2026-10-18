@@ -87,4 +87,4 @@ Every payment writes a complete trail: the PaymentIntent or session ID, the tran
 
 ## Card data
 
-Card data never touches your integration or the Platform's database. Stripe handles input, tokenization, and storage; the Platform sees PaymentIntent IDs, transfer IDs, and fee amounts — never card numbers, never security codes. An integration found handling raw card data loses its payment scopes immediately, under the Developer API Terms (§2.7.2).
+Card data never touches your integration or the Platform's database. Stripe handles input, tokenization, and storage; the Platform sees PaymentIntent IDs, transfer IDs, and fee amounts — never card numbers, never security codes. An integration found handling raw card data loses its payment scopes immediately, under the API Access Tiers (§2.7.2).

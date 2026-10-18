@@ -46,7 +46,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 **Production** — the live environment of the Platform that serves End Users and holds production data.
 
-**Sandbox** — the test environment of the Platform, governed by the Sandbox Acceptable Use (§2.7.20).
+**Sandbox** — the test environment of the Platform, governed by the Sandbox Acceptable Use Policy (§2.7.20).
 
 **Seller** — a person or business the Company has accepted to offer products or services through the Platform.
 
@@ -68,7 +68,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 **4.3** The licence does not create a partnership, a joint venture, or an agency. The Developer is not an agent of the Company and shall not represent otherwise. The licence does not constitute an endorsement of an Application.
 
-**4.4** The licence covers the API as published. The Company's internal systems, databases, and data services are not licensed under this document. Access that reaches past the published API into an internal system is outside the licence, whether or not the access succeeds. The Developer shall not use a credential issued for internal or service use of the Company, and possession or use of such a credential by the Developer is a material breach of this document and a compromise event under the Breach Notification (§2.7.18).
+**4.4** The licence covers the API as published. The Company's internal systems, databases, and data services are not licensed under this document. Access that reaches past the published API into an internal system is outside the licence, whether or not the access succeeds. The Developer shall not use a credential issued for internal or service use of the Company, and possession or use of such a credential by the Developer is a material breach of this document and a compromise event under the Breach Notification Requirements (§2.7.18).
 
 ## Article 5 — Licence Restrictions
 
@@ -78,7 +78,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 ## Article 6 — Incorporated Program Terms
 
-**6.1** The following documents are incorporated into this document by reference and form part of the terms of the licence. The Developer shall comply with each document that applies to the Developer's use: API Access Tiers (§2.7.2); API Rate Limits and Quotas (§2.7.3); API Key Management and Rotation (§2.7.4); OAuth App Registration and Review (§2.7.5); Webhook Obligations (§2.7.6); Data Use, Retention and Deletion (§2.7.7); Scraping Prohibition (§2.7.8); SDK License Terms (§2.7.9); Solution Provider Program (§2.7.10); Automated Access and Agent Disclosure (§2.7.11); App Marketplace Terms (§2.7.12); App Listing Standards (§2.7.13); Partner Revenue Share (§2.7.14); Partner Code of Conduct (§2.7.15); Partner Security Requirements (§2.7.16); Vulnerability Disclosure Policy (§2.7.17); Breach Notification (§2.7.18); Deprecation and Breaking Changes Policy (§2.7.19); Sandbox Acceptable Use (§2.7.20); Partner Suspension, Termination and Appeals (§2.7.21); Integration Certification (§2.7.22); API Monetization and Usage Fees (§2.7.23); Partner Support and Incident Escalation (§2.7.24); and Developer Brand and Trademark Use (§2.7.25).
+**6.1** The following documents are incorporated into this document by reference and form part of the terms of the licence. The Developer shall comply with each document that applies to the Developer's use: API Access Tiers (§2.7.2); API Rate Limits and Quotas (§2.7.3); API Key Management and Rotation (§2.7.4); OAuth App Registration and Review (§2.7.5); Webhook Obligations (§2.7.6); Data Use, Retention and Deletion (§2.7.7); Scraping Prohibition (§2.7.8); SDK License Terms (§2.7.9); Solution Provider Program (§2.7.10); Automated Access and Agent Disclosure (§2.7.11); App Marketplace Terms (§2.7.12); App Listing Standards (§2.7.13); Partner Revenue Share Policy (§2.7.14); Partner Code of Conduct (§2.7.15); Partner Security Requirements (§2.7.16); Vulnerability Disclosure Policy (§2.7.17); Breach Notification Requirements (§2.7.18); Deprecation and Breaking Changes Policy (§2.7.19); Sandbox Acceptable Use Policy (§2.7.20); Partner Suspension, Termination and Appeals (§2.7.21); Integration Certification Policy (§2.7.22); API Monetization and Usage Fees Policy (§2.7.23); Partner Support and Incident Escalation Policy (§2.7.24); and Developer Brand and Trademark Use (§2.7.25).
 
 **6.2** Lack of knowledge of an incorporated document is not a defence to breach of it. The Developer shall keep a current record of the incorporated documents that apply to each Application the Developer operates.
 
@@ -94,7 +94,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 **8.1** The Developer is responsible for the acts and omissions of its Applications, its contractors, its subprocessors, and any automated agent it operates, as the Developer's own acts and omissions.
 
-**8.2** The Developer shall maintain the integration the Developer operates: the Developer shall follow deprecation notices under the Deprecation and Breaking Changes Policy (§2.7.19), shall handle rate-limit responses in accordance with the API Rate Limits and Quotas (§2.7.3), shall verify webhook signatures in accordance with the Webhook Obligations (§2.7.6), shall meet the Partner Security Requirements (§2.7.16), shall give breach notice in accordance with the Breach Notification (§2.7.18), and shall maintain a working incident contact in accordance with the Partner Support and Incident Escalation (§2.7.24).
+**8.2** The Developer shall maintain the integration the Developer operates: the Developer shall follow deprecation notices under the Deprecation and Breaking Changes Policy (§2.7.19), shall handle rate-limit responses in accordance with the API Rate Limits and Quotas (§2.7.3), shall verify webhook signatures in accordance with the Webhook Obligations (§2.7.6), shall meet the Partner Security Requirements (§2.7.16), shall give breach notice in accordance with the Breach Notification Requirements (§2.7.18), and shall maintain a working incident contact in accordance with the Partner Support and Incident Escalation Policy (§2.7.24).
 
 **8.3** An Application shall fail safely when the API is unavailable. The Developer shall design the Application to queue, to retry with backoff, and to report its status to its users, rather than to fail silently or to record a partial operation as complete.
 
@@ -106,7 +106,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 **9.2** The Company may change, deprecate, or discontinue an element of the API in accordance with the Deprecation and Breaking Changes Policy (§2.7.19). Except as that document provides, the form of an interface, a request, or a response is not a contractual commitment.
 
-**9.3** Except as the API Access Tiers (§2.7.2) or the Partner Support and Incident Escalation (§2.7.24) expressly states, the Company does not guarantee a level of availability for the API.
+**9.3** Except as the API Access Tiers (§2.7.2) or the Partner Support and Incident Escalation Policy (§2.7.24) expressly states, the Company does not guarantee a level of availability for the API.
 
 ## Article 10 — Intellectual Property
 
@@ -120,7 +120,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-1-api-terms-of-use.md"
 
 ## Article 11 — Fees
 
-**11.1** Fees for API access, tiers, and usage are governed by the API Monetization and Usage Fees (§2.7.23). A fee is payable under this document only if the fee is stated in that document. No other charge of any kind is payable, and the Company shall not impose a fee that that document does not state.
+**11.1** Fees for API access, tiers, and usage are governed by the API Monetization and Usage Fees Policy (§2.7.23). A fee is payable under this document only if the fee is stated in that document. No other charge of any kind is payable, and the Company shall not impose a fee that that document does not state.
 
 ## Article 12 — Liability
 

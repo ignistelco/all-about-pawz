@@ -60,7 +60,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-9-sdk-license-terms.md"
 
 ## Article 7 — Warranty and Liability for the SDK
 
-**7.1** The SDK is provided without warranty of any kind, express or implied, including a warranty of merchantability, fitness for a particular purpose, and non-infringement, to the fullest extent permitted by law and in addition to Article 9. The Company does not warrant that the SDK is free of error, that the SDK operates in every environment, or that an Application built on the SDK satisfies the App Listing Standards (§2.7.13) or the Integration Certification (§2.7.22).
+**7.1** The SDK is provided without warranty of any kind, express or implied, including a warranty of merchantability, fitness for a particular purpose, and non-infringement, to the fullest extent permitted by law and in addition to Article 9. The Company does not warrant that the SDK is free of error, that the SDK operates in every environment, or that an Application built on the SDK satisfies the App Listing Standards (§2.7.13) or the Integration Certification Policy (§2.7.22).
 
 **7.2** The Company is not liable for an Application defect arising from the Developer's modification of the SDK, or for a loss caused by the Developer's failure to apply a security correction under clause 6.2, except as Article 9 provides and as applicable law requires.
 
@@ -76,7 +76,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-9-sdk-license-terms.md"
 
 **8.5 No credential collection.** A Community Client shall not ask an End User for a Platform password, a credential issued for internal or service use, or any credential the Company did not issue to that End User. Collection of a credential the client cannot legitimately use is treated as malicious conduct and is a material breach without a cure period under Article 10.
 
-**8.6 Security duties of the author.** The author of a Community Client shall: (a) require an encrypted connection and refuse to operate over an unencrypted connection for a request carrying Credential Data as defined in the Data Use, Retention and Deletion (§2.7.7); (b) store a token and a session on the server side only, and not in storage accessible to client-side scripts for a server-to-server integration; (c) publish a security contact; and (d) issue a correction for a critical vulnerability within thirty (30) days of becoming aware of it and notify known users of the client. Breach notice for a defect in a Community Client follows the Breach Notification (§2.7.18).
+**8.6 Security duties of the author.** The author of a Community Client shall: (a) require an encrypted connection and refuse to operate over an unencrypted connection for a request carrying Credential Data as defined in the Data Use, Retention and Deletion (§2.7.7); (b) store a token and a session on the server side only, and not in storage accessible to client-side scripts for a server-to-server integration; (c) publish a security contact; and (d) issue a correction for a critical vulnerability within thirty (30) days of becoming aware of it and notify known users of the client. Breach notice for a defect in a Community Client follows the Breach Notification Requirements (§2.7.18).
 
 **8.7 Migration.** On release of an official SDK, a Community Client remains permitted under this article. An Application built on a Community Client shall migrate within the support period the Company announces under the Deprecation and Breaking Changes Policy (§2.7.19).
 

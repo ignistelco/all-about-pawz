@@ -32,9 +32,9 @@ source: "2-legal-policies/2.7-developers-partners/2-7-13-app-listing-standards.m
 
 ## Article 3 — Submission Package
 
-**3.1** A submission is complete only when the developer portal contains all of the following: (a) a functional description in plain language — what the Application does, who uses it, and what Platform surfaces it touches; (b) images or a recording of the actual Application as submitted — no representation of a screen that does not exist in the build under review; (c) each exact scope requested, with a justification per scope tied to a concrete feature, in accordance with the OAuth App Registration and Review (§2.7.5); (d) a support contact that meets the standard in the Partner Support and Incident Escalation (§2.7.24); (e) the address of a privacy statement whose data practices match the data-retention statement required by the Data Use, Retention and Deletion (§2.7.7); (f) full pricing with every fee disclosed, with no hidden charge and no introductory price that conceals a required charge, with renewal and any overage stated on the Listing, in accordance with the App Marketplace Terms (§2.7.12); and (g) a declaration of the integration surface: each Platform interface the Application exercises, stated by its function, so that review tests exactly the interfaces declared.
+**3.1** A submission is complete only when the developer portal contains all of the following: (a) a functional description in plain language — what the Application does, who uses it, and what Platform surfaces it touches; (b) images or a recording of the actual Application as submitted — no representation of a screen that does not exist in the build under review; (c) each exact scope requested, with a justification per scope tied to a concrete feature, in accordance with the OAuth App Registration and Review (§2.7.5); (d) a support contact that meets the standard in the Partner Support and Incident Escalation Policy (§2.7.24); (e) the address of a privacy statement whose data practices match the data-retention statement required by the Data Use, Retention and Deletion (§2.7.7); (f) full pricing with every fee disclosed, with no hidden charge and no introductory price that conceals a required charge, with renewal and any overage stated on the Listing, in accordance with the App Marketplace Terms (§2.7.12); and (g) a declaration of the integration surface: each Platform interface the Application exercises, stated by its function, so that review tests exactly the interfaces declared.
 
-**3.2** A description shall not claim an endorsement, a certification, or a partnership status beyond the status the Publisher holds. Certified status arises only under the Integration Certification (§2.7.22); provider status arises only under the Solution Provider Program (§2.7.10); use of a mark follows the Developer Brand and Trademark Use (§2.7.25). A claim of a capability the Platform does not offer is a ground for rejection under Article 10.
+**3.2** A description shall not claim an endorsement, a certification, or a partnership status beyond the status the Publisher holds. Certified status arises only under the Integration Certification Policy (§2.7.22); provider status arises only under the Solution Provider Program (§2.7.10); use of a mark follows the Developer Brand and Trademark Use (§2.7.25). A claim of a capability the Platform does not offer is a ground for rejection under Article 10.
 
 ## Article 4 — Function Standard
 
@@ -82,7 +82,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-13-app-listing-standards.m
 
 ## Article 9 — Content Rules for a Listing
 
-**9.1** The following are prohibited in a Listing and in Installer-facing wording inside the Application: a deceptive claim about what the Application does; a false, purchased, or rewarded review; repetition of a search term in a title or description to manipulate ranking; a link that routes an Installer to a competing marketplace; and a claim of endorsement, certification, or partnership not held under the Solution Provider Program (§2.7.10), the Integration Certification (§2.7.22), or the Developer Brand and Trademark Use (§2.7.25).
+**9.1** The following are prohibited in a Listing and in Installer-facing wording inside the Application: a deceptive claim about what the Application does; a false, purchased, or rewarded review; repetition of a search term in a title or description to manipulate ranking; a link that routes an Installer to a competing marketplace; and a claim of endorsement, certification, or partnership not held under the Solution Provider Program (§2.7.10), the Integration Certification Policy (§2.7.22), or the Developer Brand and Trademark Use (§2.7.25).
 
 **9.2** Pricing wording shall match the App Marketplace Terms (§2.7.12) exactly: every fee an Installer pays appears on the Listing, and "free" means free with no paid release required for the advertised Core Flow. A Listing described as free whose Core Flow requires a paid plan the Listing does not mention is deceptive pricing.
 
@@ -148,7 +148,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-13-app-listing-standards.m
 
 **11.3** A Listing with no update in twelve (12) months while the Application has issued a new major version is flagged as outdated. The Publisher has thirty (30) days from notice to refresh the assets or accept removal.
 
-**11.4** Removal in the middle of a period does not erase a money duty: revenue accrued through the removal date is settled under the Partner Revenue Share (§2.7.14), and the deletion duties in the Data Use, Retention and Deletion (§2.7.7) apply in full.
+**11.4** Removal in the middle of a period does not erase a money duty: revenue accrued through the removal date is settled under the Partner Revenue Share Policy (§2.7.14), and the deletion duties in the Data Use, Retention and Deletion (§2.7.7) apply in full.
 
 ## Article 12 — Liability
 

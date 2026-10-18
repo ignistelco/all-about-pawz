@@ -88,7 +88,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-7-data-use-retention-delet
 
 **7.6** Deletion of source rows does not delete Aggregate Data derived from those rows. The Developer shall document, for each aggregate, whether deletion of source rows requires recomputation or suppression. An aggregate that reveals a deleted individual's data on examination in detail shall be recomputed without that individual within the same thirty (30) day period as clause 6.1.
 
-**7.7** The Developer shall impose Articles 2–6 of this document on every subprocessor in writing, shall keep a current subprocessor list, and remains fully responsible for a subprocessor's compliance. A subprocessor breach is the Developer's breach for notice purposes under the Breach Notification (§2.7.18).
+**7.7** The Developer shall impose Articles 2–6 of this document on every subprocessor in writing, shall keep a current subprocessor list, and remains fully responsible for a subprocessor's compliance. A subprocessor breach is the Developer's breach for notice purposes under the Breach Notification Requirements (§2.7.18).
 
 ## Article 8 — Deletion Triggers and Certification
 

@@ -12,7 +12,7 @@ source: "3-help-portals/3.6-groomer-services/3-6-3-intake-handling-profiles.md"
 
 # Intake and Handling Profiles
 
-This page explains the handling profile: what it holds, what intake captures at booking, and the discipline for reading and updating the profile before and after every groom. This page summarizes the Pet Safety & Handling Standards (§2.6.7), which governs.
+This page explains the handling profile: what it holds, what intake captures at booking, and the discipline for reading and updating the profile before and after every groom. This page summarizes the Pet Safety and Handling (§2.6.7), which governs.
 
 ## Why the profile matters
 
@@ -36,14 +36,14 @@ Every dog with a grooming history has a handling profile tied to that dog. It co
 
 Booking intake is brief by design. The customer provides name, breed, weight, birth date, and a free-text notes field for temperament and sensitivities at booking. Everything the customer enters appears on the booking's notes, and the salon's notification carries the full intake, including the dog's details, so whoever reads the booking before the appointment sees it.
 
-The full handling profile is built over time, not at booking. Detailed handling notes on the pet record are written through the customer records system, and the per-area handling fields accumulate as groomers record what they observe. Every groom either confirms the profile or corrects it. Record-keeping is governed by Grooming Records & Continuity of Care (§2.6.17), which governs. The health part of intake is governed by the Vaccination Requirements Policy (§2.6.8), which governs.
+The full handling profile is built over time, not at booking. Detailed handling notes on the pet record are written through the customer records system, and the per-area handling fields accumulate as groomers record what they observe. Every groom either confirms the profile or corrects it. Record-keeping is governed by Grooming Records and Continuity of Care (§2.6.17), which governs. The health part of intake is governed by the Vaccination Requirements Policy (§2.6.8), which governs.
 
 ## Intake discipline
 
 Complete these steps for every appointment:
 
 1. **Read the profile before the dog is on the table**, not after the first adverse reaction.
-2. **Check red flags first.** Handling notes showing bite history, severe anxiety, seizure disorder, breathing risk for a short-nosed breed, or a senior or fragile designation change the assignment. Under the Pet Safety & Handling Standards (§2.6.7), which governs, a red-flagged pet is assigned only to a groomer whose specialties include special handling.
+2. **Check red flags first.** Handling notes showing bite history, severe anxiety, seizure disorder, breathing risk for a short-nosed breed, or a senior or fragile designation change the assignment. Under the Pet Safety and Handling (§2.6.7), which governs, a red-flagged pet is assigned only to a groomer whose specialties include special handling.
 3. **Trust the area fields, not only the headline.** A calm temperament with a blank dryer field still requires a careful first introduction to the dryer.
 4. **Write it down the same day.** Anything the dog taught you — a flinch at the clippers near the ears, standing calmly for nails — goes into the profile before you finish your shift. The next groomer depends on today's notes.
 5. **Correct a profile that contradicts observed behavior the same day.** An outdated profile is how incidents happen.

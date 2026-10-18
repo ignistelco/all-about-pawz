@@ -18,7 +18,7 @@ source: "2-legal-policies/2.3-sellers/2-3-53-fulfillment-policy.md"
 
 ## Article 1 — Introduction and Scope
 
-**1.1** This document states the duties of a Seller for an Order the Seller fulfills itself: acknowledgment, shipment within the Handling Time, the contents of a shipment, the address to which a shipment is sent, risk of loss in transit, and the handling of late, partial, and failed fulfillment. It binds every Seller that fulfills its own Orders. Orders fulfilled by the Company under Fulfillment by Pawz Shop (§2.3.47) are governed by that document and not by this document.
+**1.1** This document states the duties of a Seller for an Order the Seller fulfills itself: acknowledgment, shipment within the Handling Time, the contents of a shipment, the address to which a shipment is sent, risk of loss in transit, and the handling of late, partial, and failed fulfillment. It binds every Seller that fulfills its own Orders. Orders fulfilled by the Company under Fulfillment by Pawz Shop — Program Terms (§2.3.47) are governed by that document and not by this document.
 
 **1.2** Shipment and delivery at the platform level are governed by the Shipping and Delivery Policy (§2.1.18). The contract of sale for a Third-Party Sale is between the Buyer and the Seller; the Company is not the seller of the Seller's Products, collects payment as the Seller's agent for collection only as stated in the Selling Terms of Service (§2.3.1), and does not assume the Seller's fulfillment duties.
 

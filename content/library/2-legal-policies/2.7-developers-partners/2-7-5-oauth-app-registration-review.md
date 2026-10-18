@@ -78,7 +78,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-5-oauth-app-registration-r
 
 ## Article 7 — Fees
 
-**7.1** Fees, if any, for registration, review, or delegated access are governed by the API Monetization and Usage Fees (§2.7.23). A fee is payable under this document only if the fee is stated in that document.
+**7.1** Fees, if any, for registration, review, or delegated access are governed by the API Monetization and Usage Fees Policy (§2.7.23). A fee is payable under this document only if the fee is stated in that document.
 
 ## Article 8 — Liability
 

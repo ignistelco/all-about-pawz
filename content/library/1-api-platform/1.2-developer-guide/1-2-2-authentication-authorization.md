@@ -12,7 +12,7 @@ source: "1-api-platform/1.2-developer-guide/1-2-2-authentication-authorization.m
 
 # Authentication and Authorization
 
-Authentication on the Platform answers two questions in order: who is this, and which door are they allowed through? The codebase is opinionated about both, and the opinions shape every integration you build. Access to the API, and the use of every credential, are governed by the Developer Agreement (§2.7.1) and the Developer API Terms (§2.7.2).
+Authentication on the Platform answers two questions in order: who is this, and which door are they allowed through? The codebase is opinionated about both, and the opinions shape every integration you build. Access to the API, and the use of every credential, are governed by the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
 
 ## Portals, not roles
 
@@ -39,7 +39,7 @@ The browser, meanwhile, only ever sees the anon key, and the anon key is only as
 
 ## Issued API credentials
 
-API credentials are issued by the Company. There is no self-serve key generation and no open developer sign-up: the Company issues credentials to manufacturer and supplier accounts, for importing data, under the Developer Agreement (§2.7.1) and the Developer API Terms (§2.7.2).
+API credentials are issued by the Company. There is no self-serve key generation and no open developer sign-up: the Company issues credentials to manufacturer and supplier accounts, for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
 
 Each issued credential carries:
 

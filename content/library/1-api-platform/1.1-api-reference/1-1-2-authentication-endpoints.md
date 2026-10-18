@@ -16,7 +16,7 @@ This document covers how the Platform authenticates three kinds of callers: site
 
 ## Access
 
-API access is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data; other account types use the Seller Center and file imports. The governing instrument is the Developer Agreement (§2.7.1); the Developer API Terms (§2.7.2) govern use.
+API access is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data; other account types use the Seller Center and file imports. The governing instrument is the Developer Agreement (§2.7.1); the API Access Tiers (§2.7.2) govern use.
 
 ## The session cookie
 
