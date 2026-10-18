@@ -120,6 +120,11 @@ export interface CreateCaseResponse {
 export interface ApiStep {
   gate: string
   name: string
+  /** The veterinarian branch-driver step (the licensed-states question
+   *  that routes the case) — rendered as its own opening section. */
+  branch?: boolean
+  /** The step holding the case's current question-flow state. */
+  current?: boolean
   questions: (OnboardingQuestion & { answered?: boolean })[]
 }
 

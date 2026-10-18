@@ -26,9 +26,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     // language. NEEDS_INFO detail (reviewer message + flagged questions)
     // returns the applicant to the exact outstanding questions.
     const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
-    const steps = caseSteps(kase, branch, answered)
-    const questions = caseQuestions(kase, branch)
+    // NEEDS_INFO is computed BEFORE the steps: a question the reviewer
+    // flagged is exempt from the session-fact filter — a flagged name or
+    // email must stay visible and repairable even on a bound case.
     const needsInfo = await needsInfoDetail(id, kase, gates).catch(() => null)
+    const steps = caseSteps(kase, branch, answered, {
+      exemptIds: new Set(needsInfo?.flaggedQuestions ?? []),
+    })
+    const questions = caseQuestions(kase, branch)
     const caseView = {
       ...publicCaseView(kase, gates),
       ...(branch ? { vetPath: branch.vetPath, capabilities: branch.capabilities } : {}),

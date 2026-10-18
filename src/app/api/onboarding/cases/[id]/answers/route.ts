@@ -41,6 +41,16 @@ export const dynamic = "force-dynamic"
 
 const TERMINAL = new Set(["REJECTED", "OFFBOARDED", "APPROVED", "ACTIVE", "SUSPENDED"])
 
+/** The question-flow machine (fsm.ts), loaded defensively like the vet
+ *  module: FSM bookkeeping must never break answer intake. */
+async function fsmModule(): Promise<typeof import("@/lib/onboarding/fsm") | null> {
+  try {
+    return await import("@/lib/onboarding/fsm")
+  } catch {
+    return null
+  }
+}
+
 function ageOn(dob: Date, now = new Date()): number {
   let age = now.getFullYear() - dob.getFullYear()
   const m = now.getMonth() - dob.getMonth()
@@ -124,7 +134,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         results.push({ questionId, ok: false, error: "That question isn't part of your application." })
         continue
       }
-      if (preVerification && !FRONT_DOOR_GATES.has(q.gate)) {
+      // The veterinarian branch driver (V1, licensed states) is the one
+      // exception: the branch must resolve FIRST — before the age gate
+      // and before any sensitive collection — so it is answerable from
+      // the moment the case exists (it carries state codes only).
+      if (preVerification && !FRONT_DOOR_GATES.has(q.gate) && questionId !== "V1") {
         results.push({ questionId, ok: false, error: "Please verify your email and set your password first — those steps come before this part of the application." })
         continue
       }
@@ -175,7 +189,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         continue
       }
 
-      // --- U3 DOB → the age gate.
+      // --- U3 DOB → the age gate. The threshold is the age of majority
+      // for the case's jurisdiction from jurisdiction_rules (18 in most
+      // states; AL/NE 19, MS 21) — the same fact the FSM's age guard
+      // reads, so the lifecycle decision and the machine never disagree.
       if (questionId === "U3") {
         const dob = new Date(String(value))
         if (Number.isNaN(dob.getTime())) {
@@ -183,15 +200,28 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           continue
         }
         await storeAnswer(id, gates, q.gate, questionId, value)
-        if (ageOn(dob) < 18) {
+        const flat: Record<string, unknown> = {}
+        for (const g of gates) Object.assign(flat, (g.data?.answers ?? {}) as Record<string, unknown>)
+        const v1States = Array.isArray(flat.V1) ? flat.V1.map(String) : []
+        const jurisdiction =
+          (typeof flat.V5 === "string" ? flat.V5 : null) ??
+          v1States[0] ??
+          (typeof kase.raw?.fsm_jurisdiction === "string" ? (kase.raw.fsm_jurisdiction as string) : null)
+        const f = await fsmModule()
+        const majority = f
+          ? await f.majorityFor(kase.type as never, jurisdiction).catch(() => 18)
+          : 18
+        if (ageOn(dob) < majority) {
           await setGate(id, "G1", "failed").catch(() => {})
-          await transition(id, "REJECTED", "Under 18 (U3 age gate)").catch(() => {})
+          await transition(id, "REJECTED", `Under the age of majority (${majority}) for ${jurisdiction ?? "the case jurisdiction"} (U3 age gate)`).catch(() => {})
+          if (f) await f.advanceFsm(id, "age_rejected", { actor: "system:applicant_answers" }).catch(() => {})
           caseState = "REJECTED"
           rejected = true
           results.push({ questionId, ok: true, gate: "G1", result: "rejected_under_18" })
           break
         }
         await setGate(id, "G1", "passed").catch(() => {})
+        if (f) await f.advanceFsm(id, "age_confirmed", { actor: "system:applicant_answers" }).catch(() => {})
         if (caseState === "CLASSIFIED" || caseState === "DRAFT") {
           await transition(id, "AGE_CLEARED", "Age gate passed (U3)").catch(() => {})
           caseState = "AGE_CLEARED"
@@ -254,6 +284,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         // the rest of this batch is judged against the case's new path.
         branch = await vetBranch(id).catch(() => branch)
         await refreshUniverse()
+        // Drive the question-flow machine: the licensed-states answer IS
+        // the machine's routing event. select_state loads the rules for
+        // the primary state, states_submitted routes the case (the
+        // engine auto-chases ROUTED into the tele or referral chain).
+        const f = await fsmModule()
+        if (f) {
+          const actor = "system:applicant_answers"
+          let fsmState = kase.fsmState
+          if (!fsmState) {
+            const init = await f.initializeFsm(id, { actor }).catch(() => null)
+            if (init?.ok) fsmState = "TYPE_SET"
+          }
+          if (fsmState === "TYPE_SET") {
+            const primary = Array.isArray(value) && typeof value[0] === "string" ? value[0] : undefined
+            const moved = await f.advanceFsm(id, "select_state", { actor, ...(primary ? { jurisdiction: primary } : {}) }).catch(() => null)
+            if (moved?.ok) fsmState = "RULES_LOADED"
+          }
+          if (fsmState === "RULES_LOADED") {
+            await f.advanceFsm(id, "states_submitted", { actor }).catch(() => {})
+          }
+        }
         continue
       }
 
@@ -266,6 +317,23 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
       await storeAnswer(id, gates, q.gate, questionId, value)
       results.push({ questionId, ok: true, gate: q.gate })
+    }
+
+    // Question-flow machine bookkeeping for the batch (best-effort —
+    // FSM position never fails an answer): a pharmacy that just gave
+    // its operating/ship-to states fires its rules-loaded event, and
+    // every case gets a decision tick so guarded decision states
+    // (entity form, mobile, category, permit, locality) resolve the
+    // moment their deciding answer lands.
+    if (!rejected) {
+      const f = await fsmModule()
+      if (f) {
+        const actor = "system:applicant_answers"
+        if (kase.type === "pharmacy" && results.some((r) => r.ok && (r.questionId === "P5" || r.questionId === "P6"))) {
+          await f.advanceFsm(id, "ops_states_submitted", { actor }).catch(() => {})
+        }
+        await f.tickFsm(id, { actor }).catch(() => {})
+      }
     }
 
     const fresh = await authorizeCase(req, id).catch(() => null)

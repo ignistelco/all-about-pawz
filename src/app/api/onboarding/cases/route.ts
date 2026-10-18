@@ -87,12 +87,21 @@ export async function POST(req: NextRequest) {
     if (typeof classifyCase === "function") await classifyCase(caseId, type)
     else if (typeof transitionCase === "function") await transitionCase(caseId, "CLASSIFIED", { actor: "applicant_door", reason: "G0 classify from arrival" })
 
+    // The question-flow machine starts with the case: START ─[select_type]→
+    // TYPE_SET (fsm.ts). Best-effort like every door side-effect — the
+    // machine position is backend bookkeeping, never a door failure.
+    const { initializeFsm } = await import("@/lib/onboarding/fsm").catch(() => ({ initializeFsm: null }))
+    if (initializeFsm) await initializeFsm(caseId, { actor: "system:applicant_door" }).catch(() => {})
+
     const found = await getCase(caseId).catch(() => null)
     if (found) {
       await storeAnswer(caseId, found.gates, "G0", "U1", type).catch(() => {})
       // G2's contact answer IS the authenticated account's email, and the
       // sign-in itself is the verification of that address.
       await storeAnswer(caseId, found.gates, "G2", "U5", session.email).catch(() => {})
+      // The session also establishes the person's legal name — recorded
+      // at birth like the email, so it is never a step for a bound case.
+      if (session.name) await storeAnswer(caseId, found.gates, "G3", "U2", session.name).catch(() => {})
       await markEmailVerifiedFromSession(caseId).catch(() => {})
       const fresh = await getCase(caseId).catch(() => null)
       if (fresh) {

@@ -81,7 +81,7 @@ export interface DisplayStep {
   blurb: string
   gates: string[]
   questions: OnboardingQuestion[]
-  kind: "gate" | "auth" | "review"
+  kind: "gate" | "auth" | "review" | "branch"
 }
 
 /** The account step's email-confirmation panel — legacy (pre-door) cases
@@ -146,17 +146,47 @@ function withCondition(q: ApiStep["questions"][number]): OnboardingQuestion {
 export function buildDisplaySteps(steps: ApiStep[]): DisplayStep[] {
   const out: DisplayStep[] = []
   const authQuestions: OnboardingQuestion[] = []
+  const authGates: string[] = []
   let authAt = -1
+  // When a branch step precedes the age step (the veterinarian machine:
+  // entry facts → licensed states → age), the account section anchors at
+  // the AGE step — never before the branch. The branch decides the path;
+  // no account or age screen may render ahead of it.
+  const branchIdx = steps.findIndex((s) => s.branch)
+  const ageIdx = steps.findIndex((s) => s.gate === "G1")
+  const authAnchorsAtAge = branchIdx >= 0 && ageIdx > branchIdx
+  const pushAuth = () => {
+    authAt = out.length
+    out.push({ key: "AUTH", ...STEP_COPY.AUTH, gates: authGates, questions: authQuestions, kind: "auth" })
+  }
   for (const s of steps) {
+    // The branch-driver step (a veterinarian's licensed states) is its
+    // own opening section: it is answered first, before the account
+    // section, because the states decide which path the rest of the
+    // application follows.
+    if (s.branch) {
+      out.push({
+        key: "BRANCH",
+        title: "Where you're licensed",
+        blurb: "Telemedicine rules are set state by state, so the states you're licensed in decide how the rest of your application goes. You can come back and correct this if your licenses change.",
+        gates: [s.gate],
+        questions: s.questions.map(withCondition),
+        kind: "branch",
+      })
+      continue
+    }
     if (s.gate === "G1" || s.gate === "G2") {
-      if (authAt === -1) { authAt = out.length; out.push({ key: "AUTH", ...STEP_COPY.AUTH, gates: [], questions: authQuestions, kind: "auth" }) }
-      out[authAt].gates.push(s.gate)
+      if (authAt === -1 && (!authAnchorsAtAge || s.gate === "G1")) pushAuth()
+      authGates.push(s.gate)
       authQuestions.push(...s.questions.map(withCondition))
       continue
     }
     const copy = STEP_COPY[s.gate] ?? { title: s.name, blurb: "" }
     out.push({ key: s.gate, title: copy.title, blurb: copy.blurb, gates: [s.gate], questions: s.questions.map(withCondition), kind: "gate" })
   }
+  // Safety: buffered account questions always land in a section, even
+  // for a hypothetical plan whose age step never arrives.
+  if (authAt === -1 && authQuestions.length > 0) pushAuth()
   out.push({ key: "REVIEW", ...STEP_COPY.REVIEW, gates: [], questions: [], kind: "review" })
   return out
 }
@@ -364,7 +394,11 @@ export default function OnboardingWizard({ caseId }: { caseId: string }) {
     startedRef.current = true
     if (TERMINAL_FORM_STATES.includes(state)) return
     if (!verified) {
-      goToItem(sequence.find((i) => i.sectionKey === "AUTH") ?? sequence[0])
+      // The branch question (licensed states) comes before the account
+      // step: land there while it is unanswered, then on the account
+      // section as today.
+      const branchItem = sequence.find((i) => i.sectionKey === "BRANCH" && !itemComplete(i, answers))
+      goToItem(branchItem ?? sequence.find((i) => i.sectionKey === "AUTH") ?? sequence[0])
       return
     }
     const needed = new Set<string>([...(payload.answersNeeded ?? []), ...(payload.needsInfo?.flaggedQuestions ?? [])])

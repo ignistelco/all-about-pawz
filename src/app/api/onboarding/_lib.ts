@@ -374,13 +374,44 @@ export function toApiQuestion(q: QuestionDef, answered: Set<string>): ApiStepQue
   }
 }
 
-export function caseSteps(kase: CaseRow, branch: VetBranchInfo, answered: Set<string>): { gate: string; name: string; questions: ApiStepQuestion[] }[] {
+export interface ApiStep {
+  gate: string
+  name: string
+  /** The veterinarian branch-driver step (licensed states) — the wizard
+   *  renders it as its own opening section, ahead of the account step. */
+  branch?: boolean
+  /** The step holding the case's current question-flow state. */
+  current?: boolean
+  questions: ApiStepQuestion[]
+}
+
+/**
+ * Facts the authenticated session already establishes for a bound case —
+ * legal name (recorded from the session at birth) and email (the
+ * session's own). Once on file they are never served as steps, for ANY
+ * type (the FSM's per-type purity rule); they stay in the case's
+ * question universe (caseQuestions) for completeness. A needs-info flag
+ * on one of them exempts it: a flagged fact must stay repairable.
+ */
+const SESSION_FACT_QUESTIONS = new Set(["U2", "U5"])
+
+export function caseSteps(
+  kase: CaseRow,
+  branch: VetBranchInfo,
+  answered: Set<string>,
+  opts?: { exemptIds?: Set<string> },
+): ApiStep[] {
   if (typeof E.buildStepPlan !== "function") throw new EngineUnavailable("missing lib function buildStepPlan")
-  const steps = E.buildStepPlan(kase.type, planVetPath(kase, branch)) as { gate: string; name: string; questions: any[] }[]
+  const steps = E.buildStepPlan(kase.type, planVetPath(kase, branch)) as {
+    gate: string; name: string; questions: any[]; states?: string[]; branch?: boolean
+  }[]
+  const exempt = opts?.exemptIds ?? new Set<string>()
   return (steps ?? [])
     .map((s) => ({
       gate: s.gate,
       name: s.name,
+      ...(s.branch ? { branch: true } : {}),
+      ...(kase.fsmState && (s.states ?? []).includes(kase.fsmState) ? { current: true } : {}),
       questions: (s.questions ?? [])
         .map(normalizeQuestion)
         .filter((q): q is QuestionDef => Boolean(q))
@@ -389,6 +420,9 @@ export function caseSteps(kase: CaseRow, branch: VetBranchInfo, answered: Set<st
         // question is never served as a screen again. There is no
         // type-confirmation step anywhere in this app.
         .filter((q) => !(q.id === "U1" && answered.has("U1")))
+        // Session-known facts (legal name, email): recorded at birth for
+        // a bound case — never served as a step once on file.
+        .filter((q) => !(kase.userId && SESSION_FACT_QUESTIONS.has(q.id) && answered.has(q.id) && !exempt.has(q.id)))
         // Bound case = account already exists (door sign-in): no
         // password question (same rule as caseQuestions).
         .filter((q) => !(kase.userId && (q.id === "U7" || q.type === "password")))
@@ -488,6 +522,10 @@ export interface CaseRow {
   email: string | null
   userId: string | null
   metadata: Record<string, any>
+  /** Question-flow FSM position (fsm.ts): exactly one active state. */
+  fsmState: string | null
+  /** The state NEEDS_INFO / MANUAL_REVIEW returns to. */
+  fsmReturnState: string | null
   raw: Record<string, any>
 }
 export interface GateRow {
@@ -507,6 +545,8 @@ export function normalizeCase(raw: any): CaseRow {
     email: (c.applicant_email ?? c.applicantEmail ?? c.email ?? null) as string | null,
     userId: (c.user_id ?? c.userId ?? null) as string | null,
     metadata: (c.metadata ?? {}) as Record<string, any>,
+    fsmState: (c.current_fsm_state ?? c.currentFsmState ?? null) as string | null,
+    fsmReturnState: (c.fsm_return_state ?? c.fsmReturnState ?? null) as string | null,
     raw: c,
   }
 }
@@ -618,7 +658,7 @@ export async function sessionEmail(): Promise<string | null> {
  * partner contexts hang off this same identity, never a second one.
  * Returns the auth user id (session `sub`) + email, or null.
  */
-export function sessionUserFromRequest(req: { headers: { get(n: string): string | null } }): { id: string; email: string } | null {
+export function sessionUserFromRequest(req: { headers: { get(n: string): string | null } }): { id: string; email: string; name: string | null } | null {
   try {
     const header = req.headers.get("cookie") || ""
     let token: string | null = null
@@ -633,7 +673,10 @@ export function sessionUserFromRequest(req: { headers: { get(n: string): string 
     if (!token) return null
     const payload = verifySessionToken(token)
     if (!payload?.sub || !payload?.email) return null
-    return { id: String(payload.sub), email: String(payload.email) }
+    // The session also establishes the person's legal name (the sign-in
+    // identity carries it) — a bound case records it at birth exactly
+    // like the email, so the name question is never a step for them.
+    return { id: String(payload.sub), email: String(payload.email), name: payload.name ? String(payload.name) : null }
   } catch {
     return null
   }
