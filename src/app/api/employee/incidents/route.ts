@@ -110,6 +110,19 @@ export async function POST(req: NextRequest) {
         // created_by FKs to crm_staff.id (same landmine as the notes route).
         [tenant, staff.id, appointmentId, petId, severity, description, actionTaken, staff.id],
       );
+      // Admin reflection (employee audit 2026-10-17): before this, an
+      // employee-filed incident landed in a table NO admin surface read —
+      // the §5.1 M13 leg went nowhere. The filing now writes the audit
+      // trail the admin audit viewer reads (best-effort: the filing
+      // stands even if the audit insert fails), and admins read the
+      // reports themselves via GET /api/admin/crm/staff/incidents.
+      try {
+        await client.query(
+          `INSERT INTO public.crm_audit_log (id, tenant_id, actor_user_id, actor_staff_id, entity_type, entity_id, action, after_data, occurred_at)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'crm_staff_incident_reports', $4::uuid, 'incident_reported', $5::jsonb, now())`,
+          [tenant, staff.user_id || null, staff.id, ins.rows[0].id, JSON.stringify({ severity, appointmentId, petId })],
+        );
+      } catch { /* audit is best-effort; the incident itself is filed */ }
       return NextResponse.json({ ok: true, incident: ins.rows[0] }, { status: 201 });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
