@@ -22,7 +22,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
-import type { PublicSiteTenant } from "@/lib/site-tenant-shared"
+import { tenantHasMarketplace, type PublicSiteTenant } from "@/lib/site-tenant-shared"
 import { PromoBannerBar } from "@/components/site/islands/promo-banner"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {
@@ -711,6 +711,11 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
   const email = s.email || tenant?.supportEmail || "booking@aapawz.com"
   const social = tenant?.socialLinks || {}
   const brandName = tenant?.name || "All About Pawz"
+  // Tier rule (owner, 2026-10-17): the marketplace is a master-tenant
+  // offering — a franchise tenant's site (template or WordPress) has no
+  // SHOP door. The /shop routes themselves redirect on non-master
+  // hosts (MarketplaceGate); this keeps the door out of the nav too.
+  const navItems = tenantHasMarketplace(tenant) ? NAV : NAV.filter((i) => i.label !== "SHOP")
   return (
     <aside className={`marble fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col overflow-visible border-r border-gold/25 bg-cream ${open ? "translate-x-0" : "-translate-x-full"} transition-transform duration-300`}>
       {/* Close button — top right of the sidebar */}
@@ -730,7 +735,7 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
       <nav className="relative px-7 py-6">
         <span className="absolute bottom-9 left-[42px] top-9 w-px bg-gold/25" />
         <ul className="space-y-[9px]">
-          {NAV.map((item) => {
+          {navItems.map((item) => {
             const active = pathname === item.to
             const isShop = item.label === "SHOP"
             return (
