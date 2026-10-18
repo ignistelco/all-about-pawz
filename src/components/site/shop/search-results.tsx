@@ -3,6 +3,8 @@ import { ChevronRight, Search } from "lucide-react"
 import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
 import { ProductCard } from "./product-card"
 import { displayBrand } from "@/lib/shop/supplier-blocklist"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
 
 type SP = Record<string, string | string[] | undefined>
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ""
@@ -26,6 +28,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
     minPrice: minP,
     maxPrice: maxP,
   })
+  const soldByMap = await loadSoldByForItems(res.items.map((p) => p.id))
 
   const href = (over: Record<string, string | number | undefined>) => {
     const p = new URLSearchParams()
@@ -152,6 +155,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                         isBestseller: p.isBestseller,
                         ratingAvg: p.ratingAvg,
                         ratingCount: p.ratingCount,
+                        soldBy: soldByMap.get(p.id) ?? soldByAttribution([]),
                       }}
                     />
                   ))}

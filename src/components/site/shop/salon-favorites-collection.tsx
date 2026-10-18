@@ -46,6 +46,7 @@ export async function SalonFavoritesCollection() {
     compareAtPriceCents: f.compareAtPriceCents,
     priceCents: f.priceCents,
     rating: { avg: f.ratingAvg ?? 0, count: f.ratingCount },
+    soldBy: f.soldBy,
   }))
 
   return (

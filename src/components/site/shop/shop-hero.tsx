@@ -1,6 +1,8 @@
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { readDims, isSharp } from "@/lib/shop/image-quality"
 import { ShopHeroView, type HeroSlide, type HeroTile } from "./shop-hero-view"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
 
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`
 
@@ -38,6 +40,7 @@ const TILES: HeroTile[] = [
  */
 export async function ShopHero({ nodeIds = [], heading }: { nodeIds?: string[]; heading: string }) {
   const product: HeroSlide[] = []
+  const chosenItems: { id: string }[] = []
   if (nodeIds.length > 0) {
     const res = await queryEnterpriseTaxProducts({ nodeIds, perPage: 48 }).catch(() => null)
     if (res) {
@@ -50,6 +53,7 @@ export async function ShopHero({ nodeIds = [], heading }: { nodeIds?: string[]; 
         const key = p.brand || p.slug
         if (seen.has(key) || !isSharp(dims.get(p.image as string), 600)) continue
         seen.add(key)
+        chosenItems.push(p)
         const pct = p.isOnSale && p.compareAtPriceCents ? Math.round((1 - p.priceCents / p.compareAtPriceCents) * 100) : 0
         product.push({
           key: p.slug,
@@ -63,6 +67,11 @@ export async function ShopHero({ nodeIds = [], heading }: { nodeIds?: string[]; 
         })
         if (product.length === 3) break
       }
+      // Sold-by for the featured products (seller's shop or Pawz Shop).
+      const soldByMap = await loadSoldByForItems(chosenItems.map((p) => p.id))
+      product.forEach((slide, idx) => {
+        slide.soldByName = (soldByMap.get(chosenItems[idx].id) ?? soldByAttribution([])).name
+      })
     }
   }
   return <ShopHeroView slides={[...product, ...HOUSE_SLIDES]} tiles={TILES} label={heading} />

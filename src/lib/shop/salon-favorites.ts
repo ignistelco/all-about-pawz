@@ -1,6 +1,11 @@
 import "server-only"
 import { pgQuery } from "@/lib/pg"
 import { cached } from "@/lib/cache"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import {
+  soldByAttribution,
+  type SoldByAttribution,
+} from "@/lib/shop/types"
 
 // ---------------------------------------------------------------------------
 // salon-favorites — the "AA Picks · Salon Favorites" curation.
@@ -30,6 +35,9 @@ export type SalonFavorite = {
   inStock: boolean
   ratingAvg: number | null
   ratingCount: number
+  /** Who sells this item — a seller's shop or Pawz Shop (platform stock),
+   *  stamped by the loader via lib/sellers/sold-by. */
+  soldBy: SoldByAttribution
 }
 
 const FAVORITES_SQL = `
@@ -94,6 +102,9 @@ function mapFavorite(r: Record<string, unknown>): SalonFavorite {
     inStock: r.in_stock !== false,
     ratingAvg: null,
     ratingCount: 0,
+    // Stamped by getSalonFavorites after the page resolves (bulk sold-by);
+    // the house default stands if resolution finds no seller.
+    soldBy: soldByAttribution([]),
   }
 }
 
@@ -107,7 +118,13 @@ export async function getSalonFavorites(limit = 12): Promise<SalonFavorite[]> {
        LIMIT $2`,
       [tenant, limit],
     )
-    return rows.map(mapFavorite)
+    const items = rows.map(mapFavorite)
+    const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+    for (const it of items) {
+      const s = soldByMap.get(it.id)
+      if (s) it.soldBy = s
+    }
+    return items
   })
 }
 

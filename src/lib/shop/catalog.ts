@@ -17,8 +17,10 @@ import {
   type MerchKey,
   SORT_OPTIONS,
   MERCH_META,
+  soldByAttribution,
 } from "./types"
 import { getFacetsForPath } from "./facets"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 
 export * from "./types"
 
@@ -86,8 +88,13 @@ export const getProducts = cache(async (): Promise<ShopProduct[]> => {
   }
 
   const now = Date.now()
-  return (products as unknown as CatalogProduct[])
-    .filter((p) => p.visible && p.slug)
+  const visible = (products as unknown as CatalogProduct[]).filter(
+    (p) => p.visible && p.slug,
+  )
+  // Sold-by for the whole visible set in one bulk read (lib/sellers/sold-by);
+  // items with no attributable seller are Pawz Shop platform stock.
+  const soldByMap = await loadSoldByForItems(visible.map((p) => p.id))
+  return visible
     .map((p) => {
       const rating = rollup.get(p.id) || { avg: 0, count: 0 }
       const created = p.createdAt ? new Date(p.createdAt).getTime() : 0
@@ -136,6 +143,7 @@ export const getProducts = cache(async (): Promise<ShopProduct[]> => {
         isBestseller:
           badge.includes("bestseller") || badge.includes("best seller") || p.featured === true,
         isOnSale,
+        soldBy: soldByMap.get(p.id) ?? soldByAttribution([]),
       }
     })
 })

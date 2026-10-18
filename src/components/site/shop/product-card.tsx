@@ -6,6 +6,7 @@ import { ShoppingBag, Star, PawPrint } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
 import { cleanText } from "@/lib/shop/clean-text"
 import { isSupplierName } from "@/lib/shop/supplier-blocklist"
+import type { SoldByAttribution } from "@/lib/shop/types"
 
 // ---------------------------------------------------------------------------
 // ProductCard — the ONE global card component per enterprise-page-spec.md §6.
@@ -18,7 +19,10 @@ import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 //   4. Product name (18px, 2-line clamp, links to PDP)
 //   5. Stars from real review data (item 26; "No reviews yet" when zero — never fake)
 //   6. Price (21px bold + ~~$Y~~ muted + -N% badge IF compare_at)
-//   7. Hover quick-add (appears on hover, always visible on touch)
+//   7. Sold by — the seller's shop (linked to their storefront) or the
+//      house shop, Pawz Shop, for platform stock. Resolved by the data
+//      layer for EVERY card (lib/sellers/sold-by) — never omitted.
+//   8. Hover quick-add (appears on hover, always visible on touch)
 // ---------------------------------------------------------------------------
 
 type ProductData = {
@@ -47,6 +51,10 @@ type ProductData = {
   ratingAvg?: number | null
   ratingCount?: number
   rating?: { avg: number; count: number } | null
+  /** Who sells this item — a seller's shop (href → their storefront) or
+   *  Pawz Shop for platform stock. Required: a card never renders
+   *  without naming its seller. */
+  soldBy: SoldByAttribution
 }
 
 export function ProductCard({ product, priority = false }: { product: ProductData; priority?: boolean }) {
@@ -219,6 +227,21 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             <span className="text-[14px] font-bold text-orange-800">-{discountPct}%</span>
           )}
         </div>
+
+        {/* 6. Sold by — the shop the customer is buying from */}
+        <p className="mt-1.5 text-[12.5px] text-neutral-500">
+          Sold by{" "}
+          {product.soldBy.href ? (
+            <Link
+              href={product.soldBy.href}
+              className="font-semibold text-stone-700 underline-offset-4 decoration-orange-600 decoration-2 hover:underline"
+            >
+              {product.soldBy.name}
+            </Link>
+          ) : (
+            <span className="font-semibold text-stone-700">{product.soldBy.name}</span>
+          )}
+        </p>
       </div>
     </article>
   )

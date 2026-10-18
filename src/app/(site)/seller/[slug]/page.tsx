@@ -56,8 +56,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 /** The ONE card grid — the storefront's products and a live's
  * promoted products render through the same global ProductCard with
- * the same field mapping. No forked card for the live layer. */
-function ProductGrid({ products }: { products: StorefrontProduct[] }) {
+ * the same field mapping. No forked card for the live layer. Every
+ * product here is this seller's, so each card carries their shop as
+ * its Sold by (unlinked — the customer is already on the storefront). */
+function ProductGrid({ products, soldByName }: { products: StorefrontProduct[]; soldByName: string }) {
   return (
     <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {products.map((p) => (
@@ -80,6 +82,7 @@ function ProductGrid({ products }: { products: StorefrontProduct[] }) {
             isBestseller: p.isBestseller,
             ratingAvg: p.ratingAvg,
             ratingCount: p.ratingCount,
+            soldBy: { name: soldByName, href: null },
           }}
         />
         <ListingShareIntents
@@ -100,7 +103,7 @@ function ProductGrid({ products }: { products: StorefrontProduct[] }) {
 /** The live player — Mux public playback (HLS) with its thumbnail as
  * the poster. The buy path is the products under it, never a player
  * checkout: the live promotes the static marketplace. */
-function LivePlayer({ live, label }: { live: PublicLive; label: string }) {
+function LivePlayer({ live, label, soldByName }: { live: PublicLive; label: string; soldByName: string }) {
   return (
     <div>
       <video
@@ -113,7 +116,7 @@ function LivePlayer({ live, label }: { live: PublicLive; label: string }) {
         aria-label={label}
       />
       {live.products.length > 0 ? (
-        <ProductGrid products={live.products} />
+        <ProductGrid products={live.products} soldByName={soldByName} />
       ) : (
         <p className="mt-3 text-sm text-stone-600">
           This live isn't promoting any products right now.
@@ -213,6 +216,7 @@ export default async function SellerStorefrontPage({ params }: Params) {
             <LivePlayer
               live={liveFace.active}
               label={`Live: ${liveFace.active.title}`}
+              soldByName={seller.displayName}
             />
           </div>
         </section>
@@ -258,6 +262,7 @@ export default async function SellerStorefrontPage({ params }: Params) {
               <LivePlayer
                 live={liveFace.replay}
                 label={`Replay: ${liveFace.replay.title}`}
+                soldByName={seller.displayName}
               />
             </div>
           </>
@@ -280,7 +285,7 @@ export default async function SellerStorefrontPage({ params }: Params) {
           Products from {seller.displayName}
         </h2>
         {products.length > 0 ? (
-          <ProductGrid products={products} />
+          <ProductGrid products={products} soldByName={seller.displayName} />
         ) : (
           <p className="mt-3 text-sm text-stone-600">
             No products listed yet — check back soon.

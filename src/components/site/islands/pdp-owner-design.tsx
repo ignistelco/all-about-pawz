@@ -27,6 +27,7 @@ import { useCart } from "@/lib/wizard/cart-store"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
 import { isSupplierName, displayBrand } from "@/lib/shop/supplier-blocklist"
+import { HOUSE_SHOP_NAME, type SoldByAttribution } from "@/lib/shop/types"
 
 // ---------------------------------------------------------------------------
 // PDP — Owner's HTML design converted to React.
@@ -71,6 +72,9 @@ type RecItem = {
   priceCents: number | null
   image?: string | null
   brand?: string | null
+  /** Who sells this item (stamped by the PDP loader for enterprise
+   *  products); rails render "Sold by …" when present. */
+  soldBy?: SoldByAttribution
 }
 
 export function PdpOwnerDesign({
@@ -87,8 +91,9 @@ export function PdpOwnerDesign({
   mayLike?: RecItem[]
   petCategories?: { name: string; path: string }[]
   /** Approved sellers this product is attributable to (PDP door).
-   * Empty → no "Sold by" line renders. */
-  sellers?: ProductSeller[]
+   * Empty → the house sells it: "Sold by Pawz Shop". Null → the
+   * attribution read failed: no line renders rather than a wrong one. */
+  sellers?: ProductSeller[] | null
 }) {
   const [qty, setQty] = useState(1)
   /** Selected variant from the product's own variant rows. Opens on the
@@ -184,20 +189,26 @@ export function PdpOwnerDesign({
             </span>
           </div>
 
-          {/* Sold by — the seller-attribution door to /seller/{slug}.
-              Renders only when an approved seller is attributable to
-              this product; the house catalog shows nothing. */}
-          {sellers.length > 0 && (
+          {/* Sold by — every product names its seller: an attributable
+              approved seller links to their storefront; the house
+              catalog is sold by Pawz Shop (the platform dropships it).
+              Null (the attribution read failed) renders nothing rather
+              than a claim the page could not verify. */}
+          {sellers !== null && (
             <p className="mt-2 text-[12px] text-[#455367]">
               Sold by{" "}
-              {sellers.map((s, i) => (
-                <span key={s.id}>
-                  {i > 0 && ", "}
-                  <Link href={`/seller/${s.slug}`} className="font-semibold text-[#101820] hover:underline">
-                    {s.displayName}
-                  </Link>
-                </span>
-              ))}
+              {sellers.length > 0 ? (
+                sellers.map((s, i) => (
+                  <span key={s.id}>
+                    {i > 0 && ", "}
+                    <Link href={`/seller/${s.slug}`} className="font-semibold text-[#101820] hover:underline">
+                      {s.displayName}
+                    </Link>
+                  </span>
+                ))
+              ) : (
+                <span className="font-semibold text-[#101820]">{HOUSE_SHOP_NAME}</span>
+              )}
             </p>
           )}
 
@@ -568,6 +579,7 @@ export function PdpOwnerDesign({
                   )}
                   <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(r.name)}</b>
                   {displayBrand(r.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{r.brand}</small>}
+                  {r.soldBy && <small className="mt-0.5 block text-[11px] text-[#647084]">Sold by {r.soldBy.name}</small>}
                 </a>
                 <div className="mt-1.5 flex flex-1 items-end">
                   <span className="text-[15px] font-bold" style={{ color: RED }}>
@@ -674,6 +686,7 @@ export function PdpOwnerDesign({
                     )}
                     <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(p.name)}</b>
                     {displayBrand(p.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{displayBrand(p.brand)}</small>}
+                    {p.soldBy && <small className="mt-0.5 block text-[11px] text-[#647084]">Sold by {p.soldBy.name}</small>}
                   </a>
                   <div className="mt-1.5 flex flex-1 items-end">
                     <span className="text-[15px] font-bold" style={{ color: RED }}>
@@ -716,6 +729,7 @@ export function PdpOwnerDesign({
                     )}
                     <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(p.name)}</b>
                     {displayBrand(p.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{displayBrand(p.brand)}</small>}
+                    {p.soldBy && <small className="mt-0.5 block text-[11px] text-[#647084]">Sold by {p.soldBy.name}</small>}
                   </a>
                   <div className="mt-1.5 flex flex-1 items-end">
                     <span className="text-[15px] font-bold" style={{ color: RED }}>

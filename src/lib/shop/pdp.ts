@@ -17,6 +17,8 @@
 
 import type { PdpData, MiniRec, PdpReview } from "@/lib/shop/taxonomy-db"
 import { getTaxPdpData } from "@/lib/shop/taxonomy-db"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
 import { getCatalogProductBySlug, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { pgQuery } from "@/lib/pg"
 import { subtreeNodeIds } from "@/lib/shop/taxonomy-db"
@@ -209,7 +211,7 @@ async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string 
       .concat(take(near.items, 6, sameBrand), take(near.items, 6))
     const bestSellersForPet = take(byScore(wide.items, scores.best).filter((i) => scores.best.has(i.id)), 6)
       .concat(take(wide.items.filter((i) => i.isBestseller || i.isSalonFavorite), 6), take(wide.items, 6))
-    return {
+    const merch = {
       breadcrumb: crumbs,
       petKind,
       alsoBought: alsoBought.slice(0, 6),
@@ -218,6 +220,21 @@ async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string 
       trending: take(byScore(wide.items, scores.trending).filter((i) => scores.trending.has(i.id)), 6).concat(take(wide.items.slice().reverse(), 6)).slice(0, 6),
       alsoViewed: take(byScore(pool, scores.coViewed).filter((i) => scores.coViewed.has(i.id)), 6).concat(take(wide.items, 6)).slice(0, 6),
     }
+    // Sold-by for every rail item in one bulk read (lib/sellers/sold-by);
+    // the PDP rails render it under each card's brand line. Items with no
+    // attributable seller carry the Pawz Shop house line.
+    const railItems = [
+      ...merch.alsoBought,
+      ...merch.mayLike,
+      ...merch.bestSellersForPet,
+      ...merch.trending,
+      ...merch.alsoViewed,
+    ]
+    const soldByMap = await loadSoldByForItems(railItems.map((i) => i.id))
+    for (const item of railItems) {
+      item.soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
+    }
+    return merch
   } catch {
     return empty
   }
