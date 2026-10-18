@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { Award, Boxes, Factory, Megaphone, Store } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { SellerApplyFlow } from "@/components/site/seller-apply-flow"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -11,17 +11,58 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/seller` },
 }
 
+const SELLER_DOORS: {
+  icon: typeof Store
+  title: string
+  blurb: string
+  cta: string
+  href: string
+}[] = [
+  {
+    icon: Store,
+    title: "Sell as an individual",
+    blurb: "Sell on the marketplace as a sole proprietor — list your products and fulfill orders yourself.",
+    cta: "Apply as an individual seller",
+    href: "/onboarding?type=individual_seller",
+  },
+  {
+    icon: Boxes,
+    title: "Sell as a business",
+    blurb: "Sell on the marketplace through your registered business — products, orders, and payouts from one seller portal.",
+    cta: "Apply as a business seller",
+    href: "/onboarding?type=business_seller",
+  },
+  {
+    icon: Factory,
+    title: "Manufacture for our shelves",
+    blurb: "Make pet products and supply the marketplace. We handle merchandising and marketing; you handle production.",
+    cta: "Apply as a manufacturer",
+    href: "/onboarding?type=manufacturer",
+  },
+]
+
 function ApplySection() {
   return (
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        One application — start by telling us what you are, then create your account and
-        finish in the 10-step onboarding wizard. Every completed application is reviewed
-        by our team; we approve sellers, manufacturers, and brands personally.
+        Each path has its own application. Start the one that matches how you sell — sign in
+        and step 1 opens; answers save as you go.
       </p>
-      <div className="mt-6">
-        <SellerApplyFlow />
+      <div className="mt-6 grid gap-5 md:grid-cols-3">
+        {SELLER_DOORS.map((d) => (
+          <article key={d.href} className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+            <d.icon className="h-6 w-6 text-stone-950" />
+            <h3 className="mt-3 text-lg font-extrabold text-stone-950">{d.title}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-stone-700">{d.blurb}</p>
+            <Link
+              href={d.href}
+              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+            >
+              {d.cta}
+            </Link>
+          </article>
+        ))}
       </div>
     </section>
   )
@@ -80,7 +121,7 @@ export default function SellerPage() {
           image: "/images/pets_caregiver.jpg",
           imageAlt: "A pet parent opening a delivery with their dog",
         }}
-        footnote="Applying files a lead record; the onboarding wizard completes the application, and accounts are activated by our team after review."
+        footnote="Applications are completed step by step after sign-in, and accounts are activated by our team after review."
       />
       <ApplySection />
     </>

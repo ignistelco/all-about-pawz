@@ -267,13 +267,13 @@ export default function TelemedJoinPage() {
             <h2 className="text-base font-semibold text-foreground">Veterinarian track</h2>
             <p className="text-sm text-muted-foreground">
               Join as a telemedicine veterinarian — credentialed per state, routed consults near you — or
-              as a referral partner. The application takes a few minutes; credentialing follows on this page.
+              as a referral partner. Sign in and the application opens at step 1; credentialing follows on this page.
             </p>
             <Link
-              href="/telemed/join/apply"
+              href="/onboarding?type=veterinarian"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4"
             >
-              Start the 10-step application <ExternalLink className="size-3.5" />
+              Start your application <ExternalLink className="size-3.5" />
             </Link>
           </section>
           <section className="rounded-lg border bg-card p-5 space-y-3">
