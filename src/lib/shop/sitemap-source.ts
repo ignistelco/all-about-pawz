@@ -401,7 +401,7 @@ async function policyEntries(): Promise<SitemapEntry[]> {
   const now = new Date()
   const fallback: [string, string][] = [
     ["Privacy Policy", "/policies/privacy-policy"],
-    ["Terms of Service", "/policies/terms-of-service"],
+    ["Telemedicine Terms of Service", "/policies/telemedicine-terms-of-service"],
     ["Cancellations", "/policies/cancellations"],
     ["Late Arrivals", "/policies/late-arrivals"],
     ["Vaccinations", "/policies/vaccinations"],

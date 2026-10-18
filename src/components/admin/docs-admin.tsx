@@ -78,18 +78,6 @@ export function TypeBadge({ t }: { t: string }) {
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{t}</span>;
 }
 
-/** Marker for 1.1 Reference — content will be generated from the OpenAPI spec. */
-export function GeneratedMarker() {
-  return (
-    <span
-      title="Content will be generated from the OpenAPI spec"
-      className="rounded-full border border-dashed border-orange-400 px-2 py-0.5 text-[11px] font-semibold text-orange-700"
-    >
-      [generated]
-    </span>
-  );
-}
-
 export function Modal({ children, onClose, wide }: { children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>

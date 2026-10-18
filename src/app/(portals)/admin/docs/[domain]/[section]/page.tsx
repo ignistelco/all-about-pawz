@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Plus, History } from 'lucide-react';
-import { api, slugify, StatusPill, TypeBadge, GeneratedMarker, Modal } from '@/components/admin/docs-admin';
+import { api, slugify, StatusPill, TypeBadge, Modal } from '@/components/admin/docs-admin';
 import type { DocArticle, DocSection, DocAudience } from '@/components/admin/docs-admin';
 
 // Admin → /admin/docs/[domain]/[section]: articles in a section + new article.
@@ -79,7 +79,7 @@ export default function AdminDocsSection({ params }: { params: Promise<{ domain:
           </Link>
           <h1 className="text-2xl font-semibold tracking-tight mt-1 flex items-center gap-2">
             <span className="text-orange-600 text-lg">{section.number}</span>{section.title}
-            {section.number === '1.1' && <GeneratedMarker />}
+            
           </h1>
           {section.description && <p className="text-[13px] text-muted-foreground mt-1 max-w-2xl">{section.description}</p>}
         </div>

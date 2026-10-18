@@ -1,57 +1,44 @@
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import type { Metadata } from "next"
 import { Plus } from "lucide-react"
 import { Divider } from "@/components/site/brand"
 import { PageHeader } from "@/components/site/site-chrome"
-import { getResource } from "@/lib/site-data"
 import { SITE_URL } from "@/lib/site-url"
 import { legalDocumentBySlug } from "@/lib/legal-documents"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
+import { libraryPolicies, libraryPolicyBySlug, type LibraryDoc } from "@/lib/library/reading"
 import { DocumentBody, DocumentToc } from "@/components/documents/document-body"
 
-type Policy = { id: string; title: string; body?: string }
+// /policies/[slug] — one policy, rendered from the compiled document
+// library bundle (src/lib/library): reading is code, never a runtime
+// database fetch, so the full text is in the server-rendered HTML and
+// policy-to-policy navigation is instant (owner ruling 2026-10-18).
+// Library slugs are the canonical policy URLs; the legacy salon slugs
+// below keep resolving to the same instruments.
 
-// Slug is derived from the title (CANCELLATIONS → cancellations) so the
-// owner can publish and update every policy from the admin portal — the
-// pages render live from the `policies` table (dynamic per request, so a
-// newly published policy is visible immediately with no rebuild).
 export function policySlug(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
 }
 
-async function getPolicy(slug: string) {
-  const policies = (await getResource<Policy>("policies")) || []
-  return policies.find((p) => policySlug(p.title) === slug)
+/** Legacy public slugs that name a library instrument under a shorter slug. */
+const LEGACY_ALIASES: Record<string, string> = {
+  "shipping-delivery": "shipping-and-delivery-policy",
+  "refunds-returns": "returns-and-refunds-policy",
+  accessibility: "accessibility-policy",
 }
 
-// Built-in fallback so the privacy/cookie links from the consent system
-// never 404 — applies until the owner publishes their own "Privacy Policy"
-// from the admin portal (the DB row then takes precedence).
-const BUILTIN_PRIVACY = {
-  id: "builtin-privacy-policy",
-  title: "Privacy Policy",
-  body: [
-    "All About Pawz LLC (“we”, “us”) operates aapawz.com. This policy explains what data we collect, the cookies we set, and the choices you control. It applies alongside our salon booking, retail, and customer portal services.",
-    "",
-    "COOKIE CATEGORIES",
-    "On your first visit, a consent banner lets you Accept All Cookies, Reject Non-Essential, or Customize Preferences category by category in our Consent Management Center. You can change your choice anytime via the Cookie Preferences link in the site footer. Your decision is stored in a first-party consent cookie (pawz_cookie_consent) that never contains anything except your category choices, the time of the choice, and a random consent ID such as A4P-8B92-F1C3.",
-    "",
-    "1. Strictly Necessary & Essential — always active. Used for authentication, secure appointment booking, payment gateway tokenization, fraud detection, and keeping your session active. Typical tokens include session and CSRF protections and payment identifiers. Lifetime: session to 1 year. These cannot be disabled because the site cannot function securely without them.",
-    "",
-    "2. Functional & User Preferences — optional. Remembers personalization such as your selected groomer and breed preferences, preferred stylist, locale defaults, and interface state. Lifetime: up to 6 months.",
-    "",
-    "3. Performance & Analytics — optional. Aggregated, anonymized measurement of page performance and booking-flow drop-off via Google Analytics 4 and Cloudflare Web Insights. Lifetime: up to 13 months. Until you grant this category, our Google tag stays in Google Consent Mode v2 “denied” state — no analytics cookies (such as _ga) are created and no analytics hits are stored. Granting it loads the Google Analytics tag, which then sets its own cookies under Google's policies.",
-    "",
-    "YOUR CHOICES AND RIGHTS",
-    "Because we use Google Consent Mode v2, your consent signals are communicated to Google directly, and GA4 stores nothing about you while analytics consent is denied. Under GDPR (EU) and CCPA (California) you may access, correct, export, or delete personal data we hold about you, withdraw consent at any time (Cookie Preferences in the footer), and lodge a complaint with your supervisory authority. Requests: support@aapawz.com.",
-    "",
-    "DATA WE HOLD AND RETENTION",
-    "Account data (name, email), pet profiles, appointment history, and order records are retained while your account is active and for the period required by tax and consumer-protection law. Passwords are stored only as verified credentials we never see. We never sell personal data, and no advertising or cross-site tracking cookies are used on this site.",
-    "",
-    "CONTACT",
-    "All About Pawz LLC · Memphis, TN · support@aapawz.com",
-  ].join("\n"),
+interface ResolvedPolicy {
+  slug: string
+  title: string
+  body: string
+  sectionNumber?: string
+}
+
+function resolveLibrary(slug: string): ResolvedPolicy | null {
+  const doc = libraryPolicyBySlug(slug) ?? libraryPolicyBySlug(LEGACY_ALIASES[slug] ?? "")
+  if (!doc) return null
+  return { slug, title: doc.title, body: doc.body, sectionNumber: doc.sectionNumber }
 }
 
 // Privacy Choices ships with approved copy in the SEO copy library.
@@ -61,22 +48,29 @@ function privacyChoicesBody(slug: string) {
   return copy ? copy.copyParagraphs.join("\n") : null
 }
 
-function unpublishedDocument(slug: string) {
+function unpublishedDocument(slug: string): ResolvedPolicy | null {
   const document = legalDocumentBySlug(slug)
   if (!document) return null
   return {
-    id: `placeholder-${document.slug}`,
+    slug,
     title: document.title,
     body: document.body ?? privacyChoicesBody(slug) ?? `${document.description}\n\nThe full text of this document is available on request from support@aapawz.com.`,
   }
 }
 
+function resolvePolicy(slug: string): ResolvedPolicy | null {
+  return resolveLibrary(slug) ?? unpublishedDocument(slug)
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
-  const policy = await getPolicy(slug)
+  if (slug === "terms-of-service") {
+    return { title: "Telemedicine Terms of Service | All About Pawz", alternates: { canonical: `/policies/telemedicine-terms-of-service` } }
+  }
+  const policy = resolvePolicy(slug)
   return {
     title: policy ? `${policy.title} | All About Pawz` : "Policy | All About Pawz",
-    description: policy?.body?.slice(0, 150) || "All About Pawz salon policies.",
+    description: policy?.body?.replace(/\*\*/g, "").slice(0, 150) || "All About Pawz policies.",
     alternates: { canonical: `/policies/${slug}` },
     openGraph: {
       url: `${SITE_URL}/policies/${slug}`,
@@ -87,10 +81,21 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function PolicyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const policy = (await getPolicy(slug)) ?? (slug === "privacy-policy" ? BUILTIN_PRIVACY : unpublishedDocument(slug))
+  // Instrument separation (owner ruling 2026-10-18): the bare title
+  // "Terms of Service" belongs to the telemedicine service's instrument.
+  // The global agreement is the Terms of Use; the telemedicine instrument
+  // is published under its own name. The legacy URL keeps resolving —
+  // to the instrument its title names.
+  if (slug === "terms-of-service") permanentRedirect("/policies/telemedicine-terms-of-service")
+
+  const policy = resolvePolicy(slug)
   if (!policy) notFound()
 
-  const others = ((await getResource<Policy>("policies")) || []).filter((p) => p.id !== policy.id)
+  const all = libraryPolicies()
+  const sameSection = policy.sectionNumber
+    ? all.filter((d: LibraryDoc) => d.sectionNumber === policy.sectionNumber && d.slug !== slug)
+    : []
+  const others = (sameSection.length >= 4 ? sameSection : [...sameSection, ...all.filter((d) => d.sectionNumber !== policy.sectionNumber && d.slug !== slug)]).slice(0, 8)
 
   return (
     <>
@@ -120,8 +125,8 @@ export default async function PolicyPage({ params }: { params: Promise<{ slug: s
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {others.map((p) => (
               <Link
-                key={p.id}
-                href={`/policies/${policySlug(p.title)}`}
+                key={p.slug}
+                href={`/policies/${p.slug}`}
                 className="group flex items-center justify-between gap-4 border border-gold/25 px-6 py-5 transition-colors hover:border-gold-deep hover:bg-gold/5"
               >
                 <div>

@@ -14,7 +14,6 @@ import {
   BookOpen,
   Layers,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 import { ContactForm } from "@/components/site/islands/contact-form";
 import { DocumentBody, DocumentToc } from "@/components/documents/document-body";
 
@@ -22,8 +21,9 @@ import { DocumentBody, DocumentToc } from "@/components/documents/document-body"
 // Document Center — public enterprise UI.
 // Domain tabs · role switcher · collapsible parent/child sidebar · search ·
 // shareable deep-link article URLs (/docs/[domain]/[section]/[article]).
-// Reads /api/docs/*; degrades to honest empty states when the doc_* tables
-// don't exist yet. Only status='published' articles are served by the API.
+// All content arrives as props from the server pages, compiled from the
+// document library bundle (src/lib/library) — reading is code: no runtime
+// fetch of document bodies, no loading state (owner ruling 2026-10-18).
 // ---------------------------------------------------------------------------
 
 interface DocDomain { id: string; number: string; title: string; slug: string; description: string | null; sort: number }
@@ -37,28 +37,6 @@ interface DocArticle {
   section_number?: string; section_title?: string; section_slug?: string; domain_slug?: string; domain_title?: string;
 }
 
-const DOMAIN_FALLBACK: DocDomain[] = [
-  { id: "api", number: "1", title: "API Development", slug: "api", description: "Reference and developer guides for building on Pawz Shop.", sort: 10 },
-  { id: "legal", number: "2", title: "Legal Policies", slug: "legal", description: "Binding, versioned policies by audience.", sort: 20 },
-  { id: "help", number: "3", title: "Help Centers", slug: "help", description: "Operational help by portal and audience.", sort: 30 },
-  { id: "operations", number: "4", title: "Back-of-House Operations Help", slug: "operations", description: "POS, CRM, accounting, settings, CMS, and AI Ops help.", sort: 40 },
-];
-
-const AUDIENCE_FALLBACK: DocAudience[] = [
-  { id: "buyer", slug: "buyer", label: "Buyer", sort: 10 },
-  { id: "seller", slug: "seller", label: "Seller", sort: 20 },
-  { id: "brand", slug: "brand", label: "Brand Partner", sort: 30 },
-  { id: "manufacturer", slug: "manufacturer", label: "Manufacturer", sort: 40 },
-  { id: "franchise", slug: "franchise", label: "Franchisee", sort: 50 },
-  { id: "vet", slug: "vet", label: "Veterinarian", sort: 60 },
-  { id: "pharmacy", slug: "pharmacy", label: "Pharmacy", sort: 70 },
-  { id: "groomer", slug: "groomer", label: "Groomer & Pet Services", sort: 80 },
-  { id: "employee", slug: "employee", label: "Employee", sort: 90 },
-  { id: "admin", slug: "admin", label: "Admin", sort: 100 },
-  { id: "developer", slug: "developer", label: "Developer & Partner", sort: 110 },
-  { id: "internal", slug: "internal", label: "Internal", sort: 120 },
-];
-
 /** Sensible role default per domain. */
 const DOMAIN_DEFAULT_AUDIENCE: Record<string, string> = {
   api: "developer",
@@ -67,38 +45,15 @@ const DOMAIN_DEFAULT_AUDIENCE: Record<string, string> = {
   operations: "employee",
 };
 
-async function getJSON<T>(url: string): Promise<T[]> {
-  try {
-    const r = await fetch(url, { cache: "no-store" });
-    if (!r.ok) return [];
-    const j = await r.json().catch(() => ({}));
-    return Array.isArray(j.data) ? j.data : [];
-  } catch {
-    return [];
-  }
+/**
+ * Audience scope: documents addressed to "everyone" (the platform-wide
+ * instruments) are in scope under every audience; the Everyone view shows
+ * exactly those.
+ */
+function inScope(a: DocArticle, audience: string): boolean {
+  if (audience === "everyone") return a.audience_slug === "everyone";
+  return a.audience_slug === audience || a.audience_slug === "everyone";
 }
-
-const md: Record<string, any> = {
-  h1: ({ node, ...p }: any) => <h1 className="mb-3 mt-7 text-2xl font-bold text-stone-900" {...p} />,
-  h2: ({ node, ...p }: any) => <h2 className="mb-2 mt-6 text-xl font-bold text-stone-900" {...p} />,
-  h3: ({ node, ...p }: any) => <h3 className="mb-2 mt-5 text-lg font-semibold text-stone-900" {...p} />,
-  h4: ({ node, ...p }: any) => <h4 className="mb-1 mt-4 text-base font-semibold text-stone-900" {...p} />,
-  p: ({ node, ...p }: any) => <p className="my-3 break-words text-[15px] leading-relaxed text-stone-700" {...p} />,
-  ul: ({ node, ...p }: any) => <ul className="my-3 list-disc space-y-1.5 pl-6 text-stone-700" {...p} />,
-  ol: ({ node, ...p }: any) => <ol className="my-3 list-decimal space-y-1.5 pl-6 text-stone-700" {...p} />,
-  li: ({ node, ...p }: any) => <li className="break-words text-[15px] leading-relaxed" {...p} />,
-  a: ({ node, ...p }: any) => <a className="break-words font-medium text-orange-600 underline decoration-orange-200 underline-offset-2 hover:text-orange-700" {...p} />,
-  img: ({ node, ...p }: any) => <img className="h-auto max-w-full" {...p} alt={p.alt || ""} />,
-  strong: ({ node, ...p }: any) => <strong className="font-semibold text-stone-900" {...p} />,
-  blockquote: ({ node, ...p }: any) => <blockquote className="my-4 border-l-4 border-orange-200 pl-4 italic text-stone-600" {...p} />,
-  code: ({ node, inline, ...p }: any) =>
-    inline ? (
-      <code className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[13px] text-stone-800" {...p} />
-    ) : (
-      <code className="font-mono text-[13px]" {...p} />
-    ),
-  pre: ({ node, ...p }: any) => <pre className="my-4 overflow-x-auto rounded-lg bg-stone-900 p-4 text-stone-100" {...p} />,
-};
 
 type View =
   | { kind: "domain" }
@@ -106,10 +61,19 @@ type View =
   | { kind: "article"; slug: string }
   | { kind: "missing" };
 
+export interface DocsCenterDataProps {
+  domains: DocDomain[];
+  audiences: DocAudience[];
+  sections: DocSection[];
+  articles: DocArticle[];
+}
+
 interface Props {
   initialDomain?: string;
   initialSectionSlug?: string;
   initialArticleSlug?: string;
+  /** The current domain's full reading data, compiled from the library bundle. */
+  data: DocsCenterDataProps;
 }
 
 interface SectionNode {
@@ -161,93 +125,68 @@ function descendantArticles(node: SectionNode): DocArticle[] {
   return out;
 }
 
-export default function DocumentCenter({ initialDomain, initialSectionSlug, initialArticleSlug }: Props) {
-  const router = useRouter();
-  const [domains, setDomains] = useState<DocDomain[]>(DOMAIN_FALLBACK);
-  const [audiences, setAudiences] = useState<DocAudience[]>(AUDIENCE_FALLBACK);
-  const [sections, setSections] = useState<DocSection[]>([]);
-  const [articles, setArticles] = useState<DocArticle[]>([]);
-  const [loading, setLoading] = useState(true);
+/** Ancestor chain of a section (itself first), for sidebar expansion. */
+function ancestorChain(sections: DocSection[], sectionId: string | null): string[] {
+  const chain: string[] = [];
+  let cur = sections.find((s) => s.id === sectionId);
+  const guard = new Set<string>();
+  while (cur && !guard.has(cur.id)) {
+    guard.add(cur.id);
+    chain.push(cur.id);
+    cur = sections.find((s) => s.id === cur!.parent_id);
+  }
+  return chain;
+}
 
-  const [activeDomain, setActiveDomain] = useState<string>(initialDomain || "help");
-  const [audience, setAudience] = useState<string>(DOMAIN_DEFAULT_AUDIENCE[initialDomain || "help"] || "buyer");
+export default function DocumentCenter({ initialDomain, initialSectionSlug, initialArticleSlug, data }: Props) {
+  const router = useRouter();
+  const { domains, audiences, sections, articles } = data;
+  const activeDomain = initialDomain || "help";
+
+  const initialArticle = initialArticleSlug
+    ? articles.find((a) => a.slug === initialArticleSlug && a.content_type === "article")
+    : undefined;
+
+  const [audience, setAudience] = useState<string>(
+    initialArticle?.audience_slug || DOMAIN_DEFAULT_AUDIENCE[activeDomain] || "buyer",
+  );
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>(
-    initialArticleSlug ? { kind: "article", slug: initialArticleSlug } : { kind: "domain" },
+    initialArticleSlug
+      ? initialArticle
+        ? { kind: "article", slug: initialArticle.slug }
+        : { kind: "missing" }
+      : { kind: "domain" },
   );
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(initialArticle ? ancestorChain(sections, initialArticle.section_id) : []),
+  );
   const [openTips, setOpenTips] = useState<Set<string>>(new Set());
 
-  // -- load domains + audiences once -----------------------------------------
+  // Client-side navigation between deep-link article URLs re-renders this
+  // component with new props; re-resolve the target from the props data
+  // (local and instant — no fetch, no loading state).
   useEffect(() => {
-    let live = true;
-    (async () => {
-      const [d, a] = await Promise.all([getJSON<DocDomain>("/api/docs/domains"), getJSON<DocAudience>("/api/docs/audiences")]);
-      if (!live) return;
-      if (d.length) setDomains(d);
-      if (a.length) setAudiences(a);
-    })();
-    return () => { live = false; };
-  }, []);
-
-  // -- load sections + articles when the domain changes -----------------------
-  useEffect(() => {
-    let live = true;
-    setLoading(true);
-    setView((v) => (initialArticleSlug ? v : { kind: "domain" }));
-    (async () => {
-      const [s, ar] = await Promise.all([
-        getJSON<DocSection>(`/api/docs/sections?domain=${encodeURIComponent(activeDomain)}`),
-        getJSON<DocArticle>(`/api/docs/articles?domain=${encodeURIComponent(activeDomain)}`),
-      ]);
-      if (!live) return;
-      // Attach section metadata to articles for breadcrumbs/deep links.
-      const byId = new Map(s.map((x) => [x.id, x]));
-      setSections(s);
-      setArticles(ar.map((a) => {
-        const sec = a.section_id ? byId.get(a.section_id) : undefined;
-        return { ...a, section_number: sec?.number, section_title: sec?.title, section_slug: sec?.slug, domain_slug: activeDomain };
-      }));
-      setLoading(false);
-    })();
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDomain]);
-
-  // -- resolve the initial deep link once data arrives -------------------------
-  useEffect(() => {
-    if (!initialArticleSlug || loading) return;
+    if (!initialArticleSlug) return;
     const found = articles.find((a) => a.slug === initialArticleSlug && a.content_type === "article");
     if (found) {
       setView({ kind: "article", slug: found.slug });
       if (found.audience_slug) setAudience(found.audience_slug);
-      // Expand the whole ancestor chain of the article's section.
-      const chain: string[] = [];
-      let cur = sections.find((s) => s.id === found.section_id);
-      const guard = new Set<string>();
-      while (cur && !guard.has(cur.id)) {
-        guard.add(cur.id);
-        chain.push(cur.id);
-        cur = sections.find((s) => s.id === cur!.parent_id);
-      }
-      setExpanded(new Set(chain));
-    } else if (articles.length || sections.length) {
+      setExpanded(new Set(ancestorChain(sections, found.section_id)));
+    } else {
       setView({ kind: "missing" });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, initialArticleSlug]);
+  }, [initialArticleSlug, articles, sections]);
 
+  // Domain tabs navigate to the server-rendered domain view, which arrives
+  // with that domain's compiled data as props.
   const switchDomain = (slug: string) => {
-    setActiveDomain(slug);
-    setAudience(DOMAIN_DEFAULT_AUDIENCE[slug] || "buyer");
-    setQuery("");
-    setExpanded(new Set());
-    setView({ kind: "domain" });
+    if (slug !== activeDomain) router.push(`/docs?domain=${encodeURIComponent(slug)}`);
   };
 
   // -- audience-filtered articles ----------------------------------------------
   const scoped = useMemo(
-    () => articles.filter((a) => a.audience_slug === audience),
+    () => articles.filter((a) => inScope(a, audience)),
     [articles, audience],
   );
 
@@ -369,9 +308,7 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
           <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">
             {activeDomainObj?.title || "Contents"}
           </p>
-          {loading ? (
-            <p className="px-2 py-6 text-[13px] text-stone-500">Loading…</p>
-          ) : searchResults ? (
+          {searchResults ? (
             <div className="space-y-1">
               <p className="px-2 pb-1 text-[12px] text-stone-500">{searchResults.length} result{searchResults.length === 1 ? "" : "s"}</p>
               {searchResults.length === 0 && (
@@ -445,7 +382,7 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
 
         {/* Content pane */}
         <main className="min-w-0">
-          {view.kind === "missing" || (view.kind === "article" && !loading && !selectedArticle) ? (
+          {view.kind === "missing" || (view.kind === "article" && !selectedArticle) ? (
             <div className="rounded-xl border border-stone-200 bg-white p-10 text-center">
               <BookOpen className="mx-auto h-10 w-10 text-stone-300" />
               <h2 className="mt-3 text-lg font-bold text-stone-900">Article not found</h2>
@@ -501,7 +438,7 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
                     {articleTips.map((t) => (
                       <div key={t.id}>
                         <p className="text-[13px] font-semibold text-stone-800">{t.title}</p>
-                        {t.body && <div className="mt-1 text-[13px] leading-relaxed text-stone-600"><ReactMarkdown components={md}>{t.body}</ReactMarkdown></div>}
+                        {t.body && <div className="mt-1 text-[13px] leading-relaxed text-stone-600"><DocumentBody body={t.body} tone="portal" /></div>}
                       </div>
                     ))}
                   </div>
@@ -519,7 +456,6 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
             <DomainView
               domain={activeDomainObj}
               forest={forest}
-              loading={loading}
               onOpenSection={(id) => { setExpanded((s) => new Set(s).add(id)); setView({ kind: "section", sectionId: id }); }}
             />
           )}
@@ -568,12 +504,6 @@ function SidebarNode({ node, depth, expanded, openTips, view, onToggleSection, o
         <span className="min-w-0">
           <span className={`block truncate text-[13px] text-stone-800 ${depth === 0 ? "font-semibold" : "font-medium"}`}>
             <span className="mr-1.5 font-normal text-stone-400">{section.number}</span>{section.title}
-            {section.number === "1.1" && (
-              <span title="Content will be generated from the OpenAPI spec"
-                className="ml-1.5 rounded-full border border-dashed border-orange-400 px-1.5 py-px text-[10px] font-bold text-orange-700">
-                generated
-              </span>
-            )}
           </span>
         </span>
       </button>
@@ -621,7 +551,7 @@ function SidebarNode({ node, depth, expanded, openTips, view, onToggleSection, o
                 </button>
                 {topen && t.body && (
                   <div className="ml-6 rounded-md bg-amber-50 px-2.5 py-2 text-[12.5px] leading-relaxed text-stone-700">
-                    <ReactMarkdown components={md}>{t.body}</ReactMarkdown>
+                    <DocumentBody body={t.body} tone="portal" />
                   </div>
                 )}
               </div>
@@ -647,17 +577,10 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
   // else the first article for this audience.
   const overview = docs.find((a) => a.number === section.number) || docs[0];
   const rest = overview ? docs.filter((a) => a.id !== overview.id) : docs;
-  const isGenerated = section.number === "1.1";
   return (
     <div className="rounded-xl border border-stone-200 bg-white p-6 sm:p-8">
-      <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-orange-600">
+      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-orange-600">
         {section.number}
-        {isGenerated && (
-          <span title="Content will be generated from the OpenAPI spec"
-            className="rounded-full border border-dashed border-orange-400 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-orange-700">
-            [generated]
-          </span>
-        )}
       </p>
       <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-stone-950">{section.title}</h2>
       {section.description && <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-stone-600">{section.description}</p>}
@@ -665,7 +588,7 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
         <div className="mt-6 rounded-xl border border-stone-200 bg-white p-5 sm:p-6">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">Overview</p>
           <div className="mt-1">
-            <ReactMarkdown components={md}>{overview.body}</ReactMarkdown>
+            <DocumentBody body={overview.body} tone="portal" />
           </div>
           {overview.portal_link && (
             <a href={overview.portal_link}
@@ -720,7 +643,7 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
             {tips.map((t) => (
               <div key={t.id}>
                 <p className="text-[13px] font-semibold text-stone-800">{t.title}</p>
-                {t.body && <div className="mt-1 text-[13px] leading-relaxed text-stone-600"><ReactMarkdown components={md}>{t.body}</ReactMarkdown></div>}
+                {t.body && <div className="mt-1 text-[13px] leading-relaxed text-stone-600"><DocumentBody body={t.body} tone="portal" /></div>}
               </div>
             ))}
           </div>
@@ -730,13 +653,11 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
   );
 }
 
-function DomainView({ domain, forest, loading, onOpenSection }: {
+function DomainView({ domain, forest, onOpenSection }: {
   domain?: DocDomain;
   forest: SectionNode[];
-  loading: boolean;
   onOpenSection: (id: string) => void;
 }) {
-  if (loading) return <div className="rounded-xl border border-stone-200 bg-white p-10 text-[14px] text-stone-500">Loading…</div>;
   const total = forest.reduce((n, node) => n + descendantArticles(node).length, 0);
   return (
     <div>

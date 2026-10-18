@@ -1,28 +1,23 @@
-'use client'
+// Seller U — one article (§14). Reading is code (owner ruling
+// 2026-10-18): this server component renders the article from the
+// compiled document library (sellerLibraryArticle()) — no runtime
+// database fetch, no loading state. An unknown slug (or a slug that is
+// not a seller help article) is an honest not-found state — never a
+// fabricated article.
 
-// Seller U — one article (§14). Reads the same published store as the
-// library index (GET /api/seller/docs → seller_doc_articles joined to
-// seller_doc_domains) and renders the full body of the article whose
-// slug matches. An unknown or unpublished slug is an honest not-found
-// state — never a fabricated article.
-
-import { use } from "react"
 import Link from "next/link"
 import { ArrowLeft, BookOpen } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
-import { SellerLoadError, SellerLoading, field, useSellerApi } from "@/components/pawz/seller/SellerData"
 import { DocumentBody } from "@/components/documents/document-body"
+import { sellerLibraryArticle } from "@/lib/library/reading"
 
-type DocsData = { articles: Record<string, unknown>[] }
-
-export default function DocArticlePage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = use(params)
-  const { data, loading, error } = useSellerApi<DocsData>("/api/seller/docs")
-
-  if (loading) return <SellerLoading label="Loading the article…" />
-  if (error || !data) return <SellerLoadError message={error} />
-
-  const article = data.articles.find((a) => field(a, "slug") === slug)
+export default async function DocArticlePage({
+  params,
+}: {
+  params: Promise<{ slug: string }>
+}) {
+  const { slug } = await params
+  const article = sellerLibraryArticle(slug)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -41,15 +36,13 @@ export default function DocArticlePage({ params }: { params: Promise<{ slug: str
         />
       ) : (
         <article className="rounded-xl border bg-card px-6 py-6">
-          {field(article, "domain_name") !== "—" && (
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {field(article, "domain_name")}
-            </p>
-          )}
-          <h1 className="mt-1 text-2xl font-semibold">{field(article, "title")}</h1>
-          {field(article, "body") !== "—" ? (
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {article.sectionTitle}
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold">{article.title}</h1>
+          {article.body ? (
             <div className="mt-4">
-              <DocumentBody body={field(article, "body")} tone="portal" />
+              <DocumentBody body={article.body} tone="portal" />
             </div>
           ) : (
             <p className="mt-4 text-sm text-muted-foreground">

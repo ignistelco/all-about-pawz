@@ -1,0 +1,92 @@
+'use client';
+
+// Employee · Policies — "My policy acceptances" panel. Acceptance records
+// are the signed-in employee's personal data, not document reading, so
+// this panel still fetches /api/employee/policies — and renders ONLY the
+// response's acceptances; the response's policies field is ignored (the
+// policy list itself is rendered from the compiled document library).
+
+import { useCallback, useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { useAppStore } from '@/lib/store';
+
+interface Acceptance {
+  id: string;
+  pageId: string;
+  pageVersion: number;
+  acceptedAt: string;
+}
+
+const fmtDate = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString('en-US', {
+        timeZone: 'America/Chicago',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : null;
+
+export function PolicyAcceptances() {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const userId = currentUser?.id;
+  const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/employee/policies?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to load acceptances');
+      setAcceptances(Array.isArray(j.acceptances) ? j.acceptances : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load acceptances');
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  return (
+    <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+      <div className="bg-muted/40 border-b border-border px-4 py-2.5">
+        <span className="text-[13px] font-medium text-foreground">My policy acceptances</span>
+      </div>
+      {loading ? (
+        <p className="p-6 text-[13px] text-muted-foreground flex items-center gap-2">
+          <Loader2 className="size-4 animate-spin" /> Loading your acceptances…
+        </p>
+      ) : error ? (
+        <p className="p-6 text-[13px] text-destructive">{error}</p>
+      ) : acceptances.length === 0 ? (
+        <p className="p-6 text-[13px] text-muted-foreground">
+          No acceptances on record for you yet. When you accept a published policy or page,
+          the acceptance is recorded here with its version and date.
+        </p>
+      ) : (
+        <div className="divide-y divide-border">
+          {acceptances.map((a) => (
+            <div key={a.id} className="px-4 py-3 flex items-center justify-between gap-4">
+              <p className="text-[13px] text-foreground">
+                Policy page <span className="tabular-nums">{a.pageId.slice(0, 8)}…</span>
+                <span className="text-muted-foreground"> · version {a.pageVersion}</span>
+              </p>
+              <span className="text-[12px] text-muted-foreground shrink-0">Accepted {fmtDate(a.acceptedAt)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronDown, ChevronRight, FolderPlus } from 'lucide-react';
-import { api, StatusPill, TypeBadge, GeneratedMarker } from '@/components/admin/docs-admin';
+import { api, StatusPill, TypeBadge } from '@/components/admin/docs-admin';
 import type { DocArticle, DocSection, DocDomain, DocAudience } from '@/components/admin/docs-admin';
 
 // Admin → /admin/docs/[domain]: one domain's recursive section tree.
@@ -122,7 +122,7 @@ function TreeNode({ node, depth, expanded, toggle, domainSlug, audienceLabel }: 
         <Link href={`/admin/docs/${domainSlug}/${section.slug}`} className="text-[13.5px] font-semibold hover:text-orange-700">
           {section.title}
         </Link>
-        {section.number === '1.1' && <GeneratedMarker />}
+        
         {articles.length === 0 && children.length === 0 && <StatusPill status={null} />}
         <span className="ml-auto text-[12px] text-muted-foreground">{countArticles(node)}</span>
       </div>

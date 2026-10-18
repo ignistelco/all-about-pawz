@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import DocumentCenter from "@/components/site/document-center";
+import { DOCS_DOMAINS, docsCenterData } from "@/lib/library/reading";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = {
@@ -10,12 +11,16 @@ export const metadata: Metadata = {
 };
 
 // GET /docs?domain=help — the domain tab is preselectable via query string.
+// Content is compiled from the document library bundle and passed as props:
+// reading is code, never a runtime database fetch (owner ruling 2026-10-18).
 export default async function DocsPage({
   searchParams,
 }: {
   searchParams: Promise<{ domain?: string }>;
 }) {
   const sp = await searchParams;
-  const initialDomain = typeof sp?.domain === "string" ? sp.domain : undefined;
-  return <DocumentCenter initialDomain={initialDomain} />;
+  const requested = typeof sp?.domain === "string" ? sp.domain : undefined;
+  const initialDomain =
+    requested && DOCS_DOMAINS.some((d) => d.slug === requested) ? requested : "help";
+  return <DocumentCenter initialDomain={initialDomain} data={docsCenterData(initialDomain)} />;
 }

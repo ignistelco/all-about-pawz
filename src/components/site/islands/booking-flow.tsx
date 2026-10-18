@@ -2556,7 +2556,7 @@ function StepReview({
 
       <p className="mt-4 text-center text-[12px] leading-relaxed text-neutral-500">
         By booking you agree to our{" "}
-        <Link href="/policies/terms-of-service" className="font-semibold text-gold-deep hover:underline">
+        <Link href="/policies/terms-of-use" className="font-semibold text-gold-deep hover:underline">
           Terms of Use
         </Link>{" "}
         and{" "}

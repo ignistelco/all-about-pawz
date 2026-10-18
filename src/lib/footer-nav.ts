@@ -142,7 +142,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Privacy Policy", href: "/policies/privacy-policy" },
       { label: "Refunds & Returns", href: "/policies/refunds-returns" },
       { label: "Shipping & Delivery", href: "/policies/shipping-delivery" },
-      { label: "Terms of Service", href: "/policies/terms-of-service" },
+      { label: "Telemedicine Terms of Service", href: "/policies/telemedicine-terms-of-service" },
       { label: "Terms of Use", href: "/policies/terms-of-use" },
       { label: "Your Privacy Choices", href: "/policies/privacy-policy#choices" },
       { label: "Vaccinations", href: "/policies/vaccinations" },
