@@ -280,6 +280,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         items: [
           { id: 'my-website', label: 'My Website', icon: House },
           { id: 'website-templates', label: 'Website Templates', icon: LayoutGrid },
+          { id: 'franchise', label: 'Franchises', icon: Store },
         ],
       },
     ],
