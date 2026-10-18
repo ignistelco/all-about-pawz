@@ -150,10 +150,11 @@ const nextConfig: NextConfig = {
       { source: "/shop/dog/wellness/hip-joint-care", destination: "/shop/dog/health-wellness", permanent: true },
       { source: "/shop/dog/wellness/itch-remedies", destination: "/shop/dog/health-wellness/dog-allergy-medicine-itch-relief", permanent: true },
       { source: "/shop/dog/wellness/supplements-vitamins", destination: "/shop/dog/health-wellness/dog-calming-aids-and-supplements", permanent: true },
-      // Terms of Use is a placeholder stub; the canonical terms document is
-      // Terms of Service (the terms page's own copy states terms-of-use
-      // redirects there — census §E1). The footer links now land on content.
-      { source: "/policies/terms-of-use", destination: "/policies/terms-of-service", permanent: true },
+      // (Removed 2026-10-18: /policies/terms-of-use no longer redirects to
+      // terms-of-service. The document library program rebuilt §2.1.1 as
+      // the master Terms of Use and published it to the doc store; the
+      // redirect permanently shadowed it. The salon Terms of Service row
+      // keeps its own URL.)
       // Pet Education Center moved into Pawzsly U (census §A1–A3): the
       // footer links were already retargeted; typed/bookmarked URLs for
       // the retired trio land on the living surfaces too.
