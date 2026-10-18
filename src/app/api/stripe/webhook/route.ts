@@ -484,8 +484,17 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
       // before the writer existed, or by a path that missed it — in the
       // readers' exact shape (metadata.seller_id + seller_orders row).
       // Idempotent and failure-isolated: never blocks the webhook.
+      //
+      // Split orders first: children created at checkout flip to paid
+      // WITH their parent (their fulfillment stays seller-managed),
+      // and a mixed order the checkout-time split missed (or that
+      // predates it) is split HERE, at paid time — its children are
+      // born with the parent's just-set confirmed/paid state.
       try {
         const { attributeCommerceOrder } = await import("@/lib/sellers/attribution")
+        const { splitCommerceOrderBySeller, markSplitChildrenPaid } = await import(
+          "@/lib/sellers/order-split"
+        )
         const cartRawAttr = session?.metadata?.cart_items
         const cartItemsAttr =
           typeof cartRawAttr === "string"
@@ -493,24 +502,29 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
             : Array.isArray(cartRawAttr)
               ? cartRawAttr
               : []
-        const attrOut = await withPg(async (c) =>
-          attributeCommerceOrder(
-            async (sql, params) =>
-              (await c.query(sql, params as any[])).rows as Record<string, unknown>[],
-            {
-              tenantId: TENANT_ID(),
-              orderId: String(commerceOrderId),
-              productIds: (cartItemsAttr as any[]).map((ci) => String(ci?.productId || "")),
-              customerName: (session?.metadata?.customer_name as string) || null,
-            },
-          ),
-        )
-        if (attrOut && !attrOut.attributed && attrOut.reason === "mixed") {
-          console.error(
-            "[stripe/webhook] order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:",
-            commerceOrderId,
-          )
-        }
+        await withPg(async (c) => {
+          const q = async (sql: string, params: unknown[]) =>
+            (await c.query(sql, params as any[])).rows as Record<string, unknown>[]
+          await markSplitChildrenPaid(q, String(commerceOrderId))
+          const splitOut = await splitCommerceOrderBySeller(q, {
+            tenantId: TENANT_ID(),
+            orderId: String(commerceOrderId),
+            customerName: (session?.metadata?.customer_name as string) || null,
+          })
+          if (splitOut.split) return
+          const attrOut = await attributeCommerceOrder(q, {
+            tenantId: TENANT_ID(),
+            orderId: String(commerceOrderId),
+            productIds: (cartItemsAttr as any[]).map((ci) => String(ci?.productId || "")),
+            customerName: (session?.metadata?.customer_name as string) || null,
+          })
+          if (!attrOut.attributed && attrOut.reason === "mixed") {
+            console.error(
+              "[stripe/webhook] order spans multiple sellers but could not be split (a line resolves to more than one seller); left unattributed:",
+              commerceOrderId,
+            )
+          }
+        })
       } catch (e: any) {
         console.error("[stripe/webhook] seller attribution failed:", e?.message)
       }

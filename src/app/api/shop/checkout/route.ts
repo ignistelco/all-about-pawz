@@ -8,6 +8,7 @@ import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/
 import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
+import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
@@ -271,37 +272,55 @@ export async function POST(req: NextRequest) {
     }
 
     // ------------------------------------------------------------------
-    // 3a-2. Seller attribution (tree §5) — the writer every seller order
-    //     surface and the earnings accrual engine have always read for:
-    //     stamp the order in the readers' exact shape (metadata.seller_id
-    //     + the seller_orders bridge row) when its lines resolve to
-    //     exactly one seller. Mixed-seller orders cannot be represented
-    //     by that contract and are left unattributed, logged here.
-    //     Failure-isolated: attribution never breaks checkout. The
-    //     adapter is pgQueryStrict on purpose: pgQuery swallows every
-    //     error into [], which inside the writer reads as "order
-    //     missing" / "no seller" — a failed attribution would be
+    // 3a-2. Seller attribution (tree §5) — the writers every seller order
+    //     surface and the earnings accrual engine read for. The order
+    //     above stays THE customer/payment record (every line, the full
+    //     charged total, the Stripe ids, the one receipt). What its
+    //     lines mean for sellers resolves here:
+    //       - exactly one seller across the lines → stamp THIS order
+    //         (metadata.seller_id + the seller_orders bridge row) via
+    //         attributeCommerceOrder, as always;
+    //       - two or more sellers → splitCommerceOrderBySeller creates
+    //         one child order per seller (their lines only, their
+    //         totals, their discount share, linked split_from /
+    //         order_group_id to this order), and each child is stamped
+    //         + bridged + notified through the same attribution writer.
+    //         Platform/Dropshift lines stay on this order. Before the
+    //         split existed, a mixed order was stamped with NOTHING —
+    //         no seller could see it, be notified, or accrue from it.
+    //     Failure-isolated: attribution/split never breaks checkout.
+    //     The adapter is pgQueryStrict on purpose: pgQuery swallows
+    //     every error into [], which inside the writers reads as "order
+    //     missing" / "no seller" — a failed write would be
     //     indistinguishable from a platform order and never logged.
     //     Strict queries throw, so a real failure reaches the catch
-    //     with its actual cause while checkout still completes.
+    //     with its actual cause while checkout still completes. If the
+    //     split fails here, the webhook's paid backfill retries it.
     // ------------------------------------------------------------------
     if (commerceOrder?.id) {
       try {
-        const attr = await attributeCommerceOrder(
-          (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
-          {
+        const strictQ = (sql: string, params: unknown[]) =>
+          pgQueryStrict<Record<string, unknown>>(sql, params)
+        const customerName =
+          [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() || null
+        const split = await splitCommerceOrderBySeller(strictQ, {
+          tenantId: TENANT_ID,
+          orderId: String(commerceOrder.id),
+          customerName,
+        })
+        if (!split.split) {
+          const attr = await attributeCommerceOrder(strictQ, {
             tenantId: TENANT_ID,
             orderId: String(commerceOrder.id),
             productIds: orderItems.map((i) => i.productId),
-            customerName:
-              [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() || null,
-          },
-        )
-        if (!attr.attributed && attr.reason === "mixed") {
-          console.error(
-            "[shop/checkout] order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:",
-            commerceOrder.id,
-          )
+            customerName,
+          })
+          if (!attr.attributed && attr.reason === "mixed") {
+            console.error(
+              "[shop/checkout] order spans multiple sellers but could not be split (a line resolves to more than one seller); left unattributed:",
+              commerceOrder.id,
+            )
+          }
         }
       } catch (e: any) {
         console.error("[shop/checkout] seller attribution failed:", e?.message)

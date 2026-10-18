@@ -90,6 +90,18 @@ export async function GET(req: NextRequest) {
 
     const mine = (orders as any[])
       .filter((o: any) => {
+        // Checkout-split children (a multi-seller checkout's per-seller
+        // fulfillment records) are NOT separate customer orders: the
+        // parent keeps every line, the full total, and the payment, so
+        // the customer sees the one order they checked out with. The
+        // children surface in each seller's own portal instead.
+        // (Seller-initiated splits carry split_by 'seller' and stay
+        // visible here as the separate shipments they are.)
+        const meta =
+          typeof o.metadata === "string"
+            ? (() => { try { return JSON.parse(o.metadata); } catch { return null; } })()
+            : o.metadata;
+        if (meta && meta.split_from && meta.split_by === "checkout") return false;
         // Match by either the new `email` column OR the legacy `customer_email`
         // column (both exist on the live commerce_orders table).
         const oEmail = String(o.email || o.customer_email || "").toLowerCase();
