@@ -3,9 +3,10 @@
 // What runs here, against the LIVE database and the REAL code:
 //  A. The serving journey for a veterinarian and a groomer, through the
 //     exact functions the API routes call (_lib.caseSteps/caseQuestions):
-//     steps in gate order, questions accepted per step, the vet branch
-//     re-planning after the licensed-states answer, and the groomer
-//     business block joining only when its trigger answer lands.
+//     steps in the type's machine order (fsm-defs.ts projected by
+//     steps.ts), questions accepted per step, the vet branch re-planning
+//     after the licensed-states answer, and the groomer business block
+//     joining only when its trigger answer lands.
 //  B. Live staging: real cases + gate rows + vet capability rows are
 //     inserted into the production database (shaped exactly as the engine
 //     writes them), the branch is resolved from the live state_rules with
@@ -96,9 +97,19 @@ const SINK = "delivered@resend.dev"
 console.log("\n=== A. Veterinarian journey (serving layer, real API code) ===")
 const vetSteps = caseSteps(kase("veterinarian"), null, new Set())
 console.log("  steps: " + vetSteps.map((s) => `${s.gate}[${s.questions.length}]`).join(" → "))
-check("first steps are classify → age → account", vetSteps[0].gate === "G0" && vetSteps[1].gate === "G1" && vetSteps[2].gate === "G2")
-const g6 = vetSteps.find((s) => s.gate === "G6")
-check("credentials step leads with the licensed-states question", g6?.questions[0]?.id === "V1", g6?.questions.map((q) => q.id).join(","))
+// Machine order: entry (classify + account facts) → the BRANCH step
+// (licensed states) → the age step inside the resolved path → identity →
+// credentials. The branch resolves before the age gate and before any
+// sensitive collection.
+const branchIdx = vetSteps.findIndex((s) => (s as { branch?: boolean }).branch)
+const ageIdx = vetSteps.findIndex((s) => s.gate === "G1")
+check("first step is the entry step (classify/country)", vetSteps[0].gate === "G0")
+check("the branch step serves exactly the licensed-states question",
+  branchIdx >= 0 && JSON.stringify(vetSteps[branchIdx].questions.map((q) => q.id)) === JSON.stringify(["V1"]),
+  vetSteps[branchIdx]?.questions.map((q) => q.id).join(","))
+check("the age step comes AFTER the branch step (state decides the path before age is asked)",
+  branchIdx >= 0 && ageIdx > branchIdx, `branch@${branchIdx} age@${ageIdx}`)
+const g6 = vetSteps.filter((s) => s.gate === "G6" && !(s as { branch?: boolean }).branch)[0]
 check("controlled-substance questions wait for their trigger", (() => {
   const v11 = g6?.questions.find((q) => q.id === "V11")
   return v11?.conditionalOn?.questionId === "V10"
@@ -186,7 +197,8 @@ const applicableBusiness = groomerQs.filter((q) => conditionMet(q.conditionalOn 
 check("sole-proprietor groomer: no business questions apply", !applicableSoleProp.some((q) => q.id.startsWith("BS")), `${applicableSoleProp.length} applicable of ${groomerQs.length}`)
 check("registered-business groomer: the business questions join", applicableBusiness.some((q) => q.id === "BS1") && applicableBusiness.length > applicableSoleProp.length, `${applicableBusiness.length} applicable`)
 const groomerSteps = caseSteps(kase("groomer"), null, new Set())
-check("groomer steps run in gate order", groomerSteps.map((s) => s.gate).join(",") === "G0,G1,G2,G3,G4,G5,G6,G7,G8,G9,G11,G12,G14", groomerSteps.map((s) => s.gate).join(" → "))
+check("groomer steps run in the groomer machine's order (age → identity → entity → license → insurance → screening → mobile → agreements → tax → training)",
+  groomerSteps.map((s) => s.gate).join(",") === "G0,G2,G1,G3,G4,G6,G7,G5,G8,G7,G14,G11,G9,G12,G14", groomerSteps.map((s) => s.gate).join(" → "))
 
 // =====================================================================
 // D. Email proof — the real sender path, invoked for the staged case.

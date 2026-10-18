@@ -2,6 +2,7 @@ import "server-only";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { sendEmail } from "@/lib/email";
 import { getCaseWithGates } from "./engine";
+import { advanceFsm } from "./fsm";
 import { requiredGateKeysForReview } from "./gates-config";
 import type { GateKey, OnboardingCaseWithGates } from "./types";
 
@@ -479,6 +480,11 @@ export async function openStateForTelemedicine(jurisdiction: string): Promise<{
       emailed = res.ok === true;
     }
     await recordEvent(cap.case_id, view?.state ?? null, view?.state ?? null, `state_opened_telemedicine:${state}`);
+    // Question-flow machine: a case resting at ACTIVE_REFERRAL_ONLY
+    // resumes the telemedicine chain at the license state — nothing
+    // already verified is asked again (the transition exists only from
+    // ACTIVE_REFERRAL_ONLY; cases anywhere else are untouched).
+    await advanceFsm(cap.case_id, "state_opened", { actor: "system:state_opening", jurisdiction: state }).catch(() => {});
     affected.push({ caseId: cap.case_id, missingGates, emailed });
   }
   return { jurisdiction: state, opened: true, affected };

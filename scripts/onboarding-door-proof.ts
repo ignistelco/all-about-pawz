@@ -226,7 +226,11 @@ try {
   check("classification is recorded, never asked (U1 in the acceptance universe, absent from the served plan)",
     caseQuestions(gKase, null).some((q) => q.id === "U1") && !gServed.includes("U1"))
   check("no password question for a bound case (the account exists)", !gServed.includes("U7"))
-  check("the account email IS the contact answer (U5 served)", gServed.includes("U5"))
+  // Session-known facts are RECORDED, never SERVED: the account email is
+  // the contact answer on file (in the acceptance universe) and, like the
+  // classification, is not a screen for a bound case.
+  check("the account email IS the contact answer on file (U5 in the universe, absent from the served plan)",
+    caseQuestions(gKase, null).some((q) => q.id === "U5") && !gServed.includes("U5"))
   check("G0 step carries only the country question", JSON.stringify(gSteps.find((s) => s.gate === "G0")?.questions.map((q) => q.id)) === JSON.stringify(["U4"]),
     gSteps.map((s) => `${s.gate}[${s.questions.map((q) => q.id).join(",")}]`).join(" → "))
   check("groomer plan is groomer-only (no seller/pharmacy/vet/manufacturer questions)",

@@ -11,7 +11,7 @@
 // Exit code 0 = every assertion passed.
 
 import { caseQuestions, caseSteps } from "@/app/api/onboarding/_lib"
-import { gateKeysForType } from "@/lib/onboarding"
+import { gateKeysForType, projectStates } from "@/lib/onboarding"
 import type { ApplicantType } from "@/lib/onboarding"
 
 type Branch = { vetPath: "full" | "referral" | "mixed"; evaluated: boolean } | null
@@ -30,7 +30,9 @@ const ALLOWED: Record<string, { blocks: string[]; extraIds?: string[] }> = {
   franchise: { blocks: ["UNIVERSAL", "SELLER_BUSINESS", "FRANCHISE"] },
 }
 
-const GATE_ORDER = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13", "G14"]
+// Serving is state-driven (fsm-defs.ts machines projected by steps.ts):
+// the step sequence must follow the machine's projected state order for
+// the case's path — not a global gate order.
 
 let failures = 0
 function check(label: string, ok: boolean, detail = "") {
@@ -52,10 +54,29 @@ function runCase(key: string, type: ApplicantType, branch: Branch) {
   check("every question's gate belongs to the type", foreignGates.length === 0, foreignGates.map((q) => q.id).join(",") || "none")
 
   const steps = caseSteps(kase(type), branch as never, new Set())
-  const order = steps.map((s) => GATE_ORDER.indexOf(s.gate))
-  check("steps are in gate order", order.every((v, i) => i === 0 || v > order[i - 1]), steps.map((s) => s.gate).join(" → "))
   const stepIds = steps.flatMap((s) => s.questions.map((q) => q.id))
   check("steps cover exactly the served set", stepIds.length === qs.length && stepIds.every((id) => qs.some((q) => q.id === id)))
+  // The flattened step sequence must equal the machine projection for
+  // this path: states in machine order; within a state, its questions
+  // group by gate (buildStepPlan's documented segmenting, so the
+  // wizard's gate-shaped sections stay coherent).
+  const vetPath = type === "veterinarian" ? (branch?.evaluated ? branch.vetPath : "full") : undefined
+  const GATE_ORDER = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13", "G14"]
+  const projectionIds = projectStates(type, vetPath as never).flatMap((s) =>
+    [...s.questions]
+      .sort((a, b) => GATE_ORDER.indexOf(a.gate) - GATE_ORDER.indexOf(b.gate))
+      .map((q) => q.id),
+  )
+  check(
+    "steps follow the machine projection (state order)",
+    JSON.stringify(stepIds) === JSON.stringify(projectionIds.filter((id) => qs.some((q) => q.id === id))),
+    steps.map((s) => s.gate).join(" → "),
+  )
+  if (type === "veterinarian") {
+    const branchStepIdx = steps.findIndex((s) => (s as { branch?: boolean }).branch)
+    const u3StepIdx = steps.findIndex((s) => s.questions.some((q) => q.id === "U3"))
+    check("vet: branch step (licensed states) precedes the age step", branchStepIdx >= 0 && (u3StepIdx === -1 || branchStepIdx < u3StepIdx))
+  }
   return qs
 }
 

@@ -48,17 +48,21 @@ import { applicationStatusText, IN_FLIGHT_CASE_STATES } from "@/lib/onboarding/a
 const VENDOR_TYPES = new Set(["ssn_or_ein", "routing_number", "bank_account", "camera"])
 const VENDOR_IDS = new Set(["U9", "U10", "S2", "S7", "S8"])
 
-/** The plan as the door serves it: buildStepPlan mapped to the wire
- *  shape, then _lib.caseSteps' door rules for a bound, classified case —
- *  U1 (answered from arrival) is never a screen, and password questions
- *  are not served to a case whose account already exists. */
+/** The plan as the door serves it: buildStepPlan (the FSM projection)
+ *  mapped to the wire shape, then _lib.caseSteps' door rules for a
+ *  bound, classified case — the classification question and the
+ *  session-known facts (legal name, account email) are on file from
+ *  birth and never screens, password questions are not served to a case
+ *  whose account already exists, and the branch flag rides through so
+ *  the wizard renders the licensed-states step as its own section. */
 function doorSteps(type: ApplicantType, vetPath: VetPath | null, presetAnswers: Record<string, unknown>): ApiStep[] {
-  const answered = new Set(["U1", "U5", ...Object.keys(presetAnswers)])
+  const answered = new Set(["U1", "U2", "U5", ...Object.keys(presetAnswers)])
   return buildStepPlan(type, vetPath).map((s) => ({
     gate: s.gate,
     name: s.name,
+    ...(s.branch ? { branch: true } : {}),
     questions: s.questions
-      .filter((q) => q.id !== "U1" && q.type !== "password")
+      .filter((q) => q.id !== "U1" && q.id !== "U2" && q.id !== "U5" && q.type !== "password")
       .map((q) => ({
         id: q.id,
         gate: q.gate,
@@ -206,7 +210,7 @@ function statusAudit() {
 function walkthrough(label: string, type: ApplicantType, vetPath: VetPath | null, presetAnswers: Record<string, unknown> = {}) {
   console.log(`\n######## ${label} ########`)
   const sections = buildDisplaySteps(doorSteps(type, vetPath, presetAnswers))
-  const answers: Record<string, unknown> = { U1: type, U5: "applicant@example.com", ...presetAnswers }
+  const answers: Record<string, unknown> = { U1: type, U2: "Alex Applicant", U5: "applicant@example.com", ...presetAnswers }
   const sequence = buildSequence(sections, answers)
   const total = sequence.length - 1 // the review screen closes, unnumbered
   sequence.forEach((item, i) => {
