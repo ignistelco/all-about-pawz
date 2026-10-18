@@ -40,6 +40,7 @@ import { getSupabaseAdmin, findAuthUserByEmail } from "@/lib/pawz-auth";
 import { provisionSellerGrants } from "@/lib/sellers/provisioning";
 import { sendEmail } from "@/lib/email";
 import { esc, simpleEmail } from "@/lib/email/design";
+import { toResendVariables } from "@/lib/email/resend-templates";
 import type { OnboardingGate } from "@/lib/onboarding";
 import type { DisplayCase, DisplayCapability } from "./_shared";
 
@@ -252,6 +253,13 @@ export async function sendDecisionEmail(opts: {
       to: opts.to,
       template: `onboarding_${opts.kind}`,
       subject: c.subject,
+      variables: toResendVariables({
+        name,
+        partnerType: opts.typeLabel,
+        heading: c.heading,
+        reason: opts.reason || undefined,
+        message: opts.message || undefined,
+      }),
       html: simpleEmail({
         preheader: c.heading,
         eyebrowText: "Application update",

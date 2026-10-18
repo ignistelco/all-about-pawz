@@ -273,11 +273,13 @@ async function deliver(
         ].join(""),
         reason: "Notification for your All About Pawz seller account.",
       })
+      const { toResendVariables } = await import("@/lib/email/resend-templates")
       const sent = await sendEmail({
         to: sellerEmail,
         template: "seller_notification",
         subject: args.title,
         html,
+        variables: toResendVariables({ title: args.title, body: args.body, linkUrl: url }),
         tenantId: args.tenantId,
       })
       result.emailSent = sent.ok

@@ -4,6 +4,7 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { sendEmail } from "@/lib/email";
+import { toResendVariables } from "@/lib/email/resend-templates";
 import { TEAM_MANAGER_ROLES, TEAM_ROLE_LABELS, isTeamRole } from "@/lib/sellers/team";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,13 @@ export async function POST(req: NextRequest) {
   await sendEmail({
     to: out.email, template: "seller-team-invite",
     subject: `Reminder: you've been invited to join ${storeName} on All About Pawz`,
+    variables: toResendVariables({
+      inviteeName: out.name || undefined,
+      inviteeEmail: out.email,
+      storeName,
+      roleLabel,
+      acceptUrl: `${appUrl}/seller/team/accept?token=${raw}`,
+    }),
     html: `<p>Hi${out.name ? ` ${out.name}` : ""},</p><p><strong>${storeName}</strong> invited you to join their seller team as <strong>${roleLabel}</strong>.</p><p><a href="${appUrl}/seller/team/accept?token=${raw}">Accept the invitation</a> — sign in with this email address (${out.email}). This link expires in 7 days and replaces the previous one.</p>`,
   }).catch(() => false);
   return NextResponse.json({ ok: true });
