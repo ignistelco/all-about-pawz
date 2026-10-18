@@ -1,6 +1,7 @@
 import "server-only"
 import type pg from "pg"
 import { MASTER_TENANT, type TelemedIdentity } from "@/lib/telemedicine/customer"
+import { deliverLeadQuietly } from "@/lib/telemedicine/referral-delivery"
 
 // ============================================================================
 // telemedicine/triage.ts — Telemedicine Portal §9 · PAWZSLY AI / TELE-TRIAGE
@@ -459,5 +460,9 @@ export async function createVetLeadForTriageSession(
       s.ai_recommendation || null,
     ],
   )
-  return { ok: true, id: String(ins.rows[0].id), existing: false }
+  const newLeadId = String(ins.rows[0].id)
+  // Deliver to the state's ACTIVE referral partners (referral-
+  // delivery.ts) — fail-soft: delivery never un-writes the lead.
+  await deliverLeadQuietly(client, newLeadId, { actorType: "system" })
+  return { ok: true, id: newLeadId, existing: false }
 }
