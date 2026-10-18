@@ -72,6 +72,7 @@ export async function GET() {
             profile: ctx.vetProfile,
             source: "engine" as const,
             states: engineVet.states,
+            nextStep: engineVet.nextStep,
           }
         : ctx.vetApplication
           ? {
@@ -82,6 +83,7 @@ export async function GET() {
               profile: ctx.vetProfile,
               source: "legacy" as const,
               states: [],
+              nextStep: null,
             }
           : null,
       pharmacy: ctx.pharmacyApplication || ctx.pharmacyProfile

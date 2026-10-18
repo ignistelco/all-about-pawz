@@ -29,7 +29,9 @@
 //                  BLOCKED_PENDING (the review process has the case; the
 //                  legacy vocabulary has no needs-info/blocked stage —
 //                  the status fact carries the corrective truth:
-//                  "Needs more information" / "Needs attention")
+//                  "Needs more information" / "Needs attention", and the
+//                  track's next-step line is state-aware for those two
+//                  states — see engineVetNextStep)
 //   credentialing← IN_GATES once a per-state license is captured
 //                  (capability LICENSE_PENDING / VERIFIED — licensure
 //                  verification is the live activity), and APPROVED cases
@@ -63,6 +65,10 @@ export interface EngineVetTrack {
   states: EngineVetStateStanding[];
   /** The engine case state (server-side truth; never rendered raw). */
   caseState: string;
+  /** State-aware next-step line for the states where the applicant
+   *  must act (NEEDS_INFO / BLOCKED_PENDING); null everywhere else,
+   *  where the stage's stock line is the truth. See engineVetNextStep. */
+  nextStep: string | null;
 }
 
 type VetPathLite = "full" | "referral" | "mixed" | null;
@@ -157,6 +163,27 @@ export function engineVetStatusText(caseState: string): string {
       return "Not approved";
     default:
       return "In progress";
+  }
+}
+
+/** The next-step line for an engine case, in the states where the
+ *  stage's stock line would be untrue. NEEDS_INFO and BLOCKED_PENDING
+ *  both derive the in_review stage, whose stock line ("Your application
+ *  is being reviewed. Nothing is needed from you right now.") is false
+ *  for exactly those two states — something IS needed from the
+ *  applicant, in their application, before the review can proceed.
+ *  Wording follows the applicant-facing status source
+ *  (src/lib/onboarding/application-status.ts: "needs a little more
+ *  information" / "needs attention"). Returns null for every other
+ *  state, where the stage line stands as written. */
+export function engineVetNextStep(caseState: string): string | null {
+  switch (caseState) {
+    case "NEEDS_INFO":
+      return "Your application needs a little more information — something is needed from you before the review can finish.";
+    case "BLOCKED_PENDING":
+      return "Your application needs attention — something is needed from you before the review can move forward.";
+    default:
+      return null;
   }
 }
 
@@ -299,6 +326,7 @@ export function buildEngineVetTrack(
       standing: standingFor(c),
     })),
     caseState: kase.state,
+    nextStep: engineVetNextStep(kase.state),
   };
 }
 

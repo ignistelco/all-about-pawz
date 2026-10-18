@@ -50,6 +50,10 @@ interface VetTrack {
    *  path never collected the legacy attestation. */
   source?: 'legacy' | 'engine';
   states?: VetStateStanding[];
+  /** Engine tracks only: the state-aware next-step line for states
+   *  where the applicant must act (their case needs more information
+   *  or attention). Null/absent when the stage's stock line is true. */
+  nextStep?: string | null;
 }
 
 interface PharmacyTrack {
@@ -316,8 +320,20 @@ export default function TelemedJoinPage() {
             </span>
           </div>
           <StageStepper stage={state.vet.stage} />
-          {STAGE_NEXT_STEP[state.vet.stage] && (
-            <p className="text-sm text-muted-foreground">{STAGE_NEXT_STEP[state.vet.stage]}</p>
+          {state.vet.nextStep ? (
+            <div className="space-y-1.5">
+              <p className="text-sm text-muted-foreground">{state.vet.nextStep}</p>
+              <Link
+                href={`/onboarding/${state.vet.application.id}`}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4"
+              >
+                Open your application <ExternalLink className="size-3.5" />
+              </Link>
+            </div>
+          ) : (
+            STAGE_NEXT_STEP[state.vet.stage] && (
+              <p className="text-sm text-muted-foreground">{STAGE_NEXT_STEP[state.vet.stage]}</p>
+            )
           )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Fact label="Practice" value={state.vet.application.practice_name} />
