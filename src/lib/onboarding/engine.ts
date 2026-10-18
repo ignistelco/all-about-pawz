@@ -130,6 +130,7 @@ function mapEvent(r: EventRow): OnboardingEvent {
 
 const CASE_COLS = `id::text AS id, tenant_id::text AS tenant_id, user_id::text AS user_id,
   applicant_email, type, state, config_version, metadata,
+  current_fsm_state, fsm_return_state, fsm_jurisdiction,
   created_at, updated_at`;
 const GATE_COLS = `id::text AS id, case_id::text AS case_id, gate_key, status, attempts,
   evidence_ref, decided_by, data, expires_at, created_at, updated_at`;
