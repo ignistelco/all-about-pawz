@@ -18,7 +18,7 @@ const SUSTAINABILITY_BODY = [
   "IN OUR COMMUNITY",
   "We support local Memphis animal-welfare efforts and keep pets out of the waste stream by encouraging repair, reuse, and donation of gently used supplies.",
   "WHAT YOU CAN DO",
-  "Choose durable items over disposable ones, ask your groomer about product options, and tell us what you would like to see. Questions or ideas: help@aapawz.com.",
+  "Choose durable items over disposable ones, ask your groomer about product options, and tell us what you would like to see. Questions or ideas: support@aapawz.com.",
 ].join("\n")
 
 export const LEGAL_DOCUMENTS: LegalDocument[] = [

@@ -8,6 +8,7 @@ import { getResource } from "@/lib/site-data"
 import { SITE_URL } from "@/lib/site-url"
 import { legalDocumentBySlug } from "@/lib/legal-documents"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
+import { DocumentBody, DocumentToc } from "@/components/documents/document-body"
 
 type Policy = { id: string; title: string; body?: string }
 
@@ -43,13 +44,13 @@ const BUILTIN_PRIVACY = {
     "3. Performance & Analytics — optional. Aggregated, anonymized measurement of page performance and booking-flow drop-off via Google Analytics 4 and Cloudflare Web Insights. Lifetime: up to 13 months. Until you grant this category, our Google tag stays in Google Consent Mode v2 “denied” state — no analytics cookies (such as _ga) are created and no analytics hits are stored. Granting it loads the Google Analytics tag, which then sets its own cookies under Google's policies.",
     "",
     "YOUR CHOICES AND RIGHTS",
-    "Because we use Google Consent Mode v2, your consent signals are communicated to Google directly, and GA4 stores nothing about you while analytics consent is denied. Under GDPR (EU) and CCPA (California) you may access, correct, export, or delete personal data we hold about you, withdraw consent at any time (Cookie Preferences in the footer), and lodge a complaint with your supervisory authority. Requests: help@aapawz.com.",
+    "Because we use Google Consent Mode v2, your consent signals are communicated to Google directly, and GA4 stores nothing about you while analytics consent is denied. Under GDPR (EU) and CCPA (California) you may access, correct, export, or delete personal data we hold about you, withdraw consent at any time (Cookie Preferences in the footer), and lodge a complaint with your supervisory authority. Requests: support@aapawz.com.",
     "",
     "DATA WE HOLD AND RETENTION",
     "Account data (name, email), pet profiles, appointment history, and order records are retained while your account is active and for the period required by tax and consumer-protection law. Passwords are stored only as verified credentials we never see. We never sell personal data, and no advertising or cross-site tracking cookies are used on this site.",
     "",
     "CONTACT",
-    "All About Pawz LLC · Memphis, TN · help@aapawz.com",
+    "All About Pawz LLC · Memphis, TN · support@aapawz.com",
   ].join("\n"),
 }
 
@@ -66,7 +67,7 @@ function unpublishedDocument(slug: string) {
   return {
     id: `placeholder-${document.slug}`,
     title: document.title,
-    body: document.body ?? privacyChoicesBody(slug) ?? `${document.description}\n\nThis document is being prepared for publication. Please contact help@aapawz.com if you need the current version before it is published here.`,
+    body: document.body ?? privacyChoicesBody(slug) ?? `${document.description}\n\nThe full text of this document is available on request from support@aapawz.com.`,
   }
 }
 
@@ -101,10 +102,9 @@ export default async function PolicyPage({ params }: { params: Promise<{ slug: s
           <p className="eyebrow">HOUSE RULES</p>
           <h1 className="mt-3 font-display text-[38px] leading-[1.1] text-ink lg:text-[46px]">{policy.title}</h1>
           <div className="mt-6"><Divider /></div>
-          <div className="mt-8 space-y-5 text-[13px] leading-[1.9] text-ink-soft">
-            {(policy.body || "").split(/\n+/).filter(Boolean).map((para, i) => (
-              <p key={i}>{para}</p>
-            ))}
+          <div className="mt-8">
+            <DocumentToc body={policy.body || ""} className="mb-8" />
+            <DocumentBody body={policy.body || ""} tone="site" />
           </div>
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <Link href="/book" className="btn-gold">BOOK A VISIT</Link>

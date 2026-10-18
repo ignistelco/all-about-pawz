@@ -10,9 +10,10 @@
 
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-export const CORPUS_ROOT = join(import.meta.dir, "..", "..", "content", "library");
+export const CORPUS_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "content", "library");
 
 export const AUDIENCES = [
   "buyer", "seller", "brand", "manufacturer", "franchise", "vet", "pharmacy",

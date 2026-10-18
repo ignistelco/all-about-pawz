@@ -11,6 +11,7 @@ import Link from "next/link"
 import { ArrowLeft, BookOpen } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { SellerLoadError, SellerLoading, field, useSellerApi } from "@/components/pawz/seller/SellerData"
+import { DocumentBody } from "@/components/documents/document-body"
 
 type DocsData = { articles: Record<string, unknown>[] }
 
@@ -47,7 +48,9 @@ export default function DocArticlePage({ params }: { params: Promise<{ slug: str
           )}
           <h1 className="mt-1 text-2xl font-semibold">{field(article, "title")}</h1>
           {field(article, "body") !== "—" ? (
-            <div className="mt-4 whitespace-pre-wrap text-sm leading-6">{field(article, "body")}</div>
+            <div className="mt-4">
+              <DocumentBody body={field(article, "body")} tone="portal" />
+            </div>
           ) : (
             <p className="mt-4 text-sm text-muted-foreground">
               This article has no body text yet.

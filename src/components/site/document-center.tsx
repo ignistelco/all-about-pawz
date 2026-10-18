@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { ContactForm } from "@/components/site/islands/contact-form";
+import { DocumentBody, DocumentToc } from "@/components/documents/document-body";
 
 // ---------------------------------------------------------------------------
 // Document Center — public enterprise UI.
@@ -475,7 +476,10 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
               <p className="mt-2 text-[12.5px] text-stone-500">For: {audienceLabel}</p>
               <div className="mt-4 border-t border-stone-100 pt-2">
                 {selectedArticle.body ? (
-                  <ReactMarkdown components={md}>{selectedArticle.body}</ReactMarkdown>
+                  <>
+                    <DocumentToc body={selectedArticle.body} className="my-4 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3" />
+                    <DocumentBody body={selectedArticle.body} tone="portal" />
+                  </>
                 ) : (
                   <p className="my-4 text-[14px] italic text-stone-500">This article has no body content yet.</p>
                 )}

@@ -11,11 +11,12 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AUDIENCE_LABELS, AUDIENCES, DOMAINS, loadCorpus, numberSort, type LibraryDoc,
 } from "./lib";
 
-const REPO = join(import.meta.dir, "..", "..");
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docs = loadCorpus();
 
 const seenSlug = new Map<string, string>();
