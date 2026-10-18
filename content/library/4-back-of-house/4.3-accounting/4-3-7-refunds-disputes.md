@@ -34,7 +34,7 @@ A refund made in the processor's own console, instead of through the administrat
 
 1. Weekly, the Accounting Operator takes the processor's refund list and matches each refund against the Platform's refund records.
 2. For every refund with no matching record, the operator creates the refund record and posts the revenue-reversal entry manually.
-3. Staff shall be trained to check the Platform's refund records for an order before touching the processor's console. The administrative action cannot double-refund a order; the console can, and an administrative refund plus a console refund for the same order is the classic double payment.
+3. Staff shall be trained to check the Platform's refund records for an order before touching the processor's console. The administrative action cannot double-refund an order; the console can, and an administrative refund plus a console refund for the same order is the classic double payment.
 
 A refund the books never see overstates revenue by exactly the refund amount, and the month-end close in Troubleshooting (§4.3.15) includes this match as a standing step.
 
