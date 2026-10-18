@@ -66,9 +66,18 @@ const GROOMER_MODULES = ["leads", "appointments"];
 const GROOMER_ACTIONS = ["leads.assign", "leads.forward"];
 
 export const ROLE_FOR_TYPE: Record<string, { role_type: string; portal: string; is_owner: boolean }> = {
-  individual_seller: { role_type: "seller", portal: "seller", is_owner: true },
-  business_seller: { role_type: "seller", portal: "seller", is_owner: true },
-  manufacturer: { role_type: "seller", portal: "seller", is_owner: true },
+  // is_owner in the house vocabulary means TENANT owner: resolvePortalUser
+  // checks it before the role branches, and an is_owner row resolves as
+  // the tenant's admin ("owner" membership), never as its role_type. A
+  // marketplace seller owns their STORE (that ownership lives in the
+  // sellers/seller_users rows), not the tenant — seller rows therefore
+  // carry is_owner=false, so approval resolves membershipRole "seller"
+  // and the account drawer offers the seller portal. (Franchise keeps
+  // is_owner=true: a franchise owner DOES administer their child tenant,
+  // and lands on the admin console under either branch.)
+  individual_seller: { role_type: "seller", portal: "seller", is_owner: false },
+  business_seller: { role_type: "seller", portal: "seller", is_owner: false },
+  manufacturer: { role_type: "seller", portal: "seller", is_owner: false },
   groomer: { role_type: "groomer_partner", portal: "admin", is_owner: false },
   pharmacy: { role_type: "pharmacy", portal: "pharmacy", is_owner: false },
   veterinarian: { role_type: "vet", portal: "vet", is_owner: false },
