@@ -40,6 +40,7 @@ import {
   ClipboardCheck,
   Phone,
   GraduationCap,
+  Handshake,
   Library,
   PlayCircle,
   Award,
@@ -477,6 +478,14 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'Documents', icon: FileText, href: '/customer/documents' },
       { label: 'Pet Gallery', icon: PawPrint, href: '/customer/pets/gallery' },
     ],
+  },
+  {
+    // The second door into partnering (owner ruling 2026-10-17): inside
+    // the portal the person is already authenticated, so each path on
+    // the Become a Partner page starts its application at step 1
+    // directly — the same per-type flow the public category pages feed.
+    category: 'Partner With Us',
+    items: [{ label: 'Become a Partner', icon: Handshake, href: '/customer/become-a-partner' }],
   },
   {
     // Learning Center at its tree position (canonical §6.16) — deep inside
