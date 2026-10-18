@@ -3,6 +3,8 @@ import { adminUpdate, adminDelete, resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { loadOrder, loadOrderItems, parseMoney } from "@/lib/orders/lifecycle";
+import { pgQueryStrict } from "@/lib/pg";
+import { rollupSplitParentFulfillmentSafe } from "@/lib/sellers/order-split";
 
 const TABLE = "commerce_orders";
 const SCHEMA = "public";
@@ -97,7 +99,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json().catch(() => null);
-  return adminUpdate(TABLE, id, body, { tenantId: resolveTenantId(req), schema: SCHEMA, legacyKey: "order" });
+  const res = await adminUpdate(TABLE, id, body, { tenantId: resolveTenantId(req), schema: SCHEMA, legacyKey: "order" });
+  // The orders-page Edit writes fulfillment_status through this
+  // generic path — when it moved a checkout-split child, the
+  // parent's roll-up follows (a no-op for every other order).
+  if (res.ok && body && typeof body === "object" && "fulfillment_status" in body) {
+    await rollupSplitParentFulfillmentSafe(
+      (sql, qparams) => pgQueryStrict<Record<string, unknown>>(sql, qparams),
+      id,
+    );
+  }
+  return res;
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

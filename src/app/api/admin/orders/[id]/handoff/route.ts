@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +35,10 @@ export async function POST(
        RETURNING id::text AS id, fulfillment_status`,
       [id, tenant]
     );
+    if (rows[0]) {
+      // Checkout-split child? Its parent's roll-up follows the handoff.
+      await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(client), id);
+    }
     return rows[0] || null;
   });
 

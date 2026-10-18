@@ -33,6 +33,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { getPg, pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { existingOrderLabel, loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
+import { rollupSplitParentFulfillmentSafe } from "@/lib/sellers/order-split";
 import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
@@ -1103,6 +1104,11 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
         }
         await logOrderEvent(pgLifecycleClient, tenant, orderId, "fulfillment_advanced", oldStatus, newStatus, { via: action });
+        // Checkout-split child? Its parent's roll-up follows the advance.
+        await rollupSplitParentFulfillmentSafe(
+          (sql, params) => pgQuery(sql, params),
+          orderId,
+        );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: isUuid(orderId) ? orderId : null, afterData: { fulfillmentStatus: newStatus, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, fulfillmentStatus: newStatus, previousStatus: oldStatus, updated });
       }

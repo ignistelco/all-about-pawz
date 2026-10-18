@@ -4,6 +4,10 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { loadOrder, logOrderEvent } from "@/lib/orders/lifecycle";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,6 +80,10 @@ export async function POST(
     await logOrderEvent(client, tenant, id, "cancelled",
       String(order.fulfillment_status || "pending"), "cancelled",
       { cancelled_at: now, reason, force });
+
+    // A cancelled checkout-split child drops out of its parent's
+    // roll-up — the remaining parts define the order's progress.
+    await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(client), id);
 
     return { ok: true, paymentStatus: String(order.payment_status || "unpaid") } as const;
   });

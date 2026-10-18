@@ -5,6 +5,10 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { trackPackage } from "@/lib/shipping/usps-client";
 import { loadOrder, logOrderEvent } from "@/lib/orders/lifecycle";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,6 +95,8 @@ export async function GET(
       await logOrderEvent(client, tenant, id, "delivered",
         String(order.fulfillment_status || "shipped"), "delivered",
         { carrier: "USPS", trackingNumber, delivered_at: now, delivered_source: "carrier", summary: result.summary });
+      // Checkout-split child? Its parent's roll-up follows the delivery.
+      await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(client), id);
     } else {
       await client.query(
         `UPDATE public.commerce_orders

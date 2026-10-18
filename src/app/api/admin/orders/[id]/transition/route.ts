@@ -6,6 +6,8 @@ import { withPg } from "@/lib/crm/enterprise";
 import { sendEmail } from "@/lib/email";
 import { orderShippedHtml } from "@/lib/email/templates/commerce";
 import { loadOrder, loadOrderItems, logOrderEvent, trackingUrlFor } from "@/lib/orders/lifecycle";
+import { pgQueryStrict } from "@/lib/pg";
+import { rollupSplitParentFulfillmentSafe } from "@/lib/sellers/order-split";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -163,6 +165,13 @@ export async function POST(
   if ("error" in outcome) {
     return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   }
+
+  // If this order is a checkout-split child, its parent's roll-up
+  // follows the move (a no-op for every other order).
+  await rollupSplitParentFulfillmentSafe(
+    (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
+    id,
+  );
 
   try {
     revalidatePath("/admin/orders");

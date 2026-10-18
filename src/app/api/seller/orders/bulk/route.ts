@@ -4,6 +4,10 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const dynamic = "force-dynamic"
 
@@ -72,6 +76,12 @@ export async function POST(req: NextRequest) {
             AND ($1 <> 'acknowledged' OR LOWER(COALESCE(fulfillment_status, '')) <> 'acknowledged')`,
         [newStatus, ids, String(sellerId)]
       )
+      // Any checkout-split children among them? Refresh their
+      // parents' roll-ups (no-ops for every other order).
+      const q = sellerQueryFnForPgClient(c)
+      for (const oid of ids) {
+        await rollupSplitParentFulfillmentSafe(q, oid)
+      }
       return { updated: r.rowCount ?? 0, action, status: newStatus }
     })
 

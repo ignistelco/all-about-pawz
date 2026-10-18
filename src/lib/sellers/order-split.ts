@@ -397,6 +397,215 @@ export async function splitCommerceOrderBySeller(
 }
 
 /**
+ * Adapt a pg-style client (the withPg / bulk-ship shape) to the
+ * SellerQueryFn every writer in this module takes.
+ */
+type PgQueryClient = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>
+}
+
+export function sellerQueryFnForPgClient(client: PgQueryClient): SellerQueryFn {
+  return async (sql, params) =>
+    (await client.query(sql, params)).rows as Record<string, unknown>[]
+}
+
+// ---------------------------------------------------------------------------
+// Parent fulfillment roll-up for checkout-split orders.
+//
+// The split made the PARENT the customer's order, but nothing ever
+// moved the parent's fulfillment_status again: each seller ships
+// their own child, so the parent sat at 'pending' forever and the
+// customer saw no progress at all. This roll-up re-derives the
+// parent's fulfillment_status from its checkout-split children
+// whenever a child's fulfillment moves:
+//
+//   - every non-cancelled child delivered  → 'delivered'
+//     ('delivered' is the house terminal fulfillment state — the
+//     accrual writer earns on it, the tracking flow lands on it)
+//   - some child shipped or delivered      → 'partially_shipped'
+//     (no partial state existed in the commerce fulfillment
+//     vocabulary; the value follows the house partial pattern —
+//     partially_paid / partially_received / partially_redeemed)
+//   - otherwise (nothing has shipped yet)   → 'pending'
+//
+// Cancelled children drop out of the derivation: a cancelled part
+// will never ship, so the remaining parts define the order's
+// progress. If EVERY child is cancelled there is nothing to roll up
+// (order-level cancellation owns the parent). A cancelled parent is
+// never touched. The per-child snapshot is stamped into the parent's
+// metadata (split_fulfillment_rollup) so the aggregate is auditable.
+//
+// Every write path that moves an order's fulfillment_status calls
+// the Safe wrapper below for the order it just moved: it no-ops for
+// any order that is not a checkout-split child (single-seller orders,
+// seller-initiated split children, platform orders), and it never
+// throws — a roll-up failure must not block a seller's shipment.
+// ---------------------------------------------------------------------------
+
+const ROLLUP_DONE = new Set(["delivered"])
+const ROLLUP_SHIPPED = new Set(["shipped", "fulfilled", "complete", "completed"])
+
+function normalizeFulfillment(raw: unknown): string {
+  const v = String(raw ?? "").trim().toLowerCase()
+  if (v === "" || v === "unfulfilled") return "pending"
+  return v
+}
+
+export interface SplitFulfillmentChild {
+  orderId: string
+  sellerId: string | null
+  fulfillmentStatus: string
+}
+
+export type SplitFulfillmentRollupResult =
+  | {
+      rolled: false
+      reason:
+        | "order-missing"
+        | "not-a-split-child"
+        | "parent-missing"
+        | "parent-cancelled"
+        | "no-active-children"
+        | "unchanged"
+      parentOrderId?: string
+      derived?: string
+      children?: SplitFulfillmentChild[]
+    }
+  | {
+      rolled: true
+      parentOrderId: string
+      derived: string
+      previous: string
+      children: SplitFulfillmentChild[]
+    }
+
+/**
+ * The derivation itself, pure: the parent's fulfillment_status from
+ * its children's. Returns null when no child is active (all
+ * cancelled) — no honest aggregate exists then.
+ */
+export function deriveSplitParentFulfillment(
+  children: { fulfillmentStatus: string }[],
+): string | null {
+  const active = children
+    .map((c) => normalizeFulfillment(c.fulfillmentStatus))
+    .filter((s) => s !== "cancelled")
+  if (active.length === 0) return null
+  if (active.every((s) => ROLLUP_DONE.has(s))) return "delivered"
+  if (active.some((s) => ROLLUP_DONE.has(s) || ROLLUP_SHIPPED.has(s))) {
+    return "partially_shipped"
+  }
+  return "pending"
+}
+
+/**
+ * Recompute the fulfillment roll-up of the checkout-split parent of
+ * `orderId` (a child order). No-ops unless the order is a
+ * checkout-split child. May throw on database errors — callers use
+ * rollupSplitParentFulfillmentSafe.
+ */
+export async function rollupSplitParentFulfillment(
+  q: SellerQueryFn,
+  orderId: string,
+): Promise<SplitFulfillmentRollupResult> {
+  const orderRows = await q(
+    `SELECT id::text AS id, metadata
+       FROM public.commerce_orders
+      WHERE id::text = $1
+      LIMIT 1`,
+    [orderId],
+  )
+  const order = orderRows[0]
+  if (!order) return { rolled: false, reason: "order-missing" }
+  const meta = parseMetadata(order.metadata)
+  const parentId = typeof meta.split_from === "string" ? meta.split_from : ""
+  if (!parentId || meta.split_by !== "checkout") {
+    return { rolled: false, reason: "not-a-split-child" }
+  }
+
+  const parentRows = await q(
+    `SELECT id::text AS id, fulfillment_status
+       FROM public.commerce_orders
+      WHERE id::text = $1
+      LIMIT 1`,
+    [parentId],
+  )
+  const parent = parentRows[0]
+  if (!parent) return { rolled: false, reason: "parent-missing", parentOrderId: parentId }
+  const previous = normalizeFulfillment(parent.fulfillment_status)
+  if (previous === "cancelled") {
+    return { rolled: false, reason: "parent-cancelled", parentOrderId: parentId }
+  }
+
+  const childRows = await q(
+    `SELECT id::text AS id, fulfillment_status, metadata->>'seller_id' AS seller_id
+       FROM public.commerce_orders
+      WHERE metadata->>'split_from' = $1
+        AND metadata->>'split_by' = 'checkout'
+      ORDER BY created_at ASC`,
+    [parentId],
+  )
+  const children: SplitFulfillmentChild[] = childRows.map((r) => ({
+    orderId: String(r.id),
+    sellerId: r.seller_id ? String(r.seller_id) : null,
+    fulfillmentStatus: String(r.fulfillment_status ?? ""),
+  }))
+
+  const derived = deriveSplitParentFulfillment(children)
+  if (!derived) {
+    return { rolled: false, reason: "no-active-children", parentOrderId: parentId, children }
+  }
+  if (derived === previous) {
+    return { rolled: false, reason: "unchanged", parentOrderId: parentId, derived, children }
+  }
+
+  await q(
+    `UPDATE public.commerce_orders
+        SET fulfillment_status = $2,
+            metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb,
+            updated_at = now()
+      WHERE id::text = $1`,
+    [
+      parentId,
+      derived,
+      JSON.stringify({
+        split_fulfillment_rollup: {
+          at: new Date().toISOString(),
+          derived,
+          children: children.map((c) => ({
+            order_id: c.orderId,
+            seller_id: c.sellerId,
+            fulfillment_status: normalizeFulfillment(c.fulfillmentStatus),
+          })),
+        },
+      }),
+    ],
+  )
+  return { rolled: true, parentOrderId: parentId, derived, previous, children }
+}
+
+/**
+ * The failure-isolated form every fulfillment write path calls after
+ * moving an order: a roll-up error is logged, never thrown, so it
+ * can never block the shipment/acknowledgement/cancellation that
+ * triggered it.
+ */
+export async function rollupSplitParentFulfillmentSafe(
+  q: SellerQueryFn,
+  orderId: string,
+): Promise<void> {
+  try {
+    await rollupSplitParentFulfillment(q, orderId)
+  } catch (e) {
+    console.error(
+      "[order-split] parent fulfillment roll-up failed (non-fatal):",
+      e instanceof Error ? e.message : e,
+    )
+  }
+}
+
+/**
  * Flip a split parent's children to the parent's paid state when the
  * payment lands. The children's fulfillment_status is NOT touched —
  * each seller fulfills their own child. Returns how many children

@@ -6,6 +6,10 @@ import { authedEmail, authedSeller, sellerScopedRows } from "@/app/api/seller/re
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 import { logOrderEvent } from "@/lib/orders/lifecycle"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const dynamic = "force-dynamic"
 
@@ -424,6 +428,12 @@ export async function PATCH(req: NextRequest) {
               reason,
               via: "seller_portal",
             })
+            // The order just went back to unshipped — if it is a
+            // checkout-split child, its parent's roll-up follows.
+            await rollupSplitParentFulfillmentSafe(
+              sellerQueryFnForPgClient(c),
+              String(label.order_id),
+            )
             orderReleased = true
           }
         }

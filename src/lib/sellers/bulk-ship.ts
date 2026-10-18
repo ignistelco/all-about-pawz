@@ -27,6 +27,10 @@ import {
   logOrderEvent,
   parseShipTo,
 } from "@/lib/orders/lifecycle";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 type PgClient = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -288,6 +292,9 @@ export async function shipSellerOrder(
     testMode: !!label.testMode,
     via: "seller_bulk_ship",
   });
+
+  // Checkout-split child? Refresh the customer's parent roll-up.
+  await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(client), orderId);
 
   return {
     id: orderId,

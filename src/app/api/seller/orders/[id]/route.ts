@@ -6,6 +6,10 @@ import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { logOrderEvent } from "@/lib/orders/lifecycle"
 import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
+import {
+  rollupSplitParentFulfillmentSafe,
+  sellerQueryFnForPgClient,
+} from "@/lib/sellers/order-split";
 
 export const dynamic = "force-dynamic"
 
@@ -204,6 +208,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
           [id, String(sellerId)],
         )
+        // Checkout-split child? Refresh the customer's parent roll-up.
+        await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
         return { ok: true, action, fulfillment_status: "acknowledged" }
       }
 
@@ -220,6 +226,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
           [id, String(sellerId), carrier, trackingNumber],
         )
+        // Checkout-split child? Refresh the customer's parent roll-up.
+        await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
         return { ok: true, action, fulfillment_status: "shipped", carrier, tracking_number: trackingNumber }
       }
 
@@ -249,6 +257,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
         [id, String(sellerId), reason || null],
       )
+      // Checkout-split child? Refresh the customer's parent roll-up.
+      await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
       return { ok: true, action, status: "cancelled", fulfillment_status: "cancelled" }
     })
 
