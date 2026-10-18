@@ -39,8 +39,7 @@ function storageHeaders(contentType = "application/json"): Headers {
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED = /^image\/(png|jpe?g|gif|webp|heic)$/;
 
-async function resolveStaffId(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) return staffId;
+async function resolveStaffId(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -73,17 +72,16 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const appointmentId = searchParams.get("appointment_id");
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
   if (!appointmentId) {
     return NextResponse.json({ error: "appointment_id required" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ photos: [] });
       const r = await client.query(
         `SELECT ph.id::text AS id, ph.storage_path, ph.photo_type, ph.caption,
@@ -130,7 +128,6 @@ export async function POST(req: NextRequest) {
   const photoType = PHOTO_TYPES.includes(rawType) ? rawType : "after";
   const rawVisible = form.get("customer_visible");
   const userId = await employeeUserId(String(form.get("user_id") || "") || null);
-  const staffParam = String(form.get("staff_id") || "") || null;
 
   if (!appointmentId || !(file instanceof File)) {
     return NextResponse.json({ error: "appointment_id and an image file are required" }, { status: 400 });
@@ -141,14 +138,14 @@ export async function POST(req: NextRequest) {
   if (file.type && !ALLOWED.test(file.type.toLowerCase())) {
     return NextResponse.json({ error: "Only image files can be uploaded" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
 
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
 
       const appt = await client.query(

@@ -15,8 +15,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 //          appointments route).
 // ============================================================================
 
-async function resolveStaffId(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) return staffId;
+async function resolveStaffId(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -30,14 +29,13 @@ async function resolveStaffId(client: any, tenant: string, userId: string | null
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ notes: [] });
       const r = await client.query(
         `SELECT n.id::text AS id, n.body, n.note_type, n.is_pinned, n.created_at::text AS created_at,
@@ -69,20 +67,19 @@ export async function POST(req: NextRequest) {
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : "";
   const text = String(body?.body || "").trim();
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
-  const staffParam = body?.staff_id ? String(body.staff_id) : null;
   if (!appointmentId || !text) {
     return NextResponse.json({ error: "appointment_id and a non-empty note body are required" }, { status: 400 });
   }
   if (text.length > 4000) {
     return NextResponse.json({ error: "Note is too long (4000 characters max)" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
 
       const appt = await client.query(

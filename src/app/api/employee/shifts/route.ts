@@ -15,15 +15,14 @@ import { employeeUserId } from "@/lib/employee/staff";
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
 
-      let staffId: string | null = staffParam;
+      let staffId: string | null = null;
       if (staffId) {
         const s = await client.query(
           `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,

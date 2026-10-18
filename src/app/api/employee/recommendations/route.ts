@@ -17,8 +17,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 //          over the free-text name so the record matches the catalog.
 // ============================================================================
 
-async function resolveStaffId(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) return staffId;
+async function resolveStaffId(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -33,17 +32,16 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const appointmentId = searchParams.get("appointment_id");
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
   if (!appointmentId) {
     return NextResponse.json({ error: "appointment_id required" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ recommendations: [] });
       const own = await client.query(
         `SELECT 1 FROM public.crm_appointments
@@ -75,17 +73,16 @@ export async function POST(req: NextRequest) {
   const productName = String(body?.product_name || "").trim();
   const reason = String(body?.reason || "").trim().slice(0, 1000) || null;
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
-  const staffParam = body?.staff_id ? String(body.staff_id) : null;
   if (!appointmentId || (!productName && !catalogItemId)) {
     return NextResponse.json({ error: "appointment_id and a product (name or catalog item) are required" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staffId = await resolveStaffId(client, tenant, userId, staffParam);
+      const staffId = await resolveStaffId(client, tenant, userId);
       if (!staffId) return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
 
       const appt = await client.query(
