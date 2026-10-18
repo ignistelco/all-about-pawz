@@ -58,7 +58,7 @@ source: "2-legal-policies/2.3-sellers/2-3-38-restricted-products-policy.md"
 
 (e) **Dangerous goods** — classification, compliant packaging, and carrier acceptance, as governed by the Dangerous Goods Policy (§2.3.44); and
 
-(f) **Gated brands** — manufacturer or distributor authorization, as governed by the Brand Gating Policy (§2.3.48).
+(f) **Gated brands** — manufacturer or distributor authorization, as governed by the Brand Gating Policy (Sellers) (§2.3.48).
 
 **3.2** A Product is a Restricted Product when a law, a regulation, or a Company safety determination requires Seller-level conditions before the Product may be sold. When the conditions for a category cannot be satisfied for a Product — an unregistered pesticide, a drug with no prescription pathway — the Product is prohibited for that Seller and is governed by the Prohibited Products Policy (§2.3.39).
 

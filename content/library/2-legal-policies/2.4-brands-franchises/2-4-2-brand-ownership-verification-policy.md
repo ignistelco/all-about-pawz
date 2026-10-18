@@ -20,7 +20,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-2-brand-ownership-verificati
 
 **1.1** This document governs verification of brand ownership: the evidence of ownership or licence that an applicant shall submit, the review of that evidence, provisional status during review, re-verification, ownership disputes, and the consequences of a false claim. It implements the registration procedure of the Brand Registry Policy (§2.4.1).
 
-**1.2** A Seller does not verify ownership under this document by reselling a brand. A Seller proves authorization to sell a gated brand under the Brand Gating Policy (§2.3.48); the Brand's right to designate authorized Sellers is governed by the Authorized Seller Policy (§2.4.4).
+**1.2** A Seller does not verify ownership under this document by reselling a brand. A Seller proves authorization to sell a gated brand under the Brand Gating Policy (Sellers) (§2.3.48); the Brand's right to designate authorized Sellers is governed by the Authorized Seller Policy (§2.4.4).
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Brand participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 

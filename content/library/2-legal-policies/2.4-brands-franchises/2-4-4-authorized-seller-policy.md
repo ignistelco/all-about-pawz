@@ -20,7 +20,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-4-authorized-seller-policy.m
 
 **1.1** This document governs the designation of authorized Sellers from the Brand's side: how the Brand designates and revokes a Seller, the Company's reliance on the Brand's designation, and the referral of disputes between the Brand and a Seller to the agreement between those parties. It binds every Brand that designates authorized Sellers for a Registered Brand.
 
-**1.2** The duties of an authorized Seller — sourcing only from the authorized channel, maintaining evidence, selling only within the authorized assortment, and the prohibition on transfer of an authorization — are governed by the Brand Gating Policy (§2.3.48) and the Brand Registry Policy (§2.3.49). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
+**1.2** The duties of an authorized Seller — sourcing only from the authorized channel, maintaining evidence, selling only within the authorized assortment, and the prohibition on transfer of an authorization — are governed by the Brand Gating Policy (Sellers) (§2.3.48) and the Brand Registry Policy (§2.3.49). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Brand participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 
@@ -64,7 +64,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-4-authorized-seller-policy.m
 
 **4.2** The Company is entitled to treat the Brand's record as accurate. Loss caused by a designation the Brand recorded incorrectly, or failed to update under clause 3.4, is borne by the Brand, and the Brand's indemnification duty in Article 9 applies to claims arising from that reliance.
 
-**4.3** The Company may verify a designation against the evidence a Seller submits under the Brand Gating Policy (§2.3.48), and may decline to record a designation that the evidence contradicts, on notice to the Brand stating the contradiction.
+**4.3** The Company may verify a designation against the evidence a Seller submits under the Brand Gating Policy (Sellers) (§2.3.48), and may decline to record a designation that the evidence contradicts, on notice to the Brand stating the contradiction.
 
 ## Article 5 — Revocation by the Brand
 

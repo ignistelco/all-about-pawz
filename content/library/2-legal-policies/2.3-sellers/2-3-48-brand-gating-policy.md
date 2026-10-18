@@ -1,7 +1,7 @@
 ---
 number: "2.3.48"
-title: "Brand Gating Policy"
-slug: "brand-gating-policy"
+title: "Brand Gating Policy (Sellers)"
+slug: "brand-gating-policy-sellers"
 audience: "seller"
 template: "A"
 content_type: "policy"
@@ -10,7 +10,7 @@ origin: "rebuild"
 source: "2-legal-policies/2.3-sellers/2-3-48-brand-gating-policy.md"
 ---
 
-# Brand Gating Policy
+# Brand Gating Policy (Sellers)
 
 **Effective Date:** October 15, 2026
 **Version:** 1.0

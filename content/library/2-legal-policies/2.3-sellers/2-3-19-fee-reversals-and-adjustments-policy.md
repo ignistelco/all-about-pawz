@@ -40,7 +40,7 @@ source: "2-legal-policies/2.3-sellers/2-3-19-fee-reversals-and-adjustments-polic
 
 **3.3** **Dispute decisions.** Where a fee dispute is decided in the Seller's favor, the fee is reversed in accordance with Article 7. The decision states the amount, the Orders affected, and the reason, and the reversal is made within the next disbursement cycle.
 
-**3.4** **Fees that are not reversed.** The Closing Fee is not refundable; it is charged for the transaction, which occurred. A chargeback handling fee stands where the chargeback is lost and is reversed where the chargeback is won on representment, in accordance with the Chargeback Policy (§2.3.21).
+**3.4** **Fees that are not reversed.** The Closing Fee is not refundable; it is charged for the transaction, which occurred. A chargeback handling fee stands where the chargeback is lost and is reversed where the chargeback is won on representment, in accordance with the Chargeback Policy (Sellers) (§2.3.21).
 
 **3.5** **Program fees.** A program fee — including an advertising fee, a premium placement fee, and the Professional plan fee — is reversed only as the terms of that program provide. A period of advertising that was delivered is not refundable because an Order it promoted was later returned; a period billed after cancellation is reversible.
 

@@ -58,7 +58,7 @@ source: "2-legal-policies/2.3-sellers/2-3-51-trademark-policy.md"
 
 **4.1** The Brand Attribute on each listing shall state the actual manufacturer brand of the Product. A false Brand Attribute is trademark infringement under this document and a listing accuracy violation under the Selling Terms of Service (§2.3.1).
 
-**4.2** A Seller shall state "Unbranded" or an equivalent designation only where the Product genuinely has no brand. A Seller shall not list a generic Product under a brand name, and shall not list a branded Product as unbranded to avoid a gating requirement under the Brand Gating Policy (§2.3.48).
+**4.2** A Seller shall state "Unbranded" or an equivalent designation only where the Product genuinely has no brand. A Seller shall not list a generic Product under a brand name, and shall not list a branded Product as unbranded to avoid a gating requirement under the Brand Gating Policy (Sellers) (§2.3.48).
 
 **4.3** A Seller that has a Product manufactured for the Seller and branded with the Seller's own mark shall list the Product under that mark. For the purposes of the Brand Registry Policy (§2.4.1), such a Seller is the brand owner of that mark and may enroll the mark as provided in that document.
 
@@ -76,7 +76,7 @@ source: "2-legal-policies/2.3-sellers/2-3-51-trademark-policy.md"
 
 ## Article 6 — Authorization and Trademark Use
 
-**6.1** For a gated brand, authorization under the Brand Gating Policy (§2.3.48) is the authority for the Seller to use the brand's mark in a listing for that brand, to the extent the listing requires: in the Brand Attribute and in a truthful description of the Product. That authorization does not extend to use of the mark on the Seller's storefront, in advertising, or on packaging, unless the brand owner separately grants that use.
+**6.1** For a gated brand, authorization under the Brand Gating Policy (Sellers) (§2.3.48) is the authority for the Seller to use the brand's mark in a listing for that brand, to the extent the listing requires: in the Brand Attribute and in a truthful description of the Product. That authorization does not extend to use of the mark on the Seller's storefront, in advertising, or on packaging, unless the brand owner separately grants that use.
 
 **6.2** Where a brand owner reports a trademark violation concerning a Seller that holds authorization for the brand, the Company shall check the Seller's authorization first. A report that does not take account of a subsisting authorization is not sustained, and the outcome is recorded against the reporter's accuracy record under the Brand Registry Policy (Sellers) (§2.3.49).
 

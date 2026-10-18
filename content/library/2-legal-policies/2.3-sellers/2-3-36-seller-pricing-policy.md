@@ -76,7 +76,7 @@ source: "2-legal-policies/2.3-sellers/2-3-36-seller-pricing-policy.md"
 
 **6.3** **Free shipping.** Free shipping as a Platform benefit exists only for recurring-subscription members. A Seller that offers free shipping on the Seller's offers funds that offer; the Platform subscription shipping benefit does not extend to Seller offers.
 
-**6.4** **Minimum advertised price.** Where a brand enforces a minimum advertised price, the Seller's duty to the brand is a contractual matter between the Seller and the brand, governed additionally by the Minimum Advertised Price (MAP) Policy (§2.4.9) where a brand program applies. The Company does not enforce a minimum advertised price as a marketplace rule; loss of a brand authorisation by reason of a pricing breach may affect the Seller's position under the Brand Gating Policy (§2.3.48).
+**6.4** **Minimum advertised price.** Where a brand enforces a minimum advertised price, the Seller's duty to the brand is a contractual matter between the Seller and the brand, governed additionally by the Minimum Advertised Price (MAP) Policy (§2.4.9) where a brand program applies. The Company does not enforce a minimum advertised price as a marketplace rule; loss of a brand authorisation by reason of a pricing breach may affect the Seller's position under the Brand Gating Policy (Sellers) (§2.3.48).
 
 ## Article 7 — Price Gouging
 

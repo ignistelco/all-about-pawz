@@ -1,7 +1,7 @@
 ---
 number: "2.3.21"
-title: "Chargeback Policy"
-slug: "chargeback-policy"
+title: "Chargeback Policy (Sellers)"
+slug: "chargeback-policy-sellers"
 audience: "seller"
 template: "A"
 content_type: "policy"
@@ -12,7 +12,7 @@ origin: "rebuild"
 source: "2-legal-policies/2.3-sellers/2-3-21-chargeback-policy.md"
 ---
 
-# Chargeback Policy
+# Chargeback Policy (Sellers)
 
 **Effective Date:** October 15, 2026
 **Version:** 1.0

@@ -20,7 +20,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-3-brand-gating-policy.md"
 
 **1.1** This document governs gating from the Brand's side: when the Company restricts a brand to authorized Sellers, the criteria for gating, the Brand's request and the evidence that supports it, notice to Sellers, the effect of gating, and the removal of gating. It binds every Brand that requests or holds gating for a Registered Brand.
 
-**1.2** The duties of a Seller in respect of a gated brand — the prohibition on listing without authorization, the evidence a Seller shall hold, and the consequences for a Seller — are governed by the Brand Gating Policy (§2.3.48). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
+**1.2** The duties of a Seller in respect of a gated brand — the prohibition on listing without authorization, the evidence a Seller shall hold, and the consequences for a Seller — are governed by the Brand Gating Policy (Sellers) (§2.3.48). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Brand participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 
@@ -68,7 +68,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-3-brand-gating-policy.md"
 
 **5.1** When the Company gates a brand, the Company shall give notice to Sellers that list the brand, stating the brand, the effective date of gating, and the application route for an Authorization. The Company shall publish a transition period with the gating notice, ordinarily thirty (30) days, within which a Seller that already lists the brand may obtain an Authorization. No transition period applies to a Seller whose listings for the brand are already subject to intellectual property enforcement.
 
-**5.2** The effect of gating is that a Seller lists the brand only while holding an Authorization in force for that brand. The evidence a Seller submits, the review of that evidence, and the consequences for a Seller of listing without an Authorization are governed by the Brand Gating Policy (§2.3.48).
+**5.2** The effect of gating is that a Seller lists the brand only while holding an Authorization in force for that brand. The evidence a Seller submits, the review of that evidence, and the consequences for a Seller of listing without an Authorization are governed by the Brand Gating Policy (Sellers) (§2.3.48).
 
 **5.3** An Authorization carries an expiration date not more than twelve (12) months from approval. The Company shall notify the Seller thirty (30) days and seven (7) days before expiry. On lapse of an Authorization without renewal, the Seller's listings of the brand are suppressed; lapse is administrative and is not misconduct, and listings are restored within twenty-four (24) hours of renewal approval.
 

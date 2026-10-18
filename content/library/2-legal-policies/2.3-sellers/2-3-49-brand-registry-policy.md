@@ -52,7 +52,7 @@ source: "2-legal-policies/2.3-sellers/2-3-49-brand-registry-policy.md"
 
 ## Article 3 — Effect of Registration on a Seller
 
-**3.1** Listings for a Registered Brand are controlled by the brand's authorized sellers. A Seller that is not on the Authorized-Seller List for a Registered Brand that is also a gated brand shall not list that brand, as governed by the Brand Gating Policy (§2.3.48) and the Brand Gating Policy (§2.4.3).
+**3.1** Listings for a Registered Brand are controlled by the brand's authorized sellers. A Seller that is not on the Authorized-Seller List for a Registered Brand that is also a gated brand shall not list that brand, as governed by the Brand Gating Policy (Sellers) (§2.3.48) and the Brand Gating Policy (§2.4.3).
 
 **3.2** The brand owner's authoritative product data for a Registered Brand is the data against which a Seller's listing for that brand is measured. Where a Seller's listing content conflicts with the authoritative product data, the Company may require the Seller to correct the listing to conform to that data. The detail page for the Product presents the brand owner's data in preference to conflicting Seller data. Persistent contradiction of the authoritative data after notice is a listing accuracy violation under the Listing Accuracy Policy stated in the Selling Terms of Service (§2.3.1).
 

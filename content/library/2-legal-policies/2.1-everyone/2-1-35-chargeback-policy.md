@@ -20,7 +20,7 @@ source: "2-legal-policies/2.1-everyone/2-1-35-chargeback-policy.md"
 
 **1.1** This Policy governs the handling of a chargeback in the relationship among the Buyer, the Seller, and the Company. A chargeback is a dispute the Buyer files with the Buyer's card issuer. The card network's rules control the chargeback itself, including its timelines, reason codes, and evidence standards. This Policy controls the parties' rights and duties toward the Company in connection with the chargeback, including evidence duties, recovery, and setoff.
 
-**1.2** Products sold by the Company are "Sold by Pawz Shop." Products sold by a Seller are "Sold by {Seller name}." For a first-party sale, the Company bears the Seller duties in this Policy. For a third-party sale, the Seller bears those duties. A Seller's chargeback obligations and account consequences are stated in the Chargeback Policy (§2.3.21), which incorporates this Policy by reference.
+**1.2** Products sold by the Company are "Sold by Pawz Shop." Products sold by a Seller are "Sold by {Seller name}." For a first-party sale, the Company bears the Seller duties in this Policy. For a third-party sale, the Seller bears those duties. A Seller's chargeback obligations and account consequences are stated in the Chargeback Policy (Sellers) (§2.3.21), which incorporates this Policy by reference.
 
 **1.3** If a provision of this Policy conflicts with the Terms of Use (§2.1.1), this Policy controls for the subject it governs. If a provision of this Policy conflicts with the terms of a program in which the Seller participates, the program terms control for that program.
 
@@ -72,7 +72,7 @@ source: "2-legal-policies/2.1-everyone/2-1-35-chargeback-policy.md"
 
 **5.3** The Seller bears the chargeback amount, the network and processor fees assessed on the chargeback, and any compliance fine assessed on the transaction, for a third-party sale. The Company may recover those amounts from the Seller and may set off those amounts against disbursements and other amounts otherwise owed to the Seller, in accordance with the Payment Services Terms (§2.1.44). For a first-party sale, the Company bears those amounts as the seller of record.
 
-**5.4** Prevention is a Seller duty under the Selling Terms of Service (§2.3.1): an accurate listing, on-time shipment with valid tracking, and responsive service to the Buyer reduce the disputes that become chargebacks. Article 5.4 states the allocation of responsibility; the performance consequence of a chargeback rate is stated in the Chargeback Policy (§2.3.21).
+**5.4** Prevention is a Seller duty under the Selling Terms of Service (§2.3.1): an accurate listing, on-time shipment with valid tracking, and responsive service to the Buyer reduce the disputes that become chargebacks. Article 5.4 states the allocation of responsibility; the performance consequence of a chargeback rate is stated in the Chargeback Policy (Sellers) (§2.3.21).
 
 ## Article 6 — Liability
 

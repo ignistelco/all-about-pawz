@@ -40,11 +40,11 @@ source: "2-legal-policies/2.3-sellers/2-3-23-payment-fraud-prevention-policy.md"
 
 **3.2** **No off-platform payment.** The Seller shall not process payment outside the Platform for a Platform Order: no external invoice, no direct payment link, no cash on delivery, and no payment application. The Company is the Seller's limited agent for the collection of payment under the Selling Terms of Service (§2.3.1), and payment routed around that agency is routed around the fee accounting, the dispute record, and the tax reporting the agency exists to provide. Systematic collection of payment off the Platform is a diversion scheme under the Fraud and Abuse — Zero Tolerance Policy (§2.3.22).
 
-**3.3** **Ship only to the Order address.** The Seller shall ship only to the address stated on the Order. Where a Buyer asks for shipment to a different address, the change shall be made by re-verification through the Seller Center or not made at all. A shipment redirected to an address outside the Order defeats the delivery evidence on which representment depends under the Chargeback Policy (§2.3.21).
+**3.3** **Ship only to the Order address.** The Seller shall ship only to the address stated on the Order. Where a Buyer asks for shipment to a different address, the change shall be made by re-verification through the Seller Center or not made at all. A shipment redirected to an address outside the Order defeats the delivery evidence on which representment depends under the Chargeback Policy (Sellers) (§2.3.21).
 
 **3.4** **Flagging suspicious Orders.** The Seller shall flag an Order that shows a Fraud Indicator rather than fulfil it without question. Fraud Indicators include: a rush request to a freight forwarder; mismatched billing and shipping addresses on a high-value Order; a Buyer pressing for payment off the Platform; multiple Orders from one Buyer to different addresses in a short period; and an Order value materially out of line with the Account's history. Flagging is made through the report control on the Order in the Seller Center. Flagging costs the Seller nothing and creates the record of the Seller's vigilance, which is material under Article 7 if the Order later proves fraudulent.
 
-**3.5** **Records.** The Seller shall keep the records of each Order — the Order record, the tracking record, and Buyer communications — sufficient to support representment under the Chargeback Policy (§2.3.21) and an investigation under Article 8.
+**3.5** **Records.** The Seller shall keep the records of each Order — the Order record, the tracking record, and Buyer communications — sufficient to support representment under the Chargeback Policy (Sellers) (§2.3.21) and an investigation under Article 8.
 
 ## Article 4 — Screening and Held Orders
 
@@ -68,9 +68,9 @@ source: "2-legal-policies/2.3-sellers/2-3-23-payment-fraud-prevention-policy.md"
 
 **6.2** Where the Seller waits, review confirms the fraud, the Order is cancelled, and the cardholder is refunded. The Seller ships nothing and loses nothing, and the cancellation does not count against the Seller.
 
-**6.3** Where the Seller ships immediately, before the hold, or ships against the hold, the cardholder raises a chargeback and the $400.00, plus the network fee, is recovered from the Seller under the Chargeback Policy (§2.3.21). The Seller loses both the Product and the amount.
+**6.3** Where the Seller ships immediately, before the hold, or ships against the hold, the cardholder raises a chargeback and the $400.00, plus the network fee, is recovered from the Seller under the Chargeback Policy (Sellers) (§2.3.21). The Seller loses both the Product and the amount.
 
-**6.4** Where the Order did not trigger screening and the Seller shipped in good faith to the verified Order address with tracking, and a chargeback nevertheless follows, the chargeback is still charged to the Seller under the Chargeback Policy (§2.3.21). The Seller's record of compliance — tracking, the verified address, no Fraud Indicator missed — protects the Seller's account-health standing and keeps any rate enforcement at the notice stage rather than the hold stage.
+**6.4** Where the Order did not trigger screening and the Seller shipped in good faith to the verified Order address with tracking, and a chargeback nevertheless follows, the chargeback is still charged to the Seller under the Chargeback Policy (Sellers) (§2.3.21). The Seller's record of compliance — tracking, the verified address, no Fraud Indicator missed — protects the Seller's account-health standing and keeps any rate enforcement at the notice stage rather than the hold stage.
 
 ## Article 7 — Compromised Accounts
 

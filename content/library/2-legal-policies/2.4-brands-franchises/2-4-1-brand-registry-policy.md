@@ -20,7 +20,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-1-brand-registry-policy.md"
 
 **1.1** This document governs the Brand Registry: what a registry record contains, what registration confers on the Brand, what registration does not confer, the evidence on which registration rests, and the maintenance and term of a registry record. It binds every brand owner that applies for registration or holds a registry record.
 
-**1.2** The duties of a Seller in respect of a registered brand, including the duty not to list a gated brand without authorization, are governed by the Brand Registry Policy (§2.3.49) and the Brand Gating Policy (§2.3.48). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
+**1.2** The duties of a Seller in respect of a registered brand, including the duty not to list a gated brand without authorization, are governed by the Brand Registry Policy (§2.3.49) and the Brand Gating Policy (Sellers) (§2.3.48). This document states the Brand's rights and the Company's duties to the Brand and does not restate a Seller's duties.
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Brand participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 

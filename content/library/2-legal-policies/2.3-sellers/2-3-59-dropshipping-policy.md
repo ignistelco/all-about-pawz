@@ -22,7 +22,7 @@ source: "2-legal-policies/2.3-sellers/2-3-59-dropshipping-policy.md"
 
 **1.2** Two forms of dropshipping exist on the Platform and are governed differently. First-party dropshipping is the Company's own sourcing, in which the Company buys from its own suppliers and fulfills Buyer Orders for Products sold as "Sold by Pawz Shop"; the Seller documents do not govern that activity. Seller dropshipping, governed by this document, is fulfillment by a marketplace Seller that does not hold the inventory and that causes a supplier to ship directly to the Buyer for a Product sold as "Sold by {Seller name}."
 
-**1.3** Brand gating applies to a dropshipping Seller in full. A Seller that dropships a gated brand shall hold the authorization required by the Brand Gating Policy (§2.3.48); fulfillment by a supplier does not change the authorization requirement.
+**1.3** Brand gating applies to a dropshipping Seller in full. A Seller that dropships a gated brand shall hold the authorization required by the Brand Gating Policy (Sellers) (§2.3.48); fulfillment by a supplier does not change the authorization requirement.
 
 **1.4** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Seller participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 

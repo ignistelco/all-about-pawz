@@ -20,7 +20,7 @@ source: "2-legal-policies/2.4-brands-franchises/2-4-9-map-policy.md"
 
 **1.1** This document governs the minimum advertised price program on the Platform: how the Brand sets a minimum advertised price unilaterally, what a minimum advertised price binds, the Company's role as the Brand's agent for monitoring and enforcement on the Platform, and the consequences of a violation, stated as listing consequences for a Seller. It binds every Brand that publishes a minimum advertised price for a Registered Brand.
 
-**1.2** The duties of a Seller in respect of an advertised price are governed by the Selling Terms of Service (§2.3.1) and the Brand Gating Policy (§2.3.48). This document states the Brand's rights and duties and the Company's duties to the Brand, and states the listing consequences that follow a violation; the document does not restate a Seller's duties.
+**1.2** The duties of a Seller in respect of an advertised price are governed by the Selling Terms of Service (§2.3.1) and the Brand Gating Policy (Sellers) (§2.3.48). This document states the Brand's rights and duties and the Company's duties to the Brand, and states the listing consequences that follow a violation; the document does not restate a Seller's duties.
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the Brand participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 

@@ -70,7 +70,7 @@ source: "2-legal-policies/2.3-sellers/2-3-63-invoice-evidence-for-appeals.md"
 
 **5.3** A parallel import or other goods sourced outside an authorized channel are not disqualified by this document alone. The question under this document is documentation: a complete and verifiable record is evidence, and the absence of such a record leaves the sourcing unproved.
 
-**5.4** For a gated brand, invoices alone are insufficient. Brand authorization under the Brand Gating Policy (§2.3.48) is additionally required. The invoice answers the question of source; the authorization answers the question of permission to sell. An authorized distributor's invoice together with the distribution authorization satisfies both questions in one submission.
+**5.4** For a gated brand, invoices alone are insufficient. Brand authorization under the Brand Gating Policy (Sellers) (§2.3.48) is additionally required. The invoice answers the question of source; the authorization answers the question of permission to sell. An authorized distributor's invoice together with the distribution authorization satisfies both questions in one submission.
 
 **5.5** Authorization shall be current at the time of the sale and not only at the time of the appeal. An authorization dated after a finding, covering sales that occurred before the authorization, is relevant to correction of the Seller's sourcing and to the measure imposed, and does not authorize the earlier sales retroactively.
 

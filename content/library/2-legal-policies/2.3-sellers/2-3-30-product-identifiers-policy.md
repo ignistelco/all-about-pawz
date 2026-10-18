@@ -64,7 +64,7 @@ source: "2-legal-policies/2.3-sellers/2-3-30-product-identifiers-policy.md"
 
 **5.3** **Identifier fraud.** Identifier fraud includes a fabricated GTIN, a digit-altered GTIN used to avoid catalog matching, a recycled identifier carried across Products — including to retain the review history of a discontinued Product — and an identifier used to impersonate a brand. Identifier fraud is a serious violation enforced under Article 8, with suspension available on first finding, and is additionally governed, where brand impersonation or a counterfeit Product is involved, by the Counterfeit Policy for Sellers (§2.3.70).
 
-**5.4** **Brand gating.** Stating a gated brand's GTIN does not authorize the Seller to sell that brand. Brand gating, including the authorisation a Seller must hold for a gated brand, is governed by the Brand Gating Policy (§2.3.48). The gating determination runs against the Seller, not against the identifier. The brand-gating rule for marketplace Sellers does not apply to the Company's first-party dropship inventory, and a Seller shall not cite that first-party treatment for the Seller's own listings.
+**5.4** **Brand gating.** Stating a gated brand's GTIN does not authorize the Seller to sell that brand. Brand gating, including the authorisation a Seller must hold for a gated brand, is governed by the Brand Gating Policy (Sellers) (§2.3.48). The gating determination runs against the Seller, not against the identifier. The brand-gating rule for marketplace Sellers does not apply to the Company's first-party dropship inventory, and a Seller shall not cite that first-party treatment for the Seller's own listings.
 
 ## Article 6 — Liability
 
