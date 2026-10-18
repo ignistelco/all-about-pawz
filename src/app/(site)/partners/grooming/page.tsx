@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { BadgeCheck, CalendarCheck, Handshake, MapPin, Store, Users } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { GroomerWizard } from "@/components/partners/groomer-wizard"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -16,12 +16,37 @@ function ApplySection() {
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a grooming partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        One application, ten short steps. Choose lead-only or franchise at step 1 — franchise
-        applicants add financials and territory documents along the way. Every application is
-        reviewed by our partnerships team.
+        Two ways to partner — start the one that fits. Sign in and your application opens at
+        step 1; answers save as you go.
       </p>
-      <div className="mt-6">
-        <GroomerWizard />
+      <div className="mt-6 grid gap-5 md:grid-cols-2">
+        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+          <h3 className="text-lg font-extrabold text-stone-950">Get leads by zip code</h3>
+          <p className="mt-1 text-sm leading-relaxed text-stone-700">
+            Apply with the zips you serve. Grooming leads are routed to your salon, and you
+            stay fully independent.
+          </p>
+          <Link
+            href="/onboarding?type=groomer"
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+          >
+            Apply for leads
+          </Link>
+        </article>
+
+        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+          <h3 className="text-lg font-extrabold text-stone-950">Open a franchise</h3>
+          <p className="mt-1 text-sm leading-relaxed text-stone-700">
+            Run your salon on the full All About Pawz platform — your own admin portal and
+            CRM, booking and accounting built in, full branding.
+          </p>
+          <Link
+            href="/onboarding?type=franchise"
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+          >
+            Apply as a franchise
+          </Link>
+        </article>
       </div>
     </section>
   )
