@@ -19,7 +19,7 @@ This page explains Minimum Advertised Price (MAP): what MAP is, what it is not, 
 
 ## What MAP is
 
-A Minimum Advertised Price policy is a unilateral announcement by the brand owner: the brand states that it will not supply resellers who advertise its products below a stated price. The brand sets the price, publishes the policy, and enforces it by choosing who it does business with.
+A Minimum Advertised Price policy is a unilateral announcement by the brand owner. The brand states that it will not supply resellers who advertise its products below a stated price. The brand sets the price, publishes the policy, and enforces it by choosing who it does business with.
 
 ## What MAP is not
 

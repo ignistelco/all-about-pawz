@@ -34,7 +34,7 @@ A brand enters the registry in one of two ways:
 1. Submit the brand partner application on the seller page under "Own a pet brand? Claim your brand portal." The application goes to the brand team's review queue.
 2. The Company creates the record directly during onboarding or catalog work.
 
-In either case, the record starts unpublished. Visibility is held until ownership is verified and the brand team approves the record.
+In either case, the record starts in pending status and is not visible to shoppers. Visibility is held until ownership is verified and the brand team approves the record.
 
 ### Requirements before you apply
 
