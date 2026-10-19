@@ -159,7 +159,9 @@ const SHOP_NAV_ROW: { label: string; href: string; animalSlug?: string; icon: Re
   { label: "Cats", href: "/shop/cat", animalSlug: "cat", icon: Cat },
   { label: "Small Pets", href: "/shop/small-pet", animalSlug: "small-pet", icon: Rabbit },
   { label: "Brands", href: "/shop/brands", icon: Award },
-  { label: "Deals", href: "/shop", icon: BadgePercent },
+  // Deals deep links to the sale shelf (/shop/sale) — never to /shop itself,
+  // where this row renders (that would be a link to nowhere).
+  { label: "Deals", href: "/shop/sale", icon: BadgePercent },
 ]
 
 /** Department iconography for the mega menu — matched on the department
