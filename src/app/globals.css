@@ -768,32 +768,34 @@ body {
    --------------------------------------------------------------------------- */
 .hc-scope {
   --radius: 0.25rem;
-  --background: oklch(0.925 0.004 92);
+  /* Pure white ground: the Help Center reads as paper, with hairline gray
+     borders and the burnt-orange accent. No gray page background. */
+  --background: oklch(1 0 0);
   --foreground: oklch(0.18 0.006 60);
-  --card: oklch(0.965 0.003 92);
+  --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.006 60);
-  --popover: oklch(0.975 0.003 92);
+  --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.006 60);
   --primary: oklch(0.16 0.004 60);
   --primary-foreground: oklch(0.98 0.004 92);
-  --secondary: oklch(0.885 0.005 92);
+  --secondary: oklch(0.955 0.003 92);
   --secondary-foreground: oklch(0.2 0.006 60);
-  --muted: oklch(0.895 0.004 92);
+  --muted: oklch(0.94 0.003 92);
   --muted-foreground: oklch(0.46 0.008 70);
   --accent: oklch(0.67 0.185 44);
   --accent-foreground: oklch(0.99 0.01 90);
   --destructive: oklch(0.55 0.21 27);
   --destructive-foreground: oklch(0.98 0.003 92);
-  --border: oklch(0.845 0.005 92);
-  --input: oklch(0.845 0.005 92);
+  --border: oklch(0.9 0.004 92);
+  --input: oklch(0.9 0.004 92);
   --ring: oklch(0.67 0.185 44);
   --ink: oklch(0.13 0.004 60);
   --on-dark: oklch(0.98 0.004 92);
   --on-dark-muted: oklch(0.72 0.006 70);
-  --sidebar: oklch(0.95 0.003 92);
+  --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.006 60);
-  --sidebar-accent: oklch(0.895 0.004 92);
-  --sidebar-border: oklch(0.845 0.005 92);
+  --sidebar-accent: oklch(0.955 0.003 92);
+  --sidebar-border: oklch(0.9 0.004 92);
 
   background-color: var(--background);
   color: var(--foreground);
@@ -834,4 +836,69 @@ body {
 }
 .hc-scope .hc-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Developer Portal scoped design system — port of the Musicosy devportal
+   reference repo (Inter body, JetBrains Mono code, Space Grotesk display,
+   near-white ground, monochrome ink, hairline borders). Everything lives
+   under .devdocs-scope so neither the main site (Playfair/Lato) nor the
+   Help Center (Bebas/Barlow) bleed in: the Developer Portal is its own
+   surface with its own type system. Fonts arrive as --font-inter,
+   --font-jetbrains-mono, --font-space-grotesk from next/font in the
+   (devdocs)/developers layout.
+   --------------------------------------------------------------------------- */
+.devdocs-scope {
+  --radius: 0.3rem;
+  --background: oklch(0.995 0 0);
+  --foreground: oklch(0.17 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.17 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --primary: oklch(0.17 0 0);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0 0);
+  --secondary-foreground: oklch(0.25 0 0);
+  --muted: oklch(0.93 0 0);
+  --muted-foreground: oklch(0.53 0 0);
+  --accent: oklch(0.93 0 0);
+  --accent-foreground: oklch(0.17 0 0);
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.9 0 0);
+  --ring: oklch(0.53 0 0);
+  --surface: oklch(0.975 0 0);
+  --surface-foreground: oklch(0.3 0 0);
+  --code: oklch(0.96 0 0);
+
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display headings — Space Grotesk, slightly tight. */
+.devdocs-scope .font-display {
+  font-family: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Mono micro labels — the devportal's signature eyebrow. */
+@utility devdocs-label-mono {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* Hide scrollbars on the sticky docs rail. */
+.devdocs-scope .no-scrollbar {
+  scrollbar-width: none;
+}
+.devdocs-scope .no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

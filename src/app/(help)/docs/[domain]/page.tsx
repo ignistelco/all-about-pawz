@@ -20,12 +20,12 @@ export async function generateMetadata({
 }
 
 // Domain landing: Help Guides and Legal & Policies get their public landing.
-// The two portal domains redirect to their own portal homes (their audience
-// chrome is the separation, not a shared landing page).
+// The api domain belongs to the Developer Portal; operations to Staff
+// Operations: both redirect to their own surfaces.
 export default async function DomainPage({ params }: { params: Promise<Params> }) {
   const { domain } = await params;
 
-  if (domain === "api") redirect("/docs/developers");
+  if (domain === "api" || domain === "developers") redirect("/developers");
   if (domain === "operations") redirect("/docs/staff");
   if (!HC_DOMAIN_BY_SLUG.has(domain)) notFound();
 
@@ -36,7 +36,7 @@ export default async function DomainPage({ params }: { params: Promise<Params> }
   const groups = HC_CENTER_GROUPS.public;
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-12 lg:px-10">
       <HCBreadcrumb
         items={[
           { label: "Home", href: "/" },
@@ -46,9 +46,6 @@ export default async function DomainPage({ params }: { params: Promise<Params> }
       />
 
       <div className="mt-6 max-w-3xl">
-        <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-          Section {d.number}
-        </p>
         <h1 className="hc-display mt-3 text-5xl leading-[0.95] tracking-wide text-foreground sm:text-6xl">
           {d.title}
         </h1>

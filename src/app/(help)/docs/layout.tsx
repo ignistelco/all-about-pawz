@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Bebas_Neue, Barlow } from "next/font/google";
 import { HelpCenterHeader } from "@/components/help-center/header";
 import { HelpCenterFooter } from "@/components/help-center/footer";
-import { hcUnionIndex } from "@/lib/help-center/data";
+import { hcUnionIndex, hcViewData } from "@/lib/help-center/data";
 
 // The Help Center is its own surface: Bebas Neue display + Barlow body via
 // next/font, scoped to this layout's wrapper. The main site keeps its
@@ -25,7 +25,7 @@ const barlow = Barlow({
 export const metadata: Metadata = {
   title: "Help Center | All About Pawz",
   description:
-    "Guides, policies and operational help for every All About Pawz audience: the shop, the portals, bookings, developers and staff.",
+    "How-to guides, policies and support for every All About Pawz audience.",
 };
 
 export default function DocsLayout({
@@ -34,11 +34,12 @@ export default function DocsLayout({
   children: React.ReactNode;
 }>) {
   const index = hcUnionIndex();
+  const view = hcViewData("public");
   return (
     <div
       className={`${bebasNeue.variable} ${barlow.variable} hc-scope flex min-h-screen w-full flex-col bg-background text-foreground`}
     >
-      <HelpCenterHeader index={index} />
+      <HelpCenterHeader sections={view.sections} articles={view.articles} index={index} />
       <div className="flex-1">{children}</div>
       <HelpCenterFooter />
     </div>

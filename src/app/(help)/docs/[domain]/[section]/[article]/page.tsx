@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import {
   HC_CENTER_GROUPS,
-  HC_DOMAIN_BY_SLUG,
   articleMode,
   hcArticle,
   hcPrevNext,
   hcViewData,
 } from "@/lib/help-center/data";
+import { devdocsHref } from "@/lib/devdocs/data";
 import { HCSidebar } from "@/components/help-center/sidebar";
 import { PortalFrame } from "@/components/help-center/portal-frame";
 import { HCBreadcrumb, HCNotFound } from "@/components/help-center/views";
 import { HCDocumentBody, HCToc } from "@/components/help-center/body";
 import { PrevNextBar } from "@/components/help-center/prev-next";
-import { audienceLabel } from "@/components/help-center/text";
 import { ContactForm } from "@/components/site/islands/contact-form";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -35,8 +35,8 @@ export async function generateMetadata({
   return {
     title: found ? `${found.title} | Help Center | All About Pawz` : "Help Center | All About Pawz",
     description: found
-      ? `${found.number}: ${found.title} (${found.sectionTitle})`
-      : "Guides and policies for every All About Pawz audience.",
+      ? `${found.title} (${found.sectionTitle})`
+      : "How-to guides, policies and support.",
     alternates: { canonical: `${SITE_URL}/docs/${domain}/${section}/${article}` },
   };
 }
@@ -66,7 +66,7 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     }
     const view = hcViewData("public");
     return (
-      <main className="mx-auto w-full max-w-7xl px-6 py-12 lg:px-10">
+      <main className="w-full px-6 py-12 lg:px-10">
         <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <HCSidebar groups={HC_CENTER_GROUPS.public} sections={view.sections} articles={view.articles} />
           <div className="min-w-0">{card}</div>
@@ -75,8 +75,25 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     );
   }
 
+  // Developer docs render in the Developer Portal (their own surface).
+  if (found.audience === "developer") {
+    redirect(devdocsHref(found.domainSlug, found.sectionSlug, found.slug));
+  }
+
+  // Customer portal guides live inside the customer portal's Support docs.
+  if (found.domainSlug === "help" && found.sectionSlug === "customer-portal") {
+    redirect(`/customer/support/docs/${found.slug}`);
+  }
+
+  // Admin guides live inside the admin portal.
+  if (
+    (found.domainSlug === "help" && found.sectionSlug === "admin-portal") ||
+    found.audience === "admin"
+  ) {
+    redirect(`/admin/docs/guides/${found.slug}`);
+  }
+
   const mode = articleMode(found.audience);
-  const d = HC_DOMAIN_BY_SLUG.get(domain);
   const { prev, next } = hcPrevNext(found);
   const view = hcViewData(mode);
   const siblings = view.articles.filter(
@@ -85,10 +102,9 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
 
   const breadcrumb = [
     { label: "Home", href: "/" },
-    ...(mode === "developer" || mode === "staff"
-      ? [{ label: mode === "developer" ? "Developer Platform" : "Staff Operations", href: mode === "developer" ? "/docs/developers" : "/docs/staff" }]
+    ...(mode === "staff"
+      ? [{ label: "Staff Operations", href: "/docs/staff" }]
       : [{ label: "Help Center", href: "/docs" }]),
-    ...(d ? [{ label: d.title, href: `/docs/${domain}` }] : []),
     { label: found.sectionTitle, href: `/docs/${found.domainSlug}/${found.sectionSlug}` },
     { label: found.title },
   ];
@@ -97,21 +113,14 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     <article className="min-w-0 max-w-3xl">
       <HCBreadcrumb items={breadcrumb} />
 
-      <p className="mt-8 font-mono text-xs font-semibold uppercase tracking-[0.24em] text-accent">
-        {found.number}
-      </p>
-      <h1 className="hc-display mt-2 text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
+      <h1 className="hc-display mt-8 text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
         {found.title}
       </h1>
-      <p className="mt-3 text-sm text-muted-foreground">
-        For: {audienceLabel(found.audience)} &middot; {found.sectionTitle}
-      </p>
 
       <div className="mt-6 border-t border-border pt-4">
         <HCToc body={found.body} className="my-5 border border-border bg-card px-5 py-4" />
-        {/* The Charter's document H1 always mirrors the frontmatter title,
-            which the page heading already carries: strip it from the body
-            (the compiled bodies open with a newline before the H1). */}
+        {/* The document H1 always mirrors the frontmatter title, which the
+            page heading already carries: strip it from the body. */}
         <HCDocumentBody body={found.body.replace(/^\s*#[^\n]*\n+/, "")} tone="site" />
 
         {/* The Contact Us article carries the site's working message form. */}
@@ -137,12 +146,12 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     </article>
   );
 
-  if (mode === "developer" || mode === "staff") {
+  if (mode === "staff") {
     return (
       <main>
         <PortalFrame
-          mode={mode}
-          groups={HC_CENTER_GROUPS[mode]}
+          mode="staff"
+          groups={HC_CENTER_GROUPS.staff}
           sections={view.sections}
           articles={view.articles}
         >
@@ -153,7 +162,7 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-12 lg:px-10">
       <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <HCSidebar
           groups={HC_CENTER_GROUPS.public}

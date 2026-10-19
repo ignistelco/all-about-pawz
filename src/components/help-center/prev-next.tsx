@@ -45,10 +45,7 @@ function Panel({
           </>
         )}
       </p>
-      <p className="mt-1 flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-accent">{article.number}</span>
-        <span className="truncate text-sm font-semibold text-foreground">{article.title}</span>
-      </p>
+      <p className="mt-1 truncate text-sm font-semibold text-foreground">{article.title}</p>
       <p className="mt-0.5 truncate text-xs text-muted-foreground">{article.sectionTitle}</p>
     </NavLink>
   );

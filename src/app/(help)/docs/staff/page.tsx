@@ -92,9 +92,10 @@ export default function StaffOperationsHome() {
           <h3 className="hc-display text-xl tracking-wide text-foreground">Why a separate surface?</h3>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             The public Help Center carries the buyer, seller, brand, franchise,
-            vet, pharmacy and groomer guides. Employee, admin and internal
+            vet, pharmacy and groomer guides. Employee and internal
             instruments live here: their own navigation, their own audience,
-            and the Employee Portal one click away.
+            and the Employee Portal one click away. Admin guides live inside
+            the admin portal.
           </p>
           <NavLink
             href="/docs"

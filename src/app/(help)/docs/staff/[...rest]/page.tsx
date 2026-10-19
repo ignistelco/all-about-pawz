@@ -10,16 +10,18 @@ import {
 import { PortalFrame } from "@/components/help-center/portal-frame";
 import { HCBreadcrumb, HCArticleList } from "@/components/help-center/views";
 
-type Params = { rest: string[] };
-
 // Center-scoped staff URLs (/docs/staff/legal/regulatory…).
 //   - Pure staff sections redirect to their canonical URL (which carries the
 //     staff chrome by audience).
-//   - MIXED sections (public + staff scoped docs, e.g. Regulatory and the
-//     Learning Portal) render their staff slice HERE: one URL per audience
-//     slice, the public slice keeps the canonical address.
+//   - MIXED sections (public + staff scoped docs, e.g. Pawzsly U Learning)
+//     render their staff slice HERE: one URL per audience slice, the public
+//     slice keeps the canonical address.
 //   - Articles redirect to canonical deep links; the article's audience
-//     brings the staff frame with it.
+//     brings the right surface with it (admin docs land behind the admin
+//     portal, developer docs in the Developer Portal).
+
+type Params = { rest: string[] };
+
 export default async function StaffPortalPath({ params }: { params: Promise<Params> }) {
   const { rest } = await params;
   const segs = rest ?? [];
@@ -43,7 +45,9 @@ export default async function StaffPortalPath({ params }: { params: Promise<Para
   if (mode === "staff") redirect(`/docs/${domain}/${section}`);
 
   // Mixed section: render the staff slice in the staff frame.
-  const scoped = data.articles.filter((a) => articleMode(a.audience) === "staff");
+  const scoped = data.articles.filter(
+    (a) => articleMode(a.audience) === "staff" && a.audience !== "admin",
+  );
   if (!scoped.length) notFound();
 
   const view = hcViewData("staff");
@@ -64,9 +68,6 @@ export default async function StaffPortalPath({ params }: { params: Promise<Para
       >
         <HCBreadcrumb items={breadcrumb} />
         <div className="mt-6 max-w-3xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.24em] text-accent">
-            {data.section.number}
-          </p>
           <h1 className="hc-display mt-3 text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
             {data.section.title}
           </h1>

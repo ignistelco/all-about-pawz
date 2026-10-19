@@ -116,21 +116,38 @@ export default function CustomerSupportPage() {
 
       <PrivacyRequests />
 
+      {/* Portal Guides: the customer-portal how-tos live HERE, inside the
+          portal where support lives (the owner's separation — never public). */}
+      <div className="rounded-xl border border-border bg-card p-5">
+        <h2 className="text-[15px] font-semibold text-foreground flex items-center gap-2">
+          <BookOpen className="size-4 text-primary" /> Portal Guides
+        </h2>
+        <p className="text-[13px] text-muted-foreground mt-1">
+          How-to guides for this portal: orders and deliveries, appointments, pets,
+          memberships, invoices and account settings.
+        </p>
+        <Link
+          href="/customer/support/docs"
+          className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg border border-border text-[13px] font-semibold text-foreground hover:bg-muted cursor-pointer"
+        >
+          <BookOpen className="size-4" /> Browse the guides
+        </Link>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2">
-        {/* Help Center — real Domain 3 topics from the Document Center. */}
+        {/* Help Center — public shopping and order guides. */}
         <div className="rounded-xl border border-border bg-card p-5">
           <h2 className="text-[15px] font-semibold text-foreground flex items-center gap-2">
             <BookOpen className="size-4 text-primary" /> Help Center
           </h2>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Guides and answers live in our Help Center. It&apos;s still being written — if your
-            question isn&apos;t covered yet, message us above and we&apos;ll help directly.
+            Public guides and policies: shopping, orders, deliveries and returns.
           </p>
           {sections.length > 0 && (
             <ul className="mt-3 space-y-1.5">
               {sections.map((s) => (
                 <li key={s.slug}>
-                  <Link href="/docs?domain=help" className="text-[13px] text-primary hover:underline">
+                  <Link href="/docs/help" className="text-[13px] text-primary hover:underline">
                     {s.title}
                   </Link>
                 </li>
@@ -138,7 +155,7 @@ export default function CustomerSupportPage() {
             </ul>
           )}
           <Link
-            href="/docs?domain=help"
+            href="/docs/help"
             className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg border border-border text-[13px] font-semibold text-foreground hover:bg-muted cursor-pointer"
           >
             <BookOpen className="size-4" /> Open the Help Center

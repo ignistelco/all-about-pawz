@@ -1,263 +1,130 @@
 "use client";
 
-// Help Center header: the Musicosy mega-menu pattern, adapted to the three
-// centers.
-//   - four top-level items (Help Guides, Legal & Policies, Developer
-//     Platform, Staff Ops); each opens a full-width panel: intro rail,
-//     three columns of section links with icon'd leaves, ink promo panel
-//   - one search box over the whole corpus (light index): results carry
-//     the center they belong to, so internal surfaces stay discoverable
-//     from anywhere without living in the public nav
-//   - mobile: a drawer with the same tree, flattened two columns per group
+// Help Center header.
+//   - A few top items: Help Guides, Legal & Policies, Support (each opens a
+//     compact dropdown of the categories beneath it), plus a direct
+//     Developer Platform link to its own surface.
+//   - The dropdown lists the subcategories: every link routes to its real
+//     page. No full-page panels, no flyers, no promo walls.
+//   - One search box over the public + staff corpus (the Developer Portal
+//     carries its own search).
+//   - Mobile: a drawer with the same categories.
 
-import { useMemo, useRef, useState, useEffect, createElement } from "react";
-import {
-  Menu,
-  X,
-  ArrowRight,
-  ArrowUpRight,
-  Search,
-  CalendarCheck,
-  Megaphone,
-  Terminal,
-  Briefcase,
-  FileText,
-  BookOpen,
-  Users,
-  ScrollText,
-  ShoppingBag,
-  Store,
-  Globe,
-  Share2,
-  Link2,
-  BarChart3,
-  Wallet,
-  Ticket,
-  Sparkle,
-  Scissors,
-  GraduationCap,
-  Stethoscope,
-  Building2,
-  LifeBuoy,
-  type LucideIcon,
-} from "lucide-react";
-import type { HCArticleMeta } from "@/lib/help-center/data";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Menu, X, Search, CalendarCheck, Phone, Mail, ArrowUpRight } from "lucide-react";
+import type { HCArticleMeta, HCSectionMeta } from "@/lib/help-center/data";
 import { articleMode } from "@/lib/help-center/data";
 import { NavLink } from "@/components/help-center/nav-link";
 import { hcArticleHref, hcSectionHref } from "@/components/help-center/text";
 import { cn } from "@/lib/utils";
 
-// Deterministic leaf icons (Musicosy's iconFor hash pattern).
-const ICONS: LucideIcon[] = [
-  FileText, BookOpen, Users, ScrollText, ShoppingBag, Store, Globe, Share2,
-  Megaphone, Link2, BarChart3, Wallet, Ticket, Sparkle, Scissors,
-  GraduationCap, Stethoscope, Building2, LifeBuoy,
-];
+// ---------------------------------------------------------------------------
+// Menu model
+// ---------------------------------------------------------------------------
 
-function iconFor(key: string): LucideIcon {
-  let h = 0;
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return ICONS[h % ICONS.length] ?? FileText;
-}
-
-const MODE_BADGE: Record<string, { label: string; className: string }> = {
-  public: { label: "Guide", className: "border-accent/40 text-accent" },
-  developer: { label: "Dev", className: "border-ink/30 text-foreground" },
-  staff: { label: "Staff", className: "border-ink/30 text-foreground" },
-};
-
-interface MenuColumn {
+interface MenuLink {
   label: string;
   href: string;
-  leaves: { label: string; href: string; group: string }[];
+  hint?: string;
 }
 
 interface MenuItem {
   label: string;
-  href: string;
-  blurb: string;
-  columns: MenuColumn[];
-  promo: "contact" | "legal" | "developer" | "staff";
+  href?: string;
+  links: MenuLink[];
 }
 
-function MegaItem({ node, group }: { node: { label: string; href: string; group: string } }) {
-  const Icon = iconFor(node.href);
-  return (
-    <li>
-      <NavLink
-        href={node.href}
-        className="group/item -mx-2 flex items-start gap-3 rounded-sm px-2 py-2 transition-colors hover:bg-secondary"
-      >
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-border bg-card text-muted-foreground transition-colors group-hover/item:border-accent group-hover/item:text-accent">
-          {createElement(Icon, { className: "h-4 w-4", strokeWidth: 1.6 })}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold leading-tight text-foreground">
-            {node.label}
-          </span>
-          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
-            {group}
-          </span>
-        </span>
-      </NavLink>
-    </li>
-  );
+const SECTION_HINTS: Record<string, string> = {
+  "help/public-website": "Orders, delivery, returns",
+  "help/seller-center": "List products, get paid",
+  "help/brand-manufacturer-franchise": "Sell your brand with us",
+  "help/franchise-portal": "Run a Pawz franchise",
+  "help/groomer-services": "Grooming partners",
+  "help/learning-portal": "Courses and classes",
+  "legal/everyone": "Terms that apply to everyone",
+  "legal/buyers": "Shopping terms",
+  "legal/sellers": "Marketplace terms",
+  "legal/brands-franchises": "Partner terms",
+  "legal/vet-pharmacy": "Clinical partner terms",
+  "legal/groomers": "Grooming partner terms",
+  "legal/regulatory": "Compliance obligations",
+};
+
+function linksFor(
+  sections: HCSectionMeta[],
+  domainSlug: string,
+): MenuLink[] {
+  return sections
+    .filter((s) => s.domainSlug === domainSlug)
+    .map((s) => ({
+      label: s.title,
+      href: hcSectionHref(s.domainSlug, s.slug),
+      hint: SECTION_HINTS[`${s.domainSlug}/${s.slug}`],
+    }));
 }
 
-function PromoPanel({ kind }: { kind: MenuItem["promo"] }) {
-  if (kind === "contact") {
-    return (
-      <div className="relative overflow-hidden bg-ink px-8 py-9 text-on-dark lg:col-start-5 lg:row-start-1 lg:row-span-2">
-        <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
-        <div className="relative">
-          <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-            <Megaphone className="h-4 w-4" /> Talk to the salon
-          </p>
-          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
-            Still stuck? A human answers.
-          </h4>
-          <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-            Call (901) 722-1114 during salon hours, or send the team a message:
-            replies land within one business day.
-          </p>
-          <NavLink
-            href="/docs/help/public-website/contact-us"
-            className="mt-6 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-          >
-            Contact us <ArrowUpRight className="h-4 w-4" />
-          </NavLink>
-          <NavLink
-            href="/book"
-            className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-on-dark-muted hover:text-accent"
-          >
-            Book an appointment <ArrowRight className="h-4 w-4" />
-          </NavLink>
-        </div>
-      </div>
-    );
-  }
-  if (kind === "legal") {
-    return (
-      <div className="relative overflow-hidden bg-ink px-8 py-9 text-on-dark lg:col-start-5 lg:row-start-1 lg:row-span-2">
-        <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
-        <div className="relative">
-          <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-            <ScrollText className="h-4 w-4" /> The instruments
-          </p>
-          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
-            Binding, versioned, by audience.
-          </h4>
-          <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-            Terms, privacy, safety and regulatory policies: every instrument
-            states its audience, effective version and appeal path.
-          </p>
-          <span className="mt-6 inline-block border border-accent/50 px-3 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-accent">
-            Versioned corpus
-          </span>
-          <NavLink
-            href="/docs/legal"
-            className="mt-6 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-          >
-            Browse every policy <ArrowRight className="h-4 w-4" />
-          </NavLink>
-        </div>
-      </div>
-    );
-  }
-  if (kind === "developer") {
-    return (
-      <div className="relative overflow-hidden bg-ink px-8 py-9 text-on-dark lg:col-start-5 lg:row-start-1 lg:row-span-2">
-        <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
-        <div className="relative">
-          <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-            <Terminal className="h-4 w-4" /> Quick start
-          </p>
-          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
-            Build on Pawz Shop.
-          </h4>
-          <pre className="mt-4 overflow-x-auto rounded-sm border border-on-dark-muted/20 bg-black/30 p-3 font-mono text-[11.5px] leading-relaxed text-on-dark-muted">
-            <code>{`curl https://api.aapawz.com/v1/catalog \\
-  -H "Authorization: Bearer $PAWZ_KEY"`}</code>
-          </pre>
-          <NavLink
-            href="/docs/developers"
-            className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-          >
-            Get API keys <ArrowUpRight className="h-4 w-4" />
-          </NavLink>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="relative overflow-hidden bg-ink px-8 py-9 text-on-dark lg:col-start-5 lg:row-start-1 lg:row-span-2">
-      <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
-      <div className="relative">
-        <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-          <Briefcase className="h-4 w-4" /> Employees only
-        </p>
-        <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
-          Back-of-house, front and center.
-        </h4>
-        <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-          POS, CRM, accounting, settings, CMS and AI operations guides for the
-          All About Pawz team.
-        </p>
-        <NavLink
-          href="/employee"
-          className="mt-6 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-        >
-          Sign in via the Employee Portal <ArrowUpRight className="h-4 w-4" />
-        </NavLink>
-      </div>
-    </div>
-  );
+function buildMenu(sections: HCSectionMeta[]): MenuItem[] {
+  return [
+    {
+      label: "Help Guides",
+      href: "/docs/help",
+      links: linksFor(sections, "help"),
+    },
+    {
+      label: "Legal & Policies",
+      href: "/docs/legal",
+      links: linksFor(sections, "legal"),
+    },
+    {
+      label: "Support",
+      links: [
+        { label: "Contact Us", href: "/docs/help/contact/contact-us", hint: "Phone, email and the message form" },
+        { label: "Book an Appointment", href: "/book", hint: "The booking wizard" },
+      ],
+    },
+  ];
 }
 
-function MegaPanel({ item }: { item: MenuItem }) {
-  if (!item.columns.length) return null;
-  const groups = item.columns.slice(0, 6);
-  return (
-    <div className="invisible absolute left-0 right-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100">
-      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.55)]">
-        <div className="grid grid-cols-1 lg:grid-cols-[19rem_repeat(3,minmax(0,1fr))_20rem] lg:grid-rows-2">
-          {/* Intro rail: pinned to col 1, spans both rows */}
-          <div className="border-r border-border bg-card px-8 py-9 lg:col-start-1 lg:row-start-1 lg:row-span-2">
-            <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
-              {item.label} overview
-            </p>
-            <h3 className="hc-display mt-4 text-3xl leading-[1.05] tracking-wide text-foreground">
-              {item.label}
-            </h3>
-            <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">{item.blurb}</p>
-            <NavLink
-              href={item.href}
-              className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-            >
-              Explore {item.label} <ArrowRight className="h-4 w-4" />
-            </NavLink>
-          </div>
+// ---------------------------------------------------------------------------
+// Compact dropdown
+// ---------------------------------------------------------------------------
 
-          {/* Columns: up to six section groups, three per row */}
-          {groups.map((child) => (
-            <div key={child.href} className="border-r border-border px-7 py-9">
+function Dropdown({ item }: { item: MenuItem }) {
+  if (!item.links.length) return null;
+  return (
+    <div
+      className="invisible absolute left-0 top-full z-50 -translate-y-1 pt-2 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100"
+    >
+      <div className="w-80 border border-border bg-popover shadow-[0_18px_40px_-24px_oklch(0.2_0.01_60/0.45)]">
+        {item.href && (
+          <NavLink
+            href={item.href}
+            className="flex items-center justify-between border-b border-border px-5 py-3 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent transition-colors hover:bg-secondary"
+          >
+            View all {item.label}
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </NavLink>
+        )}
+        <ul className="max-h-[min(24rem,calc(100vh-10rem))] overflow-y-auto py-1.5">
+          {item.links.map((link) => (
+            <li key={link.href}>
               <NavLink
-                href={child.href}
-                className="group/head flex items-center justify-between gap-3 border-b border-border pb-4 text-sm font-semibold text-foreground"
+                href={link.href}
+                className="flex items-center justify-between gap-3 px-5 py-2.5 transition-colors hover:bg-secondary"
               >
-                <span className="truncate">{child.label}</span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover/head:text-accent" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-foreground">
+                    {link.label}
+                  </span>
+                  {link.hint && (
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{link.hint}</span>
+                  )}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/40" />
               </NavLink>
-              <ul className="mt-4 space-y-1">
-                {child.leaves.slice(0, 6).map((leaf) => (
-                  <MegaItem key={leaf.href} node={leaf} group={child.label} />
-                ))}
-              </ul>
-            </div>
+            </li>
           ))}
-
-          <PromoPanel kind={item.promo} />
-        </div>
+        </ul>
       </div>
     </div>
   );
@@ -277,7 +144,7 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
     if (q.length < 2) return [];
     const out: HCArticleMeta[] = [];
     for (const a of index) {
-      const hay = `${a.title} ${a.number} ${a.sectionTitle}`.toLowerCase();
+      const hay = `${a.title} ${a.sectionTitle}`.toLowerCase();
       if (hay.includes(q)) out.push(a);
       if (out.length >= 8) break;
     }
@@ -311,7 +178,7 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
             window.location.assign(hcArticleHref(results[0]));
           }
         }}
-        placeholder="Search 523 guides and policies"
+        placeholder="Search guides and policies"
         aria-label="Search the Help Center"
         className="h-8 w-full rounded-none border border-border bg-card pl-9 pr-3 text-[13px] text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
       />
@@ -324,7 +191,7 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
           ) : (
             <ul className="max-h-80 overflow-y-auto py-1">
               {results.map((a) => {
-                const badge = MODE_BADGE[articleMode(a.audience)];
+                const isStaff = articleMode(a.audience) === "staff";
                 return (
                   <li key={`${a.domainSlug}/${a.slug}`}>
                     <NavLink
@@ -335,14 +202,11 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
                       }}
                       className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-secondary"
                     >
-                      <span
-                        className={cn(
-                          "shrink-0 border px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.14em]",
-                          badge.className,
-                        )}
-                      >
-                        {badge.label}
-                      </span>
+                      {isStaff && (
+                        <span className="shrink-0 border border-ink/25 px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.14em] text-foreground">
+                          Staff
+                        </span>
+                      )}
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium text-foreground">{a.title}</span>
                         <span className="block truncate text-xs text-muted-foreground">
@@ -362,94 +226,33 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
 }
 
 // ---------------------------------------------------------------------------
-// Menu model (derived from the union index)
-// ---------------------------------------------------------------------------
-
-function columnsFor(
-  index: HCArticleMeta[],
-  domainSlug: string,
-  mode: "public" | "developer" | "staff",
-  center?: "developers" | "staff",
-  limit = 6,
-): MenuColumn[] {
-  const scoped = index.filter((a) => a.domainSlug === domainSlug && articleMode(a.audience) === mode);
-  const sections = new Map<string, { label: string; href: string; leaves: MenuColumn["leaves"] }>();
-  for (const a of scoped) {
-    const key = `${a.domainSlug}/${a.sectionSlug}`;
-    if (!sections.has(key)) {
-      sections.set(key, {
-        label: a.sectionTitle,
-        href: hcSectionHref(a.domainSlug, a.sectionSlug, center),
-        leaves: [],
-      });
-    }
-    sections.get(key)!.leaves.push({
-      label: a.title,
-      href: hcArticleHref(a),
-      group: a.sectionTitle,
-    });
-  }
-  return [...sections.values()].slice(0, limit).map((s) => ({
-    label: s.label,
-    href: s.href,
-    leaves: s.leaves,
-  }));
-}
-
-function buildMenu(index: HCArticleMeta[]): MenuItem[] {
-  return [
-    {
-      label: "Help Guides",
-      href: "/docs/help",
-      blurb: "Operational help for every public audience: the shop, the portals and bookings.",
-      columns: columnsFor(index, "help", "public"),
-      promo: "contact",
-    },
-    {
-      label: "Legal & Policies",
-      href: "/docs/legal",
-      blurb: "Binding, versioned policies by audience: terms, privacy, safety and regulatory instruments.",
-      columns: columnsFor(index, "legal", "public"),
-      promo: "legal",
-    },
-    {
-      label: "Developer Platform",
-      href: "/docs/developers",
-      blurb: "Public APIs, guides and legal terms for integrators building on Pawz Shop.",
-      columns: [
-        ...columnsFor(index, "api", "developer", "developers", 2),
-        ...columnsFor(index, "legal", "developer", "developers", 1),
-      ],
-      promo: "developer",
-    },
-    {
-      label: "Staff Ops",
-      href: "/docs/staff",
-      blurb: "Back-of-house guides for the All About Pawz team: POS, CRM, accounting and operations.",
-      columns: columnsFor(index, "operations", "staff", "staff"),
-      promo: "staff",
-    },
-  ];
-}
-
-// ---------------------------------------------------------------------------
 // Header
 // ---------------------------------------------------------------------------
 
-export function HelpCenterHeader({ index }: { index: HCArticleMeta[] }) {
+export function HelpCenterHeader({
+  sections,
+  articles,
+  index,
+}: {
+  sections: HCSectionMeta[];
+  articles: HCArticleMeta[];
+  index: HCArticleMeta[];
+}) {
   const [open, setOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState("");
-  const menu = useMemo(() => buildMenu(index), [index]);
+  const menu = useMemo(() => buildMenu(sections), [sections]);
 
   const mobileResults = useMemo(() => {
     const q = mobileQuery.trim().toLowerCase();
     if (q.length < 2) return [];
-    return index.filter((a) => `${a.title} ${a.sectionTitle}`.toLowerCase().includes(q)).slice(0, 8);
+    return index
+      .filter((a) => `${a.title} ${a.sectionTitle}`.toLowerCase().includes(q))
+      .slice(0, 8);
   }, [mobileQuery, index]);
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-7xl items-center gap-6 px-6 py-3 lg:gap-8 lg:px-10">
+      <div className="flex w-full items-center gap-6 px-6 py-3 lg:gap-8 lg:px-10">
         <NavLink href="/" className="flex items-baseline gap-3">
           <span className="hc-display text-2xl leading-none tracking-[0.12em] text-foreground">
             ALL ABOUT <span className="text-accent">PAWZ</span>
@@ -461,17 +264,23 @@ export function HelpCenterHeader({ index }: { index: HCArticleMeta[] }) {
 
         <nav className="hidden flex-1 items-center gap-7 lg:flex" aria-label="Help Center sections">
           {menu.map((node) => (
-            <div key={node.href} className="group static">
+            <div key={node.label} className="group relative">
               <NavLink
-                href={node.href}
-                className="block py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
-                activeProps={{ className: "text-accent" }}
+                href={node.href ?? "#"}
+                className="flex items-center gap-1.5 py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
               >
                 {node.label}
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/60" />
               </NavLink>
-              <MegaPanel item={node} />
+              <Dropdown item={node} />
             </div>
           ))}
+          <NavLink
+            href="/developers"
+            className="py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
+          >
+            Developers
+          </NavLink>
         </nav>
 
         <div className="ml-auto hidden items-center gap-3 lg:flex">
@@ -517,50 +326,60 @@ export function HelpCenterHeader({ index }: { index: HCArticleMeta[] }) {
                   <li key={`${a.domainSlug}/${a.slug}`}>
                     <NavLink
                       href={hcArticleHref(a)}
+                      className="block px-3 py-2 text-sm font-medium text-foreground"
                       onClick={() => setOpen(false)}
-                      className="block rounded-sm px-2 py-2 text-sm text-foreground hover:bg-secondary"
                     >
-                      <span className="block font-medium">{a.title}</span>
-                      <span className="block text-xs text-muted-foreground">{a.sectionTitle}</span>
+                      {a.title}
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{a.sectionTitle}</span>
                     </NavLink>
                   </li>
                 ))}
               </ul>
             )
           ) : (
-            menu.map((node) => (
-              <div key={node.href} className="mb-7">
-                <NavLink
-                  href={node.href}
-                  onClick={() => setOpen(false)}
-                  className="block text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground"
-                >
-                  {node.label}
-                </NavLink>
-                <ul className="mt-3 grid grid-cols-2 gap-2 border-l border-border pl-3">
-                  {(node.columns ?? []).map((child) => (
-                    <li key={child.href}>
+            <div className="space-y-5">
+              {menu.map((node) => (
+                <div key={node.label}>
+                  <p className="px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    {node.label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {node.links.map((link) => (
                       <NavLink
-                        href={child.href}
+                        key={link.href}
+                        href={link.href}
+                        className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                         onClick={() => setOpen(false)}
-                        className="block truncate text-sm text-foreground"
                       >
-                        {child.label}
+                        {link.label}
                       </NavLink>
-                    </li>
-                  ))}
-                </ul>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div className="border-t border-border pt-4">
+                <NavLink
+                  href="/developers"
+                  className="block rounded-sm px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-secondary"
+                  onClick={() => setOpen(false)}
+                >
+                  Developer Platform
+                </NavLink>
+                <a
+                  href="tel:+19017221114"
+                  className="mt-2 flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground"
+                >
+                  <Phone className="h-4 w-4 text-accent" strokeWidth={1.6} /> (901) 722-1114
+                </a>
+                <a
+                  href="mailto:support@aapawz.com"
+                  className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground"
+                >
+                  <Mail className="h-4 w-4 text-accent" strokeWidth={1.6} /> support@aapawz.com
+                </a>
               </div>
-            ))
+            </div>
           )}
-          <NavLink
-            href="/book"
-            onClick={() => setOpen(false)}
-            className="mt-2 flex items-center justify-center gap-2 bg-accent px-4 py-3 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent-foreground"
-          >
-            <CalendarCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
-            Book an appointment
-          </NavLink>
         </div>
       )}
     </header>

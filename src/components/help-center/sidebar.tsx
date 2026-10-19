@@ -49,9 +49,6 @@ function SectionItem({
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
           )}
         >
-          <span className="mr-0.5 font-mono text-[10px] font-semibold text-muted-foreground/60">
-            {section.number}
-          </span>
           <span className="truncate">{section.title}</span>
         </NavLink>
         {articles.length > 0 && (
@@ -173,7 +170,7 @@ export function HCSidebar({
         </p>
         <div className="mt-3 space-y-1">
           <NavLink
-            href="/docs/developers"
+            href="/developers"
             className="flex items-center gap-2.5 rounded-sm px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
             <Code2 className="h-4 w-4 shrink-0 text-muted-foreground/70" strokeWidth={1.6} />

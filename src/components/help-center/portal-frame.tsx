@@ -200,7 +200,7 @@ export function PortalFrame({
     <div className="w-full">
       {/* Portal sub-header: the audience identity strip */}
       <div className="border-b border-border bg-ink text-on-dark">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-2.5 lg:px-10">
+        <div className="flex w-full items-center justify-between px-6 py-2.5 lg:px-10">
           <div className="flex items-center gap-3">
             <identity.Icon className="h-5 w-5 text-accent" strokeWidth={1.6} />
             <span className="hc-display text-lg tracking-[0.2em]">{identity.title}</span>
@@ -218,9 +218,10 @@ export function PortalFrame({
         </div>
       </div>
 
-      {/* Sidebar + content */}
-      <div className="mx-auto flex w-full max-w-7xl flex-col lg:flex-row lg:gap-10 lg:px-10">
-        <aside className="hc-scroll w-full shrink-0 py-6 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:w-64 lg:overflow-y-auto lg:border-r lg:border-border lg:pr-4">
+      {/* Sidebar + content: full bleed, content runs to the edge */}
+      <div className="flex w-full flex-col lg:flex-row lg:gap-10 lg:px-10">
+        <div className="px-6 py-6 lg:px-0">
+          <aside className="hc-scroll w-full shrink-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:w-64 lg:overflow-y-auto lg:border-r lg:border-border lg:pr-4">
           <nav>
             {groups.map((group) => {
               const groupSections = sectionsByDomain.get(group.domainSlug) ?? [];
@@ -245,8 +246,9 @@ export function PortalFrame({
               );
             })}
           </nav>
-        </aside>
-        <div className="min-w-0 flex-1 py-6 lg:py-10">{children}</div>
+          </aside>
+        </div>
+        <div className="min-w-0 flex-1 px-6 py-6 lg:px-0 lg:py-10">{children}</div>
       </div>
     </div>
   );

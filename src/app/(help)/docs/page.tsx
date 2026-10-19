@@ -10,6 +10,7 @@ import {
   Code2,
   Briefcase,
   ArrowUpRight,
+  Phone,
 } from "lucide-react";
 import { HC_CENTER_GROUPS, hcViewData } from "@/lib/help-center/data";
 import { HCSidebar } from "@/components/help-center/sidebar";
@@ -19,33 +20,33 @@ import { NavLink } from "@/components/help-center/nav-link";
 export const metadata: Metadata = {
   title: "Help Center | All About Pawz",
   description:
-    "Guides and policies for every All About Pawz audience: the shop, the portals, bookings, developers and staff, in one searchable home.",
+    "How-to guides, policies and support: shopping and orders, bookings, selling, partnerships and legal terms.",
   alternates: { canonical: `/docs` },
 };
 
 const START_CARDS = [
   {
-    Icon: CalendarCheck,
-    label: "Appointments & Bookings",
-    blurb: "Book, change and prep for a groom in the customer portal.",
-    href: "/docs/help/customer-portal",
-  },
-  {
     Icon: ShoppingBag,
-    label: "Orders & Shipping",
-    blurb: "The bag, checkout step by step, delivery and the Shipping Club.",
+    label: "Shopping & Orders",
+    blurb: "Buy, pay, track a delivery and make a return.",
     href: "/docs/help/public-website",
   },
   {
+    Icon: CalendarCheck,
+    label: "Book an Appointment",
+    blurb: "Schedule a groom, pick a service, arrive prepared.",
+    href: "/book",
+  },
+  {
     Icon: Store,
-    label: "Seller Center",
+    label: "Sell on Pawz",
     blurb: "List products, manage the storefront and get paid.",
     href: "/docs/help/seller-center",
   },
   {
     Icon: Stethoscope,
-    label: "Vet & Pharmacy",
-    blurb: "Partner policies for veterinary and pharmacy teams.",
+    label: "Vet & Pharmacy Partners",
+    blurb: "Partner terms for veterinary and pharmacy teams.",
     href: "/docs/legal/vet-pharmacy",
   },
   {
@@ -68,13 +69,13 @@ const PORTAL_CARDS = [
     tag: "For integrators",
     title: "Developer Platform",
     blurb:
-      "Public APIs, the developer guide and legal terms for third parties building on Pawz Shop.",
-    href: "/docs/developers",
+      "Public APIs, integration guides and legal terms for third parties building on Pawz Shop: its own portal, its own design.",
+    href: "/developers",
     cta: "Open the Developer Platform",
   },
   {
     Icon: Briefcase,
-    tag: "For employees",
+    tag: "For the team",
     title: "Staff Operations",
     blurb:
       "Back-of-house guides for the All About Pawz team: POS, CRM, accounting, settings, CMS and AI operations.",
@@ -92,8 +93,8 @@ export default async function HelpCenterHome({
   const sp = await searchParams;
   if (typeof sp?.domain === "string" && sp.domain) {
     const target =
-      sp.domain === "api"
-        ? "/docs/developers"
+      sp.domain === "api" || sp.domain === "developers"
+        ? "/developers"
         : sp.domain === "operations"
           ? "/docs/staff"
           : `/docs/${sp.domain}`;
@@ -107,30 +108,30 @@ export default async function HelpCenterHome({
   const totalPublic = view.articles.length;
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-12 lg:px-10">
       <HCBreadcrumb items={[{ label: "Home", href: "/" }, { label: "Help Center" }]} />
 
       {/* Heading */}
       <div className="mt-6 max-w-3xl">
         <h1 className="text-5xl leading-[0.95] text-foreground sm:text-6xl">Help Center</h1>
         <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-          Guides and policies for every All About Pawz audience: the shop, the
-          portals, bookings, developers and staff. Search above, browse the
-          sidebar, or start with one of the sections below.
+          How-to guides, policies and support for the shop, bookings,
+          partnerships and everything in between. Search above, browse the
+          sidebar, or start below.
         </p>
         <p className="mt-2 text-xs uppercase tracking-widest text-muted-foreground">
-          {totalPublic} public guides and policies
+          {totalPublic} guides and policies
         </p>
       </div>
 
-      {/* Sidebar + content */}
+      {/* Sidebar + content: full bleed, the grids run to the edge */}
       <div className="mt-10 grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <HCSidebar groups={groups} sections={view.sections} articles={view.articles} />
 
         <div className="min-w-0">
           {/* Start here */}
           <h2 className="hc-display text-3xl tracking-wide text-foreground">Start here</h2>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {START_CARDS.map((card) => (
               <NavLink
                 key={card.href}
@@ -149,10 +150,10 @@ export default async function HelpCenterHome({
           {/* Help Guides sections */}
           <h2 className="hc-display mt-12 text-3xl tracking-wide text-foreground">Help Guides</h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Operational help by portal and audience.
+            How-to guides, by what you are trying to do.
           </p>
           <div className="mt-5">
-            <HCSectionGrid sections={helpSections} articles={view.articles} columns={2} />
+            <HCSectionGrid sections={helpSections} articles={view.articles} />
           </div>
 
           {/* Legal sections */}
@@ -161,14 +162,58 @@ export default async function HelpCenterHome({
             Binding, versioned policies by audience.
           </p>
           <div className="mt-5">
-            <HCSectionGrid sections={legalSections} articles={view.articles} columns={2} />
+            <HCSectionGrid sections={legalSections} articles={view.articles} />
+          </div>
+
+          {/* Support strip */}
+          <h2 className="hc-display mt-12 text-3xl tracking-wide text-foreground">Support</h2>
+          <div className="mt-5 grid gap-4 border border-border bg-card p-6 sm:grid-cols-3">
+            <a href="tel:+19017221114" className="group flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-background text-accent">
+                <Phone className="h-5 w-5" strokeWidth={1.6} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground group-hover:text-accent">
+                  (901) 722-1114
+                </span>
+                <span className="block text-xs uppercase tracking-widest text-muted-foreground">
+                  During salon hours
+                </span>
+              </span>
+            </a>
+            <a href="mailto:support@aapawz.com" className="group flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-background text-accent">
+                <Mail className="h-5 w-5" strokeWidth={1.6} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-foreground group-hover:text-accent">
+                  support@aapawz.com
+                </span>
+                <span className="block text-xs uppercase tracking-widest text-muted-foreground">
+                  Replies in one business day
+                </span>
+              </span>
+            </a>
+            <NavLink href="/docs/help/contact/contact-us" className="group flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-background text-accent">
+                <CalendarCheck className="h-5 w-5" strokeWidth={1.6} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground group-hover:text-accent">
+                  Send a message
+                </span>
+                <span className="block text-xs uppercase tracking-widest text-muted-foreground">
+                  The contact form
+                </span>
+              </span>
+            </NavLink>
           </div>
 
           {/* Portal cards: the separated audiences */}
           <h2 className="hc-display mt-12 text-3xl tracking-wide text-foreground">Portals</h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Developer and staff surfaces live in their own portals, with their
-            own navigation.
+            The developer and staff surfaces live in their own portals, with
+            their own navigation.
           </p>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             {PORTAL_CARDS.map((card) => (

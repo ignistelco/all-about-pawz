@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   HC_CENTER_GROUPS,
   HC_DOMAIN_BY_SLUG,
@@ -8,6 +8,7 @@ import {
   hcSectionMode,
   hcViewData,
 } from "@/lib/help-center/data";
+import { devdocsHref } from "@/lib/devdocs/data";
 import { HCSidebar } from "@/components/help-center/sidebar";
 import { PortalFrame } from "@/components/help-center/portal-frame";
 import { HCBreadcrumb, HCArticleList } from "@/components/help-center/views";
@@ -27,28 +28,48 @@ export async function generateMetadata({
       ? `${data.section.title} | ${d?.title ?? "Help Center"} | All About Pawz`
       : "Help Center | All About Pawz",
     description: data
-      ? `${data.section.title}: ${data.articles.length} article${data.articles.length === 1 ? "" : "s"} in ${d?.title ?? "the Help Center"}.`
+      ? `${data.section.title}: guides and policies in ${d?.title ?? "the Help Center"}.`
       : "Help Center for All About Pawz.",
   };
 }
 
-// Canonical section URL. The center that renders it follows the section's
-// audience: pure staff sections carry the Staff Operations chrome, pure
-// developer sections the Developer Platform chrome, everything else (and
-// mixed sections) render the public slice of the section.
+// Canonical section URL. Sections that moved behind their audience's portal
+// redirect there; the center that renders what remains follows the
+// section's audience (pure staff sections carry the Staff Operations
+// chrome, developer sections belong to the Developer Portal).
 export default async function SectionPage({ params }: { params: Promise<Params> }) {
   const { domain, section } = await params;
+
+  // The api domain is the Developer Portal's own surface.
+  if (domain === "api") redirect(devdocsHref(domain, section, ""));
+
+  // Customer portal guides live inside the customer portal's Support docs.
+  if (domain === "help" && section === "customer-portal") redirect("/customer/support/docs");
+
+  // Admin guides live inside the admin portal.
+  if (domain === "help" && section === "admin-portal") redirect("/admin/docs/guides");
+
   const data = hcSection(domain, section);
   if (!data) notFound();
 
+  // Developer sections render in the Developer Portal.
+  if (hcSectionMode(domain, section) === "developer") {
+    redirect(devdocsHref(domain, section, ""));
+  }
+
   const mode = hcSectionMode(domain, section) ?? "public";
   const d = HC_DOMAIN_BY_SLUG.get(domain);
-  const scoped = data.articles.filter((a) => articleMode(a.audience) === mode);
+  // Staff slice only: admin-audience docs redirect behind the admin portal.
+  const scoped = data.articles.filter((a) => {
+    const m = articleMode(a.audience);
+    if (a.audience === "admin") return false;
+    return m === mode || (mode === "public" && m === "public");
+  });
 
   const breadcrumb = [
     { label: "Home", href: "/" },
-    ...(mode === "developer" || mode === "staff"
-      ? [{ label: mode === "developer" ? "Developer Platform" : "Staff Operations", href: mode === "developer" ? "/docs/developers" : "/docs/staff" }]
+    ...(mode === "staff"
+      ? [{ label: "Staff Operations", href: "/docs/staff" }]
       : [{ label: "Help Center", href: "/docs" }]),
     ...(d ? [{ label: d.title, href: `/docs/${domain}` }] : []),
     { label: data.section.title },
@@ -58,18 +79,13 @@ export default async function SectionPage({ params }: { params: Promise<Params> 
     <div className="min-w-0">
       <HCBreadcrumb items={breadcrumb} />
       <div className="mt-6 max-w-3xl">
-        <p className="font-mono text-xs font-semibold uppercase tracking-[0.24em] text-accent">
-          {data.section.number}
-        </p>
         <h1 className="hc-display mt-3 text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
           {data.section.title}
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-          {mode === "developer"
-            ? "Developer documentation in this section."
-            : mode === "staff"
-              ? "Staff documentation in this section: for the All About Pawz team."
-              : d?.blurb}
+          {mode === "staff"
+            ? "Staff documentation in this section: for the All About Pawz team."
+            : d?.blurb}
         </p>
         <p className="mt-2 text-xs uppercase tracking-widest text-muted-foreground">
           {scoped.length} article{scoped.length === 1 ? "" : "s"}
@@ -81,13 +97,13 @@ export default async function SectionPage({ params }: { params: Promise<Params> 
     </div>
   );
 
-  if (mode === "developer" || mode === "staff") {
-    const view = hcViewData(mode);
+  if (mode === "staff") {
+    const view = hcViewData("staff");
     return (
       <main>
         <PortalFrame
-          mode={mode}
-          groups={HC_CENTER_GROUPS[mode]}
+          mode="staff"
+          groups={HC_CENTER_GROUPS.staff}
           sections={view.sections}
           articles={view.articles}
         >
@@ -99,7 +115,7 @@ export default async function SectionPage({ params }: { params: Promise<Params> 
 
   const view = hcViewData("public");
   return (
-    <main className="mx-auto w-full max-w-7xl px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-12 lg:px-10">
       <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <HCSidebar
           groups={HC_CENTER_GROUPS.public}

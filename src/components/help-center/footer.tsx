@@ -10,34 +10,34 @@ const COLUMNS: { label: string; href: string; links: { label: string; href: stri
     label: "Help Guides",
     href: "/docs/help",
     links: [
-      { label: "Public Website", href: "/docs/help/public-website" },
-      { label: "Customer Portal", href: "/docs/help/customer-portal" },
-      { label: "Seller Center", href: "/docs/help/seller-center" },
+      { label: "Shopping & Orders", href: "/docs/help/public-website" },
+      { label: "Sell on Pawz", href: "/docs/help/seller-center" },
+      { label: "Brands & Manufacturers", href: "/docs/help/brand-manufacturer-franchise" },
+      { label: "Franchise Owners", href: "/docs/help/franchise-portal" },
       { label: "Groomer Services", href: "/docs/help/groomer-services" },
-      { label: "Learning Portal", href: "/docs/help/learning-portal" },
-      { label: "Contact Us", href: "/docs/help/contact/contact-us" },
+      { label: "Pawzsly U Learning", href: "/docs/help/learning-portal" },
     ],
   },
   {
     label: "Legal & Policies",
     href: "/docs/legal",
     links: [
-      { label: "Everyone", href: "/docs/legal/everyone" },
-      { label: "Buyers", href: "/docs/legal/buyers" },
-      { label: "Sellers", href: "/docs/legal/sellers" },
-      { label: "Brands & Franchises", href: "/docs/legal/brands-franchises" },
-      { label: "Vet & Pharmacy", href: "/docs/legal/vet-pharmacy" },
+      { label: "General Terms", href: "/docs/legal/everyone" },
+      { label: "Buyer Terms", href: "/docs/legal/buyers" },
+      { label: "Seller Terms", href: "/docs/legal/sellers" },
+      { label: "Brand & Franchise Terms", href: "/docs/legal/brands-franchises" },
+      { label: "Vet & Pharmacy Terms", href: "/docs/legal/vet-pharmacy" },
       { label: "Regulatory", href: "/docs/legal/regulatory" },
     ],
   },
   {
     label: "Developer Platform",
-    href: "/docs/developers",
+    href: "/developers",
     links: [
-      { label: "API Reference", href: "/docs/developers/api/api-reference" },
-      { label: "Developer Guide", href: "/docs/developers/api/developer-guide" },
-      { label: "Legal for Developers", href: "/docs/developers/legal/developers-partners" },
-      { label: "Quick Start", href: "/docs/developers" },
+      { label: "Getting Started", href: "/developers/getting-started" },
+      { label: "API Reference", href: "/developers/api-reference" },
+      { label: "Guides", href: "/developers/guides" },
+      { label: "Legal", href: "/developers/legal" },
     ],
   },
   {
@@ -56,7 +56,7 @@ const COLUMNS: { label: string; href: string; links: { label: string; href: stri
 export function HelpCenterFooter() {
   return (
     <footer className="border-t border-border bg-ink text-on-dark">
-      <div className="mx-auto w-full max-w-7xl px-6 py-16 lg:px-10">
+      <div className="w-full px-6 py-16 lg:px-10">
         <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
           {COLUMNS.map((group) => (
             <div key={group.href}>

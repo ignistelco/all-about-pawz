@@ -53,6 +53,19 @@ export function HCSectionGrid({
 }) {
   const countFor = (s: HCSectionMeta) =>
     articles.filter((a) => a.domainSlug === s.domainSlug && a.sectionSlug === s.slug).length;
+  // The hairline grid fills every row: when the count does not divide
+  // evenly, the last card spans the remaining columns (no orphan gray
+  // cells from the gap-px border ground).
+  const lgSpan =
+    columns === 3
+      ? sections.length % 3 === 1
+        ? "lg:col-span-3"
+        : sections.length % 3 === 2
+          ? "lg:col-span-2"
+          : ""
+      : sections.length % 2 === 1
+        ? "sm:col-span-2"
+        : "";
   return (
     <div
       className={
@@ -61,16 +74,15 @@ export function HCSectionGrid({
           : "grid gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-3"
       }
     >
-      {sections.map((s) => (
+      {sections.map((s, i) => (
         <Link
           key={`${s.domainSlug}/${s.slug}`}
           href={hcSectionHref(s.domainSlug, s.slug)}
-          className="group flex flex-col justify-between bg-card p-6 transition-colors hover:bg-secondary"
+          className={`group flex flex-col justify-between bg-card p-6 transition-colors hover:bg-secondary ${
+            i === sections.length - 1 ? lgSpan : ""
+          }`}
         >
-          <span className="flex items-baseline gap-2">
-            <span className="font-mono text-[11px] font-semibold text-accent">{s.number}</span>
-            <span className="hc-display text-2xl tracking-wide text-foreground">{s.title}</span>
-          </span>
+          <span className="hc-display text-2xl tracking-wide text-foreground">{s.title}</span>
           <span className="mt-6 flex items-center gap-1 text-xs uppercase tracking-widest text-muted-foreground transition-colors group-hover:text-accent">
             {countFor(s)} article{countFor(s) === 1 ? "" : "s"}
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -109,11 +121,11 @@ export function HCArticleList({
           className="group flex w-full items-center justify-between gap-4 py-4 text-left"
         >
           <span className="min-w-0">
-            <span className="flex items-baseline gap-2.5">
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-accent">{a.number}</span>
-              <span className="truncate text-[15px] font-semibold text-foreground transition-colors group-hover:text-accent">
-                {a.title}
-              </span>
+            <span className="block truncate text-[15px] font-semibold text-foreground transition-colors group-hover:text-accent">
+              {a.title}
+            </span>
+            <span className="mt-0.5 block truncate text-xs uppercase tracking-widest text-muted-foreground">
+              {a.sectionTitle}
             </span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
