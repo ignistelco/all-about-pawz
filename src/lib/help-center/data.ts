@@ -30,6 +30,7 @@
 import { libraryDocs, type LibraryDoc } from "@/lib/library/reading";
 import { clean } from "@/components/help-center/text";
 import { docHref, linkReferences } from "@/lib/library/references";
+import { linkSitePages } from "@/lib/library/site-links";
 
 export type HCMode = "public" | "developer" | "staff";
 
@@ -165,7 +166,7 @@ const ALL: HCArticle[] = libraryDocs().map((d: LibraryDoc) => ({
   slug: d.slug,
   title: clean(d.title),
   audience: d.audience,
-  body: linkReferences(clean(d.body)),
+  body: linkSitePages(linkReferences(clean(d.body))),
 }));
 
 const BY_DOMAIN_SLUG_ARTICLE = new Map(ALL.map((a) => [`${a.domainSlug}/${a.slug}`, a]));

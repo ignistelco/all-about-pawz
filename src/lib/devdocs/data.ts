@@ -18,6 +18,7 @@
 import { libraryDocs, type LibraryDoc } from "@/lib/library/reading";
 import { clean } from "@/components/help-center/text";
 import { isGettingStarted, linkReferences } from "@/lib/library/references";
+import { linkSitePages } from "@/lib/library/site-links";
 
 export interface DevDoc {
   /** Canonical absolute path, e.g. /developers/api-reference/catalog. */
@@ -65,7 +66,7 @@ function adapt(d: LibraryDoc, group: string): DevDocBody & { numberKey: number }
     slug: d.slug,
     title: clean(d.title),
     audience: d.audience,
-    body: linkReferences(clean(d.body)),
+    body: linkSitePages(linkReferences(clean(d.body))),
     numberKey: numberKey(d.number),
   };
 }

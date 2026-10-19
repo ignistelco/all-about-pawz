@@ -27,15 +27,6 @@ type Offer = { id: string; name: string; code: string; description: string | nul
 
 const OFFER_IMAGE = "/images/hero_grooming_dog_1791411047518.jpg"
 
-/** Offers carry a CTA label from the CMS but no target route. Map the
- *  label's intent to the real page: booking labels deep link to the
- *  appointment wizard; shopping labels deep link to the sale shelf. (This
- *  hero renders ON /shop — a generic "/shop" CTA would be a link to
- *  nowhere.) */
-function offerCtaHref(label: string | null): string {
-  return (label || "").toLowerCase().includes("book") ? "/book/appointment" : "/shop/sale"
-}
-
 export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; tiles: HeroTile[]; label: string }) {
   const [offer, setOffer] = useState<Offer | null>(null)
   const [i, setI] = useState(0)
@@ -62,7 +53,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
           title: offer.name,
           sub: offer.description || undefined,
           code: offer.code,
-          cta: { label: offer.ctaLabel || "Shop now", href: offerCtaHref(offer.ctaLabel) },
+          cta: { label: offer.ctaLabel || "Shop now", href: "/shop" },
           note: offer.finePrint || undefined,
         },
         ...slides,
