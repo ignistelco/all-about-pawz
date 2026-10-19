@@ -1,9 +1,14 @@
 "use client";
 
-// Help Center header — the Musicosy mega-menu pattern from the reference
-// repo, restored.
-//   - The category items (Help Guides, Legal & Policies) open full-width
-//     hover mega panels exactly like the reference: intro rail, three
+// Help Center header — now a BAND inside the global site chrome (owner
+// ruling 2026-10-19: the Help Center shares the site chrome — the global
+// left hamburger drawer, the user badge/account tan bar, and the global
+// footer — exactly like every other page). The band renders through
+// SiteChrome's subNav slot, under the tan bar, the same way /shop carries
+// its department row. It keeps the Help Center's own ways:
+//   - The Musicosy mega-menu pattern from the reference repo, restored:
+//     the category items (Help Guides, Legal & Policies) open full-width
+//     hover mega panels exactly like the reference — intro rail, three
 //     columns of icon'd leaves, ink promo panel. NOT dropdowns.
 //   - Owner ruling honored inside the panels: they never fill the page and
 //     never try to fit every category. One bounded row of columns, five
@@ -14,17 +19,15 @@
 //     categories); Developers links straight to its own surface.
 //   - One search box over the public + staff corpus (the Developer Portal
 //     carries its own search).
-//   - Mobile: a drawer with the same categories + contact.
+//   - Mobile: NO second hamburger — the global chrome's drawer is the one
+//     true mobile nav. The band carries the doc search row and a
+//     scrollable domain row instead.
 
 import { useEffect, useMemo, useRef, useState, createElement } from "react";
 import {
   ChevronDown,
-  Menu,
-  X,
   Search,
   CalendarCheck,
-  Phone,
-  Mail,
   ArrowRight,
   ArrowUpRight,
   Megaphone,
@@ -426,8 +429,91 @@ function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
 }
 
 // ---------------------------------------------------------------------------
-// Header
+// Mobile search — full-width doc-corpus search row (the tan bar's product
+// search and the global drawer handle everything else on mobile).
 // ---------------------------------------------------------------------------
+
+function MobileSearch({ index }: { index: HCArticleMeta[] }) {
+  const [query, setQuery] = useState("");
+
+  const q = query.trim().toLowerCase();
+  const results = useMemo(() => {
+    if (q.length < 2) return [];
+    const out: HCArticleMeta[] = [];
+    for (const a of index) {
+      const hay = `${a.title} ${a.sectionTitle}`.toLowerCase();
+      if (hay.includes(q)) out.push(a);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [q, index]);
+
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setQuery("");
+          if (e.key === "Enter" && results[0]) {
+            window.location.assign(hcArticleHref(results[0]));
+          }
+        }}
+        placeholder="Search guides and policies"
+        aria-label="Search the Help Center"
+        className="h-9 w-full rounded-none border border-border bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
+      />
+      {q.length >= 2 && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 border border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.5)]">
+          {results.length === 0 ? (
+            <p className="px-4 py-5 text-sm text-muted-foreground">
+              Nothing matches &ldquo;{query.trim()}&rdquo;.
+            </p>
+          ) : (
+            <ul className="max-h-80 overflow-y-auto py-1">
+              {results.map((a) => {
+                const isStaff = articleMode(a.audience) === "staff";
+                return (
+                  <li key={`${a.domainSlug}/${a.slug}`}>
+                    <NavLink
+                      href={hcArticleHref(a)}
+                      onClick={() => setQuery("")}
+                      className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-secondary"
+                    >
+                      {isStaff && (
+                        <span className="shrink-0 border border-ink/25 px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.14em] text-foreground">
+                          Staff
+                        </span>
+                      )}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-foreground">{a.title}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {a.sectionTitle}
+                        </span>
+                      </span>
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Header — the Help Center band inside the global site chrome
+// ---------------------------------------------------------------------------
+
+const MOBILE_DOMAINS: { label: string; href: string }[] = [
+  { label: "Help Guides", href: "/docs/help" },
+  { label: "Legal & Policies", href: "/docs/legal" },
+  { label: "Support", href: "/docs/help/contact/contact-us" },
+  { label: "Developers", href: "/developers" },
+];
 
 export function HelpCenterHeader({
   sections,
@@ -438,9 +524,6 @@ export function HelpCenterHeader({
   articles: HCArticleMeta[];
   index: HCArticleMeta[];
 }) {
-  const [open, setOpen] = useState(false);
-  const [mobileQuery, setMobileQuery] = useState("");
-
   const mega = useMemo(
     () => [
       buildMega(
@@ -465,18 +548,16 @@ export function HelpCenterHeader({
     [sections, articles],
   );
 
-  const mobileResults = useMemo(() => {
-    const q = mobileQuery.trim().toLowerCase();
-    if (q.length < 2) return [];
-    return index
-      .filter((a) => `${a.title} ${a.sectionTitle}`.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [mobileQuery, index]);
-
   return (
-    <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur">
-      <div className="flex w-full items-center gap-6 px-6 py-3 lg:gap-8 lg:px-10">
-        <NavLink href="/" className="flex items-baseline gap-3">
+    // Not sticky by itself: the band renders inside the global chrome's
+    // sticky header block (SiteChrome subNav), directly under the tan bar,
+    // so it travels with it. hc-scope scopes the Help Center tokens + fonts
+    // to the band without leaking them into the chrome.
+    <header className="hc-scope relative border-b border-border bg-background">
+      {/* Desktop (lg+) — one row: wordmark, the mega-menu nav, doc search
+          and the Book CTA. */}
+      <div className="hidden w-full items-center gap-6 px-6 py-3 lg:flex lg:gap-8 lg:px-10">
+        <NavLink href="/docs" className="flex items-baseline gap-3">
           <span className="hc-display text-2xl leading-none tracking-[0.12em] text-foreground">
             ALL ABOUT <span className="text-accent">PAWZ</span>
           </span>
@@ -485,7 +566,7 @@ export function HelpCenterHeader({
           </span>
         </NavLink>
 
-        <nav className="hidden flex-1 items-center gap-7 lg:flex" aria-label="Help Center sections">
+        <nav className="flex flex-1 items-center gap-7" aria-label="Help Center sections">
           {mega.map((item) => (
             <div key={item.label} className="group static">
               <NavLink
@@ -516,7 +597,7 @@ export function HelpCenterHeader({
           </NavLink>
         </nav>
 
-        <div className="ml-auto hidden items-center gap-3 lg:flex">
+        <div className="ml-auto flex items-center gap-3">
           <HeaderSearch index={index} />
           <NavLink
             href="/book"
@@ -526,111 +607,29 @@ export function HelpCenterHeader({
             Book
           </NavLink>
         </div>
-
-        <button
-          className="ml-auto lg:hidden"
-          aria-label="Toggle menu"
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
       </div>
 
-      {open && (
-        <div className="hc-scroll max-h-[75vh] overflow-y-auto border-t border-border bg-popover px-6 py-6 lg:hidden">
-          <div className="relative mb-6">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-            <input
-              value={mobileQuery}
-              onChange={(e) => setMobileQuery(e.target.value)}
-              placeholder="Search guides and policies"
-              aria-label="Search the Help Center"
-              className="h-10 w-full rounded-none border border-border bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
-            />
-          </div>
-          {mobileQuery.trim().length >= 2 ? (
-            mobileResults.length === 0 ? (
-              <p className="py-4 text-sm text-muted-foreground">
-                Nothing matches &ldquo;{mobileQuery.trim()}&rdquo;.
-              </p>
-            ) : (
-              <ul className="space-y-1">
-                {mobileResults.map((a) => (
-                  <li key={`${a.domainSlug}/${a.slug}`}>
-                    <NavLink
-                      href={hcArticleHref(a)}
-                      className="block px-3 py-2 text-sm font-medium text-foreground"
-                      onClick={() => setOpen(false)}
-                    >
-                      {a.title}
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{a.sectionTitle}</span>
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-            )
-          ) : (
-            <div className="space-y-5">
-              {mega.map((node) => (
-                <div key={node.label}>
-                  <NavLink
-                    href={node.href}
-                    onClick={() => setOpen(false)}
-                    className="block px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground"
-                  >
-                    {node.label}
-                  </NavLink>
-                  <div className="space-y-0.5">
-                    {sections
-                      .filter((s) => s.domainSlug === (node.href === "/docs/help" ? "help" : "legal"))
-                      .map((s) => (
-                        <NavLink
-                          key={`${s.domainSlug}/${s.slug}`}
-                          href={hcSectionHref(s.domainSlug, s.slug)}
-                          className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                          onClick={() => setOpen(false)}
-                        >
-                          {s.title}
-                        </NavLink>
-                      ))}
-                  </div>
-                </div>
-              ))}
-              <div className="border-t border-border pt-4">
-                {SUPPORT_LINKS.map((link) => (
-                  <NavLink
-                    key={link.href}
-                    href={link.href}
-                    className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                    onClick={() => setOpen(false)}
-                  >
-                    {link.label}
-                  </NavLink>
-                ))}
-                <NavLink
-                  href="/developers"
-                  className="block rounded-sm px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-secondary"
-                  onClick={() => setOpen(false)}
-                >
-                  Developer Platform
-                </NavLink>
-                <a
-                  href="tel:+19017221114"
-                  className="mt-2 flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground"
-                >
-                  <Phone className="h-4 w-4 text-accent" strokeWidth={1.6} /> (901) 722-1114
-                </a>
-                <a
-                  href="mailto:support@aapawz.com"
-                  className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground"
-                >
-                  <Mail className="h-4 w-4 text-accent" strokeWidth={1.6} /> support@aapawz.com
-                </a>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Mobile — the global chrome's hamburger drawer is the one true
+          mobile navigation now; the band carries only the Help Center's own
+          ways: the doc search row and a scrollable domain row. */}
+      <div className="px-4 pb-2.5 pt-3 lg:hidden">
+        <MobileSearch index={index} />
+      </div>
+      <nav
+        className="hc-scroll flex items-center gap-5 overflow-x-auto border-t border-border px-4 py-2.5 lg:hidden"
+        aria-label="Help Center sections"
+      >
+        {MOBILE_DOMAINS.map((d) => (
+          <NavLink
+            key={d.href}
+            href={d.href}
+            className="whitespace-nowrap text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-accent"
+            activeProps={{ className: "text-accent" }}
+          >
+            {d.label}
+          </NavLink>
+        ))}
+      </nav>
     </header>
   );
 }

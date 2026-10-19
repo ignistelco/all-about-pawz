@@ -598,7 +598,22 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
   )
 }
 
-export function SiteChrome({ children, settings: initialSettings }: { children: ReactNode; settings?: Record<string, string> }) {
+export function SiteChrome({
+  children,
+  settings: initialSettings,
+  subNav,
+}: {
+  children: ReactNode;
+  settings?: Record<string, string>;
+  /** Surface sub-navigation rendered INSIDE the sticky header block, below
+   *  the tan bar — the same slot /shop fills with its department row
+   *  (ShopNavRow). The Help Center passes its mega-menu band here so the
+   *  docs pages share the global chrome (owner ruling 2026-10-19) while
+   *  keeping their own category navigation. Sticks together with the tan
+   *  bar; carries its own scope/fonts. Default: nothing (every other page
+   *  renders exactly as before). */
+  subNav?: ReactNode;
+}) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
@@ -684,6 +699,9 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
         {/* Shop-only top navigation: Dogs / Cats / Small Pets / Brands / Deals
             with department hover dropdowns — never rendered outside /shop. */}
         {isShop && <ShopNavRow />}
+        {/* Surface sub-navigation (e.g. the Help Center mega-menu band) —
+            renders inside the sticky block so it travels with the tan bar. */}
+        {subNav}
       </div>
       {/* Species-specific pet profile: adopts the returning shopper's
           registry pet (74); first-visit "add your pet" nudge (75). */}

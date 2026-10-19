@@ -1,12 +1,19 @@
 import type { Metadata } from "next";
 import { Bebas_Neue, Barlow } from "next/font/google";
+import { SiteChrome } from "@/components/site/site-chrome";
 import { HelpCenterHeader } from "@/components/help-center/header";
-import { HelpCenterFooter } from "@/components/help-center/footer";
 import { hcUnionIndex, hcViewData } from "@/lib/help-center/data";
 
-// The Help Center is its own surface: Bebas Neue display + Barlow body via
-// next/font, scoped to this layout's wrapper. The main site keeps its
-// Playfair/Lato voice: one design system per surface, no global font push.
+// The Help Center SHARES THE GLOBAL SITE CHROME (owner ruling 2026-10-19):
+// the global left hamburger menu drawer, the user badge + account tan bar,
+// and the same global footer as every other page. SiteChrome provides all
+// of it; the Help Center's own mega-menu band rides in the chrome's subNav
+// slot (the same slot /shop fills with its department row).
+//
+// Fonts: Bebas Neue display + Barlow body via next/font, scoped with the
+// .hc-scope token class to the header band and the content column only —
+// the variables are declared on this wrapper so both can read them, but
+// the chrome itself keeps the main site's Playfair/Lato voice.
 
 const bebasNeue = Bebas_Neue({
   variable: "--font-hc-display",
@@ -36,12 +43,20 @@ export default function DocsLayout({
   const index = hcUnionIndex();
   const view = hcViewData("public");
   return (
-    <div
-      className={`${bebasNeue.variable} ${barlow.variable} hc-scope flex min-h-screen w-full flex-col bg-background text-foreground`}
-    >
-      <HelpCenterHeader sections={view.sections} articles={view.articles} index={index} />
-      <div className="flex-1">{children}</div>
-      <HelpCenterFooter />
+    <div className={`${bebasNeue.variable} ${barlow.variable} w-full`}>
+      <SiteChrome
+        subNav={
+          <HelpCenterHeader
+            sections={view.sections}
+            articles={view.articles}
+            index={index}
+          />
+        }
+      >
+        <div className="hc-scope flex w-full flex-col bg-background text-foreground">
+          {children}
+        </div>
+      </SiteChrome>
     </div>
   );
 }
