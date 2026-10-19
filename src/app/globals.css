@@ -3,6 +3,11 @@
 /* aapawz-landing design system (2026-10-20 import) — fully scoped under
  * .pawz-landing; see the file header there for the isolation contract. */
 @import "./landing.css";
+/* marketplace layer for /shop (Task 2, 2026-10-20) — deltas + new
+ * components layered ON TOP of the landing system (the /shop root wrapper
+ * carries both .pawz-landing and .pawz-market). Must stay AFTER
+ * landing.css so equal-specificity collisions resolve to this layer. */
+@import "./market.css";
 
 @custom-variant dark (&:is(.dark *));
 

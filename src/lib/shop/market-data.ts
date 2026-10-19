@@ -1,0 +1,463 @@
+import "server-only"
+// ---------------------------------------------------------------------------
+// market-data — the LIVE catalog data behind the /shop marketplace landing
+// (Task 2, 2026-10-20). Two exports, both fail-soft:
+//
+//   getMarketPool()      — the product pool the grid renders: best-sellers
+//                          per animal department (dog/cat/bird/reptile/
+//                          small-animal/fish) PLUS best-sellers from the top
+//                          2 dog/cat groups so items carry {animal, group,
+//                          intents} labels for the intent-category sidebar.
+//   getMarketTaxonomy()  — the sidebar/shortcut tree: live animals first
+//                          (their LIVE groups/subs with real /shop/...
+//                          hrefs), then Aquatics/Farm & Ranch (not in the
+//                          live tree — static subs that filter client-side),
+//                          then the 7 owner intent categories.
+//
+// Every query is TTL-cached by the data layer (queryEnterpriseTaxProducts
+// caches 5min; the tree 5min) and wrapped in .catch(() => []) so a Supabase
+// hiccup NEVER breaks the page — an empty pool renders the honest empty
+// state, never fake products.
+// ---------------------------------------------------------------------------
+
+import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { canonicalGroups } from "@/lib/shop/nav-groups"
+import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
+import { displayBrand, isSupplierName } from "@/lib/shop/supplier-blocklist"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
+
+// ------------------------------ types --------------------------------------
+
+export type MarketProduct = {
+  id: string
+  slug: string
+  name: string
+  /** Card eyebrow — "DOG · Brand" (supplier names never shown). */
+  kind: string
+  /** "Dog" | "Cat" | "Bird" | "Reptiles" | "Small Animal" | "Fish". */
+  animal: string
+  /** Live taxonomy group name when the item came from a group query
+   *  (e.g. "Dog Treats"); null for animal-level picks. */
+  group: string | null
+  /** Mapped owner intent labels ("Food & Treats", …) for cross-animal
+   *  intent filtering; empty when no live group is known. */
+  intents: string[]
+  priceCents: number
+  compareAtPriceCents: number | null
+  image: string | null
+  alt: string
+  badge: string | null
+  ratingAvg: number | null
+  ratingCount: number
+  description: string | null
+  inStock: boolean
+  /** REAL seller attribution (house shop "Pawz Shop" by default). */
+  sellerName: string
+  sellerHref: string | null
+}
+
+export type MarketSideSub = {
+  label: string
+  /** Real /shop/{animal}/{group}/{sub} href when a live node exists;
+   *  null → filters the grid client-side by name match. */
+  href: string | null
+  live: boolean
+  productCount?: number
+}
+
+export type MarketSideNode = {
+  key: string
+  label: string
+  /** Icon key resolved by the client's ICON_PATHS map. */
+  icon: string
+  /** Parent filter behavior — an exact animal label, a text-match keyword
+   *  list, or a live department href (navigates). */
+  animalLabel: string | null
+  keywords: string[]
+  /** Live department href when the node is a live animal (e.g. /shop/dog). */
+  href: string | null
+  live: boolean
+  productCount?: number
+  subs: MarketSideSub[]
+}
+
+export type MarketTaxonomy = {
+  nodes: MarketSideNode[]
+}
+
+// ---------------------------- constants ------------------------------------
+
+const ANIMAL_SCOPE: { slug: string; label: string; per: number }[] = [
+  { slug: "dog", label: "Dog", per: 10 },
+  { slug: "cat", label: "Cat", per: 10 },
+  { slug: "bird", label: "Bird", per: 6 },
+  { slug: "reptile", label: "Reptiles", per: 6 },
+  { slug: "small-pet", label: "Small Animal", per: 6 },
+  { slug: "fish", label: "Fish", per: 4 },
+]
+
+/** Owner's intent categories (the "search by user intent" list) with the
+ *  comp's static subs — these filter the grid client-side. */
+const INTENT_NODES: MarketSideNode[] = [
+  {
+    key: "Outdoor",
+    label: "Outdoor & Travel",
+    icon: "travel",
+    animalLabel: null,
+    keywords: ["outdoor", "travel", "leash", "carrier", "harness", "collar"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Carriers & Travel", href: null, live: false },
+      { label: "Leashes & Harnesses", href: null, live: false },
+      { label: "Outdoor Gear", href: null, live: false },
+    ],
+  },
+  {
+    key: "Health",
+    label: "Pet Care & Health",
+    icon: "health",
+    animalLabel: null,
+    keywords: ["health", "wellness", "care", "flea", "tick", "supplement", "vitamin"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Wellness", href: null, live: false },
+      { label: "Dental Care", href: null, live: false },
+      { label: "Supplements", href: null, live: false },
+      { label: "First Aid", href: null, live: false },
+    ],
+  },
+  {
+    key: "Toys",
+    label: "Toys & Training",
+    icon: "training",
+    animalLabel: null,
+    keywords: ["toy", "toys", "training", "enrichment", "play"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Toys", href: null, live: false },
+      { label: "Training Tools", href: null, live: false },
+      { label: "Enrichment", href: null, live: false },
+    ],
+  },
+  {
+    key: "Grooming",
+    label: "Grooming & Hygiene",
+    icon: "grooming",
+    animalLabel: null,
+    keywords: ["grooming", "shampoo", "brush", "hygiene", "bath", "nail", "dental"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Shampoo & Bath", href: null, live: false },
+      { label: "Brushes & Combs", href: null, live: false },
+      { label: "Nail Care", href: null, live: false },
+      { label: "Dental Hygiene", href: null, live: false },
+    ],
+  },
+  {
+    key: "Food",
+    label: "Food & Treats",
+    icon: "food",
+    animalLabel: null,
+    keywords: ["food", "treat", "treats", "feeding", "diet", "snack", "chew"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Food", href: null, live: false },
+      { label: "Treats", href: null, live: false },
+      { label: "Special Diets", href: null, live: false },
+      { label: "Feeding Accessories", href: null, live: false },
+    ],
+  },
+  {
+    key: "Bedding",
+    label: "Bedding & Crates",
+    icon: "bedding",
+    animalLabel: null,
+    keywords: ["bed", "beds", "crate", "bedding", "mat", "furniture", "habitat", "cage"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Beds", href: null, live: false },
+      { label: "Crates", href: null, live: false },
+      { label: "Mats & Covers", href: null, live: false },
+    ],
+  },
+  {
+    key: "Apparel",
+    label: "Apparel & Accessories",
+    icon: "apparel",
+    animalLabel: null,
+    keywords: ["apparel", "clothing", "clothes", "collar", "accessor", "sweater", "bandana"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Clothing", href: null, live: false },
+      { label: "Collars & Tags", href: null, live: false },
+      { label: "Harnesses", href: null, live: false },
+      { label: "Accessories", href: null, live: false },
+    ],
+  },
+]
+
+/** Not in the live taxonomy tree — the comp's static departments, kept as
+ *  client-side filters (owner ruling: Aquatics merges with Fish live). */
+const STATIC_NODES: MarketSideNode[] = [
+  {
+    key: "Aquatics",
+    label: "Aquatics",
+    icon: "aquatics",
+    animalLabel: null,
+    keywords: ["aquatic", "aquarium", "water care", "filter", "pump"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Aquatic Habitats", href: null, live: false },
+      { label: "Water Care", href: null, live: false },
+      { label: "Aquatic Supplies", href: null, live: false },
+    ],
+  },
+  {
+    key: "Farm",
+    label: "Farm & Ranch",
+    icon: "farm",
+    animalLabel: null,
+    keywords: ["farm", "ranch", "poultry", "livestock", "feed"],
+    href: null,
+    live: false,
+    subs: [
+      { label: "Feed & Nutrition", href: null, live: false },
+      { label: "Shelter & Bedding", href: null, live: false },
+      { label: "Health & Care", href: null, live: false },
+      { label: "Equipment", href: null, live: false },
+    ],
+  },
+]
+
+/** Live group name → owner intent labels (cross-animal filter buckets). */
+function intentsForGroup(groupName: string | null): string[] {
+  if (!groupName) return []
+  const g = groupName.toLowerCase()
+  const out: string[] = []
+  if (/(food|treat|feeding|snack|chew)/.test(g)) out.push("Food & Treats")
+  if (/(toy|training|enrichment)/.test(g)) out.push("Toys & Training")
+  if (/(grooming|hygiene|cleanup|litter|cleaner|bath)/.test(g)) out.push("Grooming & Hygiene")
+  if (/(bed|crate|furniture|habitat|cage|aquarium|bedding|containment)/.test(g)) out.push("Bedding & Crates")
+  if (/(apparel|clothes|clothing|collar|accessor)/.test(g)) out.push("Apparel & Accessories")
+  if (/(health|wellness|flea|supplement)/.test(g)) out.push("Pet Care & Health")
+  if (/(outdoor|travel|carrier)/.test(g)) out.push("Outdoor & Travel")
+  return out
+}
+
+function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean }): string | null {
+  if (p.isOnSale) return "Sale"
+  if (p.isBestseller) return "Bestseller"
+  if (p.isNew) return "New"
+  return null
+}
+
+// ------------------------------ pool ---------------------------------------
+
+type PoolRow = { item: EntGridItem; animal: string; group: string | null }
+
+export async function getMarketPool(): Promise<MarketProduct[]> {
+  try {
+    // Warm the shared tree cache (resolveTaxPath reads it too).
+    const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+
+    // --- animal-level picks (one best-seller query per department) ---
+    const animalRows = await Promise.all(
+      ANIMAL_SCOPE.map(async ({ slug, label, per }) => {
+        const resolved = await resolveTaxPath([slug]).catch(() => null)
+        const nodeIds = resolved?.nodeIds ?? []
+        if (nodeIds.length === 0) return [] as PoolRow[]
+        const res = await queryEnterpriseTaxProducts({
+          nodeIds,
+          sort: "best-selling",
+          perPage: Math.max(per, 4),
+        }).catch(() => null)
+        const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, per)
+        return items.map((item) => ({ item, animal: label, group: null })) satisfies PoolRow[]
+      }),
+    )
+
+    // --- group-tagged picks: the top 2 groups of the two rich taxonomies
+    // (dog, cat) so intent categories filter on real group membership. The
+    // monolithic animals (bird/reptile/small-animal/fish) have no distinct
+    // groups — their items fall back to name-match intent filtering. ---
+    const groupRows = await Promise.all(
+      (["dog", "cat"] as const).map(async (slug) => {
+        const animal = tree.find((a) => a.slug === slug)
+        if (!animal) return [] as PoolRow[]
+        const top = canonicalGroups(animal.groups)
+          .filter((g) => g.productCount > 0)
+          .slice(0, 2)
+        const perGroup = await Promise.all(
+          top.map(async (g) => {
+            const resolved = await resolveTaxPath([slug, g.slug]).catch(() => null)
+            const nodeIds = resolved?.nodeIds ?? []
+            if (nodeIds.length === 0) return [] as PoolRow[]
+            const res = await queryEnterpriseTaxProducts({
+              nodeIds,
+              sort: "best-selling",
+              perPage: 4,
+            }).catch(() => null)
+            const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, 3)
+            const label = slug === "dog" ? "Dog" : "Cat"
+            return items.map((item) => ({ item, animal: label, group: g.name })) satisfies PoolRow[]
+          }),
+        )
+        return perGroup.flat()
+      }),
+    )
+
+    // --- merge: animal-level first, group rows enrich or append ---
+    const byId = new Map<string, PoolRow>()
+    for (const row of [...animalRows.flat(), ...groupRows.flat()]) {
+      const existing = byId.get(row.item.id)
+      if (existing) {
+        if (!existing.group && row.group) {
+          byId.set(row.item.id, { ...existing, group: row.group })
+        }
+      } else if (byId.size < 40) {
+        byId.set(row.item.id, row)
+      }
+    }
+    const rows = [...byId.values()].slice(0, 40)
+
+    // --- REAL seller attribution for the whole pool in one query ---
+    const soldByMap = await loadSoldByForItems(rows.map((r) => r.item.id)).catch(
+      () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+    )
+
+    return rows.map(({ item, animal, group }) => {
+      const brand = item.brand ? displayBrand(item.brand) : null
+      const cleanBrand = brand && !isSupplierName(brand) ? brand : null
+      const soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
+      return {
+        id: item.id,
+        slug: item.slug,
+        name: item.name,
+        kind: cleanBrand ? `${animal} · ${cleanBrand}` : animal,
+        animal,
+        group,
+        intents: intentsForGroup(group),
+        priceCents: item.priceCents,
+        compareAtPriceCents: item.compareAtPriceCents,
+        image: item.image,
+        alt: item.name,
+        badge: badgeFor(item),
+        ratingAvg: item.ratingAvg,
+        ratingCount: item.ratingCount,
+        description: item.shortDescription,
+        inStock: item.inStock,
+        sellerName: soldBy.name,
+        sellerHref: soldBy.href,
+      } satisfies MarketProduct
+    })
+  } catch {
+    // A Supabase hiccup must never break the marketplace landing.
+    return []
+  }
+}
+
+// ---------------------------- taxonomy -------------------------------------
+
+const ANIMAL_NODE_META: Record<
+  string,
+  { label: string; icon: string }
+> = {
+  dog: { label: "Dogs", icon: "dog" },
+  cat: { label: "Cats", icon: "cat" },
+  bird: { label: "Birds", icon: "bird" },
+  "small-animal": { label: "Small Pets", icon: "smallpet" },
+  reptile: { label: "Reptiles", icon: "reptile" },
+  fish: { label: "Fish", icon: "fish" },
+}
+
+/** Owner's preferred display order for the sidebar parents. */
+const ANIMAL_ORDER = ["dog", "cat", "bird", "small-animal", "reptile", "fish"]
+
+/** The animal label the client's pool filter matches against. */
+const ANIMAL_POOL_LABEL: Record<string, string> = {
+  dog: "Dog",
+  cat: "Cat",
+  bird: "Bird",
+  "small-animal": "Small Animal",
+  reptile: "Reptiles",
+  fish: "Fish",
+}
+
+export async function getMarketTaxonomy(): Promise<MarketTaxonomy> {
+  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const nodes: MarketSideNode[] = []
+
+  // All Products — resets the grid.
+  nodes.push({
+    key: "All",
+    label: "All Products",
+    icon: "grid",
+    animalLabel: null,
+    keywords: [],
+    href: null,
+    live: true,
+    subs: [],
+  })
+
+  // Live animals first (parents first — owner ruling), live groups as the
+  // expandable subcategories with REAL /shop/{animal}/{group} hrefs.
+  const ordered = ANIMAL_ORDER.map((slug) => tree.find((a) => a.slug === slug)).filter(
+    (a): a is NonNullable<typeof a> => !!a,
+  )
+  for (const animal of ordered) {
+    const meta = ANIMAL_NODE_META[animal.slug] ?? { label: animal.name, icon: "more" }
+    const groups = canonicalGroups(animal.groups).filter((g) => g.productCount > 0)
+
+    let subs: MarketSideSub[]
+    if (groups.length > 1) {
+      // Rich taxonomy (dog, cat): the live groups ARE the subcategories.
+      subs = groups.slice(0, 8).map((g) => ({
+        label: g.name,
+        href: `/shop/${animal.slug}/${g.slug}`,
+        live: true,
+        productCount: g.productCount,
+      }))
+    } else if (groups.length === 1) {
+      // Monolithic taxonomy (bird, reptile, small-animal, fish): the live
+      // L3 subcategories are the subcategories (real deep hrefs).
+      const g = groups[0]
+      subs = g.subcategories
+        .filter((s) => s.productCount > 0)
+        .slice(0, 8)
+        .map((s) => ({
+          label: s.name,
+          href: `/shop/${animal.slug}/${g.slug}/${s.slug}`,
+          live: true,
+          productCount: s.productCount,
+        }))
+    } else {
+      subs = []
+    }
+
+    nodes.push({
+      key: meta.label,
+      label: meta.label,
+      icon: meta.icon,
+      animalLabel: ANIMAL_POOL_LABEL[animal.slug] ?? animal.name,
+      keywords: [],
+      href: `/shop/${animal.slug}`,
+      live: true,
+      productCount: animal.productCount,
+      subs,
+    })
+  }
+
+  // Aquatics + Farm & Ranch (not live) then the 7 intent categories.
+  nodes.push(...STATIC_NODES, ...INTENT_NODES)
+
+  return { nodes }
+}
