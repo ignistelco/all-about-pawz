@@ -1,11 +1,14 @@
 import Link from 'next/link';
-import { BookOpen } from 'lucide-react';
-import type { CatalogCategory, CatalogTopic } from '@/lib/seopages/catalog';
+import { BookOpen, GraduationCap } from 'lucide-react';
+import type { CatalogCategoryNode, CatalogTopic } from '@/lib/seopages/catalog';
+import { PawzslyUSidebar } from './pawzsly-u-sidebar';
 
 // ---------------------------------------------------------------------------
-// Pawzsly U shell — white canvas, left sidebar with the library's topics and
-// supply categories (with real counts from the catalog model). Wraps the
-// library home and every article page under /pawzsly-u.
+// Education Center shell (owner ruling 2026-10-19) — the Help Center's
+// white-canvas + tree-sidebar treatment, applied to Pawzsly U. The rail
+// (PawzslyUSidebar) renders inside .hc-scope so its tokens, hairlines and
+// accent resolve exactly like the Help Center sidebar; the article column
+// keeps the .seo-pages template it was authored against, untouched.
 // ---------------------------------------------------------------------------
 
 export function PawzslyUShell({
@@ -15,71 +18,51 @@ export function PawzslyUShell({
   children,
 }: {
   topics: CatalogTopic[];
-  categories: CatalogCategory[];
+  categories: CatalogCategoryNode[];
   total: number;
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-white text-stone-900">
+    <div className="w-full bg-white text-stone-900">
       <div className="mx-auto flex w-full max-w-[1440px] items-start gap-8 px-4 sm:px-6 lg:px-8">
-        {/* Sidebar — desktop */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 overflow-y-auto border-r border-stone-200 py-8 pr-6 lg:block">
-          <Link href="/pawzsly-u" className="flex items-center gap-2 text-stone-950 hover:text-orange-800">
-            <BookOpen className="h-5 w-5 text-orange-700" aria-hidden="true" />
-            <span className="text-lg font-black tracking-tight">Pawzsly U</span>
+        {/* Sidebar — desktop. The hc-scope wrapper gives the rail the Help
+            Center's token set (white ground, hairline borders, burnt-orange
+            accent) and Barlow via the --font-hc-sans variable from layout. */}
+        <div className="hc-scope hidden w-64 shrink-0 py-8 lg:block">
+          <Link
+            href="/pawzsly-u"
+            className="flex items-center gap-2 px-3 text-lg font-black tracking-tight text-foreground hover:text-accent"
+          >
+            <BookOpen className="h-5 w-5 text-accent" aria-hidden="true" />
+            Education Center
           </Link>
-          <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-            The All About Pawz pet care library — {total} articles in one place.
+          <p className="mt-1.5 px-3 text-xs leading-relaxed text-muted-foreground">
+            The All About Pawz education library — {total} guides and courses in one place.
           </p>
+          <PawzslyUSidebar topics={topics} categories={categories} total={total} />
+        </div>
 
-          <p className="mt-8 border-b border-stone-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            Topics
-          </p>
-          <nav className="mt-2 space-y-0.5" aria-label="Pawzsly U topics">
-            <Link
-              href="/pawzsly-u"
-              className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-            >
-              All articles <span className="text-xs font-medium text-stone-400">{total}</span>
-            </Link>
-            {topics.map((topic) => (
-              <Link
-                key={topic.name}
-                href={`/pawzsly-u?topic=${encodeURIComponent(topic.name)}`}
-                className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-              >
-                {topic.name} <span className="text-xs font-medium text-stone-400">{topic.count}</span>
-              </Link>
-            ))}
-          </nav>
-
-          <p className="mt-8 border-b border-stone-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            Supply categories
-          </p>
-          <nav className="mt-2 space-y-0.5" aria-label="Pawzsly U supply categories">
-            {categories.map((cat) => (
-              <Link
-                key={cat.slug}
-                href={cat.href}
-                className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-              >
-                {cat.name} <span className="text-xs font-medium text-stone-400">{cat.count}</span>
-              </Link>
-            ))}
-          </nav>
-        </aside>
-
-        {/* Sidebar — mobile strip (topics only; full catalog filters live in the page) */}
+        {/* Sidebar — mobile strip: the new headings as pills (the full tree
+            lives in the desktop rail; the catalog page carries its own
+            topic filters). */}
         <div className="min-w-0 flex-1">
           <nav
             className="flex gap-2 overflow-x-auto border-b border-stone-200 py-3 lg:hidden"
-            aria-label="Pawzsly U topics"
+            aria-label="Education Center topics"
           >
             <Link
               href="/pawzsly-u"
-              className="shrink-0 rounded-full bg-stone-100 px-3.5 py-1.5 text-[12.5px] font-semibold text-stone-700"
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 py-1.5 text-[12.5px] font-semibold text-stone-700"
             >
-              Pawzsly U · All
+              <BookOpen className="h-3.5 w-3.5 text-orange-700" aria-hidden="true" />
+              Education Center · All
+            </Link>
+            <Link
+              href="/learn"
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 py-1.5 text-[12.5px] font-semibold text-stone-700"
+            >
+              <GraduationCap className="h-3.5 w-3.5 text-orange-700" aria-hidden="true" />
+              Enroll in Pawzsly U
             </Link>
             {topics.map((topic) => (
               <Link

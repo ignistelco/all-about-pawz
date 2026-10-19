@@ -1141,7 +1141,7 @@ export function getAllSearchItems(): GuideSearchItem[] {
     items.push({
       name: `${cat.name} (Overview)`,
       url: `/${cat.slug}`,
-      group: 'Supplies',
+      group: 'Buying Guides',
     });
     addCategoryItems(cat.children, `/${cat.slug}`, cat.name);
   });

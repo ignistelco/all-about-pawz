@@ -1,16 +1,14 @@
 import { ShopUtilityStrip } from "@/components/site/shop/shop-utility-strip"
-import MarketplaceGate from "@/components/site/marketplace-gate"
 
-// The shop tree exists only on the master tenant (owner tier rule:
-// franchise tenants get a template or WordPress site, never the
-// marketplace). See components/site/marketplace-gate.tsx.
+// Owner ruling 2026-10-19: the marketplace belongs to EVERY tenant —
+// grooming partners publish into it; the only thing the grooming-partner
+// designation grants is an admin portal. No gate, no redirect: the shop
+// tree renders for every host.
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
   return (
-    <MarketplaceGate>
-      <div className="bg-white">
-        <ShopUtilityStrip />
-        {children}
-      </div>
-    </MarketplaceGate>
+    <div className="bg-white">
+      <ShopUtilityStrip />
+      {children}
+    </div>
   )
 }

@@ -14,6 +14,13 @@ import type { CategoryNode } from './types';
 //   - 129 product-category pages in the PRODUCT_CATEGORIES tree.
 // 240 articles total. Canonical article URLs live under /pawzsly-u
 // (guides at /pawzsly-u/<slug>, category pages at /pawzsly-u/<tree path>).
+//
+// Education Center IA (owner ruling 2026-10-19): the sidebar groups are
+// Enroll in Pawzsly U / Pet Education Center / Pet-Care Blog. The display
+// topic "Wellness" relabels the Health & Wellness pillar, and "Buying
+// Guides" merges the editorial pillar WITH the supplies/product-category
+// pages ("supplies are renamed buying guides"). The raw pillar names in
+// taxonomy-data.ts are untouched — the mapping lives here only.
 // ---------------------------------------------------------------------------
 
 export const PAWZSLY_U_ROOT = '/pawzsly-u';
@@ -21,7 +28,7 @@ export const PAWZSLY_U_ROOT = '/pawzsly-u';
 export interface CatalogEntry {
   title: string;
   href: string;
-  /** Pill / sidebar group: a guide pillar name, or "Supplies" for category pages. */
+  /** Sidebar topic: a guide pillar display name, or "Buying Guides" for category pages. */
   group: string;
   kind: 'Guide' | 'Supplies';
   /**
@@ -61,6 +68,15 @@ function categoryNameByPath(): Map<string, { name: string; rootName: string }> {
   return map;
 }
 
+/** Display-topic mapping: the Education Center sidebar's topic names. */
+const TOPIC_DISPLAY: Record<string, string> = {
+  'Health & Wellness': 'Wellness',
+};
+
+function displayTopic(pillar: string): string {
+  return TOPIC_DISPLAY[pillar] ?? pillar;
+}
+
 export function getCatalogEntries(): CatalogEntry[] {
   const entries: CatalogEntry[] = [];
 
@@ -70,7 +86,7 @@ export function getCatalogEntries(): CatalogEntry[] {
         entries.push({
           title: item.name,
           href: `${PAWZSLY_U_ROOT}/${item.slug}`,
-          group: pillar.pillar,
+          group: displayTopic(pillar.pillar),
           kind: 'Guide',
           hasWrittenBody: WRITTEN_GUIDE_SLUGS.has(item.slug),
         });
@@ -84,7 +100,7 @@ export function getCatalogEntries(): CatalogEntry[] {
     entries.push({
       title: info ? `${info.name} — Buying & Care Guide` : path,
       href: `${PAWZSLY_U_ROOT}${path}`,
-      group: 'Supplies',
+      group: 'Buying Guides',
       kind: 'Supplies',
       hasWrittenBody: false,
     });
@@ -94,13 +110,14 @@ export function getCatalogEntries(): CatalogEntry[] {
 }
 
 export function getCatalogTopics(): CatalogTopic[] {
-  const topics: CatalogTopic[] = GUIDES_DIRECTORY.map((pillar) => ({
-    name: pillar.pillar,
-    count: pillar.subcategories.reduce((sum, sub) => sum + sub.items.length, 0),
-  }));
-  topics.push({
-    name: 'Supplies',
-    count: getProductCategoryPaths().length,
+  const suppliesCount = getProductCategoryPaths().length;
+  const topics: CatalogTopic[] = GUIDES_DIRECTORY.map((pillar) => {
+    const name = displayTopic(pillar.pillar);
+    const count = pillar.subcategories.reduce((sum, sub) => sum + sub.items.length, 0);
+    // "Supplies are renamed buying guides": the product-category pages
+    // merge into the editorial Buying Guides topic under Pet-Care Blog.
+    if (name === 'Buying Guides') return { name, count: count + suppliesCount };
+    return { name, count };
   });
   return topics;
 }
@@ -112,6 +129,30 @@ export function getCatalogCategories(): CatalogCategory[] {
     href: `${PAWZSLY_U_ROOT}/${cat.slug}`,
     count: countSubtree(cat),
   }));
+}
+
+export interface CatalogCategoryNode {
+  name: string;
+  slug: string;
+  href: string;
+  count: number;
+  children: CatalogCategoryNode[];
+}
+
+/** The full product-category tree with hrefs — the Pet-Care Blog sidebar
+ * sections (each root category expands into its buying-guide leaves). */
+export function getCatalogCategoryTree(): CatalogCategoryNode[] {
+  const build = (node: CategoryNode, parentPath: string): CatalogCategoryNode => {
+    const path = `${parentPath}/${node.slug}`;
+    return {
+      name: node.name,
+      slug: node.slug,
+      href: `${PAWZSLY_U_ROOT}${path}`,
+      count: countSubtree(node),
+      children: (node.children ?? []).map((child) => build(child, path)),
+    };
+  };
+  return PRODUCT_CATEGORIES.map((cat) => build(cat, ''));
 }
 
 export function getCatalogTotal(): number {
