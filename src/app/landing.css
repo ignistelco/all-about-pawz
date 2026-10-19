@@ -1810,3 +1810,13 @@ html:has(.pawz-landing) {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The aapawz landing's hamburger drawer REPLACES the global orange Pawzsly
+   tab (owner ruling 2026-10-20): the landing carries its own Pawzsly entry
+   (drawer + nav + section CTAs all dispatch pawzsly:open), so the floating
+   tab is hidden while the landing is on screen. Every other page keeps it.
+   --------------------------------------------------------------------------- */
+body:has(.pawz-landing) #pawzsly-tab {
+  display: none;
+}

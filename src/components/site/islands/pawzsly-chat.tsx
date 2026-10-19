@@ -1329,10 +1329,14 @@ export default function PawzslyChat() {
   return (
     <>
       {/* Collapsed: slim drawer handle on the right edge — brand orange,
-          no gold/tan. Pulling it slides the drawer in and shifts the page. */}
+          no gold/tan. Pulling it slides the drawer in and shifts the page.
+          id="pawzsly-tab" lets the aapawz landing hide the handle (its
+          hamburger drawer replaces the tab there — owner ruling
+          2026-10-20); every other page keeps it. */}
       {!open && (
         <button
           type="button"
+          id="pawzsly-tab"
           onClick={() => setDrawerOpen(true)}
           className="fixed right-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-1.5 rounded-l-xl py-3.5 pl-2 pr-2.5 text-white shadow-lg transition-transform hover:translate-x-[-4px]"
           style={{ backgroundColor: ORANGE }}

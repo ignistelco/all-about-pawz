@@ -1,18 +1,23 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// AapawzLanding — the new site landing design, imported 2026-10-20 from
-// github.com/planvirymarketplace-max/aapawz-landing (reference copy in
-// design-imports/aapawz-landing). Component is verbatim from the design
-// comp; the ONLY changes are the export name, the .pawz-landing scope
-// wrapper (its stylesheet src/app/landing.css is scoped to that class, so
-// the design system cannot leak onto any other page), and a portable
-// setTimeout ref type. The design's own chrome (announcement bar, header,
-// mega menu, footer, drawer) renders fully — this page mounts OUTSIDE the
-// SiteChrome (site) route group so the two chromes never stack.
+// AapawzLanding — the new site landing design (skin imported 2026-10-20
+// from github.com/planvirymarketplace-max/aapawz-landing; reference copy
+// in design-imports/aapawz-landing). The VISUAL design is the comp's —
+// but every control is WIRED TO THE REAL APPLICATION: the hamburger opens
+// the real site navigation (nav.ts NAV + the real ShopFlyout), Pawzsly AI
+// opens the real root-layout chat (pawzsly:open), the account icon uses
+// the real session with the real customer-portal routes and real
+// sign-out, the bag is the real shared cart -> /shop/bag, search routes to
+// the live catalog search (/shop?q=), and the entire footer routes to the
+// original pages. The comp's SPA mockup drawers/forms are GONE.
+// The stylesheet src/app/landing.css is scoped to .pawz-landing, so the
+// design system cannot leak onto any other page; this page mounts
+// OUTSIDE the SiteChrome (site) route group so the two chromes never
+// stack.
 // ---------------------------------------------------------------------------
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   PackageCheck,
   Truck,
@@ -39,11 +44,14 @@ import {
   LogOut,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { NAV } from '@/components/site/nav';
+import { ShopFlyout } from '@/components/site/shop-flyout';
+import { useCart } from '@/lib/wizard/cart-store';
 
 type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
 type FilterKey = 'All' | AnimalKey;
-type DrawerTab = 'ask' | 'book' | 'triage';
 
 interface ProductItem {
   id: string;
@@ -142,6 +150,76 @@ const ANIMAL_SHOP_HREF: Record<AnimalKey, string> = {
   'Small Animal': '/shop/small-pet',
 };
 
+// Real destinations for the mega-menu links — the SPA mockup's in-page
+// behaviors are gone; every entry routes to the live application. The
+// 'pawzsly' sentinel opens the REAL Pawzsly chat drawer.
+const MEGA_HREF: Record<string, string> = {
+  Dog: '/shop/dog',
+  Cat: '/shop/cat',
+  Bird: '/shop/bird',
+  Reptiles: '/shop/reptile',
+  'Small Animal': '/shop/small-pet',
+  All: '/shop',
+  Grooming: '/book/appointment',
+  Veterinary: '/book/vet',
+  Virtual: '/book/consultation',
+  Location: '/docs/help/contact/contact-us',
+  Triage: 'pawzsly',
+  AI: 'pawzsly',
+};
+
+// The customer-portal tree — the SAME routes the site chrome's account
+// drawer and the portal sidebar render (site-chrome ACCOUNT_NAV), so the
+// landing's account drawer is the real map, not a mockup.
+const ACCOUNT_LINKS: {
+  category?: string;
+  items: { label: string; icon: React.ElementType; href: string }[];
+}[] = [
+  {
+    category: 'My Orders',
+    items: [
+      { label: 'Order History', icon: Receipt, href: '/customer/orders' },
+      { label: 'Buy Again', icon: RotateCcw, href: '/customer/orders/buy-again' },
+      { label: 'Wish List', icon: Heart, href: '/customer/orders/wish-list' },
+      { label: 'Subscriptions', icon: Calendar, href: '/customer/orders/subscriptions' },
+      { label: 'Perks Dashboard', icon: Gift, href: '/customer/orders/perks' },
+    ],
+  },
+  {
+    category: 'My Appointments',
+    items: [
+      { label: 'Grooming Appointments', icon: CalendarCheck, href: '/customer/appointments' },
+      { label: 'Vet Appointments', icon: Stethoscope, href: '/customer/appointments/vet' },
+      { label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' },
+    ],
+  },
+  {
+    category: 'My Pet Health',
+    items: [
+      { label: 'My Prescriptions', icon: Pill, href: '/customer/health/prescriptions' },
+      { label: 'My Vet', icon: Building2, href: '/customer/health/my-vet' },
+      { label: 'Insurance', icon: ShieldCheck, href: '/customer/health/insurance' },
+    ],
+  },
+  {
+    category: 'My Profile',
+    items: [
+      { label: 'My Pets', icon: PawPrint, href: '/customer/pets' },
+      { label: 'Payment Methods', icon: CreditCard, href: '/customer/profile/payment-methods' },
+      { label: 'Address Book', icon: Home, href: '/customer/profile/address-book' },
+      { label: 'Communication Preferences', icon: Bell, href: '/customer/profile/communication-preferences' },
+      { label: 'Pawzsly & AI', icon: Sparkles, href: '/customer/profile/ai-preferences' },
+    ],
+  },
+  {
+    category: 'Partner With Us',
+    items: [
+      { label: 'Become a Partner', icon: Handshake, href: '/customer/become-a-partner' },
+      { label: 'Need Help?', icon: HelpCircle, href: '/customer/help' },
+    ],
+  },
+];
+
 const ANIMAL_DATA: Record<AnimalKey, { title: string; text: string }> = {
   Dog: {
     title: 'Dog essentials, thoughtfully chosen.',
@@ -197,8 +275,37 @@ const MEGA_DATA = {
 };
 
 export function AapawzLanding() {
+  const router = useRouter();
+
+  // REAL bag — the same store the whole application shares
+  // (lib/wizard/cart-store). The hydration gate keeps SSR markup stable
+  // so the count never flashes or mismatches.
+  const cartItems = useCart((s) => s.items);
+  const emptySubscribe = () => () => {};
+  const cartHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0;
+
+  // REAL session — the same no-store fetch the site chrome's account
+  // button uses (/api/auth/portal-session). Signed out => the account
+  // icon routes to the real sign-in flow; signed in => the account drawer
+  // opens with the real customer-portal routes.
+  const [sessionUser, setSessionUser] = useState<{ name: string; email?: string } | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch('/api/auth/portal-session', { cache: 'no-store', signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSessionUser(d && d.user ? { name: d.user.name, email: d.user.email } : null))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+
+  // If the component unmounts while a drawer has body.scroll locked
+  // (e.g. a shop-flyout link navigates away), release the lock.
+  useEffect(() => () => {
+    document.body.classList.remove('lock');
+  }, []);
+
   // State
-  const [cartCount, setCartCount] = useState<number>(0);
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastVisible, setToastVisible] = useState<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -213,29 +320,13 @@ export function AapawzLanding() {
   const [selectedAnimal, setSelectedAnimal] = useState<AnimalKey>('Dog');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
 
-  // Drawer
+  // Navigation drawer (the hamburger) + the REAL shop flyout it opens
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('ask');
-
-  // Drawer Form States
-  const [askAnimal, setAskAnimal] = useState('Dog');
-  const [askQuestion, setAskQuestion] = useState('');
-  const [askResponse, setAskResponse] = useState<string | null>(null);
-
-  const [bookType, setBookType] = useState('Grooming appointment');
-  const [bookPet, setBookPet] = useState('Dog');
-  const [bookLocation, setBookLocation] = useState('Memphis, TN');
-  const [bookResponse, setBookResponse] = useState<string | null>(null);
-
-  const [triageAnimal, setTriageAnimal] = useState('Dog');
-  const [triageConcern, setTriageConcern] = useState('Change in behavior');
-  const [triageDetails, setTriageDetails] = useState('');
-  const [triageResponse, setTriageResponse] = useState<string | null>(null);
+  const [shopFlyoutOpen, setShopFlyoutOpen] = useState<boolean>(false);
 
   // Search Panel
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResponse, setSearchResponse] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Newsletter Form
@@ -251,8 +342,7 @@ export function AapawzLanding() {
     }, 2500);
   };
 
-  const openDrawer = (tab: DrawerTab = 'ask') => {
-    setDrawerTab(tab);
+  const openDrawer = () => {
     setIsDrawerOpen(true);
     document.body.classList.add('lock');
   };
@@ -287,6 +377,29 @@ export function AapawzLanding() {
       document.body.classList.remove('lock');
     }
   }, [isDrawerOpen]);
+
+  // Open the REAL Pawzsly chat drawer — the root-layout mounted assistant
+  // listens for this event (pawzsly-chat.tsx). Same API the previous home's
+  // banner and the PDP use. The landing's mockup chat drawer is gone.
+  const openPawzsly = () => {
+    closeDrawer();
+    closeAccount();
+    closeSearch();
+    window.dispatchEvent(new Event('pawzsly:open'));
+  };
+
+  // Real sign-out — same call the site chrome's account sheet makes.
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // sign-out is best-effort; the session cookie is the truth
+    }
+    setSessionUser(null);
+    closeAccount();
+    triggerToast('Signed out');
+    router.refresh();
+  };
 
   // Keyboard shortcut for Cmd+K and Escape
   useEffect(() => {
@@ -323,34 +436,25 @@ export function AapawzLanding() {
     setActiveFilter(animal);
   };
 
-  const handleAddToCart = (productName: string) => {
-    setCartCount((prev) => prev + 1);
-    triggerToast(`${productName} added to demo cart`);
+  // The demo product cards route to the REAL department pages — the
+  // landing grid is a preview, not a fake cart.
+  const handleAddToCart = (p: ProductItem) => {
+    router.push(ANIMAL_SHOP_HREF[p.kind] ?? '/shop');
   };
 
+  // The bag icon opens the REAL bag page — same route the site chrome's
+  // bag link targets, with the real shared cart count above.
   const handleCartClick = () => {
-    if (cartCount > 0) {
-      triggerToast(
-        `${cartCount} demo item(s) in your bag. Checkout is not connected.`
-      );
-    } else {
-      triggerToast(
-        'Your bag is empty. Add a sample product to preview the cart.'
-      );
-    }
-  };
-
-  const handleAccountClick = () => {
-    triggerToast(
-      'Account login will connect to the customer account system.'
-    );
+    router.push('/shop/bag');
   };
 
   const handleIntentAction = () => {
     if (selectedIntent === 'care') {
-      openDrawer('book');
+      // The REAL five-step booking flow.
+      router.push('/book/appointment');
     } else if (selectedIntent === 'question') {
-      openDrawer('triage');
+      // The REAL Pawzsly chat (tele-triage lives inside it).
+      openPawzsly();
     } else if (selectedIntent === 'shop') {
       document.querySelector('#shop')?.scrollIntoView({ behavior: 'smooth' });
     } else if (selectedIntent === 'learn') {
@@ -358,44 +462,38 @@ export function AapawzLanding() {
     }
   };
 
+  // REAL search — same destination the site-wide header search routes to
+  // (the shop page's ?q= query, which runs the live product/content
+  // catalog search).
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      setSearchResponse('Type a product, service, or question to search.');
-      return;
-    }
-    if (q.includes('triage') || q.includes('concern')) {
-      closeSearch();
-      openDrawer('triage');
-      return;
-    }
-    if (q.includes('groom') || q.includes('vet') || q.includes('care')) {
-      closeSearch();
-      openDrawer('book');
-      return;
-    }
-    if (
-      q.includes('learn') ||
-      q.includes('academy') ||
-      q.includes('education')
-    ) {
-      closeSearch();
-      document.querySelector('#learn')?.scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    setSearchResponse(
-      `Search for “${searchQuery}” is ready to connect to the live product and content catalog.`
-    );
+    const q = searchQuery.trim();
+    if (!q) return;
+    closeSearch();
+    setSearchQuery('');
+    router.push(`/shop?q=${encodeURIComponent(q)}`);
   };
 
-  const handleNewsletterSubmit = (e: React.FormEvent) => {
+  // REAL newsletter capture — the same endpoint the site footer posts to.
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newsletterEmail || !newsletterEmail.includes('@')) return;
-    setNewsletterFeedback(
-      'Thanks — email validated in this prototype. Newsletter signup needs a live service connection.'
-    );
-    setNewsletterEmail('');
+    try {
+      const r = await fetch('/api/newsletter/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: newsletterEmail, source: 'landing' }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setNewsletterFeedback(data?.error || 'Could not subscribe right now. Please try again later.');
+        return;
+      }
+      setNewsletterFeedback('Thanks — you are on the list.');
+      setNewsletterEmail('');
+    } catch {
+      setNewsletterFeedback('Could not subscribe right now. Please try again later.');
+    }
   };
 
   // Filtered products list
@@ -419,8 +517,8 @@ export function AapawzLanding() {
             <button
               className="icon"
               id="menuOpen"
-              aria-label="Open Pawzsly drawer"
-              onClick={() => openDrawer('ask')}
+              aria-label="Open navigation menu"
+              onClick={openDrawer}
             >
               <svg viewBox="0 0 24 24">
                 <path d="M4 6h16M4 12h16M4 18h16" />
@@ -441,12 +539,12 @@ export function AapawzLanding() {
             </button>
           </div>
 
-          <a className="brand" href="#">
+          <Link className="brand" href="/">
             <b>p</b>
             <span>
               all about <span>pawz.</span>
             </span>
-          </a>
+          </Link>
 
           <nav className="nav">
             <button
@@ -469,34 +567,47 @@ export function AapawzLanding() {
             >
               Book care
             </button>
-            <a className="navlink" href="#learn">
+            <Link className="navlink" href="/learn">
               Learn
-            </a>
+            </Link>
             <button
               type="button"
               className="navlink bg-transparent border-0"
-              onClick={() => openDrawer('ask')}
+              onClick={openPawzsly}
             >
               Pawzsly AI ↗
             </button>
           </nav>
 
           <div className="head-actions">
-            <button
-              className="icon"
-              id="account"
-              aria-label="My account"
-              onClick={openAccount}
-            >
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-              </svg>
-            </button>
+            {!sessionUser ? (
+              <Link
+                href="/access-customer"
+                className="icon"
+                aria-label="Sign in to your account"
+              >
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="8" r="3.5" />
+                  <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
+                </svg>
+              </Link>
+            ) : (
+              <button
+                className="icon"
+                id="account"
+                aria-label="My account"
+                onClick={openAccount}
+              >
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="8" r="3.5" />
+                  <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
+                </svg>
+              </button>
+            )}
             <button
               className="icon"
               id="cart"
-              aria-label={`Shopping cart, ${cartCount} items`}
+              aria-label={`Shopping bag, ${cartCount} items`}
               onClick={handleCartClick}
             >
               <svg viewBox="0 0 24 24">
@@ -525,27 +636,13 @@ export function AapawzLanding() {
                       type="button"
                       className="border-0 bg-transparent cursor-pointer"
                       onClick={() => {
-                        if (val in ANIMAL_DATA) {
-                          handleAnimalSelect(val as AnimalKey);
-                          document
-                            .querySelector('#shop')
-                            ?.scrollIntoView({ behavior: 'smooth' });
-                        } else if (val === 'All') {
-                          setActiveFilter('All');
-                          document
-                            .querySelector('#products')
-                            ?.scrollIntoView({ behavior: 'smooth' });
-                        } else if (val === 'Triage') {
-                          openDrawer('triage');
-                        } else if (val === 'AI') {
-                          openDrawer('ask');
-                        } else if (
-                          val === 'Veterinary' ||
-                          val === 'Virtual' ||
-                          val === 'Grooming' ||
-                          val === 'Location'
-                        ) {
-                          openDrawer('book');
+                        // Real routes — the SPA mockup's in-page behaviors
+                        // are gone. 'pawzsly' opens the real chat drawer.
+                        const href = MEGA_HREF[val];
+                        if (href === 'pawzsly') {
+                          openPawzsly();
+                        } else if (href) {
+                          router.push(href);
                         }
                         setActiveMega(null);
                       }}
@@ -600,7 +697,7 @@ export function AapawzLanding() {
                 <button
                   className="btn quiet"
                   id="heroAsk"
-                  onClick={() => openDrawer('ask')}
+                  onClick={openPawzsly}
                 >
                   Ask Pawzsly <span>✳</span>
                 </button>
@@ -873,7 +970,7 @@ export function AapawzLanding() {
               <button
                 className="btn primary"
                 id="storyAsk"
-                onClick={() => openDrawer('ask')}
+                onClick={openPawzsly}
               >
                 Meet Pawzsly <span>↗</span>
               </button>
@@ -971,7 +1068,7 @@ export function AapawzLanding() {
               <button
                 className="btn"
                 id="triageOpen"
-                onClick={() => openDrawer('triage')}
+                onClick={openPawzsly}
               >
                 Start a triage <span>↗</span>
               </button>
@@ -1124,8 +1221,8 @@ export function AapawzLanding() {
                     <button
                       className="add"
                       data-product={p.title}
-                      aria-label={`Add ${p.title} to cart`}
-                      onClick={() => handleAddToCart(p.title)}
+                      aria-label={`Shop ${p.title} — browse the ${p.kind.toLowerCase()} department`}
+                      onClick={() => handleAddToCart(p)}
                     >
                       +
                     </button>
@@ -1143,9 +1240,9 @@ export function AapawzLanding() {
             </div>
 
             <div className="center">
-              <a className="btn primary" href="#shop">
+              <Link className="btn primary" href="/shop">
                 Explore the marketplace <span>↗</span>
-              </a>
+              </Link>
             </div>
           </div>
         </section>
@@ -1195,7 +1292,7 @@ export function AapawzLanding() {
                   type="button"
                   className="textlink"
                   data-open="triage"
-                  onClick={() => openDrawer('triage')}
+                  onClick={openPawzsly}
                 >
                   Explore vet care <span>↗</span>
                 </button>
@@ -1215,7 +1312,7 @@ export function AapawzLanding() {
                   type="button"
                   className="textlink"
                   data-open="ask"
-                  onClick={() => openDrawer('ask')}
+                  onClick={openPawzsly}
                 >
                   Ask Pawzsly <span>↗</span>
                 </button>
@@ -1243,9 +1340,9 @@ export function AapawzLanding() {
                 deeper lessons through the Learning Academy, Pawzsly U, and Pet
                 Education Center.
               </p>
-              <a className="btn" href="#education">
+              <Link className="btn" href="/learn">
                 Explore learning <span>↗</span>
-              </a>
+              </Link>
             </div>
           </div>
         </section>
@@ -1276,9 +1373,9 @@ export function AapawzLanding() {
                   Practical explainers and learning paths for everyday pet
                   ownership.
                 </p>
-                <a className="textlink" href="#education">
+                <Link className="textlink" href="/learn">
                   Explore the academy <span>↗</span>
-                </a>
+                </Link>
               </article>
 
               <article className="service">
@@ -1291,9 +1388,9 @@ export function AapawzLanding() {
                   Structured lessons designed to make animal care easier to
                   understand.
                 </p>
-                <a className="textlink" href="#education">
+                <Link className="textlink" href="/pawzsly-u">
                   Explore Pawzsly U <span>↗</span>
-                </a>
+                </Link>
               </article>
 
               <article className="service">
@@ -1307,7 +1404,7 @@ export function AapawzLanding() {
                   type="button"
                   className="textlink"
                   data-open="ask"
-                  onClick={() => openDrawer('ask')}
+                  onClick={openPawzsly}
                 >
                   Ask a question <span>↗</span>
                 </button>
@@ -1356,12 +1453,12 @@ export function AapawzLanding() {
         <div className="container">
           <div className="footgrid">
             <div className="footbrand">
-              <a className="brand" href="#">
+              <Link className="brand" href="/">
                 <b>p</b>
                 <span>
                   all about <span>pawz.</span>
                 </span>
-              </a>
+              </Link>
               <p>
                 A more connected world of pet care—bringing products, services,
                 learning, and guidance together.
@@ -1382,52 +1479,52 @@ export function AapawzLanding() {
 
             <div className="footcol">
               <h3>Support</h3>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Support ticket portal will connect to customer care.'); }}>Open a Ticket</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Returns portal will connect to order lookup.'); }}>Start a Return</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Feedback submitted. Thank you!'); }}>Leave Feedback</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Help center search ready to connect.'); }}>Find Help</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Partner directory connecting...'); }}>Partner Directory</a>
+              <Link href="/feedback">Open a Ticket</Link>
+              <Link href="/policies/refunds-returns">Start a Return</Link>
+              <Link href="/feedback">Leave Feedback</Link>
+              <Link href="/docs">Find Help</Link>
+              <Link href="/partners">Partner Directory</Link>
             </div>
 
             <div className="footcol">
               <h3>Services</h3>
-              <button type="button" className="footlink" onClick={() => openDrawer('book')}>Book Grooming</button>
-              <button type="button" className="footlink" onClick={() => openDrawer('book')}>Book Veterinary Care</button>
-              <button type="button" className="footlink" onClick={() => openDrawer('triage')}>AI teletriage</button>
+              <Link className="footlink" href="/book/appointment">Book Grooming</Link>
+              <Link className="footlink" href="/book/vet">Book Veterinary Care</Link>
+              <button type="button" className="footlink" onClick={openPawzsly}>AI teletriage</button>
             </div>
 
             <div className="footcol">
               <h3>Shop</h3>
-              <a href="#care">Subscription Perks</a>
-              <a href="#shop" onClick={(e) => { e.preventDefault(); document.querySelector('#shop')?.scrollIntoView({ behavior: 'smooth' }); }}>Shop by Animal</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Gift cards will connect to marketplace checkout.'); }}>Gift Cards</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Coupons and promo code center.'); }}>Promo</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Pet insurance quotes connecting...'); }}>Pet Insurance</a>
+              <Link href="/subscriptions">Subscription Perks</Link>
+              <Link href="/shop">Shop by Animal</Link>
+              <Link href="/gift-cards">Gift Cards</Link>
+              <Link href="/offers">Promo</Link>
+              <Link href="/pet-insurance">Pet Insurance</Link>
             </div>
 
             <div className="footcol">
               <h3>Partners</h3>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Seller registration portal.'); }}>Become a Seller</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Veterinary partnership inquiry.'); }}>Become a Veterinary Partner</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Grooming partner application.'); }}>Become a Grooming Partner</a>
-              <a href="#footer" onClick={(e) => { e.preventDefault(); triggerToast('Pharmacy partner network.'); }}>Become a Pharmacy Partner</a>
+              <Link href="/seller">Become a Seller</Link>
+              <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
+              <Link href="/partners/grooming">Become a Grooming Partner</Link>
+              <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
             </div>
 
             <div className="footcol">
               <h3>Education</h3>
-              <a href="#education" onClick={(e) => { e.preventDefault(); document.querySelector('#education')?.scrollIntoView({ behavior: 'smooth' }); }}>Enroll in Pawzsly U</a>
-              <a href="#education" onClick={(e) => { e.preventDefault(); document.querySelector('#education')?.scrollIntoView({ behavior: 'smooth' }); }}>Pet Education Center</a>
-              <a href="#learn" onClick={(e) => { e.preventDefault(); document.querySelector('#learn')?.scrollIntoView({ behavior: 'smooth' }); }}>Pet – Care Blog</a>
+              <Link href="/learn">Enroll in Pawzsly U</Link>
+              <Link href="/pawzsly-u">Pet Education Center</Link>
+              <Link href="/pawzsly-u">Pet – Care Blog</Link>
             </div>
 
             <div className="footcol">
               <h3>Corporate</h3>
-              <a href="#footer">About Us</a>
-              <a href="#footer">Investors</a>
-              <a href="#footer">Sustainability</a>
-              <a href="#footer">Advertise With Us</a>
-              <a href="#footer">Legal</a>
-              <a href="#footer">Developers</a>
+              <Link href="/about">About Us</Link>
+              <Link href="/docs/help/contact/contact-us">Investors</Link>
+              <Link href="/policies/sustainability">Sustainability</Link>
+              <Link href="/docs/help/contact/contact-us">Advertise With Us</Link>
+              <Link href="/policies">Legal</Link>
+              <Link href="/docs">Developers</Link>
             </div>
           </div>
 
@@ -1443,20 +1540,20 @@ export function AapawzLanding() {
           <div className="footbottom">
             <span>© 2026 All About Pawz · All creatures welcome.</span>
             <div className="social">
-              <a href="#footer" aria-label="Facebook">
+              <a href="https://www.facebook.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Facebook">
                 f
               </a>
-              <a href="#footer" aria-label="Instagram">
+              <a href="https://www.instagram.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Instagram">
                 ig
               </a>
-              <a href="#footer" aria-label="TikTok">
+              <a href="https://www.tiktok.com/@allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on TikTok">
                 tk
               </a>
-              <a href="#footer" aria-label="Pinterest">
+              <a href="https://www.pinterest.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Pinterest">
                 p
               </a>
             </div>
-            <a href="#footer">Privacy &amp; accessibility</a>
+            <Link href="/policies">Privacy &amp; accessibility</Link>
           </div>
         </div>
       </footer>
@@ -1466,21 +1563,14 @@ export function AapawzLanding() {
         <button
           type="button"
           id="mobileMenu"
-          onClick={() => openDrawer('ask')}
+          onClick={openDrawer}
         >
           <svg viewBox="0 0 24 24">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
           Guide
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            document
-              .querySelector('#shop')
-              ?.scrollIntoView({ behavior: 'smooth' });
-          }}
-        >
+        <button type="button" onClick={() => router.push('/shop')}>
           <svg viewBox="0 0 24 24">
             <path d="M5 8h14l-1 12H6L5 8Z" />
             <path d="M9 9V6a3 3 0 0 1 6 0v3" />
@@ -1494,13 +1584,27 @@ export function AapawzLanding() {
           </svg>
           Search
         </button>
-        <button type="button" id="mobileAccount" onClick={openAccount}>
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="8" r="3.5" />
-            <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-          </svg>
-          Account
-        </button>
+        {!sessionUser ? (
+          <button
+            type="button"
+            id="mobileAccount"
+            onClick={() => router.push('/access-customer')}
+          >
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="8" r="3.5" />
+              <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
+            </svg>
+            Account
+          </button>
+        ) : (
+          <button type="button" id="mobileAccount" onClick={openAccount}>
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="8" r="3.5" />
+              <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
+            </svg>
+            Account
+          </button>
+        )}
       </nav>
 
       {/* BACKDROP */}
@@ -1510,13 +1614,18 @@ export function AapawzLanding() {
         onClick={closeDrawer}
       />
 
-      {/* PAWZSLY WORKSPACE DRAWER */}
+      {/* NAVIGATION DRAWER — the hamburger. The REAL site navigation
+          (nav.ts NAV — the same routes the app-wide drawer serves) with
+          SHOP opening the REAL ShopFlyout, plus the Pawzsly AI entry that
+          opens the real root-layout chat. The comp's mockup chat/booking/
+          triage panels are gone — Book routes to the real five-step flow,
+          triage and ask open the real Pawzsly chat. */}
       <aside
         className={`drawer bg-white ${isDrawerOpen ? 'open' : ''}`}
         id="drawer"
         role="dialog"
         aria-modal="true"
-        aria-label="Pawzsly workspace"
+        aria-label="Site navigation"
         aria-hidden={!isDrawerOpen}
         style={{ backgroundColor: '#ffffff' }}
       >
@@ -1539,270 +1648,73 @@ export function AapawzLanding() {
           </button>
         </div>
 
-        <div className="tabs" role="tablist">
-          <button
-            className="tab"
-            role="tab"
-            data-tab="ask"
-            aria-selected={drawerTab === 'ask'}
-            onClick={() => setDrawerTab('ask')}
-          >
-            Ask Pawzsly
-          </button>
-          <button
-            className="tab"
-            role="tab"
-            data-tab="book"
-            aria-selected={drawerTab === 'book'}
-            onClick={() => setDrawerTab('book')}
-          >
-            Book care
-          </button>
-          <button
-            className="tab"
-            role="tab"
-            data-tab="triage"
-            aria-selected={drawerTab === 'triage'}
-            onClick={() => setDrawerTab('triage')}
-          >
-            Start triage
-          </button>
-        </div>
-
         <div className="drawerbody">
-          {/* ASK PANEL */}
-          <section
-            className="panel"
-            id="panel-ask"
-            role="tabpanel"
-            hidden={drawerTab !== 'ask'}
+          <div className="eyebrow">Ask · Explore · Connect</div>
+          <button
+            type="button"
+            className="btn primary submit"
+            onClick={openPawzsly}
           >
-            <div className="eyebrow">Ask · Explore · Connect</div>
-            <h2>What&apos;s on your mind?</h2>
-            <p>
-              Ask about pet care, finding a service, or choosing what to explore
-              next.
-            </p>
-            <label className="label" htmlFor="askAnimal">
-              Who are we talking about?
-            </label>
-            <select
-              className="field"
-              id="askAnimal"
-              value={askAnimal}
-              onChange={(e) => setAskAnimal(e.target.value)}
-            >
-              <option>Dog</option>
-              <option>Cat</option>
-              <option>Bird</option>
-              <option>Reptile</option>
-              <option>Small animal</option>
-              <option>Not sure yet</option>
-            </select>
-            <label className="label" htmlFor="askQuestion">
-              Your question
-            </label>
-            <textarea
-              className="field"
-              id="askQuestion"
-              value={askQuestion}
-              onChange={(e) => setAskQuestion(e.target.value)}
-              placeholder="Tell Pawzsly what you&apos;re trying to figure out…"
-            />
-            <button
-              className="btn primary submit"
-              id="askSubmit"
-              type="button"
-              onClick={() => {
-                const q = askQuestion.trim();
-                if (q) {
-                  setAskResponse(
-                    `Thanks for sharing that about your ${askAnimal.toLowerCase()}. In the connected experience, Pawzsly would use this context to suggest relevant learning, products, or care options. For diagnosis or treatment, contact a veterinarian.`
-                  );
-                } else {
-                  setAskResponse(
-                    'Add a question first so we can help you choose a next step.'
-                  );
-                }
-              }}
-            >
-              Find my next step <span>↗</span>
-            </button>
-            {askResponse && (
-              <div className="response show" id="askResponse" aria-live="polite">
-                {askResponse}
-              </div>
-            )}
-            <p className="note">
-              Prototype only: AI responses are not connected. This experience is
-              designed to connect questions to relevant resources and services.
-            </p>
-          </section>
+            Ask Pawzsly <span>✳</span>
+          </button>
+          <p className="note" style={{ marginBottom: '1.75rem' }}>
+            The real Pawzsly chat — care guidance, product picks, and
+            tele-triage, connected to your account.
+          </p>
 
-          {/* BOOK CARE PANEL */}
-          <section
-            className="panel"
-            id="panel-book"
-            role="tabpanel"
-            hidden={drawerTab !== 'book'}
-          >
-            <div className="eyebrow">Book · Find · Connect</div>
-            <h2>Let&apos;s find the right care.</h2>
-            <p>
-              Choose the kind of help you&apos;re looking for and where you need it.
-            </p>
-            <label className="label" htmlFor="bookType">
-              What do you need?
-            </label>
-            <select
-              className="field"
-              id="bookType"
-              value={bookType}
-              onChange={(e) => setBookType(e.target.value)}
-            >
-              <option>Grooming appointment</option>
-              <option>Veterinary care</option>
-              <option>Virtual veterinary guidance</option>
-              <option>Other pet service</option>
-            </select>
-            <label className="label" htmlFor="bookPet">
-              Animal
-            </label>
-            <select
-              className="field"
-              id="bookPet"
-              value={bookPet}
-              onChange={(e) => setBookPet(e.target.value)}
-            >
-              <option>Dog</option>
-              <option>Cat</option>
-              <option>Bird</option>
-              <option>Reptile</option>
-              <option>Small animal</option>
-            </select>
-            <label className="label" htmlFor="bookLocation">
-              City or ZIP code
-            </label>
-            <input
-              className="field"
-              id="bookLocation"
-              value={bookLocation}
-              onChange={(e) => setBookLocation(e.target.value)}
-              autoComplete="postal-code"
-            />
-            <button
-              className="btn primary submit"
-              id="bookSubmit"
-              type="button"
-              onClick={() => {
-                const loc = bookLocation.trim();
-                if (loc) {
-                  setBookResponse(
-                    `Your search is set for ${bookType.toLowerCase()} for a ${bookPet.toLowerCase()} near ${loc}. Live provider listings and appointment availability need to be connected to return real results.`
-                  );
-                } else {
-                  setBookResponse('Enter a city or ZIP code to continue.');
-                }
-              }}
-            >
-              Find care options <span>↗</span>
-            </button>
-            {bookResponse && (
-              <div className="response show" id="bookResponse" aria-live="polite">
-                {bookResponse}
-              </div>
+          <div className="eyebrow">Navigate</div>
+          <nav aria-label="Primary">
+            {NAV.map((item) =>
+              item.label === 'SHOP' ? (
+                <button
+                  key={item.n}
+                  type="button"
+                  onClick={() => setShopFlyoutOpen(true)}
+                  className="flex w-full items-baseline gap-3 border-0 bg-transparent px-1 py-3 text-left transition-all hover:translate-x-1 hover:text-[var(--teal)]"
+                >
+                  <span className="font-mono text-[10px] tracking-[0.12em] text-[var(--muted)]">
+                    {item.n}
+                  </span>
+                  <span className="font-serif text-[19px] tracking-wide">
+                    {item.label}
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              ) : (
+                <Link
+                  key={item.n}
+                  href={item.to}
+                  onClick={closeDrawer}
+                  className="flex items-baseline gap-3 px-1 py-3 transition-all hover:translate-x-1 hover:text-[var(--teal)]"
+                >
+                  <span className="font-mono text-[10px] tracking-[0.12em] text-[var(--muted)]">
+                    {item.n}
+                  </span>
+                  <span className="font-serif text-[19px] tracking-wide">
+                    {item.label}
+                  </span>
+                </Link>
+              )
             )}
-            <p className="note">
-              Prototype only: live provider listings and appointment availability
-              are not connected.
-            </p>
-          </section>
+          </nav>
 
-          {/* START TRIAGE PANEL */}
-          <section
-            className="panel"
-            id="panel-triage"
-            role="tabpanel"
-            hidden={drawerTab !== 'triage'}
-          >
-            <div className="eyebrow">Triage · Understand · Act</div>
-            <h2>What have you noticed?</h2>
-            <p>
-              Share a few details to start organizing your concern and identify an
-              appropriate next step.
-            </p>
-            <label className="label" htmlFor="triageAnimal">
-              Animal
-            </label>
-            <select
-              className="field"
-              id="triageAnimal"
-              value={triageAnimal}
-              onChange={(e) => setTriageAnimal(e.target.value)}
-            >
-              <option>Dog</option>
-              <option>Cat</option>
-              <option>Bird</option>
-              <option>Reptile</option>
-              <option>Small animal</option>
-            </select>
-            <label className="label" htmlFor="triageConcern">
-              What&apos;s happening?
-            </label>
-            <select
-              className="field"
-              id="triageConcern"
-              value={triageConcern}
-              onChange={(e) => setTriageConcern(e.target.value)}
-            >
-              <option>Change in behavior</option>
-              <option>Eating or drinking differently</option>
-              <option>Skin, coat, or grooming concern</option>
-              <option>Digestive concern</option>
-              <option>Breathing or mobility concern</option>
-              <option>Something else</option>
-            </select>
-            <label className="label" htmlFor="triageDetails">
-              Anything else to share?
-            </label>
-            <textarea
-              className="field"
-              id="triageDetails"
-              value={triageDetails}
-              onChange={(e) => setTriageDetails(e.target.value)}
-              placeholder="When did it start? What have you noticed?"
-            />
-            <button
-              className="btn primary submit"
-              id="triageSubmit"
-              type="button"
-              onClick={() => {
-                setTriageResponse(
-                  `You've selected "${triageConcern}" for your ${triageAnimal.toLowerCase()}. This prototype cannot assess symptoms or determine urgency. Contact your veterinarian for medical advice; if symptoms are severe or rapidly worsening, seek emergency veterinary care now.`
-                );
-              }}
-            >
-              Review next steps <span>↗</span>
-            </button>
-            {triageResponse && (
-              <div
-                className="response show"
-                id="triageResponse"
-                aria-live="polite"
-              >
-                {triageResponse}
-              </div>
-            )}
-            <p className="note">
-              <strong>Urgent:</strong> If your pet is struggling to breathe,
-              collapsing, having seizures, experiencing severe bleeding, or may
-              have ingested a toxin, contact an emergency veterinarian or animal
-              poison-control service immediately. Do not wait for an online
-              response.
-            </p>
-          </section>
+          <p className="note">
+            The same navigation lives on every page of the site — and Pawzsly
+            is the orange companion tab everywhere else.
+          </p>
         </div>
       </aside>
+
+      {/* THE REAL SHOP FLYOUT — the same full-screen department browser the
+          app-wide hamburger drawer opens (shop-flyout.tsx), with live
+          category links into the shop. The wrapper lifts it above the
+          landing drawer's z-index so it covers the screen exactly as it
+          does in the app chrome. */}
+      {shopFlyoutOpen && (
+        <div style={{ position: 'relative', zIndex: 90 }}>
+          <ShopFlyout onClose={() => setShopFlyoutOpen(false)} />
+        </div>
+      )}
 
       {/* ACCOUNT DRAWER BACKDROP */}
       <div
@@ -1821,15 +1733,16 @@ export function AapawzLanding() {
         aria-hidden={!isAccountOpen}
         style={{ backgroundColor: '#ffffff' }}
       >
-        <div className="p-6 md:p-8 flex flex-col h-full overflow-y-auto bg-white text-[#171916]">
-          {/* Header */}
+<div className="p-6 md:p-8 flex flex-col h-full overflow-y-auto bg-white text-[#171916]">
+          {/* Header — the REAL session (name + email from
+              /api/auth/portal-session, same as the site chrome). */}
           <div className="flex items-start justify-between mb-6">
             <div>
               <h2 className="font-serif text-2xl font-normal tracking-wide text-[#171916] uppercase">
-                HI, PLANVIRY
+                HI, {((sessionUser?.name || 'there').trim().split(/\s+/)[0] || 'THERE').toUpperCase()}
               </h2>
               <p className="text-xs text-[var(--muted)] font-mono mt-1">
-                planvirymarketplace@gmail.com
+                {sessionUser?.email || 'Your account'}
               </p>
             </div>
             <button
@@ -1842,203 +1755,82 @@ export function AapawzLanding() {
             </button>
           </div>
 
-          {/* GO TO MY ACCOUNT BUTTON WITH VISIBLE WHITE TEXT */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerToast('Navigating to full account overview dashboard...');
-              closeAccount();
-            }}
-            style={{ backgroundColor: '#171916', color: '#ffffff' }}
-            className="w-full bg-[#171916] !text-white py-3.5 px-4 flex items-center justify-between font-mono text-[11px] tracking-wider uppercase hover:bg-[var(--teal)] transition-colors mb-6 cursor-pointer border-0"
-          >
-            <div className="flex items-center gap-3 !text-white" style={{ color: '#ffffff' }}>
-              <LayoutGrid className="w-4 h-4 stroke-[2] !text-white" style={{ stroke: '#ffffff', color: '#ffffff' }} />
-              <span className="!text-white font-bold tracking-wider" style={{ color: '#ffffff' }}>
-                GO TO MY ACCOUNT
-              </span>
-            </div>
-            <ChevronRight className="w-4 h-4 stroke-[2] !text-white" style={{ stroke: '#ffffff', color: '#ffffff' }} />
-          </button>
+          {sessionUser ? (
+            <>
+              {/* GO TO MY ACCOUNT — the real customer portal. */}
+              <Link
+                href="/customer/dashboard"
+                onClick={closeAccount}
+                style={{ backgroundColor: '#171916', color: '#ffffff' }}
+                className="w-full py-3.5 px-4 flex items-center justify-between font-mono text-[11px] tracking-wider uppercase hover:bg-[var(--teal)] transition-colors mb-6"
+              >
+                <span className="flex items-center gap-3">
+                  <LayoutGrid className="w-4 h-4 stroke-[2]" />
+                  GO TO MY ACCOUNT
+                </span>
+                <ChevronRight className="w-4 h-4 stroke-[2]" />
+              </Link>
 
-          {/* GROUPS LIST */}
-          <div className="space-y-6 flex-1 text-sm text-[#171916]">
-            {/* 1. MY ORDERS */}
-            <div>
-              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
-                MY ORDERS
+              {/* The REAL customer-portal tree — the same routes the site
+                  chrome account drawer and the portal sidebar render. */}
+              <div className="space-y-6 flex-1 text-sm text-[#171916]">
+                {ACCOUNT_LINKS.map((group) => (
+                  <div key={group.category || 'core'}>
+                    {group.category && (
+                      <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
+                        {group.category}
+                      </div>
+                    )}
+                    <div className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={closeAccount}
+                            className="flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left"
+                          >
+                            <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
+                            <span className="font-medium text-[13px]">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="space-y-0.5">
-                {[
-                  { label: 'Order History', icon: Receipt },
-                  { label: 'Buy Again', icon: RotateCcw },
-                  { label: 'Wish List', icon: Heart },
-                  { label: 'Subscriptions', icon: Calendar },
-                  { label: 'Perks Dashboard', icon: Gift },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        triggerToast(`${item.label} selected`);
-                        closeAccount();
-                      }}
-                      className="w-full flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left cursor-pointer"
-                    >
-                      <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
-                      <span className="font-medium text-[13px]">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
-            {/* 2. MY APPOINTMENTS */}
-            <div>
-              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
-                MY APPOINTMENTS
+              {/* REAL sign-out — POST /api/auth/logout, same call the site
+                  chrome account sheet makes. */}
+              <div className="pt-6 mt-6 border-t border-[var(--line)]">
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full py-3 px-4 border border-[var(--line)] bg-white hover:bg-[#171916] hover:text-white transition-colors flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#171916] cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 stroke-[1.8]" />
+                  <span>SIGN OUT</span>
+                </button>
               </div>
-              <div className="space-y-0.5">
-                {[
-                  { label: 'Grooming Appointments', icon: CalendarCheck, action: () => openDrawer('book') },
-                  { label: 'Vet Appointments', icon: Stethoscope, action: () => openDrawer('book') },
-                  { label: 'Learn Courses', icon: GraduationCap, action: () => { document.querySelector('#education')?.scrollIntoView({ behavior: 'smooth' }); closeAccount(); } },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        if (item.action) {
-                          item.action();
-                        } else {
-                          triggerToast(`${item.label} selected`);
-                        }
-                        closeAccount();
-                      }}
-                      className="w-full flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left cursor-pointer"
-                    >
-                      <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
-                      <span className="font-medium text-[13px]">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 3. MY PET HEALTH */}
-            <div>
-              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
-                MY PET HEALTH
-              </div>
-              <div className="space-y-0.5">
-                {[
-                  { label: 'My Prescriptions', icon: Pill },
-                  { label: 'My Vet', icon: Building2 },
-                  { label: 'Insurance', icon: ShieldCheck },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        triggerToast(`${item.label} records connecting...`);
-                        closeAccount();
-                      }}
-                      className="w-full flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left cursor-pointer"
-                    >
-                      <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
-                      <span className="font-medium text-[13px]">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 4. MY PROFILE */}
-            <div>
-              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
-                MY PROFILE
-              </div>
-              <div className="space-y-0.5">
-                {[
-                  { label: 'My Pets', icon: PawPrint },
-                  { label: 'Payment Methods', icon: CreditCard },
-                  { label: 'Address Book', icon: Home },
-                  { label: 'Communication Preferences', icon: Bell },
-                  { label: 'Pawzsly & AI', icon: Sparkles, action: () => openDrawer('ask') },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        if (item.action) {
-                          item.action();
-                        } else {
-                          triggerToast(`${item.label} profile settings`);
-                        }
-                        closeAccount();
-                      }}
-                      className="w-full flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left cursor-pointer"
-                    >
-                      <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
-                      <span className="font-medium text-[13px]">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 5. PARTNER WITH US */}
-            <div>
-              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#888e86] font-bold mb-2">
-                PARTNER WITH US
-              </div>
-              <div className="space-y-0.5">
-                {[
-                  { label: 'Become a Partner', icon: Handshake },
-                  { label: 'Need Help?', icon: HelpCircle },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        triggerToast(`${item.label} portal`);
-                        closeAccount();
-                      }}
-                      className="w-full flex items-center gap-3.5 py-2.5 px-1 hover:text-[var(--teal)] hover:translate-x-1 transition-all text-left cursor-pointer"
-                    >
-                      <Icon className="w-4 h-4 stroke-[1.8] text-[var(--muted)]" />
-                      <span className="font-medium text-[13px]">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* SIGN OUT BUTTON */}
-          <div className="pt-6 mt-6 border-t border-[var(--line)]">
-            <button
-              type="button"
-              onClick={() => {
-                triggerToast('Signed out of demo session');
-                closeAccount();
-              }}
-              className="w-full py-3 px-4 border border-[var(--line)] bg-white hover:bg-[#171916] hover:text-white transition-colors flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#171916] cursor-pointer"
-            >
-              <LogOut className="w-4 h-4 stroke-[1.8]" />
-              <span>SIGN OUT</span>
-            </button>
-          </div>
+            </>
+          ) : (
+            <>
+              {/* Signed out — the real sign-in flow. */}
+              <p className="text-sm text-[var(--muted)] mb-6">
+                Sign in to see your orders, appointments, pets, and learning in
+                one place.
+              </p>
+              <Link
+                href="/access-customer"
+                onClick={closeAccount}
+                style={{ backgroundColor: '#171916', color: '#ffffff' }}
+                className="w-full py-3.5 px-4 flex items-center justify-center font-mono text-[11px] tracking-wider uppercase hover:bg-[var(--teal)] transition-colors"
+              >
+                SIGN IN
+              </Link>
+            </>
+          )}
         </div>
       </aside>
 
@@ -2052,12 +1844,12 @@ export function AapawzLanding() {
       >
         <div className="container searchinner">
           <div className="searchhead">
-            <a className="brand" href="#">
+            <Link className="brand" href="/">
               <b>p</b>
               <span>
                 all about <span>pawz.</span>
               </span>
-            </a>
+            </Link>
             <button
               className="close"
               id="searchClose"
@@ -2089,30 +1881,29 @@ export function AapawzLanding() {
             </button>
           </form>
           <div className="suggestions">
-            {[
-              'Dog grooming',
-              'Cat essentials',
-              'Start a triage',
-              'Learning Academy',
-            ].map((s) => (
+            {([
+              { label: 'Dog grooming', href: '/services' },
+              { label: 'Cat essentials', href: '/shop/cat' },
+              { label: 'Start a triage', href: 'pawzsly' },
+              { label: 'Learning Academy', href: '/learn' },
+            ] as { label: string; href: string }[]).map((s) => (
               <button
-                key={s}
+                key={s.label}
                 type="button"
-                data-search={s}
+                data-search={s.label}
                 onClick={() => {
-                  setSearchQuery(s);
-                  searchInputRef.current?.focus();
+                  closeSearch();
+                  if (s.href === 'pawzsly') {
+                    openPawzsly();
+                  } else {
+                    router.push(s.href);
+                  }
                 }}
               >
-                {s}
+                {s.label}
               </button>
             ))}
           </div>
-          {searchResponse && (
-            <div className="response show" id="searchResponse" aria-live="polite">
-              {searchResponse}
-            </div>
-          )}
         </div>
       </div>
 
