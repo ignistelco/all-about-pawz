@@ -756,3 +756,82 @@ body {
     overflow-x: clip;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Help Center scoped design system — port of the Musicosy help center
+   (stonish-gray light ground, burnt-orange accent, near-black ink,
+   Bebas Neue display + Barlow body). Everything lives under .hc-scope so
+   the main site (Playfair/Lato, cream/gold) is untouched: the help center
+   is its own surface, not the home page's typography pushed everywhere.
+   Fonts arrive as --font-hc-display / --font-hc-sans from next/font in
+   the (help)/docs layout.
+   --------------------------------------------------------------------------- */
+.hc-scope {
+  --radius: 0.25rem;
+  --background: oklch(0.925 0.004 92);
+  --foreground: oklch(0.18 0.006 60);
+  --card: oklch(0.965 0.003 92);
+  --card-foreground: oklch(0.18 0.006 60);
+  --popover: oklch(0.975 0.003 92);
+  --popover-foreground: oklch(0.18 0.006 60);
+  --primary: oklch(0.16 0.004 60);
+  --primary-foreground: oklch(0.98 0.004 92);
+  --secondary: oklch(0.885 0.005 92);
+  --secondary-foreground: oklch(0.2 0.006 60);
+  --muted: oklch(0.895 0.004 92);
+  --muted-foreground: oklch(0.46 0.008 70);
+  --accent: oklch(0.67 0.185 44);
+  --accent-foreground: oklch(0.99 0.01 90);
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.98 0.003 92);
+  --border: oklch(0.845 0.005 92);
+  --input: oklch(0.845 0.005 92);
+  --ring: oklch(0.67 0.185 44);
+  --ink: oklch(0.13 0.004 60);
+  --on-dark: oklch(0.98 0.004 92);
+  --on-dark-muted: oklch(0.72 0.006 70);
+  --sidebar: oklch(0.95 0.003 92);
+  --sidebar-foreground: oklch(0.18 0.006 60);
+  --sidebar-accent: oklch(0.895 0.004 92);
+  --sidebar-border: oklch(0.845 0.005 92);
+
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-hc-sans), "Barlow", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display type — headings and labels that carry the Musicosy voice. */
+.hc-scope h1,
+.hc-scope h2,
+.hc-scope h3,
+.hc-display {
+  font-family: var(--font-hc-display), "Bebas Neue", system-ui, sans-serif;
+  letter-spacing: 0.01em;
+  font-weight: 400;
+}
+
+/* The document renderer keeps Barlow semibold for body headings so long
+   policy prose stays readable; only the page furniture uses display type. */
+.hc-scope .hc-prose h1,
+.hc-scope .hc-prose h2,
+.hc-scope .hc-prose h3 {
+  font-family: var(--font-hc-sans), "Barlow", system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Thin scrollbar for the sidebar rail (long legal trees). */
+.hc-scope .hc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.hc-scope .hc-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.hc-scope .hc-scroll::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+.hc-scope .hc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

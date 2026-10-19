@@ -5,8 +5,11 @@ const nextConfig: NextConfig = {
   // The sandbox preview gateway forwards requests with the browser's real
   // origin (https://preview-chat-*.space-z.ai) while rewriting Host to
   // localhost:3000 — Next dev flags those /_next requests as cross-origin.
-  // Allow the preview origin pattern so HMR/styles always load clean there.
-  allowedDevOrigins: ["https://*.space-z.ai"],
+  // NOTE (Next 16.1.3): the dev-origin check compares the BARE hostname
+  // against each entry, so protocol-prefixed patterns never match — and
+  // merely defining allowedDevOrigins switches the check from warn to
+  // BLOCK. The protocol-less wildcard is the form that actually matches.
+  allowedDevOrigins: ["*.space-z.ai", "space-z.ai", "https://*.space-z.ai"],
   typescript: {
     ignoreBuildErrors: true,
   },

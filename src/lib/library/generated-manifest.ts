@@ -7771,6 +7771,48 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "wordCount": 815
   },
   {
+    "number": "3.1.8",
+    "slug": "contact-us",
+    "title": "Contact Us",
+    "audience": "buyer",
+    "template": "B",
+    "contentType": "article",
+    "domain": "help",
+    "sectionNumber": "3.1",
+    "sectionSlug": "public-website",
+    "sectionTitle": "Public Website",
+    "surfaces": [
+      "docs"
+    ],
+    "sellerPolicy": null,
+    "origin": "gap-fill",
+    "source": "3-help-portals/3.1-public-website/3-1-8-contact-us.md",
+    "sourcePath": "3-help-portals/3.1-public-website/3-1-8-contact-us.md",
+    "sha256": "cc91168438120be19f3513732e9cf3e97c61bcc2d5bda5286f2a14d850371797",
+    "wordCount": 267
+  },
+  {
+    "number": "3.1.9",
+    "slug": "website-accessibility",
+    "title": "Website Accessibility",
+    "audience": "buyer",
+    "template": "B",
+    "contentType": "article",
+    "domain": "help",
+    "sectionNumber": "3.1",
+    "sectionSlug": "public-website",
+    "sectionTitle": "Public Website",
+    "surfaces": [
+      "docs"
+    ],
+    "sellerPolicy": null,
+    "origin": "gap-fill",
+    "source": "3-help-portals/3.1-public-website/3-1-9-website-accessibility.md",
+    "sourcePath": "3-help-portals/3.1-public-website/3-1-9-website-accessibility.md",
+    "sha256": "15b2ad369cbef5ff69171c45397a1f58517378b5c56111e42db69faf977fee96",
+    "wordCount": 244
+  },
+  {
     "number": "3.11.1",
     "slug": "learning-center-overview",
     "title": "Learning Center Overview",
@@ -11531,4 +11573,4 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
   }
 ];
 
-export const LIBRARY_DOCUMENT_COUNT = 521;
+export const LIBRARY_DOCUMENT_COUNT = 523;
