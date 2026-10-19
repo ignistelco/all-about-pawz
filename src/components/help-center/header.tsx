@@ -1,112 +1,314 @@
 "use client";
 
-// Help Center header.
-//   - A few top items: Help Guides, Legal & Policies, Support (each opens a
-//     compact dropdown of the categories beneath it), plus a direct
-//     Developer Platform link to its own surface.
-//   - The dropdown lists the subcategories: every link routes to its real
-//     page. No full-page panels, no flyers, no promo walls.
+// Help Center header — the Musicosy mega-menu pattern from the reference
+// repo, restored.
+//   - The category items (Help Guides, Legal & Policies) open full-width
+//     hover mega panels exactly like the reference: intro rail, three
+//     columns of icon'd leaves, ink promo panel. NOT dropdowns.
+//   - Owner ruling honored inside the panels: they never fill the page and
+//     never try to fit every category. One bounded row of columns, five
+//     links per column, and every column ends in a "See all" link to its
+//     category landing page — the full lists live on the landing pages,
+//     exactly like the reference's See-all affordances.
+//   - Support keeps a compact two-link dropdown (utility links, not
+//     categories); Developers links straight to its own surface.
 //   - One search box over the public + staff corpus (the Developer Portal
 //     carries its own search).
-//   - Mobile: a drawer with the same categories.
+//   - Mobile: a drawer with the same categories + contact.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Menu, X, Search, CalendarCheck, Phone, Mail, ArrowUpRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, createElement } from "react";
+import {
+  ChevronDown,
+  Menu,
+  X,
+  Search,
+  CalendarCheck,
+  Phone,
+  Mail,
+  ArrowRight,
+  ArrowUpRight,
+  Megaphone,
+  ScrollText,
+  FileText,
+  BookOpen,
+  Users,
+  ShoppingBag,
+  Store,
+  Globe,
+  Share2,
+  Link2,
+  BarChart3,
+  Wallet,
+  Ticket,
+  Sparkle,
+  Scissors,
+  GraduationCap,
+  Stethoscope,
+  Building2,
+  LifeBuoy,
+  type LucideIcon,
+} from "lucide-react";
 import type { HCArticleMeta, HCSectionMeta } from "@/lib/help-center/data";
 import { articleMode } from "@/lib/help-center/data";
 import { NavLink } from "@/components/help-center/nav-link";
-import { hcArticleHref, hcSectionHref } from "@/components/help-center/text";
-import { cn } from "@/lib/utils";
+import { hcArticleHref, hcSectionHref, audienceLabel } from "@/components/help-center/text";
+
+// ---------------------------------------------------------------------------
+// Deterministic leaf iconography (the reference's iconFor hash pattern).
+// ---------------------------------------------------------------------------
+
+const ICONS: LucideIcon[] = [
+  FileText,
+  BookOpen,
+  Users,
+  ScrollText,
+  ShoppingBag,
+  Store,
+  Globe,
+  Share2,
+  Megaphone,
+  Link2,
+  BarChart3,
+  Wallet,
+  Ticket,
+  Sparkle,
+  Scissors,
+  GraduationCap,
+  Stethoscope,
+  Building2,
+  LifeBuoy,
+];
+
+function iconFor(key: string): LucideIcon {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return ICONS[h % ICONS.length] ?? FileText;
+}
 
 // ---------------------------------------------------------------------------
 // Menu model
 // ---------------------------------------------------------------------------
 
-interface MenuLink {
+interface MegaLeaf {
   label: string;
   href: string;
-  hint?: string;
+  hint: string;
 }
 
-interface MenuItem {
+interface MegaColumn {
   label: string;
-  href?: string;
-  links: MenuLink[];
+  href: string;
+  count: number;
+  leaves: MegaLeaf[];
 }
 
-const SECTION_HINTS: Record<string, string> = {
-  "help/public-website": "Orders, delivery, returns",
-  "help/seller-center": "List products, get paid",
-  "help/brand-manufacturer-franchise": "Sell your brand with us",
-  "help/franchise-portal": "Run a Pawz franchise",
-  "help/groomer-services": "Grooming partners",
-  "help/learning-portal": "Courses and classes",
-  "legal/everyone": "Terms that apply to everyone",
-  "legal/buyers": "Shopping terms",
-  "legal/sellers": "Marketplace terms",
-  "legal/brands-franchises": "Partner terms",
-  "legal/vet-pharmacy": "Clinical partner terms",
-  "legal/groomers": "Grooming partner terms",
-  "legal/regulatory": "Compliance obligations",
-};
+interface MegaItem {
+  label: string;
+  href: string;
+  blurb: string;
+  columns: MegaColumn[];
+  promo: "contact" | "legal";
+}
 
-function linksFor(
+/** Column budget — the owner's ruling: never fill the page, never try to
+ *  fit every category. Three columns per panel, five leaves per column,
+ *  "See all" carries the rest on the category landing page. */
+const PANEL_COLUMNS = 3;
+const PANEL_LEAVES = 5;
+
+function buildMega(
   sections: HCSectionMeta[],
+  articles: HCArticleMeta[],
   domainSlug: string,
-): MenuLink[] {
-  return sections
+  label: string,
+  href: string,
+  blurb: string,
+  promo: MegaItem["promo"],
+): MegaItem {
+  const columns: MegaColumn[] = sections
     .filter((s) => s.domainSlug === domainSlug)
-    .map((s) => ({
-      label: s.title,
-      href: hcSectionHref(s.domainSlug, s.slug),
-      hint: SECTION_HINTS[`${s.domainSlug}/${s.slug}`],
-    }));
+    .slice(0, PANEL_COLUMNS)
+    .map((s) => {
+      const inSection = articles.filter((a) => a.domainSlug === s.domainSlug && a.sectionSlug === s.slug);
+      return {
+        label: s.title,
+        href: hcSectionHref(s.domainSlug, s.slug),
+        count: inSection.length,
+        leaves: inSection.slice(0, PANEL_LEAVES).map((a) => ({
+          label: a.title,
+          href: hcArticleHref(a),
+          hint: audienceLabel(a.audience),
+        })),
+      };
+    });
+  return { label, href, blurb, columns, promo };
 }
 
-function buildMenu(sections: HCSectionMeta[]): MenuItem[] {
-  return [
-    {
-      label: "Help Guides",
-      href: "/docs/help",
-      links: linksFor(sections, "help"),
-    },
-    {
-      label: "Legal & Policies",
-      href: "/docs/legal",
-      links: linksFor(sections, "legal"),
-    },
-    {
-      label: "Support",
-      links: [
-        { label: "Contact Us", href: "/docs/help/contact/contact-us", hint: "Phone, email and the message form" },
-        { label: "Book an Appointment", href: "/book", hint: "The booking wizard" },
-      ],
-    },
-  ];
-}
+const SUPPORT_LINKS = [
+  { label: "Contact Us", href: "/docs/help/contact/contact-us", hint: "Phone, email and the message form" },
+  { label: "Book an Appointment", href: "/book", hint: "The booking wizard" },
+];
 
 // ---------------------------------------------------------------------------
-// Compact dropdown
+// Mega panel (the reference layout: intro rail + link columns + ink promo)
 // ---------------------------------------------------------------------------
 
-function Dropdown({ item }: { item: MenuItem }) {
-  if (!item.links.length) return null;
+function MegaLeafLink({ leaf }: { leaf: MegaLeaf }) {
+  const Icon = iconFor(leaf.href);
   return (
-    <div
-      className="invisible absolute left-0 top-full z-50 -translate-y-1 pt-2 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100"
-    >
-      <div className="w-80 border border-border bg-popover shadow-[0_18px_40px_-24px_oklch(0.2_0.01_60/0.45)]">
-        {item.href && (
+    <li>
+      <NavLink
+        href={leaf.href}
+        className="group/item -mx-2 flex items-start gap-3 rounded-sm px-2 py-2 transition-colors hover:bg-secondary"
+      >
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-border bg-card text-muted-foreground transition-colors group-hover/item:border-accent group-hover/item:text-accent">
+          {createElement(Icon, { className: "h-4 w-4", strokeWidth: 1.6 })}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold leading-tight text-foreground">
+            {leaf.label}
+          </span>
+          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
+            {leaf.hint}
+          </span>
+        </span>
+      </NavLink>
+    </li>
+  );
+}
+
+function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
+  if (kind === "contact") {
+    return (
+      <div className="relative overflow-hidden bg-ink px-8 py-8 text-on-dark lg:col-start-5">
+        <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
+        <div className="relative">
+          <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
+            <Megaphone className="h-4 w-4" /> Talk to the salon
+          </p>
+          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+            Still stuck? A human answers.
+          </h4>
+          <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
+            Call (901) 722-1114 during salon hours, or send the team a message:
+            replies land within one business day.
+          </p>
           <NavLink
-            href={item.href}
-            className="flex items-center justify-between border-b border-border px-5 py-3 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent transition-colors hover:bg-secondary"
+            href="/docs/help/contact/contact-us"
+            className="mt-6 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
           >
-            View all {item.label}
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            Contact us <ArrowUpRight className="h-4 w-4" />
           </NavLink>
-        )}
-        <ul className="max-h-[min(24rem,calc(100vh-10rem))] overflow-y-auto py-1.5">
-          {item.links.map((link) => (
+          <NavLink
+            href="/book"
+            className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-on-dark-muted hover:text-accent"
+          >
+            Book an appointment <ArrowRight className="h-4 w-4" />
+          </NavLink>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="relative overflow-hidden bg-ink px-8 py-8 text-on-dark lg:col-start-5">
+      <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
+      <div className="relative">
+        <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
+          <ScrollText className="h-4 w-4" /> The instruments
+        </p>
+        <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+          Binding, versioned, by audience.
+        </h4>
+        <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
+          Terms, privacy, safety and regulatory policies: every instrument
+          states its audience, effective version and appeal path.
+        </p>
+        <span className="mt-5 inline-block border border-accent/50 px-3 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-accent">
+          Versioned corpus
+        </span>
+        <NavLink
+          href="/docs/legal"
+          className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
+        >
+          Browse every policy <ArrowRight className="h-4 w-4" />
+        </NavLink>
+      </div>
+    </div>
+  );
+}
+
+function MegaPanel({ item }: { item: MegaItem }) {
+  if (!item.columns.length) return null;
+  return (
+    <div className="invisible absolute left-0 right-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.55)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[19rem_repeat(3,minmax(0,1fr))_20rem]">
+          {/* Intro rail — pinned to column 1. */}
+          <div className="border-r border-border bg-card px-8 py-8 lg:col-start-1">
+            <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+              {item.label} overview
+            </p>
+            <h3 className="hc-display mt-3 text-3xl leading-[1.05] tracking-wide text-foreground">
+              {item.label}
+            </h3>
+            <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
+              {item.blurb}
+            </p>
+            <NavLink
+              href={item.href}
+              className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
+            >
+              Explore {item.label} <ArrowRight className="h-4 w-4" />
+            </NavLink>
+          </div>
+
+          {/* Link columns — one bounded row; each ends in See all. */}
+          {item.columns.map((col) => (
+            <div key={col.href} className="border-r border-border px-7 py-8">
+              <NavLink
+                href={col.href}
+                className="group/head flex items-center justify-between gap-3 border-b border-border pb-4 text-sm font-semibold text-foreground"
+              >
+                <span className="truncate">{col.label}</span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover/head:text-accent" />
+              </NavLink>
+              <ul className="mt-4 space-y-1">
+                {col.leaves.map((leaf) => (
+                  <MegaLeafLink key={leaf.href} leaf={leaf} />
+                ))}
+                {col.count > col.leaves.length && (
+                  <li className="mt-2 pl-1">
+                    <NavLink
+                      href={col.href}
+                      className="group/see inline-flex items-center gap-1.5 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-accent hover:underline"
+                    >
+                      See all {col.count}
+                      <ArrowRight className="h-3 w-3 transition-transform group-hover/see:translate-x-0.5" />
+                    </NavLink>
+                  </li>
+                )}
+              </ul>
+            </div>
+          ))}
+
+          {/* Ink promo panel — pinned to column 5. */}
+          <PromoPanel kind={item.promo} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Support dropdown (two utility links — not a category surface)
+// ---------------------------------------------------------------------------
+
+function SupportDropdown() {
+  return (
+    <div className="invisible absolute left-0 top-full z-50 -translate-y-1 pt-2 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+      <div className="w-80 border border-border bg-popover shadow-[0_18px_40px_-24px_oklch(0.2_0.01_60/0.45)]">
+        <ul className="py-1.5">
+          {SUPPORT_LINKS.map((link) => (
             <li key={link.href}>
               <NavLink
                 href={link.href}
@@ -116,9 +318,7 @@ function Dropdown({ item }: { item: MenuItem }) {
                   <span className="block truncate text-sm font-semibold text-foreground">
                     {link.label}
                   </span>
-                  {link.hint && (
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{link.hint}</span>
-                  )}
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">{link.hint}</span>
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/40" />
               </NavLink>
@@ -240,7 +440,30 @@ export function HelpCenterHeader({
 }) {
   const [open, setOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState("");
-  const menu = useMemo(() => buildMenu(sections), [sections]);
+
+  const mega = useMemo(
+    () => [
+      buildMega(
+        sections,
+        articles,
+        "help",
+        "Help Guides",
+        "/docs/help",
+        "Operational help for every public audience: the shop, the portals and bookings.",
+        "contact",
+      ),
+      buildMega(
+        sections,
+        articles,
+        "legal",
+        "Legal & Policies",
+        "/docs/legal",
+        "Binding, versioned policies by audience: terms, privacy, safety and regulatory instruments.",
+        "legal",
+      ),
+    ],
+    [sections, articles],
+  );
 
   const mobileResults = useMemo(() => {
     const q = mobileQuery.trim().toLowerCase();
@@ -263,18 +486,28 @@ export function HelpCenterHeader({
         </NavLink>
 
         <nav className="hidden flex-1 items-center gap-7 lg:flex" aria-label="Help Center sections">
-          {menu.map((node) => (
-            <div key={node.label} className="group relative">
+          {mega.map((item) => (
+            <div key={item.label} className="group static">
               <NavLink
-                href={node.href ?? "#"}
-                className="flex items-center gap-1.5 py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
+                href={item.href}
+                className="block py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
+                activeProps={{ className: "text-accent" }}
               >
-                {node.label}
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                {item.label}
               </NavLink>
-              <Dropdown item={node} />
+              <MegaPanel item={item} />
             </div>
           ))}
+          <div className="group relative">
+            <NavLink
+              href="/docs/help/contact/contact-us"
+              className="flex items-center gap-1.5 py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
+            >
+              Support
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+            </NavLink>
+            <SupportDropdown />
+          </div>
           <NavLink
             href="/developers"
             className="py-4 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-foreground transition-colors hover:text-accent"
@@ -338,26 +571,42 @@ export function HelpCenterHeader({
             )
           ) : (
             <div className="space-y-5">
-              {menu.map((node) => (
+              {mega.map((node) => (
                 <div key={node.label}>
-                  <p className="px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  <NavLink
+                    href={node.href}
+                    onClick={() => setOpen(false)}
+                    className="block px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground"
+                  >
                     {node.label}
-                  </p>
+                  </NavLink>
                   <div className="space-y-0.5">
-                    {node.links.map((link) => (
-                      <NavLink
-                        key={link.href}
-                        href={link.href}
-                        className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                        onClick={() => setOpen(false)}
-                      >
-                        {link.label}
-                      </NavLink>
-                    ))}
+                    {sections
+                      .filter((s) => s.domainSlug === (node.href === "/docs/help" ? "help" : "legal"))
+                      .map((s) => (
+                        <NavLink
+                          key={`${s.domainSlug}/${s.slug}`}
+                          href={hcSectionHref(s.domainSlug, s.slug)}
+                          className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          onClick={() => setOpen(false)}
+                        >
+                          {s.title}
+                        </NavLink>
+                      ))}
                   </div>
                 </div>
               ))}
               <div className="border-t border-border pt-4">
+                {SUPPORT_LINKS.map((link) => (
+                  <NavLink
+                    key={link.href}
+                    href={link.href}
+                    className="block rounded-sm px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    onClick={() => setOpen(false)}
+                  >
+                    {link.label}
+                  </NavLink>
+                ))}
                 <NavLink
                   href="/developers"
                   className="block rounded-sm px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-secondary"
