@@ -1820,3 +1820,348 @@ html:has(.pawz-landing) {
 body:has(.pawz-landing) #pawzsly-tab {
   display: none;
 }
+
+/* ===========================================================================
+   MARKETPLACE PRODUCT GRID + QUICK-LOOK MODAL + STREAMLINED FOOTER
+   (owner directive 2026-10-20 — real catalog cards, borderless white
+   design per the marketplace comp, centered quick-checkout modal)
+   =========================================================================== */
+
+/* ---- Product grid: borderless white marketplace cards ---- */
+.pawz-landing .products {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 34px 20px;
+  align-items: start;
+}
+.pawz-landing .product {
+  border: 0;
+  background: #ffffff;
+  box-shadow: none;
+  overflow: visible;
+}
+.pawz-landing .product:hover {
+  transform: none;
+  box-shadow: none;
+}
+.pawz-landing .product .findopen {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+}
+.pawz-landing .productphoto {
+  aspect-ratio: 4/4.7;
+  background: #f5f5f5;
+}
+.pawz-landing .productinfo {
+  padding: 13px 0 0;
+}
+.pawz-landing .product h3 {
+  font: 16px/1.25 var(--sans);
+  font-weight: 600;
+  margin: 6px 0 7px;
+  color: var(--ink);
+}
+.pawz-landing .product .ratingline {
+  font-size: 11px;
+  color: #59616b;
+}
+.pawz-landing .product .ratingline span[aria-hidden] {
+  color: #e8a33d;
+  letter-spacing: 1px;
+}
+.pawz-landing .productbottom {
+  border: 0;
+  padding: 0;
+  margin-top: 9px;
+  font-size: 13px;
+}
+.pawz-landing .productbottom strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.pawz-landing .productbottom span {
+  font: 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+}
+.pawz-landing .product .quickadd {
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 11px 8px;
+  border: 1px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 11px;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background .2s, color .2s;
+}
+.pawz-landing .product .quickadd:hover {
+  background: var(--ink);
+  color: #ffffff;
+}
+.pawz-landing .findempty {
+  border: 1px dashed var(--line);
+  padding: 34px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pawz-landing .findempty a {
+  color: var(--teal);
+  text-decoration: underline;
+}
+@media(max-width: 900px) {
+  .pawz-landing .products {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 26px 16px;
+  }
+}
+@media(max-width: 620px) {
+  .pawz-landing .products {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 12px;
+  }
+  .pawz-landing .product h3 {
+    font-size: 15px;
+  }
+  .pawz-landing .product .quickadd {
+    padding: 10px 4px;
+  }
+}
+
+/* ---- Quick-look modal: centered product + quick checkout ---- */
+.pawz-landing .findmodal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #17191670;
+  backdrop-filter: blur(4px);
+}
+.pawz-landing .findmodalpanel {
+  position: relative;
+  background: #ffffff;
+  width: min(960px, 100%);
+  max-height: min(92dvh, 900px);
+  overflow-y: auto;
+  box-shadow: 0 30px 80px #17191633;
+}
+.pawz-landing .findmodalclose {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: #ffffff;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+  color: var(--ink);
+}
+.pawz-landing .findmodalclose:hover {
+  color: var(--orange);
+}
+.pawz-landing .findmodalgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.pawz-landing .findmodalmedia {
+  position: relative;
+  background: #f5f5f5;
+  min-height: 320px;
+}
+.pawz-landing .findmodalmedia img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.pawz-landing .findmodalinfo {
+  padding: 34px 30px 30px;
+  display: flex;
+  flex-direction: column;
+}
+.pawz-landing .findmodalinfo h2 {
+  font: 26px/1.15 var(--serif);
+  font-weight: 400;
+  margin: 9px 0 6px;
+}
+.pawz-landing .findmodalinfo .ratingline {
+  font-size: 12px;
+  color: #59616b;
+}
+.pawz-landing .findmodalinfo .ratingline span[aria-hidden] {
+  color: #e8a33d;
+  letter-spacing: 1px;
+}
+.pawz-landing .findmodalprice {
+  margin-top: 14px;
+  font: 24px var(--serif);
+  color: var(--ink);
+}
+.pawz-landing .findmodalprice s {
+  margin-left: 10px;
+  font-size: 16px;
+  color: var(--muted);
+}
+.pawz-landing .findmodalnote {
+  font: 9px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--muted);
+  margin: 7px 0 0;
+}
+.pawz-landing .findmodalbuy {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  margin-top: 20px;
+}
+.pawz-landing .findmodalbuy .qty {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+}
+.pawz-landing .findmodalbuy .qty button {
+  width: 38px;
+  height: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 17px;
+  cursor: pointer;
+}
+.pawz-landing .findmodalbuy .qty button:hover {
+  background: #f4f5f2;
+}
+.pawz-landing .findmodalbuy .qty span {
+  min-width: 34px;
+  text-align: center;
+  font-size: 13px;
+}
+.pawz-landing .findmodalbuy .btn {
+  flex: 1;
+  white-space: nowrap;
+}
+.pawz-landing .findmodalship {
+  margin-top: 14px;
+  font-size: 11px;
+  line-height: 1.9;
+  color: #59616b;
+}
+.pawz-landing .findmodalship span {
+  color: var(--teal);
+}
+.pawz-landing .findmodaltabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.pawz-landing .findmodaltabs button {
+  border: 0;
+  background: transparent;
+  padding: 10px 12px;
+  font: 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.pawz-landing .findmodaltabs button.active {
+  color: var(--ink);
+  border-bottom-color: var(--orange);
+}
+.pawz-landing .findmodaltabbody {
+  padding: 14px 2px 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: #454b45;
+}
+.pawz-landing .findmodalfull {
+  margin-top: auto;
+  padding-top: 22px;
+  font: 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--teal);
+}
+.pawz-landing .findmodalfull:hover {
+  color: var(--orange);
+}
+@media(max-width: 760px) {
+  .pawz-landing .findmodal {
+    padding: 10px;
+    align-items: center;
+  }
+  .pawz-landing .findmodalgrid {
+    grid-template-columns: 1fr;
+  }
+  .pawz-landing .findmodalmedia {
+    min-height: 240px;
+    max-height: 320px;
+  }
+  .pawz-landing .findmodalinfo {
+    padding: 22px 18px 20px;
+  }
+  .pawz-landing .findmodalinfo h2 {
+    font-size: 21px;
+  }
+}
+
+/* ---- Streamlined footer: pure white, trademark logo hanging right ---- */
+.pawz-landing footer {
+  background: #ffffff;
+}
+.pawz-landing .footgrid {
+  grid-template-columns: 1.25fr repeat(4, minmax(0, 1fr));
+}
+.pawz-landing .footmark {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 26px 0 8px;
+}
+.pawz-landing .footmarkimg {
+  width: 160px;
+  height: auto;
+  object-fit: contain;
+}
+@media(max-width: 1200px) {
+  .pawz-landing .footgrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pawz-landing .footbrand {
+    grid-column: span 3;
+  }
+}
+@media(max-width: 720px) {
+  .pawz-landing .footgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pawz-landing .footbrand {
+    grid-column: span 2;
+  }
+  .pawz-landing .footmark {
+    justify-content: center;
+    padding: 18px 0 4px;
+  }
+  .pawz-landing .footmarkimg {
+    width: 140px;
+  }
+}

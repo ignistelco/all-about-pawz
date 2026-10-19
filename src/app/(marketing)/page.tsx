@@ -8,6 +8,7 @@ import { NewsletterForm } from "@/components/site/islands/newsletter-form"
 import { HomeShopBento } from "@/components/site/islands/home-shop-bento"
 import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
 import { AapawzLanding } from "@/components/site/landing/AapawzLanding"
+import { getLandingProducts } from "@/components/site/landing/landing-products"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
 import { resolveSiteTemplate } from "@/lib/site-templates-db"
@@ -167,8 +168,11 @@ export default async function HomePage() {
     )
   }
 
-  // DEFAULT (house) — the new aapawz-landing design.
-  return <AapawzLanding />
+  // DEFAULT (house) — the new aapawz-landing design. The product grid
+  // inside it carries REAL catalog picks (getLandingProducts → the same
+  // taxonomy + enterprise loaders the shop PLP uses).
+  const landingProducts = await getLandingProducts()
+  return <AapawzLanding products={landingProducts} />
 }
 
 // ---------------------------------------------------------------------------
