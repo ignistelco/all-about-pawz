@@ -22,13 +22,13 @@ This page covers how administrators sign in to the admin portal, how access is g
 
 ## Signing in
 
-Admin sign-in is at `/admin-login`. The page is marked "Internal — Restricted" and titled "Admin OS."
+Where the platform's sign-in door lives is deliberately left out of every page, this one included: a publicized login address invites attacks. The entry is handed to you privately when your access is provisioned, by the owner or the administrator who creates your staff record.
 
-1. Go to `/admin-login`.
+1. Open the sign-in entry provisioned to you.
 2. Sign in with Google, or enter your admin email and password and select **SIGN IN**.
 3. Wait for the portal to confirm your session and resolve your role. Your authority comes from your staff record, not from the sign-in page; the page establishes who you are, and the record establishes what you may do.
 
-If your session expires while you work, the portal returns you to `/admin-login` at the next session check. Work in an unsaved form may be lost. Sign in again to continue; your module permissions and tenant context are re-fetched on sign-in. If you are starting a long review session, sign in immediately before you begin.
+If your session expires while you work, the portal returns you to the sign-in screen at the next session check. Work in an unsaved form may be lost. Sign in again to continue; your module permissions and tenant context are re-fetched on sign-in. If you are starting a long review session, sign in immediately before you begin.
 
 ## Role routing after sign-in
 
@@ -51,7 +51,7 @@ This message means your identity was confirmed but no admin record exists for yo
 ## Signing out
 
 1. Select sign-out in the portal header.
-2. Confirm you have returned to `/admin-login`. Sign-out ends the session; it does not merely hide it.
+2. Confirm you have returned to the sign-in screen. Sign-out ends the session; it does not merely hide it.
 
 On a shared computer, always sign out when you leave. The portal may display the last signed-in identity to the next person who opens the browser.
 

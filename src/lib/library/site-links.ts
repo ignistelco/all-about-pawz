@@ -28,7 +28,10 @@ const SITE_ROUTES: ReadonlySet<string> = new Set([
   "/access-customer",
   "/access-seller",
   "/account",
-  "/admin-login",
+  // NOTE: "/admin-login" is deliberately NOT linkable. The platform's login
+  // door is never advertised (owner directive): a publicized login address
+  // invites attacks. Corpus prose must not mention it, and the linker must
+  // never turn a mention into a clickable route.
   "/admin/analytics",
   "/admin/audit",
   "/admin/catalog-review",

@@ -29,7 +29,7 @@ A person may exist in one record without the other. Most access failures occur i
 ## Provisioning a new administrator
 
 1. Create the employment record: name, email, role, and active tenant. Choose the role deliberately. The owner role bypasses every permission check, so grant it only where no lesser role is sufficient.
-2. Tell the person to sign in at `/admin-login` using that exact email, by Google sign-in or by email and password.
+2. Hand the person their sign-in entry privately, and tell them to sign in with that exact email, by Google sign-in or by email and password.
 3. Assign the person's module grants in both permission systems. See Roles and Permissions (§3.9.4).
 4. Confirm with the person that they can open the sections their work requires and complete an action in one of them. A person who can see sections but whose every action is refused usually has an email mismatch between the two records or a missing grant.
 
