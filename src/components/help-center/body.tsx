@@ -1,12 +1,16 @@
 "use client";
 
-// Help Center document renderer: the Musicosy document treatment applied to
-// the library Charter's Markdown.
-//   - numbered TOC anchors on H2/H3 (ids for the contents rail)
+// Help Center document renderer: the Musicosy doc-content treatment applied
+// to the library Charter's Markdown, ported 1:1 from the reference repo.
+//   - 16px Barlow body on leading-relaxed (the reference reading size)
+//   - Bebas Neue display headings: H2 24px / H3 20px, tracking-wide,
+//     section separation mt-12 / mt-8
+//   - orange dot bullets + filled ink circle number badges + hairline
+//     nested rails (driven by the .hc-prose CSS in globals.css)
+//   - numbered TOC anchors on H2/H3 (ids for deep links)
 //   - the Charter's five callouts (> [!NOTICE] …) as labelled boxes with
 //     lucide icons, uppercase micro labels and the center's palette
-//   - tables, lists and code in the Help Center tokens (stonish ground,
-//     burnt-orange accent, ink code blocks)
+//   - tables, quotes and code in the Help Center tokens
 // The scoped .hc-scope wrapper supplies the fonts and colors; this
 // component only shapes density and rhythm.
 
@@ -152,45 +156,46 @@ export function HCDocumentBody({
   nested?: boolean;
 }) {
   const portal = tone === "portal";
-  const prose = portal ? "text-[13.5px] leading-[1.75]" : "text-[14.5px] leading-[1.85]";
+  const prose = portal ? "text-[15px] leading-[1.75]" : "text-base leading-relaxed";
 
   const components: Record<string, any> = {
     h1: ({ node, children, ...p }: any) => (
-      <h1 className="mb-3 mt-7 text-xl font-bold text-foreground" {...p}>
+      <h1 className="mb-1 mt-12 scroll-mt-28 text-2xl tracking-wide text-foreground" {...p}>
         {children}
       </h1>
     ),
     h2: ({ node, children, ...p }: any) => (
-      <h2 id={headingId(textOf(children))} className="mb-2 mt-8 scroll-mt-28 text-xl font-bold text-foreground" {...p}>
+      <h2 id={headingId(textOf(children))} className="mb-1 mt-12 scroll-mt-28 text-2xl tracking-wide text-foreground" {...p}>
         {children}
       </h2>
     ),
     h3: ({ node, children, ...p }: any) => (
-      <h3 id={headingId(textOf(children))} className="mb-2 mt-6 scroll-mt-28 text-lg font-semibold text-foreground" {...p}>
+      <h3 id={headingId(textOf(children))} className="mb-1 mt-8 scroll-mt-28 text-xl tracking-wide text-foreground" {...p}>
         {children}
       </h3>
     ),
-    p: ({ node, ...p }: any) => <p className="my-3 text-foreground/85" {...p} />,
+    p: ({ node, ...p }: any) => <p className="mt-4 text-foreground/90" {...p} />,
     a: ({ node, ...p }: any) => (
       <a className="break-words font-medium text-accent underline decoration-accent/30 underline-offset-2 hover:text-accent/80" {...p} />
     ),
-    ul: ({ node, ...p }: any) => <ul className="my-3 list-disc space-y-1.5 pl-6 text-foreground/85" {...p} />,
-    ol: ({ node, ...p }: any) => <ol className="my-3 list-decimal space-y-1.5 pl-6 text-foreground/85" {...p} />,
-    li: ({ node, ...p }: any) => <li className="leading-relaxed" {...p} />,
+    // List markers (orange dots, number circle badges, nested rails) are
+    // supplied by the .hc-prose CSS in globals.css — the components map
+    // stays out of their way.
     strong: ({ node, ...p }: any) => <strong className="font-semibold text-foreground" {...p} />,
     blockquote: ({ node, ...p }: any) => (
-      <blockquote className="my-4 border-l-4 border-accent/40 pl-4 italic text-muted-foreground" {...p} />
+      <blockquote className="my-4 border-l-2 border-accent/40 bg-accent/5 px-5 py-3 italic text-foreground/80" {...p} />
     ),
     hr: () => <hr className="my-8 border-border" />,
     table: ({ node, ...p }: any) => (
-      <div className="my-5 overflow-x-auto rounded-sm border border-border">
-        <table className="w-full border-collapse text-left text-[13px]" {...p} />
+      <div className="my-5 overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm" {...p} />
       </div>
     ),
+    tr: ({ node, ...p }: any) => <tr className="border-b border-border last:border-0" {...p} />,
     th: ({ node, ...p }: any) => (
-      <th className="border-b-2 border-border bg-secondary px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-foreground" {...p} />
+      <th className="border-b border-border bg-secondary px-4 py-3 text-left font-semibold text-foreground" {...p} />
     ),
-    td: ({ node, ...p }: any) => <td className="border-b border-border px-3 py-2 align-top text-foreground/85" {...p} />,
+    td: ({ node, ...p }: any) => <td className="border-b border-border px-4 py-3 align-top text-foreground/90" {...p} />,
     code: ({ node, className, children, ...p }: any) => {
       const isBlock = /language-/.test(String(className ?? ""));
       if (isBlock) return <code className={className} {...p}>{children}</code>;
@@ -220,7 +225,7 @@ export function HCDocumentBody({
   };
 
   return (
-    <div className={`hc-prose ${nested ? "" : prose}`}>
+    <div className={`hc-prose ${nested ? "hc-nested" : prose}`}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {expandCallouts(body)}
       </ReactMarkdown>

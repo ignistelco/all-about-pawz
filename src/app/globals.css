@@ -813,14 +813,114 @@ body {
   font-weight: 400;
 }
 
-/* The document renderer keeps Barlow semibold for body headings so long
-   policy prose stays readable; only the page furniture uses display type. */
-.hc-scope .hc-prose h1,
-.hc-scope .hc-prose h2,
-.hc-scope .hc-prose h3 {
-  font-family: var(--font-hc-sans), "Barlow", system-ui, sans-serif;
-  font-weight: 700;
-  letter-spacing: 0;
+/* Document prose headings speak display type like the reference: every
+   in-body H2/H3 renders in Bebas Neue (all-caps, condensed), exactly as
+   the imported Help Center design does. */
+
+/* Document prose lists — the reference doc-content treatment: burnt-orange
+   dot bullets with hanging indents, filled ink circle number badges, and
+   hairline rails on nested lists. Markers are CSS so every Markdown list
+   in the corpus gets the reference icons without per-item components. */
+.hc-prose ul,
+.hc-prose ol {
+  list-style: none;
+  margin: 1rem 0;
+  padding-left: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  row-gap: 0.625rem;
+  color: color-mix(in oklab, var(--foreground) 90%, transparent);
+}
+.hc-prose ul > li,
+.hc-prose ol > li {
+  position: relative;
+  line-height: 1.625;
+}
+.hc-prose ul > li {
+  padding-left: 1.5rem;
+}
+.hc-prose ul > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+.hc-prose ol {
+  counter-reset: hc-ol;
+}
+.hc-prose ol > li {
+  padding-left: 2.25rem;
+}
+.hc-prose ol > li::before {
+  counter-increment: hc-ol;
+  content: counter(hc-ol);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Nested lists: hairline rail + smaller muted dots (reference children). */
+.hc-prose ul ul,
+.hc-prose ol ul,
+.hc-prose ul ol,
+.hc-prose ol ol {
+  margin: 0.375rem 0 0;
+  margin-left: 1.75rem;
+  row-gap: 0.375rem;
+  border-left: 1px solid var(--border);
+  padding-left: 1rem;
+}
+.hc-prose ul ul > li,
+.hc-prose ol ul > li {
+  padding-left: 0.875rem;
+}
+.hc-prose ul ul > li::before,
+.hc-prose ol ul > li::before {
+  top: 0.6em;
+  width: 0.25rem;
+  height: 0.25rem;
+  background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+}
+/* Loose Markdown lists wrap items in <p>: keep them flush like the
+   reference's single-span items. Same for blockquote paragraphs. */
+.hc-prose li > p,
+.hc-prose blockquote > p {
+  margin: 0;
+}
+/* Reference tables weight the first column (the term column). */
+.hc-prose td:first-child {
+  font-weight: 500;
+  color: var(--foreground);
+}
+/* Callout prose (the nested render): one size down from the body text,
+   matching the reference's text-sm callout boxes. */
+.hc-prose.hc-nested {
+  font-size: 0.875rem;
+  line-height: 1.625;
+}
+.hc-prose.hc-nested p {
+  margin-top: 0.5rem;
+}
+.hc-prose.hc-nested p:first-child {
+  margin-top: 0;
+}
+.hc-prose.hc-nested ul,
+.hc-prose.hc-nested ol {
+  margin: 0.5rem 0;
+  row-gap: 0.375rem;
 }
 
 /* Thin scrollbar for the sidebar rail (long legal trees). */

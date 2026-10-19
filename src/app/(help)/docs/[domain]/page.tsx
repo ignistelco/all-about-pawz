@@ -36,7 +36,7 @@ export default async function DomainPage({ params }: { params: Promise<Params> }
   const groups = HC_CENTER_GROUPS.public;
 
   return (
-    <main className="w-full px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-10 lg:px-10">
       <HCBreadcrumb
         items={[
           { label: "Home", href: "/" },
@@ -55,7 +55,7 @@ export default async function DomainPage({ params }: { params: Promise<Params> }
         </p>
       </div>
 
-      <div className="mt-10 grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="mt-10 grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <HCSidebar groups={groups} sections={view.sections} articles={view.articles} />
 
         <div className="min-w-0">

@@ -4,7 +4,7 @@
 // shipping to the browser.
 
 import Link from "next/link";
-import { ArrowUpRight, ChevronRight, BookOpen } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, BookOpen } from "lucide-react";
 import type { HCArticleMeta, HCSectionMeta } from "@/lib/help-center/data";
 import { hcArticleHref, hcSectionHref } from "@/components/help-center/text";
 
@@ -121,7 +121,7 @@ export function HCArticleList({
           className="group flex w-full items-center justify-between gap-4 py-4 text-left"
         >
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-semibold text-foreground transition-colors group-hover:text-accent">
+            <span className="block truncate text-base font-medium text-foreground transition-colors group-hover:text-accent">
               {a.title}
             </span>
             <span className="mt-0.5 block truncate text-xs uppercase tracking-widest text-muted-foreground">
@@ -132,6 +132,35 @@ export function HCArticleList({
         </Link>
       ))}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Related articles: the reference doc-content RelatedArticles port —
+// hairline-divided rows with an arrow that slides on hover.
+// ---------------------------------------------------------------------------
+
+export function HCRelatedArticles({ articles }: { articles: HCArticleMeta[] }) {
+  if (!articles.length) return null;
+  return (
+    <section aria-label="Related articles" className="mt-14 border-t border-border pt-8">
+      <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+        Related articles
+      </p>
+      <ul className="mt-4 divide-y divide-border border-y border-border">
+        {articles.map((a) => (
+          <li key={hcArticleHref(a)}>
+            <Link
+              href={hcArticleHref(a)}
+              className="group flex items-center justify-between gap-3 py-3.5 text-base text-foreground transition-colors hover:text-accent"
+            >
+              <span className="font-medium">{a.title}</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-all group-hover:translate-x-1 group-hover:text-accent" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

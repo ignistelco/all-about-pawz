@@ -10,8 +10,8 @@ import {
 import { devdocsHref } from "@/lib/devdocs/data";
 import { HCSidebar } from "@/components/help-center/sidebar";
 import { PortalFrame } from "@/components/help-center/portal-frame";
-import { HCBreadcrumb, HCNotFound } from "@/components/help-center/views";
-import { HCDocumentBody, HCToc } from "@/components/help-center/body";
+import { HCBreadcrumb, HCNotFound, HCRelatedArticles } from "@/components/help-center/views";
+import { HCDocumentBody } from "@/components/help-center/body";
 import { PrevNextBar } from "@/components/help-center/prev-next";
 import { ContactForm } from "@/components/site/islands/contact-form";
 import { SITE_URL } from "@/lib/site-url";
@@ -66,8 +66,8 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     }
     const view = hcViewData("public");
     return (
-      <main className="w-full px-6 py-12 lg:px-10">
-        <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <main className="w-full px-6 py-10 lg:px-10">
+        <div className="grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
           <HCSidebar groups={HC_CENTER_GROUPS.public} sections={view.sections} articles={view.articles} />
           <div className="min-w-0">{card}</div>
         </div>
@@ -99,6 +99,15 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
   const siblings = view.articles.filter(
     (a) => a.domainSlug === found.domainSlug && a.sectionSlug === found.sectionSlug,
   );
+  // Related articles (the reference doc's `related` field, derived): same
+  // section first, then the rest of the domain, capped at six like the
+  // reference's curated lists.
+  const related = [
+    ...siblings.filter((a) => a.slug !== found.slug),
+    ...view.articles.filter(
+      (a) => a.domainSlug === found.domainSlug && a.sectionSlug !== found.sectionSlug,
+    ),
+  ].slice(0, 6);
 
   const breadcrumb = [
     { label: "Home", href: "/" },
@@ -109,23 +118,26 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
     { label: found.title },
   ];
 
+  // The reference article anatomy: breadcrumb, display H1, then the
+  // document body in a max-w-2xl reading column — no TOC card between the
+  // title and the prose. Related articles close the column; Back/Next
+  // spans the full content width below it.
   const content = (
-    <article className="min-w-0 max-w-3xl">
+    <div className="min-w-0">
       <HCBreadcrumb items={breadcrumb} />
 
-      <h1 className="hc-display mt-8 text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
+      <h1 className="hc-display mt-6 max-w-3xl text-4xl leading-[0.95] tracking-wide text-foreground sm:text-5xl">
         {found.title}
       </h1>
 
-      <div className="mt-6 border-t border-border pt-4">
-        <HCToc body={found.body} className="my-5 border border-border bg-card px-5 py-4" />
+      <article className="mt-2 max-w-2xl">
         {/* The document H1 always mirrors the frontmatter title, which the
             page heading already carries: strip it from the body. */}
         <HCDocumentBody body={found.body.replace(/^\s*#[^\n]*\n+/, "")} tone="site" />
 
         {/* The Contact Us article carries the site's working message form. */}
         {found.slug === "contact-us" && (
-          <div className="mt-10 border-t border-border pt-8">
+          <div className="mt-10">
             <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
               Send a message
             </p>
@@ -135,15 +147,11 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
           </div>
         )}
 
-        <PrevNextBar
-          prev={prev}
-          next={next}
-          siblings={siblings}
-          currentSlug={found.slug}
-          sectionTitle={found.sectionTitle}
-        />
-      </div>
-    </article>
+        <HCRelatedArticles articles={related} />
+      </article>
+
+      <PrevNextBar prev={prev} next={next} />
+    </div>
   );
 
   if (mode === "staff") {
@@ -162,8 +170,8 @@ export default async function ArticlePage({ params }: { params: Promise<Params> 
   }
 
   return (
-    <main className="w-full px-6 py-12 lg:px-10">
-      <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
+    <main className="w-full px-6 py-10 lg:px-10">
+      <div className="grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <HCSidebar
           groups={HC_CENTER_GROUPS.public}
           sections={view.sections}

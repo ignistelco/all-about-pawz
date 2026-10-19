@@ -108,7 +108,7 @@ export default async function HelpCenterHome({
   const totalPublic = view.articles.length;
 
   return (
-    <main className="w-full px-6 py-12 lg:px-10">
+    <main className="w-full px-6 py-10 lg:px-10">
       <HCBreadcrumb items={[{ label: "Home", href: "/" }, { label: "Help Center" }]} />
 
       {/* Heading */}
@@ -125,7 +125,7 @@ export default async function HelpCenterHome({
       </div>
 
       {/* Sidebar + content: full bleed, the grids run to the edge */}
-      <div className="mt-10 grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="mt-10 grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <HCSidebar groups={groups} sections={view.sections} articles={view.articles} />
 
         <div className="min-w-0">
