@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* aapawz-landing design system (2026-10-20 import) — fully scoped under
+ * .pawz-landing; see the file header there for the isolation contract. */
+@import "./landing.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -7,6 +7,7 @@ import { FeaturedServicesGrid } from "@/components/site/islands/featured-service
 import { NewsletterForm } from "@/components/site/islands/newsletter-form"
 import { HomeShopBento } from "@/components/site/islands/home-shop-bento"
 import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
+import { AapawzLanding } from "@/components/site/landing/AapawzLanding"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
 import { resolveSiteTemplate } from "@/lib/site-templates-db"
@@ -21,30 +22,23 @@ const STEPS = [
 ]
 
 export const metadata = {
-  title: "Luxury Dog Grooming & Spa | All About Pawz",
-  description: "All About Pawz delivers spa-level dog grooming — breed-specific haircuts, baths, and nail care in a calm, luxury salon.",
+  title: "All About Pawz — The connected pet-care experience",
+  description:
+    "Find the right care, the right products, and the right answers for the animals who make your life better. Shop, book care, and learn in one place.",
   alternates: { canonical: `${SITE_URL}/` },
 }
 
 export default async function HomePage() {
-  // CSR architecture: this page is a static shell — hero copy, services band,
-  // and the testimonial are client islands that fetch after paint.
-  //
-  // S6 template switch: the tenant resolves from the request host
-  // (resolveSiteTenant, S5 keystone) and its template_key picks the
-  // composition. "house" is the current master design below, unchanged.
-  // "salon" is a different arrangement of the SAME islands over the SAME
-  // data, styled from the tenant's brand columns. Both compositions
-  // render complete with zero CMS rows: every island used here either
-  // carries built-in defaults (hero copy, services), renders nothing
-  // when its data is absent (testimonial, appointment modal), or is
-  // fully static (shop bento, Pawzsly band, newsletter form).
+  // Template switch: the tenant resolves from the request host
+  // (resolveSiteTenant) and its template_key picks the composition.
+  //  - "custom" (admin-authored blocks) → generic composition renderer
+  //  - "salon" → the salon arrangement of the SAME islands
+  //  - default (house) → the NEW aapawz-landing design (imported
+  //    2026-10-20 per owner directive). The previous house composition is
+  //    preserved verbatim below as HomeClassic — return <HomeClassic /> to
+  //    restore it instantly.
   const tenant = await resolveSiteTenant()
   const resolved = await resolveSiteTemplate(tenant)
-  // Custom (admin-authored) templates render from their blocks through
-  // the generic composition renderer; code templates keep the bespoke
-  // compositions below. A multi-page template renders its 'home' page
-  // here; without one, the template's blocks render as before.
   if (resolved.kind === "custom") {
     const homePage = templatePageFor(resolved.template, TEMPLATE_HOME_SLUG)
     return (
@@ -66,8 +60,7 @@ export default async function HomePage() {
 
         {/* SALON HERO — centered copy on cream under a brand-color rule,
             the photo as a full-width strip below instead of the house
-            split column. Copy is the same HomeHeroCopy / HomeHeroSubtitle
-            islands (built-in defaults when no CMS settings exist). */}
+            split column. */}
         <section className="marble bg-cream px-8 pb-14 pt-16 text-center lg:px-12" style={{ borderTop: `4px solid ${primary}` }}>
           <p className="eyebrow" style={{ color: primary }}>{tenant.name.toUpperCase()}</p>
           <div className="flex flex-col items-center" style={headingFont}>
@@ -99,8 +92,7 @@ export default async function HomePage() {
         {/* Tele-triage banner — same island, earlier slot than house. */}
         <HomePawzsly />
 
-        {/* SERVICES BAND — same dark band and grid island, mirrored:
-            the grid leads and the headline rail sits on the right. */}
+        {/* SERVICES BAND — same dark band and grid island, mirrored. */}
         <section className="bg-ink px-8 py-12 lg:px-12">
           <div className="grid items-center gap-10 lg:grid-cols-[2.4fr_0.85fr]">
             <FeaturedServicesGrid />
@@ -130,8 +122,7 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* CLOSING BAND — same three parts as house, reordered:
-            newsletter first, the pup second, the steps last. */}
+        {/* CLOSING BAND — same three parts as house, reordered. */}
         <section className="marble grid grid-cols-1 gap-8 bg-cream px-8 py-12 lg:grid-cols-[0.8fr_0.95fr_1.5fr] lg:px-12">
           <div>
             <div className="flex gap-3">
@@ -176,22 +167,23 @@ export default async function HomePage() {
     )
   }
 
+  // DEFAULT (house) — the new aapawz-landing design.
+  return <AapawzLanding />
+}
+
+// ---------------------------------------------------------------------------
+// HomeClassic — the previous "house" home composition, preserved verbatim
+// (owner rule: nothing gets removed unless told). Not rendered by default;
+// flip the return above to <HomeClassic /> to restore it.
+// ---------------------------------------------------------------------------
+function HomeClassic() {
   return (
     <>
-      {/* Landing appointment modal — the owner's ruling: a signed-in customer
-          with an upcoming visit gets the large confirm / pre check / cancel /
-          reschedule modal at the very top. Renders nothing for anonymous
-          visitors (the island 401-checks itself). */}
+      {/* Landing appointment modal — a signed-in customer with an upcoming
+          visit gets the large confirm / pre check / cancel / reschedule
+          modal at the very top. Renders nothing for anonymous visitors. */}
       <LandingAppointmentModal />
 
-      {/* No utility strip here — the sticky header already carries account
-          + bag on every page; the old TopUtilityBar stacked a duplicate
-          SIGN IN + BAG directly under it (owner flagged the double chrome). */}
-
-      {/* HERO — site standard, symmetric with the 3rd section: identical
-          grid split [1fr_1.25fr], identical gutters, centered text, image
-          filling the full column. The image columns line up exactly; the
-          photo's bottom edge meets the black services band (scissors). */}
       <section className="grid grid-cols-1 lg:grid-cols-[1fr_1.25fr]">
         <div className="marble flex flex-col justify-center bg-cream px-8 py-16 lg:px-12">
           <p className="eyebrow">LUXURY GROOMING</p>
@@ -223,10 +215,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* PAWZITIVE DIFFERENCE — RESTORED to its original slot right after
-          the services band (the owner's ruling: it must NOT sit below the
-          shop grid). Original constraint: text left, image right FILLING the
-          full column height (object-cover, absolute inset). */}
+      {/* PAWZITIVE DIFFERENCE */}
       <section className="grid grid-cols-1 lg:grid-cols-[1fr_1.25fr]">
         <div className="marble flex flex-col justify-center bg-cream px-8 py-14 lg:px-12">
           <p className="eyebrow">MORE THAN GROOMING</p>
@@ -241,16 +230,13 @@ export default async function HomePage() {
         </div>
       </section>
 
-
       {/* Tele-triage banner: opens the Pawzsly side card in place. */}
       <HomePawzsly />
 
       {/* SHOP VISUALS — the full-bleed pet-type bento. */}
       <HomeShopBento />
 
-      {/* CTA BAND — RESTORED VERBATIM (was deleted without authorization in
-          dab9d63; the owner's ruling: nothing gets removed unless told). It
-          closes the page as the final call to action, above the footer. */}
+      {/* CTA BAND */}
       <section className="marble grid grid-cols-1 gap-8 bg-cream px-8 py-12 lg:grid-cols-[1.5fr_0.95fr_0.8fr] lg:px-12">
         <div>
           <p className="eyebrow">READY TO EXPERIENCE</p>
@@ -291,7 +277,6 @@ export default async function HomePage() {
           <NewsletterForm />
         </div>
       </section>
-
     </>
   )
 }

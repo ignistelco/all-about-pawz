@@ -1,16 +1,17 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// All About Pawz — Cookie Consent UI (BLOCKING, CCPA/GDPR compliant).
+// All About Pawz — Cookie Consent UI (NON-BLOCKING banner + consent center).
 //
-//   • ConsentBanner — BLOCKING full-screen modal shown on load when the
-//     visitor has no stored choice: the page is grayed out and body scroll
-//     is locked until the visitor picks "Accept All Cookies" or
-//     "Essential Only" (or opens Customize and saves a choice there). There
-//     is no dismiss-without-choosing: no close button, no backdrop-click,
-//     no Escape dismissal. Until a choice is stored, only strictly
-//     necessary cookies run (Consent Mode v2 defaults deny everything
-//     optional; GA4/PostHog/Clarity stay cookie-less and hit-less).
+//   • ConsentBanner — a bottom-anchored, non-blocking card. It offers the
+//     choice but NEVER covers the page: the wrapper is pointer-events-none
+//     and only the card itself captures clicks, body scroll is never locked,
+//     and every link on the page stays fully clickable while it is up (owner
+//     ruling 2026-10-20: the wall was eating nav clicks — "when I click dog
+//     I should automatically route to the dog page"). Until a choice is
+//     stored, only strictly necessary cookies run (Consent Mode v2 defaults
+//     deny everything optional; GA4/PostHog/Clarity stay cookie-less and
+//     hit-less).
 //   • ConsentCenter — the "Consent Management Center" dialog with three
 //     granular categories, locked-essential toggle, key-token metadata rows,
 //     jurisdiction bar and Save Custom Choices. Re-openable anytime via the
@@ -29,7 +30,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield, ShieldCheck, Lock, X, SlidersHorizontal, Globe } from "lucide-react";
+import { ShieldCheck, Lock, X, SlidersHorizontal, Globe } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { isPortalPath } from "@/lib/portal-paths";
@@ -148,96 +149,54 @@ function ConsentBanner({
   onCustomize: () => void;
 }) {
   return (
-    // BLOCKING consent gate (CCPA/GDPR): full-screen overlay that grays out
-    // the page and cannot be dismissed without choosing. There is no close
-    // button, no backdrop-click dismissal, and no Escape dismissal — the
-    // visitor must pick "Accept All" or "Essential Only" (or open Customize
-    // and save a choice there). The root component also locks body scroll
-    // while no choice is stored, so nothing behind the modal is reachable.
+    // SLIM consent bar (owner ruling 2026-10-20): the earlier full-screen
+    // blocking gate ate every nav click, and the first "non-blocking" card
+    // was still tall enough to sit ON TOP of flyout tiles and Bento cards.
+    // This bar owns ONLY the bottom ~90px strip of the viewport — everything
+    // above it stays live — never locks scroll, and records the choice with
+    // one tap. "Customize" opens the full Consent Center dialog.
     <div
       role="dialog"
-      aria-modal="true"
-      aria-label="Cookie consent — please choose to continue"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-[2px] sm:p-6"
+      aria-modal="false"
+      aria-label="Cookie consent — choose your cookie settings"
+      className="fixed inset-x-0 bottom-0 z-[100] border-t border-stone-200 bg-white/97 shadow-[0_-8px_24px_rgba(23,25,22,0.14)] backdrop-blur"
     >
-      <div className="consent-rise max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center gap-3 border-b border-stone-200 bg-stone-950 px-5 py-4">
-          <Shield className="h-5 w-5 shrink-0 text-orange-500" strokeWidth={1.8} aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold tracking-[0.18em] text-white">
-              ALL ABOUT PAWZ &middot; PRIVACY
-            </p>
-            <p className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-orange-400/90">
-              YOUR CHOICE IS REQUIRED TO CONTINUE
-            </p>
-          </div>
-        </div>
-
-        <div className="px-5 py-6 sm:px-7">
-          <h2 className="text-[22px] font-bold leading-tight text-stone-950 sm:text-[24px]">
-            We value your privacy
-          </h2>
-          <p className="mt-2.5 text-[13px] leading-[1.7] text-stone-600">
-            Before you browse, tell us how we may use cookies. Essential cookies
-            keep sign-in, your cart, booking, and checkout working and are
-            always on. Anything beyond that only runs with your permission.
-          </p>
-
-          {/* Choice explainer */}
-          <ul className="mt-4 space-y-2.5">
-            <li className="flex gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" strokeWidth={2} aria-hidden="true" />
-              <p className="text-[12px] leading-[1.6] text-stone-600">
-                <span className="font-bold text-stone-950">Accept All</span>
-                {" "}&mdash; personalization plus analytics that help us improve
-                the shop. Nothing is sold to third parties.
-              </p>
-            </li>
-            <li className="flex gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-stone-500" strokeWidth={2} aria-hidden="true" />
-              <p className="text-[12px] leading-[1.6] text-stone-600">
-                <span className="font-bold text-stone-950">Essential Only</span>
-                {" "}&mdash; strictly necessary cookies only. No analytics, no
-                personalization, no tracking.
-              </p>
-            </li>
-          </ul>
-
-          {/* Actions */}
-          <div className="mt-5 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={onAcceptAll}
-              className="w-full rounded-full bg-orange-600 px-5 py-3.5 text-[13px] font-bold tracking-wide text-white transition-colors hover:bg-orange-700"
-            >
-              Accept All Cookies
-            </button>
-            <button
-              type="button"
-              onClick={onRejectNonEssential}
-              className="w-full rounded-full border border-stone-300 bg-white px-5 py-3.5 text-[13px] font-bold tracking-wide text-stone-800 transition-colors hover:border-stone-950"
-            >
-              Essential Only
-            </button>
-            <button
-              type="button"
-              onClick={onCustomize}
-              className="mx-auto mt-1 inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-semibold text-stone-500 underline decoration-stone-300 underline-offset-4 hover:text-orange-700"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-              Customize Preferences
-            </button>
-          </div>
-
-          <p className="mt-4 text-center text-[11px] leading-[1.6] text-stone-500">
-            You can change your mind anytime from &ldquo;Cookie Preferences&rdquo;
-            in the footer. Read our{" "}
-            <Link href="/policies/privacy-policy" className="font-semibold text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600">
-              Privacy Policy
-            </Link>
-            .
-          </p>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2.5 px-4 pb-[calc(0.6rem+env(safe-area-inset-bottom))] pt-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:px-6">
+        <p className="min-w-0 flex-1 text-[11.5px] leading-[1.55] text-stone-600 sm:text-[12px]">
+          <span className="font-bold text-stone-950">We value your privacy.</span>{" "}
+          Essential cookies keep sign-in, your bag, booking and checkout working and
+          are always on. Analytics &amp; preferences only run with your OK —{" "}
+          <span className="font-semibold text-stone-800">nothing is ever sold.</span>{" "}
+          <Link
+            href="/policies/privacy-policy"
+            className="font-semibold text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600"
+          >
+            Privacy&nbsp;Policy
+          </Link>
+        </p>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onAcceptAll}
+            className="rounded-full bg-orange-600 px-4 py-2 text-[12px] font-bold tracking-wide text-white transition-colors hover:bg-orange-700 sm:px-5 sm:py-2.5 sm:text-[12.5px]"
+          >
+            Accept All Cookies
+          </button>
+          <button
+            type="button"
+            onClick={onRejectNonEssential}
+            className="rounded-full border border-stone-300 bg-white px-4 py-2 text-[12px] font-bold tracking-wide text-stone-800 transition-colors hover:border-stone-950 sm:px-5 sm:py-2.5 sm:text-[12.5px]"
+          >
+            Essential Only
+          </button>
+          <button
+            type="button"
+            onClick={onCustomize}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-[12px] font-semibold text-stone-500 underline decoration-stone-300 underline-offset-4 hover:text-orange-700"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+            Customize
+          </button>
         </div>
       </div>
     </div>
@@ -465,24 +424,6 @@ export function CookieConsent() {
     window.addEventListener("pawz:open-cookie-preferences", openCenter);
     return () => window.removeEventListener("pawz:open-cookie-preferences", openCenter);
   }, []);
-
-  // BLOCKING gate (CCPA): while no choice is stored, lock page scroll so the
-  // visitor cannot scroll or interact with the grayed-out page behind the
-  // consent modal. Restored the moment a choice is saved (or on unmount).
-  const blocking = hydrated && !isPortalPath(pathname) && !prior;
-  useEffect(() => {
-    if (!blocking) return;
-    const doc = document.documentElement;
-    const body = document.body;
-    const prevDoc = doc.style.overflow;
-    const prevBody = body.style.overflow;
-    doc.style.overflow = "hidden";
-    body.style.overflow = "hidden";
-    return () => {
-      doc.style.overflow = prevDoc;
-      body.style.overflow = prevBody;
-    };
-  }, [blocking]);
 
   const save = (cats: ConsentCategories, message?: string) => {
     persistConsent(cats, pendingId);

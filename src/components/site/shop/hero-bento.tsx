@@ -1,3 +1,5 @@
+"use client";
+
 // ---------------------------------------------------------------------------
 // ShopHeroBento — the single category-navigation surface on shop landing /
 // department pages. Replaces the old duplicate pattern (3 flat "+" cards in
@@ -10,6 +12,12 @@
 // navy #0A0A0A + gold #F2C500, full-bleed imagery, labels on a neutral
 // black scrim (owner ruling: NO blue tint over the tile photos).
 //
+// NAV FEEDBACK (owner ruling 2026-10-20): cold dev-server compiles made
+// tile navigations sit in dead air for seconds — "when I click dog I should
+// automatically route". Every tile now carries a useLinkStatus pending
+// veil (instant spinner overlay the moment its navigation is in flight), so
+// the click always answers immediately.
+//
 // Tile spans (grid-flow-dense packs holes automatically):
 //   N=1        → one full-width banner
 //   N=2        → two equal halves
@@ -20,7 +28,9 @@
 // ---------------------------------------------------------------------------
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { ArrowRight } from "lucide-react"
+import { useTransition } from "react"
 
 export type BentoTile = {
   name: string
@@ -41,6 +51,11 @@ function tileSpan(index: number, total: number): string {
   return k % 3 === 2 ? "col-span-2" : "col-span-1"
 }
 
+/** BentoCard — every tile answers its click INSTANTLY: onClick routes through
+ *  startTransition(router.push), and while the transition is in flight the
+ *  tile wears a spinner veil. Cold dev-server compiles can never look like
+ *  a dead click again. Plain-left-click only — modifiers and middle-click
+ *  keep their native behavior (new tab, etc.). */
 function BentoCard({
   tile,
   index,
@@ -53,6 +68,8 @@ function BentoCard({
   /** Force eager loading (homepage shop band renders fully on first paint). */
   eager?: boolean
 }) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
   const span = tileSpan(index, total)
   const isFeature = index === 0 || total <= 2
   const isWide = isFeature || span.includes("col-span-2")
@@ -61,9 +78,24 @@ function BentoCard({
   return (
     <Link
       href={tile.href}
+      onClick={(e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        startTransition(() => {
+          router.push(tile.href)
+        })
+      }}
       className={`group relative overflow-hidden bg-neutral-100 ${span}`}
       aria-label={tile.name}
     >
+      {isPending && (
+        <span
+          className="absolute inset-0 z-20 flex items-center justify-center bg-black/55"
+          aria-hidden="true"
+        >
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-white/25 border-t-[#F2C500]" />
+        </span>
+      )}
       {tile.image && !tile.accent ? (
         <img
           src={tile.image}
