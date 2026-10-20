@@ -91,6 +91,14 @@ worklog.md
 /AGENTS.md
 /docs/
 /Caddyfile
+/design-imports/
+/tmp-diag/
+/mini-services/
+/scripts/tmp/
+/scripts/clean-product-slugs.mjs
+/scripts/q-names.mjs
+/scripts/scope-landing-css.py
+/scripts/whiten-product-images.mjs
 
 # Root-level unnecessary files (build scripts, migration helpers, temp data)
 *.cjs
