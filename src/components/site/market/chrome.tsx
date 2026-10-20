@@ -27,6 +27,7 @@ import {
 } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
 import { GlobalSiteHeader } from "@/components/site/global-header"
+import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
 
 // ---------------------------------------------------------------------------
 // MarketChrome — the SHARED marketplace chrome for every market surface
@@ -116,7 +117,7 @@ export function useMarketChrome(): MarketChromeValue {
   return useContext(MarketChromeContext)
 }
 
-export type MarketSessionUser = { name: string; email?: string } | null
+export type MarketSessionUser = PortalSessionUser | null
 
 // ===========================================================================
 // MarketChrome — the composed shell (header + footer + overlays + toast)
@@ -131,15 +132,29 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
   const cartHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0
 
-  // ---- REAL session (same no-store fetch the site chrome uses) ----
+  // ---- REAL session (same no-store fetch the site chrome uses). The FULL
+  //      user object (role / scope / membershipRole / application) is kept
+  //      so the account drawer can offer the role-aware work console — the
+  //      original repo's "everybody is a customer + role-switch" logic. ----
   const [sessionUser, setSessionUser] = useState<MarketSessionUser>(null)
   useEffect(() => {
     const ctrl = new AbortController()
     fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setSessionUser(d && d.user ? { name: d.user.name, email: d.user.email } : null))
+      .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {})
-    return () => ctrl.abort()
+    // Re-fetch on sign-in/out anywhere in the app (original behavior).
+    const onSessionChange = () => {
+      fetch("/api/auth/portal-session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setSessionUser(portalSessionUserFrom(d)))
+        .catch(() => {})
+    }
+    window.addEventListener("pawz:session-changed", onSessionChange)
+    return () => {
+      ctrl.abort()
+      window.removeEventListener("pawz:session-changed", onSessionChange)
+    }
   }, [])
 
   // ---- toast ----
@@ -172,6 +187,9 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
     }
     setSessionUser(null)
     closeAccount()
+    // Tell every mounted chrome/listener (original behavior) — other
+    // surfaces re-fetch their session immediately.
+    window.dispatchEvent(new Event("pawz:session-changed"))
     triggerToast("Signed out")
     router.refresh()
   }
@@ -283,6 +301,15 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
                     </div>
                   ))}
                 </div>
+
+                {/* THE SWITCHER SLOT — the original repo's role logic:
+                    everybody is a customer; work consoles are a deliberate
+                    trip offered in the same drawer (seller / vet / pharmacy /
+                    admin / employee), never a hijack. In-flight partner
+                    applications show their live status until approved. */}
+                {sessionUser ? (
+                  <WorkConsoleSlot user={sessionUser} onNavigate={closeAccount} />
+                ) : null}
 
                 <div className="pt-6 mt-6 border-t border-[var(--line)]">
                   <button

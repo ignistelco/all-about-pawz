@@ -1159,7 +1159,10 @@ body.lock {
 .pawz-landing .footcol a:hover,
 .pawz-landing .footcol button:hover,
 .pawz-landing .footlink:hover {
-  color: var(--orange);
+  /* TEAL — owner directive 2026-10-22: "I didn't tell you to change the
+     hover text in the footer orange." The design's footer hover is teal
+     (verified against the owner's screenshot: hovered link = teal). */
+  color: var(--teal);
 }
 .pawz-landing .footbottom {
   display: flex;
@@ -2236,4 +2239,37 @@ body:has(.pawz-landing) #pawzsly-tab {
   .pawz-landing .footmarkimg {
     width: 140px;
   }
+}
+
+/* ==========================================================================
+   GLOBAL HEADER — THE FIXED STACK (owner directive 2026-10-22, verbatim):
+   "The page scrolls under the fucking header. It stays in position at all
+   times because that's the main navigation." + "it was transparent — the
+   color changes on scroll." The announcement + nav stack is position:fixed
+   on EVERY page; the page offsets through .global-headspacer and flows
+   BENEATH it. Transparent at the top of the page; white + blur + hairline
+   the moment the visitor scrolls. NEVER tan (#f7f6f1 is banned here).
+   ========================================================================== */
+.pawz-landing .global-headstack {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+}
+.pawz-landing .global-headstack header {
+  position: static;
+  background: transparent;
+  border-bottom: 0;
+  backdrop-filter: none;
+  transition: background 0.25s, border-color 0.25s;
+}
+.pawz-landing .global-headstack header.scrolled {
+  background: #fffffff9;
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid #17191614;
+}
+/* Anchor jumps land below the fixed stack, never underneath it. */
+html:has(.pawz-landing) {
+  scroll-padding-top: 120px;
 }

@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useCart } from "@/lib/wizard/cart-store"
 
 // ---------------------------------------------------------------------------
 // PawzslyDrawer — the AI drawer, ported EXACTLY from the owner's reference
@@ -32,7 +33,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 // a panel ("ask" | "book" | "triage"); the plain Event opens "ask".
 // ---------------------------------------------------------------------------
 
-type PawzslyTab = "ask" | "book" | "triage"
+type PawzslyTab = "ask" | "book" | "triage" | "shop"
 
 interface SubmitResponse {
   ask: string
@@ -44,7 +45,22 @@ const TABS: { id: PawzslyTab; label: string }[] = [
   { id: "ask", label: "Ask Pawzsly" },
   { id: "book", label: "Book care" },
   { id: "triage", label: "Start triage" },
+  { id: "shop", label: "Shop" },
 ]
+
+// A shop suggestion — the shape POST /api/pawzly/recommendations returns
+// (the SAME endpoint the previous drawer's "picks to get you started" used;
+// real Algolia products + catalog stock truth).
+type ShopPick = {
+  id: string
+  name: string
+  slug: string
+  brand: string
+  price: number | null
+  image: string
+  reason: string
+  inStock?: boolean
+}
 
 export function PawzslyDrawer() {
   const [open, setOpen] = useState(false)
@@ -53,10 +69,41 @@ export function PawzslyDrawer() {
   const lastFocusRef = useRef<HTMLElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
 
+  // SHOP SUGGESTIONS (owner directive 2026-10-22: "add shop to the nav —
+  // that's where the shop suggestions show up, the same as before"): the
+  // real product picks the previous drawer surfaced, from the SAME real
+  // endpoint (Algolia + catalog stock). Fetched once per drawer open; a
+  // failed fetch renders the browse-only fallback — never a spinner wall.
+  const [picks, setPicks] = useState<ShopPick[] | null>(null)
+  const [picksMessage, setPicksMessage] = useState("")
+  const [addedIds, setAddedIds] = useState<string[]>([])
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    fetch("/api/pawzly/recommendations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive) return
+        setPicks(Array.isArray(d?.products) ? d.products.slice(0, 4) : [])
+        setPicksMessage(typeof d?.message === "string" ? d.message : "")
+      })
+      .catch(() => {
+        if (alive) setPicks([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [open])
+
   const openDrawer = useCallback((nextTab: PawzslyTab = "ask") => {
     lastFocusRef.current = document.activeElement as HTMLElement | null
     setTab(nextTab)
     setResponse({ ask: "", book: "", triage: "" })
+    setAddedIds([])
     setOpen(true)
   }, [])
 
@@ -71,7 +118,9 @@ export function PawzslyDrawer() {
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detailTab = (e as CustomEvent).detail?.tab
-      openDrawer(detailTab === "book" || detailTab === "triage" ? detailTab : "ask")
+      openDrawer(
+        detailTab === "book" || detailTab === "triage" || detailTab === "shop" ? detailTab : "ask",
+      )
     }
     window.addEventListener("pawzsly:open", onOpen)
     return () => window.removeEventListener("pawzsly:open", onOpen)
@@ -116,6 +165,24 @@ export function PawzslyDrawer() {
       ...response,
       triage: `You've selected "${concern}" for your ${animal.toLowerCase()}. This prototype cannot assess symptoms or determine urgency. Contact your veterinarian for medical advice; if symptoms are severe or rapidly worsening, seek emergency veterinary care now.`,
     })
+  }
+
+  // Shop tab: add a pick to the REAL shared bag (the same store the
+  // product cards, PDP, and bag page use).
+  const addToBag = useCart((s) => s.add)
+  const money = (cents: number | null) =>
+    cents != null && cents > 0 ? `$${(cents / 100).toFixed(2)}` : ""
+  const handlePickAdd = (p: ShopPick) => {
+    addToBag({
+      productId: p.id,
+      name: p.name,
+      price: money(p.price),
+      image: p.image || null,
+      alt: p.name,
+      badge: null,
+      category: p.brand || undefined,
+    })
+    setAddedIds((ids) => [...ids, p.id])
   }
 
   return (
@@ -315,6 +382,60 @@ export function PawzslyDrawer() {
               <strong>Urgent:</strong> If your pet is struggling to breathe, collapsing, having seizures, experiencing
               severe bleeding, or may have ingested a toxin, contact an emergency veterinarian or animal poison-control
               service immediately. Do not wait for an online response.
+            </p>
+          </section>
+          {/* ------------------------------------------------------- SHOP
+              Owner directive 2026-10-22: "add shop to the nav — that's where
+              the shop suggestions show up, the same as before." Real picks
+              from /api/pawzly/recommendations (Algolia + catalog stock),
+              real Add-to-bag, and the marketplace browse link. */}
+          <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "shop"}>
+            <div className="pawzsly-eyebrow">Shop · Discover · Fill the basket</div>
+            <h2>Some picks to get you started.</h2>
+            <p>
+              {picksMessage ||
+                "Thoughtful picks from the marketplace — popular right now, ready for the bag."}
+            </p>
+            {picks === null ? (
+              <p className="pawzsly-note">Finding a few good things…</p>
+            ) : picks.length === 0 ? (
+              <p className="pawzsly-note">
+                No picks right now — the full marketplace is one tap away.
+              </p>
+            ) : (
+              <div className="pawzsly-picks">
+                {picks.map((p) => {
+                  const added = addedIds.includes(p.id)
+                  const soldOut = p.inStock === false
+                  return (
+                    <div className="pawzsly-pick" key={p.id}>
+                      <img src={p.image} alt={p.name} loading="lazy" referrerPolicy="no-referrer" />
+                      <div className="pawzsly-pickinfo">
+                        <strong>{p.name}</strong>
+                        <span>
+                          {p.brand || "All About Pawz"} · {money(p.price)}
+                        </span>
+                        <em>{p.reason}</em>
+                      </div>
+                      <button
+                        type="button"
+                        className="pawzsly-pickadd"
+                        onClick={() => handlePickAdd(p)}
+                        disabled={added || soldOut}
+                      >
+                        {added ? "Added ✓" : soldOut ? "Sold out" : "Add"}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <a className="pawzsly-submit pawzsly-shopall" href="/shop" onClick={closeDrawer}>
+              Browse the whole marketplace <span>↗</span>
+            </a>
+            <p className="pawzsly-note">
+              Picks come from the live marketplace catalog. Ask Pawzsly for care guidance; Shop is
+              for filling the basket.
             </p>
           </section>
         </div>

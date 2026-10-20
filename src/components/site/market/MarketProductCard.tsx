@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useWishlist } from "@/lib/wishlist-store"
+import { useCart } from "@/lib/wizard/cart-store"
 import { displayTitle, money, RatingLine, hasPrice, type MarketGridItem } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 
@@ -48,6 +49,7 @@ export function MarketProductCard({
   const { toast } = useMarketChrome()
   const wishHas = useWishlist((s) => s.has)
   const wishToggle = useWishlist((s) => s.toggle)
+  const addToBag = useCart((s) => s.add)
   // Hydration gate — the wishlist persists in localStorage; keep SSR markup
   // stable so the saved state never flashes or mismatches.
   const emptySubscribe = () => () => {}
@@ -123,6 +125,43 @@ export function MarketProductCard({
     onOpen(item)
   }
 
+  // Keyboard support for the card surface (role="button").
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      handleOpen()
+    }
+  }
+
+  // QUICK ADD (owner directive 2026-10-22: "You removed the quick-add
+  // hover from the product cards. That's why you're routing me to the PDP
+  // page" — restored to the reference spec): hover reveals the pill over
+  // the photo's bottom-right; one tap adds the REAL item to the REAL bag.
+  // A drag that ends on the photo never triggers it; an item without an
+  // honest price falls through to the quick-look instead of adding "—".
+  const handleQuickAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (suppressOpenRef.current) {
+      suppressOpenRef.current = false
+      return
+    }
+    if (!hasPrice(item)) {
+      onOpen(item)
+      return
+    }
+    addToBag({
+      productId: item.id,
+      name: title,
+      price: money(item.priceCents!),
+      image: item.image,
+      alt: item.alt,
+      badge: item.badge,
+      category: item.kind,
+    })
+    toast(`Added ${title} to your bag ✓`)
+  }
+
   const handleLike = () => {
     const next = !saved
     wishToggle(item.id)
@@ -135,33 +174,46 @@ export function MarketProductCard({
 
   return (
     <article className="product marketcard">
-      <button
-        type="button"
+      {/* The card surface. A div[role=button] (NOT a <button>) so the
+          QUICK ADD pill can live as a real <button> over the photo —
+          nested <button>s are invalid HTML and caused the home grid's
+          hydration failure. Keyboard: Enter/Space open the quick-look. */}
+      <div
         className="marketopen"
+        role="button"
+        tabIndex={0}
         aria-label={`View ${title}`}
         onClick={handleOpen}
+        onKeyDown={handleCardKeyDown}
       >
-        <div
-          className="productphoto"
-          ref={photoRef}
-          onScroll={handlePhotoScroll}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
-          {...(images.length > 1 ? { "aria-label": "Swipe to browse product images" } : {})}
-        >
-          {images.map((m, i) => (
-            <img
-              key={`${m.url}-${i}`}
-              src={m.url}
-              alt={m.alt}
-              loading="lazy"
-              draggable={false}
-              referrerPolicy="no-referrer"
-            />
-          ))}
-          {item.badge && <span className="badge">{item.badge}</span>}
+        <div className="photowrap">
+          <div
+            className="productphoto"
+            ref={photoRef}
+            onScroll={handlePhotoScroll}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerLeave={handlePointerUp}
+            {...(images.length > 1 ? { "aria-label": "Swipe to browse product images" } : {})}
+          >
+            {images.map((m, i) => (
+              <img
+                key={`${m.url}-${i}`}
+                src={m.url}
+                alt={m.alt}
+                loading="lazy"
+                draggable={false}
+                referrerPolicy="no-referrer"
+              />
+            ))}
+            {item.badge && <span className="badge">{item.badge}</span>}
+          </div>
+          {/* QUICK ADD — hover-reveal pill over the photo (reference spec).
+              Adds the REAL item to the REAL shared bag; never routes. */}
+          <button type="button" className="quickadd" onClick={handleQuickAdd}>
+            Quick add <span aria-hidden="true">＋</span>
+          </button>
         </div>
         {images.length > 1 && (
           <div className="gallery-dots" aria-hidden="true">
@@ -203,7 +255,7 @@ export function MarketProductCard({
             </span>
           </div>
         </div>
-      </button>
+      </div>
       {/* 6 + 7 — Like / Discuss */}
       <div className="social-line">
         <button

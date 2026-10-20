@@ -38,7 +38,7 @@
 // content renders OUTSIDE this subtree, so zero design styles bleed.
 // ---------------------------------------------------------------------------
 
-import React, { useEffect, useState, useSyncExternalStore } from "react"
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
@@ -112,6 +112,32 @@ export function GlobalSiteHeader({
   const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0
   const [activeMega, setActiveMega] = useState<"shop" | "care" | null>(null)
 
+  // FIXED HEADER (owner directive 2026-10-22): "The page scrolls under the
+  // header. It stays in position at all times because that's the main
+  // navigation." The stack (announcement + nav) is position:fixed; the page
+  // flows beneath it through the spacer. "It was transparent — the color
+  // changes on scroll": transparent over the page until the visitor scrolls,
+  // then white + blur + hairline. Never tan.
+  const [scrolled, setScrolled] = useState(false)
+  const stackRef = useRef<HTMLDivElement | null>(null)
+  const [stackHeight, setStackHeight] = useState(104)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => window.removeEventListener("scroll", onScroll)
+  }, [])
+  // Spacer = the exact rendered stack height (announcement + nav), kept in
+  // sync on resize so every breakpoint offsets correctly.
+  useEffect(() => {
+    const measure = () => {
+      if (stackRef.current) setStackHeight(stackRef.current.offsetHeight)
+    }
+    measure()
+    window.addEventListener("resize", measure)
+    return () => window.removeEventListener("resize", measure)
+  }, [])
+
   // The hamburger IS the AI entry (owner ruling) — the REAL left drawer.
   const openPawzsly = () => {
     window.dispatchEvent(new Event("pawzsly:open"))
@@ -145,15 +171,18 @@ export function GlobalSiteHeader({
 
   return (
     <div className="pawz-landing pawz-global-header">
-      {/* 1. ANNOUNCEMENT BAR */}
-      <div className="announcement">
-        CARE, COMMERCE &amp; CURIOSITY — ALL IN ONE PLACE{" "}
-        <a href="#start">Explore the experience ↗</a>
-      </div>
+      {/* 1+2. THE FIXED STACK — announcement + header pinned at the top at
+          ALL times (the page scrolls UNDER it). Transparent until scrolled,
+          then white + blur. The spacer below carries the page's offset. */}
+      <div className="global-headstack" ref={stackRef}>
+        <div className="announcement">
+          CARE, COMMERCE &amp; CURIOSITY — ALL IN ONE PLACE{" "}
+          <a href="#start">Explore the experience ↗</a>
+        </div>
 
-      {/* 2. HEADER — the /shop reference layout: hamburger | brand | search
-          input | nav | account + bag, ONE row. */}
-      <header data-pawz-head>
+        {/* HEADER — the /shop reference layout: hamburger | brand | search
+            input | nav | account + bag, ONE row. */}
+        <header data-pawz-head className={scrolled ? "scrolled" : ""}>
         <div className="container head">
           <div className="head-start">
             <button
@@ -299,6 +328,10 @@ export function GlobalSiteHeader({
           </div>
         </div>
       </header>
+      </div>{""}
+      {/* The page's offset under the fixed stack — exact height, kept in
+          sync on resize. Content scrolls UNDER the header from here. */}
+      <div className="global-headspacer" aria-hidden="true" style={{ height: stackHeight }} />
 
       {/* 3. ZIP UTILITY STRIP — the real delivery-zip changer + member
           links, under the header on EVERY page. */}

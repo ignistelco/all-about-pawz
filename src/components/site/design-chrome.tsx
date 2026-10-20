@@ -80,6 +80,7 @@ import {
 import { useCart } from "@/lib/wizard/cart-store"
 import { MarketFooter } from "@/components/site/market/chrome"
 import { GlobalSiteHeader } from "@/components/site/global-header"
+import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
 
 // The customer-portal tree — the SAME routes the site chrome's account
 // drawer and the portal sidebar render, so this drawer is the real map,
@@ -133,7 +134,7 @@ const ACCOUNT_LINKS: {
   },
 ]
 
-export type DesignSessionUser = { name: string; email?: string } | null
+export type DesignSessionUser = PortalSessionUser | null
 
 export function DesignChrome({
   children,
@@ -164,9 +165,20 @@ export function DesignChrome({
     const ctrl = new AbortController()
     fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setSessionUser(d && d.user ? { name: d.user.name, email: d.user.email } : null))
+      .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {})
-    return () => ctrl.abort()
+    // Re-fetch on sign-in/out anywhere in the app (original behavior).
+    const onSessionChange = () => {
+      fetch("/api/auth/portal-session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setSessionUser(portalSessionUserFrom(d)))
+        .catch(() => {})
+    }
+    window.addEventListener("pawz:session-changed", onSessionChange)
+    return () => {
+      ctrl.abort()
+      window.removeEventListener("pawz:session-changed", onSessionChange)
+    }
   }, [])
 
   // If the chrome unmounts while a panel has body.scroll locked (e.g. an
@@ -212,6 +224,8 @@ export function DesignChrome({
     }
     setSessionUser(null)
     closeAccount()
+    // Tell every mounted chrome/listener (original behavior).
+    window.dispatchEvent(new Event("pawz:session-changed"))
     triggerToast("Signed out")
     router.refresh()
   }
@@ -345,6 +359,14 @@ export function DesignChrome({
                     </div>
                   ))}
                 </div>
+
+                {/* THE SWITCHER SLOT — the original repo's role logic:
+                    everybody is a customer; work consoles (seller / vet /
+                    pharmacy / admin / employee) are a deliberate trip in the
+                    same drawer; in-flight applications show live status. */}
+                {sessionUser ? (
+                  <WorkConsoleSlot user={sessionUser} onNavigate={closeAccount} />
+                ) : null}
 
                 {/* REAL sign-out — POST /api/auth/logout. */}
                 <div className="pt-6 mt-6 border-t border-[var(--line)]">

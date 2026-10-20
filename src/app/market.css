@@ -529,6 +529,59 @@ html:has(.pawz-market) {
   cursor: pointer;
 }
 
+/* photowrap — the positioned frame around the swipe rail so the QUICK ADD
+   pill can anchor over the photo WITHOUT living inside the scrolling rail
+   (and without ever nesting a <button> in a <button>). */
+.pawz-market .marketcard .photowrap,
+.pawz-landing .marketcard .photowrap {
+  position: relative;
+  display: block;
+}
+
+/* QUICK ADD — restored to the reference spec (owner directive 2026-10-22:
+   "You removed the quick-add hover from the product cards"). Hover (and
+   focus-visible) reveals the pill over the photo's bottom-right; one tap
+   adds the item to the bag — it never routes to the PDP. */
+.pawz-market .marketcard .quickadd,
+.pawz-landing .marketcard .quickadd {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 13px;
+  border: 1px solid #17191622;
+  border-radius: 0;
+  background: #ffffff;
+  color: #171916;
+  font: 9px var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 0.2s, transform 0.2s, background 0.2s, color 0.2s;
+  cursor: pointer;
+}
+.pawz-market .marketcard:hover .quickadd,
+.pawz-market .marketcard .quickadd:focus-visible,
+.pawz-landing .marketcard:hover .quickadd,
+.pawz-landing .marketcard .quickadd:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+.pawz-market .marketcard .quickadd:hover,
+.pawz-landing .marketcard .quickadd:hover {
+  background: #171916;
+  color: #ffffff;
+}
+.pawz-market .marketcard .quickadd span,
+.pawz-landing .marketcard .quickadd span {
+  font-size: 13px;
+  line-height: 1;
+}
+
 /* Photo — the 4/4.7 swipe strip: horizontal scroll-snap rail, one
    full-width frame per REAL listing image (touch swipe + pointer drag). */
 .pawz-market .marketcard .productphoto {
@@ -651,8 +704,7 @@ html:has(.pawz-market) {
   color: #171916;
 }
 
-/* wish + quickadd — spec-exact rules for the surfaces that render them
-   (the seven-element card carries the Like row below instead). */
+/* wish — decorative heart retained for cards that render it */
 .pawz-market .marketcard .wish {
   position: absolute;
   top: 10px;
@@ -669,27 +721,6 @@ html:has(.pawz-market) {
   font-size: 21px;
   box-shadow: none !important;
   cursor: pointer;
-}
-.pawz-market .marketcard .quickadd {
-  display: block;
-  position: static;
-  opacity: 1;
-  transform: none;
-  width: 100%;
-  margin: 12px 0 0 !important;
-  padding: 11px 8px;
-  border: 1px solid #17191a !important;
-  border-radius: 0 !important;
-  background: #ffffff;
-  color: #17191a;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  cursor: pointer;
-}
-.pawz-market .marketcard .quickadd:hover {
-  background: #17191a;
-  color: #ffffff;
 }
 
 /* Seller — “Shop <soldBy>” with the 22px avatar chip. The name comes
@@ -1752,10 +1783,18 @@ html:has(.pawz-market) {
     align-items: flex-start !important;
     flex-direction: row !important;
   }
-  .pawz-market .marketcard .quickadd {
-    width: 100% !important;
-    margin: 10px 0 0 !important;
-    padding: 10px 4px !important;
+  /* QUICK ADD on touch widths — the reference's always-visible strip
+     under the photo (no hover on touch): static, full-width, inside the
+     photowrap, directly below the rail. */
+  .pawz-market .marketcard .quickadd,
+  .pawz-landing .marketcard .quickadd {
+    position: static;
+    opacity: 1;
+    transform: none;
+    width: calc(100% - 20px);
+    margin: 0 10px 10px;
+    padding: 10px 5px;
+    justify-content: center;
   }
   .pawz-market .marketcard .wish {
     top: 7px;
@@ -2378,7 +2417,11 @@ html:has(.pawz-market) {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  color: #d94b1c;
+  /* TEAL — owner directive 2026-10-22: "I didn't tell you to change the
+     editorial on the shop pages to orange." The marketplace editorial links
+     are the shop reference's teal (#087b72 — the same value the category
+     sidebar, nav underline, and shipping notes use). */
+  color: #087b72;
   font: 10px var(--mono);
   letter-spacing: 0.065em;
   text-transform: uppercase;

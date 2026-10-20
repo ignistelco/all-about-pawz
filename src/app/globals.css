@@ -1109,7 +1109,10 @@ body.pawzsly-lock {
 
 .pawzsly-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* 4 entries (owner directive 2026-10-22: "add shop to the nav — that's
+     where the shop suggestions show up, the same as before"): ASK /
+     BOOK / TRIAGE / SHOP. */
+  grid-template-columns: repeat(4, 1fr);
   padding: 0 24px;
   border-bottom: 1px solid #dedfd7;
 }
@@ -1128,6 +1131,86 @@ body.pawzsly-lock {
 .pawzsly-tab[aria-selected="true"] {
   color: #126e68;
   border-bottom-color: #f05a24;
+}
+
+/* SHOP PANEL — the suggestion cards (restored 2026-10-22, styled with the
+   drawer's own tokens: white, hairlines #dedfd7, ink #171916, teal accents). */
+.pawzsly-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pawzsly-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid #dedfd7;
+}
+.pawzsly-pick img {
+  width: 54px;
+  height: 54px;
+  object-fit: cover;
+  background: #f5f5f5;
+  flex: 0 0 54px;
+}
+.pawzsly-pickinfo {
+  min-width: 0;
+  flex: 1;
+}
+.pawzsly-pickinfo strong {
+  display: block;
+  font-size: 12px;
+  color: #171916;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pawzsly-pickinfo span {
+  display: block;
+  font-size: 10px;
+  color: #6c726b;
+  margin-top: 3px;
+}
+.pawzsly-pickinfo em {
+  display: block;
+  font-style: normal;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #126e68;
+  margin-top: 4px;
+}
+.pawzsly-pickadd {
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  border: 0;
+  background: #171916;
+  color: #ffffff;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.pawzsly-pickadd:hover:not(:disabled) {
+  background: #126e68;
+}
+.pawzsly-pickadd:disabled {
+  background: #f5f5f5;
+  color: #6c726b;
+  cursor: default;
+}
+.pawzsly-shopall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-decoration: none;
+  color: #ffffff;
 }
 
 .pawzsly-drawerbody {

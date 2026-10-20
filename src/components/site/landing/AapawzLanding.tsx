@@ -52,6 +52,7 @@ import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { PdpOverlay, type PdpOpenState } from '@/components/site/market/PdpOverlay';
+import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import type { MarketGridItem } from '@/lib/shop/market-data';
@@ -185,14 +186,25 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // button uses (/api/auth/portal-session). Signed out => the account
   // icon routes to the real sign-in flow; signed in => the account drawer
   // opens with the real customer-portal routes.
-  const [sessionUser, setSessionUser] = useState<{ name: string; email?: string } | null>(null);
+  const [sessionUser, setSessionUser] = useState<PortalSessionUser | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
     fetch('/api/auth/portal-session', { cache: 'no-store', signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setSessionUser(d && d.user ? { name: d.user.name, email: d.user.email } : null))
+      .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {});
-    return () => ctrl.abort();
+    // Re-fetch on sign-in/out anywhere in the app (original behavior).
+    const onSessionChange = () => {
+      fetch('/api/auth/portal-session', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setSessionUser(portalSessionUserFrom(d)))
+        .catch(() => {});
+    }
+    window.addEventListener('pawz:session-changed', onSessionChange);
+    return () => {
+      ctrl.abort();
+      window.removeEventListener('pawz:session-changed', onSessionChange);
+    };
   }, []);
 
   // If the component unmounts while a modal has body.scroll locked
@@ -228,8 +240,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   const [pdpState, setPdpState] = useState<PdpOpenState | null>(null);
 
   // Newsletter Form
-  const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [newsletterFeedback, setNewsletterFeedback] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -272,6 +282,8 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     }
     setSessionUser(null);
     closeAccount();
+    // Tell every mounted chrome/listener (original behavior).
+    window.dispatchEvent(new Event('pawz:session-changed'));
     triggerToast('Signed out');
     router.refresh();
   };
@@ -318,28 +330,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
       document.querySelector('#shop')?.scrollIntoView({ behavior: 'smooth' });
     } else if (selectedIntent === 'learn') {
       document.querySelector('#learn')?.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-
-  // REAL newsletter capture — the same endpoint the site footer posts to.
-  const handleNewsletterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newsletterEmail || !newsletterEmail.includes('@')) return;
-    try {
-      const r = await fetch('/api/newsletter/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newsletterEmail, source: 'landing' }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        setNewsletterFeedback(data?.error || 'Could not subscribe right now. Please try again later.');
-        return;
-      }
-      setNewsletterFeedback('Thanks — you are on the list.');
-      setNewsletterEmail('');
-    } catch {
-      setNewsletterFeedback('Could not subscribe right now. Please try again later.');
     }
   };
 
@@ -797,7 +787,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
             <div className="servicegrid">
               {/* CARD 1: ORDERING */}
-              <article className="service" style={{ background: '#ffffff' }}>
+              <article className="service">
                 <div className="servicetop">
                   <span className="serviceno">01 / ORDERING</span>
                   <PackageCheck className="w-5 h-5 text-[var(--teal)] stroke-[1.8]" />
@@ -812,7 +802,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </article>
 
               {/* CARD 2: SHIPPING */}
-              <article className="service" style={{ background: '#ffffff' }}>
+              <article className="service">
                 <div className="servicetop">
                   <span className="serviceno">02 / SHIPPING</span>
                   <Truck className="w-5 h-5 text-[var(--teal)] stroke-[1.8]" />
@@ -831,7 +821,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </article>
 
               {/* CARD 3: DELIVERY GUARANTEE PROMISE */}
-              <article className="service" style={{ background: '#ffffff' }}>
+              <article className="service">
                 <div className="servicetop">
                   <span className="serviceno">03 / DELIVERY GUARANTEE</span>
                   <ShieldCheck className="w-5 h-5 text-[var(--teal)] stroke-[1.8]" />
@@ -1123,39 +1113,10 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
           </div>
         </section>
 
-        {/* NEWSLETTER SECTION (TEAL) */}
-        <section className="newsletter">
-          <div className="container newsinner">
-            <div>
-              <h2>Good things for good companions.</h2>
-              <p>
-                Get useful care ideas, new discoveries, and updates from All
-                About Pawz.
-              </p>
-            </div>
-            <form id="newsForm" onSubmit={handleNewsletterSubmit}>
-              <div className="newsform">
-                <input
-                  id="email"
-                  type="email"
-                  value={newsletterEmail}
-                  onChange={(e) => setNewsletterEmail(e.target.value)}
-                  placeholder="Your email address"
-                  aria-label="Your email address"
-                  required
-                />
-                <button className="btn" type="submit">
-                  Keep me in the loop <span>↗</span>
-                </button>
-              </div>
-              {newsletterFeedback && (
-                <div className="formfeedback" id="formFeedback" aria-live="polite">
-                  {newsletterFeedback}
-                </div>
-              )}
-            </form>
-          </div>
-        </section>
+        {/* NEWSLETTER — REMOVED here (owner directive 2026-10-22: the page
+            rendered the teal band TWICE — a double email bar). The ONE
+            newsletter lives inside MarketFooter below (single source, same
+            endpoint, same copy). Never re-add a local band. */}
       </main>
 
       {/* FOOTER — the ONE global footer component (owner-approved spec:
@@ -1254,6 +1215,14 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                   </div>
                 ))}
               </div>
+
+              {/* THE SWITCHER SLOT — the original repo's role logic:
+                  everybody is a customer; work consoles (seller / vet /
+                  pharmacy / admin / employee) are a deliberate trip in the
+                  same drawer; in-flight applications show live status. */}
+              {sessionUser ? (
+                <WorkConsoleSlot user={sessionUser} onNavigate={closeAccount} />
+              ) : null}
 
               {/* REAL sign-out — POST /api/auth/logout, same call the site
                   chrome account sheet makes. */}

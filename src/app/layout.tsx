@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { CONSENT_BOOT_SCRIPT } from "@/components/consent/consent-boot";
-import { ga4ConfigScript, gtmContainerScript } from "@/components/consent/google-tags";
+import { ga4ConfigScript } from "@/components/consent/google-tags";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
+import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
 import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import { Clarity } from "@/components/analytics/Clarity";
@@ -24,8 +25,9 @@ import { localBusinessSchema, BUSINESS } from "@/lib/business";
 // environment configuration. Env vars still override if the owner ever
 // re-points them.
 // ---------------------------------------------------------------------------
+// GTM_ID lives in the consent-gated <GtmContainer /> (client-side) — the
+// container must not load before the visitor grants Analytics.
 const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID || "G-7EVNS33CKD";
-const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-WT35373V";
 
 // Organization + WebSite + LocalBusiness structured data (server-rendered
 // JSON-LD on every page). The LocalBusiness blob carries the full NAP
@@ -211,11 +213,12 @@ export default function RootLayout({
             <script dangerouslySetInnerHTML={{ __html: ga4ConfigScript(GA4_ID) }} />
           </>
         ) : null}
-        {/* 3. Google Tag Manager container (official snippet, verbatim —
-            GTM-WT35373V). The container reads the Consent Mode v2 state
-            already queued on the dataLayer, so every Google-built tag inside
-            respects the visitor's choice natively. */}
-        {GTM_ID ? <script dangerouslySetInnerHTML={{ __html: gtmContainerScript(GTM_ID) }} /> : null}
+        {/* 3. Google Tag Manager container — CONSENT-GATED (client-side
+            <GtmContainer />): the container fires every tag inside it,
+            including non-Google pixels (Clarity) that ignore Consent Mode,
+            so it must not exist until the visitor grants Analytics through
+            the blocking consent gate. gtag.js above stays in <head> per
+            Google's install contract (consent-denied = cookie-less). */}
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_MODE_PHONE_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -251,6 +254,9 @@ export default function RootLayout({
         <CookieConsent />
         {/* Consent Mode v2 forwarder, cookie collector + GA4 page_view hits */}
         <GoogleAnalytics />
+        {/* GTM container — injected only after Analytics consent (legal:
+            no tracking scripts before the choice) */}
+        <GtmContainer />
         {/* Microsoft Clarity (session recordings + heatmaps) — consent-gated */}
         <Clarity />
         {/* Organization + WebSite structured data */}
