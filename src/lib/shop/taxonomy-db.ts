@@ -447,7 +447,7 @@ const ANIMAL_GROUP_ALIASES: Record<string, string> = {
  * grid for every member. Routing itself stays on the requested slug —
  * both twins resolve, same content, no redirect ping-pong.
  */
-const DEPT_TWINS: Record<string, string[]> = {
+export const DEPT_TWINS: Record<string, string[]> = {
   // ---- dog ----
   "dog/food": ["dog-dog-food"],
   "dog/dog-dog-food": ["food"],

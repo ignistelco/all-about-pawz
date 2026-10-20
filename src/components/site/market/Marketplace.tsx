@@ -35,10 +35,10 @@
 import React, { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import type { MarketProduct, MarketSideNode, MarketTaxonomy } from "@/lib/shop/market-data"
+import type { MarketProduct, MarketUnifiedNode } from "@/lib/shop/market-data"
 import { MarketChrome } from "./chrome"
 import { MarketProductCard } from "./MarketProductCard"
-import { SIDEBAR_ICONS, matchesNode, wordsFor } from "./market-ui"
+import { MarketUnifiedSidebar } from "./MarketUnifiedSidebar"
 
 // ------------------------------- constants ---------------------------------
 
@@ -57,25 +57,28 @@ const ANIMAL_PILLS: { key: string; label: string }[] = [
   { key: "Small Animal", label: "Small animal" },
 ]
 
-// Taxonomy photo-circle shortcuts — the comp's exact photography mapping.
-type Shortcut = { label: string; nodeKey: string; src: string | null }
+// Taxonomy photo-circle shortcuts — real routes into the unified taxonomy
+// (owner directive 2026-10-21: the marketplace is organized by the same 7
+// categories as the Pet Education blog; the species circles route to the
+// Animals category's live species pages).
+type Shortcut = { label: string; href: string | null; src: string | null }
 const SHORTCUTS: Shortcut[] = [
-  { label: "Dogs", nodeKey: "Dogs", src: "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Cats", nodeKey: "Cats", src: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Birds", nodeKey: "Birds", src: "https://images.unsplash.com/photo-1552728089-57bdde30beb3?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Small Pets", nodeKey: "Small Pets", src: "https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Lizards", nodeKey: "Reptiles", src: "https://upload.wikimedia.org/wikipedia/commons/7/72/Curacao_Iguana_iguana_2021_3.jpg" },
-  { label: "Fish", nodeKey: "Fish", src: "https://images.unsplash.com/photo-1535591273668-578e31182c4f?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Aquatics", nodeKey: "Aquatics", src: "https://images.unsplash.com/photo-1437622368342-7a3d73a34c8f?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Farm & Ranch", nodeKey: "Farm", src: "https://images.unsplash.com/photo-1500595046743-cd271d694d30?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Outdoor & Travel", nodeKey: "Outdoor", src: "https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Pet Care & Health", nodeKey: "Health", src: "https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Toys & Training", nodeKey: "Toys", src: "https://images.unsplash.com/photo-1535294435445-d7249524ef2e?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Grooming & Hygiene", nodeKey: "Grooming", src: "https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Food & Treats", nodeKey: "Food", src: "https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Bedding & Crates", nodeKey: "Bedding", src: "https://images.unsplash.com/photo-1541599540903-216a46ca1dc0?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "Apparel & Accessories", nodeKey: "Apparel", src: "https://images.unsplash.com/photo-1599443015574-be5fe8a05783?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "More Categories", nodeKey: "", src: null },
+  { label: "Dogs", href: "/shop/dog", src: "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Cats", href: "/shop/cat", src: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Birds", href: "/shop/bird", src: "https://images.unsplash.com/photo-1552728089-57bdde30beb3?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Small Pets", href: "/shop/small-pet", src: "https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Lizards", href: "/shop/reptile", src: "https://upload.wikimedia.org/wikipedia/commons/7/72/Curacao_Iguana_iguana_2021_3.jpg" },
+  { label: "Fish", href: "/shop/fish", src: "https://images.unsplash.com/photo-1535591273668-578e31182c4f?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Aquatics", href: "/shop/fish", src: "https://images.unsplash.com/photo-1437622368342-7a3d73a34c8f?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Nutrition & Feeding", href: "/shop/nutrition-and-feeding", src: "https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Grooming & Hygiene", href: "/shop/grooming-and-hygiene", src: "https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Wellness & Health", href: "/shop/wellness-and-health", src: "https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Gear & Furniture", href: "/shop/gear-apparel-and-furniture", src: "https://images.unsplash.com/photo-1541599540903-216a46ca1dc0?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Apparel", href: "/shop/gear-apparel-and-furniture/apparel-and-accessories", src: "https://images.unsplash.com/photo-1599443015574-be5fe8a05783?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Travel & Outdoor", href: "/shop/travel-and-outdoor", src: "https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Play", href: "/shop/enrichment-and-play", src: "https://images.unsplash.com/photo-1535294435445-d7249524ef2e?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "Animals", href: "/shop/animals", src: "https://images.unsplash.com/photo-1500595046743-cd271d694d30?auto=format&fit=crop&w=360&h=360&q=85" },
+  { label: "More Categories", href: null, src: null },
 ]
 
 // ===========================================================================
@@ -84,41 +87,24 @@ const SHORTCUTS: Shortcut[] = [
 
 export function Marketplace({
   pool,
-  taxonomy,
+  unifiedTree,
 }: {
   pool: MarketProduct[]
-  taxonomy: MarketTaxonomy
+  /** The unified 7-category market tree (getUnifiedMarketTree). */
+  unifiedTree: MarketUnifiedNode[]
 }) {
   const router = useRouter()
-  const nodes = taxonomy.nodes
 
   // ---- THE MARKETPLACE state ----
   const [animalPill, setAnimalPill] = useState("All")
-  const [sideKey, setSideKey] = useState("All")
-  const [sideSub, setSideSub] = useState<string | null>(null)
-  const [expandedKeys, setExpandedKeys] = useState<string[]>([])
   const [marketSearch, setMarketSearch] = useState("")
   const [sort, setSort] = useState("featured")
 
   // ---- derived: the visible grid (capped at the landing's 8) ----
-  const activeNode = useMemo(() => nodes.find((n) => n.key === sideKey) ?? null, [nodes, sideKey])
-
   const visible = useMemo(() => {
     let list = pool
     if (animalPill !== "All") {
       list = list.filter((p) => p.animal === animalPill)
-    }
-    if (activeNode && activeNode.key !== "All") {
-      list = list.filter((p) => matchesNode(p, activeNode))
-    }
-    if (sideSub) {
-      const words = wordsFor(sideSub)
-      if (words.length > 0) {
-        list = list.filter((p) => {
-          const hay = `${p.name} ${p.kind} ${p.group ?? ""}`.toLowerCase()
-          return words.some((w) => hay.includes(w))
-        })
-      }
     }
     const q = marketSearch.trim().toLowerCase()
     if (q) {
@@ -141,7 +127,7 @@ export function Marketplace({
         break
     }
     return sorted.slice(0, LANDING_GRID_CAP)
-  }, [pool, animalPill, activeNode, sideSub, marketSearch, sort])
+  }, [pool, animalPill, marketSearch, sort])
 
   // #product-{slug} deep links are migrated to the REAL product page by
   // <HashProductRedirect /> (path-based routing — the SPA overlay is dead).
@@ -157,52 +143,19 @@ export function Marketplace({
   }
 
   // ---- sidebar behavior ----
-  const scrollToProducts = () => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    document.querySelector("#products")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })
-  }
-
-  const handleSideNode = (node: MarketSideNode) => {
-    setSideKey(node.key)
-    setSideSub(null)
-    if (node.subs.length > 0) {
-      setExpandedKeys((prev) => (prev.includes(node.key) ? prev : [...prev, node.key]))
-    }
-    scrollToProducts()
-  }
-
-  const handleSideSub = (node: MarketSideNode, sub: { label: string; href: string | null }) => {
-    if (sub.href) {
-      // REAL category page (live taxonomy node).
-      router.push(sub.href)
-      return
-    }
-    setSideKey(node.key)
-    setSideSub(sub.label)
-    scrollToProducts()
-  }
-
   const handleShortcut = (s: Shortcut) => {
-    if (!s.nodeKey) {
+    if (!s.href) {
       // "More Categories" — jump to the taxonomy browser (the sidebar).
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       document.querySelector(".category-sidebar")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })
       return
     }
-    setSideKey(s.nodeKey)
-    setSideSub(null)
-    const node = nodes.find((n) => n.key === s.nodeKey)
-    if (node && node.subs.length > 0) {
-      setExpandedKeys((prev) => (prev.includes(node.key) ? prev : [...prev, node.key]))
-    }
-    scrollToProducts()
+    router.push(s.href)
   }
 
   // =========================================================================
   // RENDER — the marketplace ONLY (the home journey lives on /, not /shop)
   // =========================================================================
-
-  const shortcutLabel = (nodeKey: string) => nodes.find((n) => n.key === nodeKey)?.label ?? nodeKey
 
   return (
     <MarketChrome>
@@ -242,14 +195,15 @@ export function Marketplace({
             />
           </form>
 
-          {/* Taxonomy shortcuts — photo circles (real photography, never emoji) */}
+          {/* Taxonomy shortcuts — photo circles (real photography, never emoji);
+              every circle routes to a REAL unified-taxonomy page. */}
           <div className="taxonomy-shortcuts" id="taxonomyShortcuts" aria-label="Featured categories">
             {SHORTCUTS.map((s) => (
               <button
                 key={s.label}
                 type="button"
                 className="animal-shortcut"
-                aria-label={s.src ? `Filter products: ${shortcutLabel(s.nodeKey)}` : "More categories"}
+                aria-label={s.href ? `Shop ${s.label}` : "More categories"}
                 onClick={() => handleShortcut(s)}
               >
                 <span className="animal-circle">
@@ -267,47 +221,12 @@ export function Marketplace({
           </div>
 
           <div className="catalog-layout">
-            {/* CATEGORY SIDEBAR — the taxonomy browser (the nav) */}
+            {/* CATEGORY SIDEBAR — the unified 7-category taxonomy browser
+                (the same tree as the Pet Education blog), every row a real
+                route with the Help Center's expanding-line pattern. */}
             <aside className="category-sidebar" aria-label="Browse categories">
               <h3>Browse categories</h3>
-              <div className="taxonomy-tree" id="taxonomyTree">
-                {nodes.map((node) => {
-                  const expanded = expandedKeys.includes(node.key)
-                  const active = sideKey === node.key
-                  return (
-                    <div className="sidebar-group" key={node.key}>
-                      <button
-                        type="button"
-                        className={`sidebar-category ${active ? "active" : ""}`}
-                        aria-expanded={node.subs.length > 0 ? expanded : undefined}
-                        onClick={() => handleSideNode(node)}
-                      >
-                        <span className="sidebar-left">
-                          <span className="side-icon" aria-hidden="true">
-                            {SIDEBAR_ICONS[node.icon] ?? SIDEBAR_ICONS.more}
-                          </span>
-                          <span>{node.label}</span>
-                        </span>
-                        {node.subs.length > 0 && <span className="side-chevron">⌄</span>}
-                      </button>
-                      {node.subs.length > 0 && expanded && (
-                        <div className="sidebar-subitems">
-                          {node.subs.map((sub) => (
-                            <button
-                              key={sub.label}
-                              type="button"
-                              className={`sidebar-subcategory ${sideSub === sub.label ? "active" : ""}`}
-                              onClick={() => handleSideSub(node, sub)}
-                            >
-                              {sub.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+              <MarketUnifiedSidebar nodes={unifiedTree} currentPath={null} allRow />
             </aside>
 
             {/* CATALOG RESULTS */}
@@ -342,7 +261,7 @@ export function Marketplace({
                 <span className="productcount" id="productCount" aria-live="polite">
                   {String(visible.length).padStart(2, "0")} product
                   {visible.length === 1 ? "" : "s"}
-                  {activeNode && activeNode.key !== "All" ? ` · ${activeNode.label}` : ""}
+                  {animalPill !== "All" ? ` · ${animalPill}` : ""}
                 </span>
               </div>
 
@@ -373,16 +292,14 @@ export function Marketplace({
                           className="marketempty-reset"
                           onClick={() => {
                             setAnimalPill("All")
-                            setSideKey("All")
-                            setSideSub(null)
                             setMarketSearch("")
                           }}
                         >
                           Reset the marketplace
                         </button>{" "}
                         or{" "}
-                        <Link href={activeNode?.href ?? "/shop"} scroll={false}>
-                          browse the full department ↗
+                        <Link href="/shop" scroll={false}>
+                          browse the whole marketplace ↗
                         </Link>
                       </p>
                     </>

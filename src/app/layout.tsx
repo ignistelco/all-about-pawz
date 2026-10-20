@@ -71,21 +71,19 @@ const BASE_METADATA: Metadata = {
   applicationName: "All About Pawz",
   manifest: "/manifest.webmanifest",
   icons: {
-    // OWNER DIRECTIVE (2026-10-23): "I gave you three favicons — they go
-    // large, medium, small — I want the largest." The three favicon files
-    // are favicon-16 (small), favicon-32 (medium), apple-touch-icon
-    // (LARGE, 180×180). The LARGE one is THE tab icon: declared as the
-    // single rel=icon with sizes "any" so every browser slot uses it and
-    // scales it down (never the tiny 16/32 renders). All files are the
-    // owner's EXACT artwork from upload/favicon_io.zip — no re-padding,
-    // no regeneration (exact means exact). The shortcut .ico is the owner's
-    // exact favicon.ico (16+32+48 multi-res). Cache-buster c forces the
-    // swap past every cached variant.
+    // OWNER DIRECTIVE (2026-10-21): "the favicon is to be set at 512x" —
+    // the largest of the owner's artwork set (the exact uploaded
+    // android-chrome-512x512.png, byte-identical to /icons/icon-512.png) is
+    // THE tab icon at its full 512×512 size; browsers scale it down, never
+    // the tiny 16/32 renders. The root /favicon.ico was regenerated from the
+    // SAME 512 artwork (16/32/48/256 multires) so the browser default
+    // convention request can never resurrect the old paw icon. Cache-buster
+    // d forces the swap past every cached variant.
     icon: [
-      { url: "/icons/apple-touch-icon.png?v=2026-10-20c", sizes: "any", type: "image/png" },
+      { url: "/icons/android-chrome-512x512.png?v=2026-10-21d", sizes: "512x512", type: "image/png" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-20c", sizes: "180x180", type: "image/png" },
-    shortcut: "/favicon.ico?v=2026-10-20c",
+    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-21d", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.ico?v=2026-10-21d",
   },
   openGraph: {
     type: "website",

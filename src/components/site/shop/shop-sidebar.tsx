@@ -151,7 +151,7 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
             <button
               type="button"
               onClick={clearAll}
-              className="text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4"
             >
               Clear all ({appliedCount})
             </button>
@@ -323,7 +323,7 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
 // Pieces
 // ---------------------------------------------------------------------------
 
-const linkUnderline = "underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline"
+const linkUnderline = "underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline"
 
 function CategoryLink({
   href,
@@ -468,7 +468,7 @@ function CheckRow({
           checked={checked}
           onChange={() => onToggle()}
           name={name}
-          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-[#0A0A0A] checked:bg-[#0A0A0A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C500]"
+          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-[#0A0A0A] checked:bg-[#0A0A0A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F05A24]"
         />
         <svg
           viewBox="0 0 12 12"
@@ -595,7 +595,7 @@ function FacetCheckList({
               onClick={() =>
                 setExpandedSections((s) => ({ ...s, [key]: !expanded }))
               }
-              className="flex w-full items-center justify-center gap-1 py-2 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="flex w-full items-center justify-center gap-1 py-2 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4"
               aria-expanded={expanded}
               aria-label={`${expanded ? "Show less" : "Show all"} ${section.label}`}
             >

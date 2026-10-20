@@ -16,11 +16,10 @@ import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
 import { ProductCard } from "./product-card"
 import { TrackViewItemList } from "../islands/track-view"
-import { getMarketSidebar, getCategorySidebar, toMarketGridItem, type MarketGridItem, type MarketSideNode } from "@/lib/shop/market-data"
+import { getUnifiedMarketTree, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
 import { MarketPlpGrid } from "../market/MarketPlpGrid"
 import { MarketToolbar } from "../market/MarketToolbar"
-import { MarketTaxonomySidebar } from "../market/MarketTaxonomySidebar"
-import { CategoryBranchSidebar } from "../market/CategoryBranchSidebar"
+import { MarketUnifiedSidebar } from "../market/MarketUnifiedSidebar"
 
 // ---------------------------------------------------------------------------
 // Plp — the shared server-rendered Product Listing Page section used by
@@ -281,21 +280,14 @@ export async function Plp({
   // carry forward through the exact same URL params.
   // =========================================================================
   if (skin === "market") {
-    // Owner directive 2026-10-23: a category page's sidebar shows THE PAGE'S
-    // OWN BRANCH — the current category at the top level with its children
-    // under it (recursively to L4), the animal ancestor above — exactly the
-    // original production repo's context-aware ShopSidebar nav. Non-category
-    // scopes (merch collections, legacy routes, unmatched paths) fall back
-    // to the full browse tree.
-    const branch = await getCategorySidebar(currentPath).catch(() => null)
-    const side = branch
-      ? null
-      : await getMarketSidebar(currentPath).catch(() => ({
-          nodes: [] as MarketSideNode[],
-          activeKey: null as string | null,
-          activeSubHref: null as string | null,
-          expandedKeys: [] as string[],
-        }))
+    // Owner directive 2026-10-21: the category rail is the UNIFIED 7-category
+    // taxonomy (the same tree as the Pet Education blog) with the Help
+    // Center's expanding-line pattern. The current page's whole trail
+    // (category → sub → live aisle, or Animals → species → group → sub)
+    // starts expanded with the active row accented — a shopper deep in the
+    // grid never scrolls back to the circle strip, and every aisle of the
+    // marketplace is one click away in the sticky rail.
+    const unifiedTree = await getUnifiedMarketTree().catch(() => [])
 
     const marketItems: MarketGridItem[] = gridItems.map((p) =>
       toMarketGridItem(p as Record<string, never>, {
@@ -314,7 +306,7 @@ export async function Plp({
       Object.values(applied.facets).some((vs) => vs.length > 0)
 
     const chipsRow = hasApplied ? (
-      <div className="market-chips" aria-label="Active filters">
+      <div key="chips" className="market-chips" aria-label="Active filters">
         {applied.q && (
           <FilterChip skin="market" label={`"${applied.q}"`} params={["q"]} basePath={basePath} searchParams={searchParams} />
         )}
@@ -365,6 +357,7 @@ export async function Plp({
     const paginationRow =
       result.pages > 1 ? (
         <MarketPagination
+          key="pagination"
           basePath={basePath}
           searchParams={searchParams}
           page={result.page}
@@ -377,28 +370,14 @@ export async function Plp({
       <MarketPlpGrid
         items={marketItems}
         scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
-        sidebar={
-          branch ? (
-            <CategoryBranchSidebar data={branch} />
-          ) : (
-            <MarketTaxonomySidebar
-              // The "All Products" reset row is a /shop-landing affordance —
-              // on a category page the current category IS the scope (owner
-              // directive 2026-10-22: no button above the page routing back).
-              nodes={side!.nodes.filter((n) => n.key !== "All")}
-              activeKey={side!.activeKey}
-              activeSubHref={side!.activeSubHref}
-              expandedKeys={side!.expandedKeys}
-            />
-          )
-        }
+        sidebar={<MarketUnifiedSidebar key="sidebar" nodes={unifiedTree} currentPath={currentPath} />}
         filterSections={filterSections}
         applied={applied}
-        toolbar={<MarketToolbar total={result.total} shown={result.items.length} sort={state.sort} />}
+        toolbar={<MarketToolbar key="toolbar" total={result.total} shown={result.items.length} sort={state.sort} />}
         chips={chipsRow}
         pagination={paginationRow}
       >
-        <TrackViewItemList listId={listId} listName={listName} items={analyticsItems} />
+        <TrackViewItemList key="view-item-list" listId={listId} listName={listName} items={analyticsItems} />
       </MarketPlpGrid>
     )
   }
@@ -417,7 +396,7 @@ export async function Plp({
       </aside>
 
       <div className="min-w-0">
-        <TrackViewItemList listId={listId} listName={listName} items={analyticsItems} />
+        <TrackViewItemList key="view-item-list" listId={listId} listName={listName} items={analyticsItems} />
         <PlpToolbar total={result.total} shown={result.items.length} sort={state.sort} sidebar={sidebar} />
 
         {/* Active filter chips — individually removable, server-rendered */}
@@ -464,7 +443,7 @@ export async function Plp({
             )}
             <Link
               href={basePath}
-              className="ml-1 text-[14px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="ml-1 text-[14px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4"
             >
               Clear all
             </Link>
@@ -598,9 +577,9 @@ function PromoBanner({
   return (
     <section
       aria-label="Featured deal"
-      className="mt-10 flex flex-col overflow-hidden border-2 border-[#0A0A0A] bg-[#0A0A0A] sm:flex-row sm:items-stretch"
+      className="mt-10 flex flex-col overflow-hidden border border-[#171916] bg-[#171916] sm:flex-row sm:items-stretch"
     >
-      <div className="relative h-44 w-full shrink-0 bg-[#0A0A0A]/60 sm:h-auto sm:w-56 lg:w-72">
+      <div className="relative h-44 w-full shrink-0 bg-[#171916]/60 sm:h-auto sm:w-56 lg:w-72">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -610,15 +589,15 @@ function PromoBanner({
             loading="lazy"
           />
         ) : null}
-        <span className="absolute left-4 top-4 bg-[#F2C500] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#0A0A0A]">
+        <span className="absolute left-4 top-4 bg-[#F05A24] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
           AA Pick
         </span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2 px-6 py-6 sm:px-8">
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#F2C500]">
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#F05A24]">
           {String(product.category ?? "All About Pawz")}
         </p>
-        <h2 className="text-[22px] font-extrabold leading-[1.15] text-white lg:text-[26px]">
+        <h2 className="text-[22px] font-extrabold leading-[1.15] text-[#F05A24] lg:text-[26px]">
           {String(product.name ?? "")}
         </h2>
         <p className="flex items-baseline gap-2.5">
@@ -627,7 +606,7 @@ function PromoBanner({
         </p>
         <Link
           href={href}
-          className="mt-2 inline-flex items-center gap-2 bg-[#F2C500] px-6 py-3 text-[14px] font-extrabold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white"
+          className="mt-2 inline-flex items-center gap-2 border border-[#F05A24] bg-transparent px-6 py-3 text-[14px] font-extrabold uppercase tracking-[0.1em] text-[#F05A24] transition-colors hover:bg-[#F05A24] hover:text-white"
         >
           Get This Now
           <ChevronRight className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
@@ -759,7 +738,7 @@ function FilterChip({
       className={
         skin === "market"
           ? "market-chip"
-          : "inline-flex items-center gap-2 border border-ink/15 bg-white px-3 py-1.5 text-[14px] font-semibold text-ink transition-colors hover:border-[#F2C500]"
+          : "inline-flex items-center gap-2 border border-ink/15 bg-white px-3 py-1.5 text-[14px] font-semibold text-ink transition-colors hover:border-[#F05A24]"
       }
       aria-label={`Remove filter ${label}`}
     >
@@ -883,7 +862,7 @@ function PageLink({
           ? "bg-black text-white hover:bg-neutral-800"
           : active
             ? "bg-black text-white"
-            : "border border-ink/15 bg-white text-ink hover:border-[#F2C500]"
+            : "border border-ink/15 bg-white text-ink hover:border-[#F05A24]"
       }`}
     >
       {children}

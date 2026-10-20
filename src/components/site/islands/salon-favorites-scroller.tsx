@@ -19,7 +19,7 @@ import type { SalonFavorite } from "@/lib/shop/salon-favorites"
 
 const ROTATE_MS = 4500
 const INK = "#1a1a1a"
-const GOLD = "#F2C500"
+const GOLD = "#F05A24" // the accent (orange, 2026-10-21 — was the retired gold)
 
 function PickCard({ f }: { f: SalonFavorite }) {
   const price = f.priceCents != null ? `$${(f.priceCents / 100).toFixed(2)}` : null
@@ -34,7 +34,7 @@ function PickCard({ f }: { f: SalonFavorite }) {
     <Link
       href={`/products/${f.slug}`}
       aria-label={`Get ${f.name}${price ? ` — ${price}` : ""}`}
-      className="group/pick flex h-full overflow-hidden border border-ink/10 bg-white transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-1 hover:border-[#F2C500] hover:shadow-[0_14px_30px_rgba(28,25,23,0.12)]"
+      className="group/pick flex h-full overflow-hidden border border-ink/10 bg-white transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-1 hover:border-[#F05A24] hover:shadow-[0_14px_30px_rgba(28,25,23,0.12)]"
     >
       {/* Product shot — white plate, gold AA PICK badge. object-contain so
           packshots sit on the plate the same way every time. */}
@@ -174,7 +174,7 @@ export function SalonFavoritesScroller({ products }: { products: SalonFavorite[]
         type="button"
         onClick={() => goTo(index - 1)}
         aria-label="Previous pick"
-        className="absolute top-1/2 left-2 z-10 hidden h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-ink shadow-md ring-1 ring-ink/10 transition-colors hover:bg-[#F2C500] sm:flex"
+        className="absolute top-1/2 left-2 z-10 hidden h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-ink shadow-md ring-1 ring-ink/10 transition-colors hover:bg-[#F05A24] sm:flex"
       >
         <ChevronLeft className="h-5 w-5" aria-hidden="true" />
       </button>
@@ -182,7 +182,7 @@ export function SalonFavoritesScroller({ products }: { products: SalonFavorite[]
         type="button"
         onClick={() => goTo(index + 1)}
         aria-label="Next pick"
-        className="absolute top-1/2 right-2 z-10 hidden h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-ink shadow-md ring-1 ring-ink/10 transition-colors hover:bg-[#F2C500] sm:flex"
+        className="absolute top-1/2 right-2 z-10 hidden h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-ink shadow-md ring-1 ring-ink/10 transition-colors hover:bg-[#F05A24] sm:flex"
       >
         <ChevronRight className="h-5 w-5" aria-hidden="true" />
       </button>

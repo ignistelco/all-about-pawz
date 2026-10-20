@@ -1696,7 +1696,9 @@ html:has(.pawz-market) {
 
 @media (max-width: 850px) {
   .pawz-market .catalog-layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, 1fr): the sidebar's nowrap/ellipsis rows must never force
+       the column wider than the viewport (mobile horizontal overflow). */
+    grid-template-columns: minmax(0, 1fr);
   }
   .pawz-market .category-sidebar {
     position: static;
@@ -2857,8 +2859,13 @@ html:has(.pawz-market) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 2px solid #0a0a0a;
-  background: #0a0a0a;
+  /* OWNER DIRECTIVE 2026-10-21: the ad banners match the app's minimalist
+     design — ink panel with ORANGE accents (#f05a24), never the retired
+     navy+gold (#0a0a0a + #f05a24). Headlines and button text are orange;
+     the CTA is the app's bordered-button pattern (hairline orange border,
+     orange text, orange fill on hover). */
+  border: 1px solid #171916;
+  background: #171916;
   margin: 6px 0;
 }
 @media (min-width: 640px) {
@@ -2872,7 +2879,7 @@ html:has(.pawz-market) {
   height: 176px;
   width: 100%;
   flex-shrink: 0;
-  background: rgba(10, 10, 10, 0.6);
+  background: rgba(23, 25, 22, 0.6);
 }
 @media (min-width: 640px) {
   .pawz-market .market-banner-photo {
@@ -2897,11 +2904,11 @@ html:has(.pawz-market) {
   left: 16px;
   top: 16px;
   padding: 6px 12px;
-  background: #f2c500;
+  background: #f05a24;
   font: 800 11px var(--sans);
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  color: #0a0a0a;
+  color: #ffffff;
 }
 .pawz-market .market-banner-body {
   display: flex;
@@ -2922,11 +2929,13 @@ html:has(.pawz-market) {
   font: 800 11px var(--sans);
   text-transform: uppercase;
   letter-spacing: 0.2em;
-  color: #f2c500;
+  color: #f05a24;
 }
 .pawz-market .market-banner-title {
+  /* Headlines are ORANGE (owner directive 2026-10-21) — the accent that
+     replaced the retired gold on the ink panel. */
   font: 800 22px/1.15 var(--sans);
-  color: #ffffff;
+  color: #f05a24;
 }
 @media (min-width: 1024px) {
   .pawz-market .market-banner-title {
@@ -2953,17 +2962,58 @@ html:has(.pawz-market) {
   gap: 8px;
   margin-top: 8px;
   padding: 12px 24px;
-  background: #f2c500;
+  border: 1px solid #f05a24;
+  background: transparent;
   font: 800 14px var(--sans);
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #0a0a0a;
-  transition: background-color 0.15s ease;
+  color: #f05a24;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .pawz-market .market-banner-cta:hover {
-  background: #ffffff;
+  background: #f05a24;
+  color: #ffffff;
 }
 .pawz-market .market-banner-arrow {
   width: 16px;
   height: 16px;
+}
+
+/* ==========================================================================
+   UNIFIED TAXONOMY SIDEBAR (owner directive 2026-10-21) — the 7-category
+   tree with the Help Center's expanding-line pattern: sub rows that carry
+   children (the live per-animal aisles, the species groups) render a link +
+   a compact expander; their children nest under a hairline border-l (the
+   "same line that expands" — the one consistent sidebar pattern in the app).
+   ========================================================================== */
+.pawz-market .sidebar-subcategory.link .sidebar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pawz-market .sidebar-subcategory.link .sidebar-left > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pawz-market .side-expander.sub {
+  flex: 0 0 30px;
+}
+.pawz-market .side-expander.sub .side-chevron {
+  font-size: 13px;
+}
+.pawz-market .sidebar-subitems.nested {
+  padding: 1px 0 6px 14px;
+  margin-left: 10px;
+  border-left: 1px solid #e1e4e6;
+}
+.pawz-market .sidebar-subitems.nested .sidebar-subcategory {
+  padding: 7px 8px;
+  font-size: 12.5px;
+}
+.pawz-market .sidebar-subitems.nested .sidebar-category-row .sidebar-subcategory {
+  flex: 1 1 auto;
+  min-width: 0;
 }

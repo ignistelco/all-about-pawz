@@ -22,6 +22,11 @@ import { SITE_URL } from "@/lib/site-url"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { breadcrumbSchema } from "@/lib/business"
 import { categoryImage } from "@/lib/shop/category-images"
+import {
+  resolveUnifiedMarketScope,
+  getUnifiedMarketTree,
+} from "@/lib/shop/market-data"
+import { UNIFIED_SUB_SLUGS, UNIFIED_SUB_NAMES } from "@/lib/taxonomy/unified"
 
 // ---------------------------------------------------------------------------
 // /shop/[...slug] — the server-rendered category system (three templates),
@@ -133,6 +138,28 @@ function segmentsRedirect(resolved: { canonicalPath: string | null }, segments: 
 function merchKey(seg: string | undefined): MerchKey | null {
   if (seg === "new-arrivals" || seg === "sale") return seg
   return null
+}
+
+/** The per-animal live aisles under a unified sub route (the sub page's
+ *  circle strip): e.g. /shop/grooming-and-hygiene/grooming-essentials →
+ *  Dog Grooming (/shop/dog/grooming) + Cat Grooming & Bathing circles. */
+async function unifiedLiveAisleItems(subPath: string): Promise<
+  { label: string; href: string; image: string | null }[]
+> {
+  const tree = await getUnifiedMarketTree().catch(() => [])
+  const key = subPath.replace(/^shop\//, "")
+  for (const top of tree) {
+    for (const sub of top.children ?? []) {
+      if (sub.key === key) {
+        return (sub.children ?? []).map((aisle) => ({
+          label: aisle.label,
+          href: aisle.href,
+          image: categoryImage(aisle.href) ?? null,
+        }))
+      }
+    }
+  }
+  return []
 }
 
 function staticShopFallback(segments: string[]) {
@@ -314,6 +341,63 @@ export async function CategoryView({ params, searchParams }: PageProps) {
 
   // The old /shop/category/... URL shape is retired — it 404s.
   if (segments[0] === "category") notFound()
+
+  // ---- UNIFIED taxonomy routes (owner directive 2026-10-21) ----
+  // /shop/<category> and /shop/<category>/<sub> — the cross-animal hubs of
+  // the 7 unified top-level categories (the same taxonomy as the Pet
+  // Education blog). The scope UNIONs the mapped live nodes across animals,
+  // so /shop/grooming-and-hygiene/grooming-essentials carries every dog and
+  // cat grooming product in one aisle.
+  const unified = await resolveUnifiedMarketScope(segments)
+  if (unified) {
+    const path = `/shop/${segments.join("/")}`
+    const catSlug = unified.category.slug
+    const catName = unified.category.name
+    const trail = unified.sub
+      ? [
+          { name: catName, path: `/shop/${catSlug}` },
+          { name: unified.sub.name, path },
+        ]
+      : [{ name: catName, path }]
+    // Circles — the category's sub-categories on hub pages; the per-animal
+    // live aisles on sub pages (the next drill level).
+    const shortcutItems: { label: string; href: string; image: string | null }[] = unified.sub
+      ? await unifiedLiveAisleItems(segments.join("/"))
+      : (UNIFIED_SUB_SLUGS[catSlug] ?? []).map((subSlug) => ({
+          label: UNIFIED_SUB_NAMES[subSlug] ?? subSlug,
+          href: `/shop/${catSlug}/${subSlug}`,
+          image: categoryImage(`/shop/${catSlug}/${subSlug}`) ?? null,
+        }))
+    return (
+      <>
+        {itemListJsonLd(
+          unified.title,
+          shortcutItems.map((s) => ({ name: s.label, path: s.href })),
+        )}
+        <MarketCategoryPage
+          eyebrow={`ALL ABOUT PAWZ / SHOP / ${catName.toUpperCase()}${unified.sub ? ` / ${unified.sub.name.toUpperCase()}` : ""}`}
+          title={unified.title}
+          trail={trail}
+          count={unified.count}
+          blurb={`Shop ${unified.title} for every animal at All About Pawz — the unified ${catName.toLowerCase()} aisle across the whole marketplace.`}
+          seoPath={path}
+          shortcuts={<MarketShortcuts items={shortcutItems} />}
+          heroNodeIds={unified.nodeIds}
+          plp={
+            <Plp
+              skin="market"
+              scope={{ kind: "taxonomy", title: unified.title, path, nodeIds: unified.nodeIds, rootId: "" }}
+              searchParams={sp}
+              path={path}
+              marketAnimal={null}
+              scopeLabel={unified.title}
+              fallbackImage={categoryImage(path)}
+            />
+          }
+        />
+      </>
+    )
+  }
 
   // ---- LIVE taxonomy resolution (Supabase taxonomy_nodes) ----
   // Every animal landing, department and subcategory in the feed tree —

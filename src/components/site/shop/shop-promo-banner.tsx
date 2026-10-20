@@ -55,7 +55,7 @@ export function ShopPromoBanner({
           {offer.description && <p className="max-w-xl text-[12px] leading-relaxed text-white/80">{offer.description}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-3">
             <code className="border border-white/35 bg-white/10 px-3 py-1.5 text-[11px] font-bold tracking-[0.12em]">{offer.code}</code>
-            <Link href={href} className="inline-flex min-h-10 items-center gap-2 bg-[#F2C500] px-4 text-[10px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white">
+            <Link href={href} className="inline-flex min-h-10 items-center gap-2 bg-[#F05A24] px-4 text-[10px] font-bold uppercase tracking-[0.1em] text-white transition-colors hover:bg-[#171916]">
               {offer.ctaLabel || "Shop offer"}
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>

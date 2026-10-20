@@ -63,7 +63,7 @@ export function PlpToolbar({
           type="button"
           onClick={() => setDrawerOpen(true)}
           aria-expanded={drawerOpen}
-          className="inline-flex min-h-[44px] items-center gap-2 border border-ink/15 bg-white px-4 text-[14px] font-bold tracking-[0.08em] text-ink transition-colors hover:border-[#F2C500] lg:hidden"
+          className="inline-flex min-h-[44px] items-center gap-2 border border-ink/15 bg-white px-4 text-[14px] font-bold tracking-[0.08em] text-ink transition-colors hover:border-[#F05A24] lg:hidden"
         >
           <SlidersHorizontal className="h-4 w-4" strokeWidth={2} />
           FILTERS

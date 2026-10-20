@@ -1,18 +1,19 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// PawzslyUHeader — the Education Center band (owner directive: "PAWZSLY U —
-// apply the same Help Center layout"), the Help Center band pattern:
+// PawzslyUHeader — the Pet Education band (owner directive 2026-10-21:
+// "Pet Education is the center name, then the Blog section"), the Help
+// Center band pattern:
 //   - the mega-menu nav (full-width hover panels: intro rail + three bounded
 //     columns of icon'd leaves + ink promo — NOT dropdowns) + the Enroll CTA
 //   - NO wordmark (the global header logo above is the ONE logo) and NO
 //     search box (the global header's ⌘K search is the ONE search)
-//   - mobile: a scrollable topic row (NO second hamburger — the global
+//   - mobile: a scrollable category row (NO second hamburger — the global
 //     chrome's drawer is the one true mobile nav)
-// The nav exposes ALL THREE destinations (not enrollment alone):
-//   1. Enroll in Pawzsly U   → the real /learn course surface (CTA + link)
-//   2. Pet Education Center  → Grooming / Nutrition / Wellness mega panel
-//   3. Pet-Care Blog         → Buying Guides (Supplies renamed) mega panel
+// The nav exposes the center's destinations:
+//   1. Enroll in Pawzsly U  → the real /learn course surface (CTA + link)
+//   2. Blog                 → the unified 7-category taxonomy mega panel
+//      (the exact same 7 top-level categories as the marketplace)
 // ---------------------------------------------------------------------------
 
 import { createElement, useMemo } from "react";
@@ -30,11 +31,11 @@ import {
   FileText,
   type LucideIcon,
 } from "lucide-react";
-import type { CatalogCategoryNode, CatalogEntry, CatalogTopic } from "@/lib/seopages/catalog";
+import type { UnifiedTreeNode } from "@/lib/taxonomy/unified";
 import { NavLink } from "@/components/help-center/nav-link";
 
 // ---------------------------------------------------------------------------
-// Menu model — the Help Center's shapes, over the Pawzsly U catalog
+// Menu model — the Help Center's shapes, over the unified taxonomy
 // ---------------------------------------------------------------------------
 
 interface MegaLeaf {
@@ -60,83 +61,38 @@ interface MegaItem {
 
 /** Column budget — the owner's ruling (Help Center): never fill the page,
  *  never try to fit every category. Three columns, five leaves, "See all"
- *  carries the rest on the section landing. */
+ *  carries the rest on the section landing. The intro rail carries ALL 7
+ *  category links so every category stays one click away. */
 const PANEL_COLUMNS = 3;
 const PANEL_LEAVES = 5;
 
-const PILLARS = ["Grooming", "Nutrition", "Wellness"] as const;
-
-function hintFor(e: CatalogEntry): string {
-  return e.kind === "Guide" ? "Guide" : "Buying Guide";
+function nodeSlug(node: UnifiedTreeNode): string {
+  return node.href?.match(/[?&]category=([a-z-]+)/)?.[1] ?? "";
 }
 
-function buildEducationMega(entries: CatalogEntry[], topics: CatalogTopic[]): MegaItem {
-  const topicCount = (name: string) => topics.find((t) => t.name === name)?.count ?? 0;
+function buildBlogMega(tree: UnifiedTreeNode[]): MegaItem {
   return {
-    label: "Pet Education Center",
-    href: "/pawzsly-u?topic=Grooming",
+    label: "Blog",
+    href: "/pawzsly-u",
     blurb:
-      "Editorial care guides by pillar: grooming, nutrition and wellness, written by the team that runs the shop and the care network.",
-    columns: PILLARS.map((pillar) => {
-      const inPillar = entries.filter((e) => e.group === pillar);
-      return {
-        label: pillar,
-        href: `/pawzsly-u?topic=${encodeURIComponent(pillar)}`,
-        count: topicCount(pillar) || inPillar.length,
-        leaves: inPillar.slice(0, PANEL_LEAVES).map((e) => ({
-          label: e.title,
-          href: e.href,
-          hint: hintFor(e),
+      "The unified library: the same 7 top-level categories as the marketplace, from nutrition and grooming to species-specific care — every guide nests under its category.",
+    columns: tree.slice(0, PANEL_COLUMNS).map((cat) => ({
+      label: cat.name,
+      href: cat.href ?? "/pawzsly-u",
+      count: cat.count,
+      // Only REAL destinations (the sub-category overview pages) — the
+      // expand-only pillar grouping rows have no page of their own.
+      leaves: (cat.children ?? [])
+        .filter((sub) => !!sub.href)
+        .slice(0, PANEL_LEAVES)
+        .map((sub) => ({
+          label: sub.name,
+          href: sub.href as string,
+          hint: `${sub.count} guides`,
         })),
-      };
-    }),
-    promo: "enroll",
-  };
-}
-
-function buildBlogMega(entries: CatalogEntry[], categories: CatalogCategoryNode[]): MegaItem {
-  const columns: MegaColumn[] = categories.slice(0, PANEL_COLUMNS).map((cat) => ({
-    label: cat.name,
-    href: cat.href,
-    count: cat.count,
-    leaves: cat.children.slice(0, PANEL_LEAVES).map((child) => ({
-      label: child.name,
-      href: child.href,
-      hint: `${child.count} guides`,
     })),
-  }));
-  const buyingCount = topicsBuyingCount(entries);
-  if (columns.length > 0) {
-    return {
-      label: "Pet-Care Blog",
-      href: "/pawzsly-u?topic=Buying%20Guides",
-      blurb:
-        "Buying guides for every aisle of the marketplace: what to look for, what to skip, and how to choose well for your animal.",
-      columns,
-      promo: "guides",
-    };
-  }
-  return {
-    label: "Pet-Care Blog",
-    href: "/pawzsly-u?topic=Buying%20Guides",
-    blurb: "Buying guides for every aisle of the marketplace.",
-    columns: [
-      {
-        label: "Buying Guides",
-        href: "/pawzsly-u?topic=Buying%20Guides",
-        count: buyingCount,
-        leaves: entries
-          .filter((e) => e.group === "Buying Guides")
-          .slice(0, PANEL_LEAVES)
-          .map((e) => ({ label: e.title, href: e.href, hint: hintFor(e) })),
-      },
-    ],
     promo: "guides",
   };
-}
-
-function topicsBuyingCount(entries: CatalogEntry[]): number {
-  return entries.filter((e) => e.group === "Buying Guides").length;
 }
 
 // ---------------------------------------------------------------------------
@@ -231,33 +187,34 @@ function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
           Guides, not guesswork.
         </h4>
         <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-          Every buying guide is written against the live marketplace catalog:
-          what matters, what to skip, and how to choose well.
+          Every guide is written against the live marketplace catalog: what
+          matters, what to skip, and how to choose well for your animal.
         </p>
         <span className="mt-5 inline-block border border-accent/50 px-3 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-accent">
-          Whole catalog
+          Unified taxonomy
         </span>
         <NavLink
           href="/shop"
           className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
         >
-          Shop the marketplace <ArrowRight className="h-4 w-4" />
+          Shop the same categories <ArrowRight className="h-4 w-4" />
         </NavLink>
       </div>
     </div>
   );
 }
 
-function MegaPanel({ item }: { item: MegaItem }) {
+function MegaPanel({ item, tree }: { item: MegaItem; tree: UnifiedTreeNode[] }) {
   if (!item.columns.length || item.columns.every((c) => c.leaves.length === 0)) return null;
   return (
     <div className="invisible absolute left-0 right-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
       <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_rgba(23,25,28,0.35)]">
         <div className="grid grid-cols-1 lg:grid-cols-[19rem_repeat(3,minmax(0,1fr))_20rem]">
-          {/* Intro rail — pinned to column 1. */}
+          {/* Intro rail — pinned to column 1: the overview + ALL 7 category
+              links (every category one click away, always). */}
           <div className="border-r border-border bg-card px-8 py-8 lg:col-start-1">
             <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
-              {item.label} overview
+              Pet Education · Blog
             </p>
             <h3 className="hc-display mt-3 text-3xl leading-[1.1] text-foreground">
               {item.label}
@@ -265,12 +222,21 @@ function MegaPanel({ item }: { item: MegaItem }) {
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
               {item.blurb}
             </p>
-            <NavLink
-              href={item.href}
-              className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-            >
-              Explore {item.label} <ArrowRight className="h-4 w-4" />
-            </NavLink>
+            <ul className="mt-5 space-y-1.5">
+              {tree.map((cat) => (
+                <li key={cat.href ?? cat.name}>
+                  <NavLink
+                    href={cat.href ?? "/pawzsly-u"}
+                    className="group/cat flex items-center justify-between gap-2 text-sm text-foreground transition-colors hover:text-accent"
+                  >
+                    <span className="truncate">{cat.name}</span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">
+                      {cat.count}
+                    </span>
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* Link columns — one bounded row; each ends in See all. */}
@@ -311,30 +277,24 @@ function MegaPanel({ item }: { item: MegaItem }) {
 }
 
 // ---------------------------------------------------------------------------
-// The band — Help Center structure, Education Center headings
+// The band — Help Center structure, Pet Education headings
 // ---------------------------------------------------------------------------
 
-const MOBILE_TOPICS: { label: string; href: string }[] = [
-  { label: "Education Center", href: "/pawzsly-u" },
-  { label: "Enroll in Pawzsly U", href: "/learn" },
-  { label: "Grooming", href: "/pawzsly-u?topic=Grooming" },
-  { label: "Nutrition", href: "/pawzsly-u?topic=Nutrition" },
-  { label: "Wellness", href: "/pawzsly-u?topic=Wellness" },
-  { label: "Pet-Care Blog", href: "/pawzsly-u?topic=Buying%20Guides" },
-];
-
 export function PawzslyUHeader({
-  entries,
-  topics,
-  categories,
+  tree,
 }: {
-  entries: CatalogEntry[];
-  topics: CatalogTopic[];
-  categories: CatalogCategoryNode[];
+  /** The unified 7-category blog tree (getUnifiedBlogTree). */
+  tree: UnifiedTreeNode[];
 }) {
-  const mega = useMemo(
-    () => [buildEducationMega(entries, topics), buildBlogMega(entries, categories)],
-    [entries, topics, categories],
+  const mega = useMemo(() => [buildBlogMega(tree)], [tree]);
+
+  const mobileTopics: { label: string; href: string }[] = useMemo(
+    () => [
+      { label: "Blog", href: "/pawzsly-u" },
+      ...tree.map((cat) => ({ label: cat.name, href: cat.href ?? "/pawzsly-u" })),
+      { label: "Enroll in Pawzsly U", href: "/learn" },
+    ],
+    [tree],
   );
 
   return (
@@ -346,7 +306,7 @@ export function PawzslyUHeader({
           wordmark (the global header logo above is the ONE logo) and no
           search box (the global header's ⌘K search is the ONE search). */}
       <div className="hidden w-full items-center gap-6 px-6 py-3 lg:flex lg:gap-8 lg:px-10">
-        <nav className="flex flex-1 items-center gap-7" aria-label="Education Center sections">
+        <nav className="flex flex-1 items-center gap-7" aria-label="Pet Education sections">
           {/* 1 — Enroll in Pawzsly U (the learning pages live here). */}
           <div className="group relative">
             <NavLink
@@ -358,7 +318,7 @@ export function PawzslyUHeader({
             </NavLink>
           </div>
 
-          {/* 2 + 3 — the mega panels (Pet Education Center / Pet-Care Blog). */}
+          {/* 2 — the Blog mega panel (the unified 7-category taxonomy). */}
           {mega.map((item) => (
             <div key={item.label} className="group static">
               <NavLink
@@ -369,7 +329,7 @@ export function PawzslyUHeader({
                 {item.label}
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/60" />
               </NavLink>
-              <MegaPanel item={item} />
+              <MegaPanel item={item} tree={tree} />
             </div>
           ))}
         </nav>
@@ -387,14 +347,14 @@ export function PawzslyUHeader({
 
       {/* Mobile — the global chrome's hamburger drawer is the one true
           mobile navigation, and the global search panel is the one search;
-          the band carries only a scrollable topic row. */}
+          the band carries only a scrollable category row. */}
       <nav
         className="hc-scroll flex items-center gap-5 overflow-x-auto border-t border-border px-4 py-2.5 lg:hidden"
-        aria-label="Education Center sections"
+        aria-label="Pet Education sections"
       >
-        {MOBILE_TOPICS.map((t) => (
+        {mobileTopics.map((t) => (
           <NavLink
-            key={t.href}
+            key={`${t.label}-${t.href}`}
             href={t.href}
             className="whitespace-nowrap text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-accent"
             activeProps={{ className: "text-accent" }}

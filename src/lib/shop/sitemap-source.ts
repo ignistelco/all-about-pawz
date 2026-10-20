@@ -89,7 +89,25 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/shop/brands", label: "Shop by Brand", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
   { path: "/seller",     label: "Seller Program",     pageType: "seller",        changeFrequency: "monthly", priority: 0.5 },
   // Pawzsly U — the unified article library home (articles follow as guide entries).
-  { path: "/pawzsly-u",  label: "Pawzsly U — Pet Care Library", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/pawzsly-u",  label: "Pet Education — Blog & Courses", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
+  // The unified 7-category marketplace hubs (owner directive 2026-10-21 —
+  // the same taxonomy as the Pet Education blog; every route is live).
+  { path: "/shop/nutrition-and-feeding",   label: "Nutrition & Feeding",   pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/nutrition-and-feeding/feeding-and-watering", label: "Feeding & Watering", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/nutrition-and-feeding/treats",               label: "Treats",             pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/grooming-and-hygiene",    label: "Grooming & Hygiene",    pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/grooming-and-hygiene/grooming-essentials",   label: "Grooming Essentials", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/wellness-and-health",     label: "Wellness & Health",     pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/wellness-and-health/wellness",               label: "Wellness",            pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/gear-apparel-and-furniture",                label: "Gear, Apparel & Furniture", pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/gear-apparel-and-furniture/beds-and-furniture",             label: "Beds & Furniture",   pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/gear-apparel-and-furniture/apparel-and-accessories",        label: "Apparel & Accessories", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/gear-apparel-and-furniture/collars-harnesses-and-leashes",  label: "Collars, Harnesses & Leashes", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/travel-and-outdoor",      label: "Travel & Outdoor",      pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/travel-and-outdoor/travel-and-outdoor",      label: "Travel & Outdoor Aisle", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/enrichment-and-play",     label: "Enrichment & Play",     pageType: "static", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/shop/enrichment-and-play/chew-toys",              label: "Chew Toys",           pageType: "static", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/shop/animals",                 label: "Animals",               pageType: "static", changeFrequency: "weekly", priority: 0.7 },
 ]
 
 // Learning Academy routes

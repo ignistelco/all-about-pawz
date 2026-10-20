@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { Marketplace } from "@/components/site/market/Marketplace"
-import { getMarketPool, getMarketTaxonomy } from "@/lib/shop/market-data"
+import { getMarketPool, getUnifiedMarketTree } from "@/lib/shop/market-data"
 
 const baseMetadata: Metadata = {
   title: "Shop the Marketplace — Pet Products for Every Animal | All About Pawz",
@@ -52,7 +52,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim()
   if (q) return <SearchResults searchParams={sp} />
 
-  const [pool, taxonomy] = await Promise.all([getMarketPool(), getMarketTaxonomy()])
+  const [pool, unifiedTree] = await Promise.all([getMarketPool(), getUnifiedMarketTree()])
 
   return (
     <article className="bg-white">
@@ -78,7 +78,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
         }}
       />
 
-      <Marketplace pool={pool} taxonomy={taxonomy} />
+      <Marketplace pool={pool} unifiedTree={unifiedTree} />
 
       {/* SEO block — hidden for crawlers. The marketplace page renders its
           own honest copy (the salon-era SEO corpus entry for /shop — grooming
@@ -97,14 +97,11 @@ export default async function ShopPage({ searchParams }: PageProps) {
           delivery terms are shown before payment.
         </p>
         <ul>
-          {taxonomy.nodes
-            .filter((n) => n.live && n.href)
-            .slice(0, 8)
-            .map((n) => (
-              <li key={n.key}>
-                <Link href={n.href as string}>{n.label} supplies</Link>
-              </li>
-            ))}
+          {unifiedTree.slice(0, 7).map((n) => (
+            <li key={n.key}>
+              <Link href={n.href}>{n.label}</Link>
+            </li>
+          ))}
         </ul>
       </details>
     </article>

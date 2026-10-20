@@ -54,12 +54,12 @@ export function NewCustomerSignup() {
     >
       {done ? (
         <div>
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-[#F2C500]">
+          <p className="flex items-center gap-2 text-[13px] font-semibold text-[#F05A24]">
             You&apos;re in — check your inbox for your confirmation.
           </p>
           <p className="mt-2 text-[12px] text-white/80">
             Got a thought for us?{" "}
-            <Link href="/feedback" className="font-semibold text-[#F2C500] underline underline-offset-2">
+            <Link href="/feedback" className="font-semibold text-[#F05A24] underline underline-offset-2">
               Share feedback
             </Link>
             .
@@ -73,12 +73,12 @@ export function NewCustomerSignup() {
             required
             placeholder="Enter your email"
             aria-label="Email address for 10% off"
-            className="min-h-[44px] w-full border border-white/25 bg-white px-4 py-2.5 text-[13px] text-ink placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#F2C500]"
+            className="min-h-[44px] w-full border border-white/25 bg-white px-4 py-2.5 text-[13px] text-ink placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#F05A24]"
           />
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 bg-[#F2C500] px-6 py-2.5 text-[12px] font-extrabold uppercase tracking-[0.12em] text-[#1a1a1a] transition-colors hover:bg-white disabled:opacity-60"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 bg-[#F05A24] px-6 py-2.5 text-[12px] font-extrabold uppercase tracking-[0.12em] text-[#1a1a1a] transition-colors hover:bg-white disabled:opacity-60"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             {busy ? "Sending…" : "Get My 10% Off"}

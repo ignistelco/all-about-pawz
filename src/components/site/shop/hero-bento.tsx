@@ -9,7 +9,7 @@
 // Layout reference: Chewy's department landing — clean open header (eyebrow,
 // H1, one-liner), then an asymmetric image grid where one feature tile
 // anchors the composition and smaller tiles fill the field. Sharp corners,
-// navy #0A0A0A + gold #F2C500, full-bleed imagery, labels on a neutral
+// ink #171916 + orange #F05A24, full-bleed imagery, labels on a neutral
 // black scrim (owner ruling: NO blue tint over the tile photos).
 //
 // NAV FEEDBACK (owner ruling 2026-10-20): cold dev-server compiles made
@@ -93,7 +93,7 @@ function BentoCard({
           className="absolute inset-0 z-20 flex items-center justify-center bg-black/55"
           aria-hidden="true"
         >
-          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-white/25 border-t-[#F2C500]" />
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-white/25 border-t-[#F05A24]" />
         </span>
       )}
       {tile.image && !tile.accent ? (
@@ -127,14 +127,14 @@ function BentoCard({
           )}
         </div>
         {isWide && (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F2C500] text-[#0A0A0A] transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F05A24] text-white transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </span>
         )}
       </div>
-      {/* Gold sweep on hover */}
+      {/* Orange sweep on hover */}
       <span
-        className="absolute bottom-0 left-0 h-[3px] w-0 bg-[#F2C500] transition-all duration-300 group-hover:w-full"
+        className="absolute bottom-0 left-0 h-[3px] w-0 bg-[#F05A24] transition-all duration-300 group-hover:w-full"
         aria-hidden="true"
       />
     </Link>
@@ -173,7 +173,7 @@ export function ShopHeroBento({
           {cta && tiles.length > 0 && (
             <Link
               href={cta.href}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] underline-offset-4 transition-colors hover:text-[#C79A00] hover:underline lg:text-[14px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] underline-offset-4 transition-colors hover:text-[#F05A24] hover:underline lg:text-[14px]"
             >
               {cta.label}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />

@@ -20,7 +20,7 @@ import "server-only"
 // state, never fake products.
 // ---------------------------------------------------------------------------
 
-import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { getTaxonomyTree, resolveTaxPath, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
@@ -927,4 +927,274 @@ const ANIMAL_SLUGS: Record<string, string> = {
   Reptiles: "reptile",
   "Small Animal": "small-pet",
   Fish: "fish",
+}
+
+// ---------------------------------------------------------------------------
+// UNIFIED MARKET TREE (owner directive 2026-10-21) — the marketplace sidebar
+// reorganized into the EXACT same 7 top-level categories as the Pet
+// Education blog (src/lib/taxonomy/unified.ts):
+//
+//   1. Nutrition & Feeding   → Feeding & Watering, Treats
+//   2. Grooming & Hygiene    → Grooming Essentials ("one grooming hierarchy
+//                              — everything that says grooming goes under it")
+//   3. Wellness & Health     → Wellness
+//   4. Gear, Apparel & Furniture → Beds & Furniture, Apparel & Accessories,
+//                              Collars, Harnesses & Leashes
+//   5. Travel & Outdoor      → Travel & Outdoor
+//   6. Enrichment & Play     → Chew Toys
+//   7. Animals               → the live species routes (Dog, Cat, Fish &
+//                              Aquatics, Bird, Reptile, Small Animal), each
+//                              expanding to its live groups/subs
+//
+// Every row is a REAL crawlable route:
+//   • functional sub rows → /shop/<category>/<sub> (cross-animal hubs, the
+//     scopes UNION the mapped live nodes)
+//   • under each sub: the per-animal live aisles (e.g. Dog Grooming →
+//     /shop/dog/grooming)
+//   • Animals → species → canonical groups → subs (the live routes)
+// ---------------------------------------------------------------------------
+
+import {
+  UNIFIED_CATEGORIES,
+  UNIFIED_SUB_SLUGS,
+  UNIFIED_SUB_NAMES,
+  MARKET_NODE_MAP,
+  ANIMALS_CATEGORY_CHILDREN,
+  type MarketNodeRef,
+  type UnifiedCategoryDef,
+} from "@/lib/taxonomy/unified"
+
+export type MarketUnifiedNode = {
+  key: string
+  label: string
+  href: string
+  /** Twin-route hrefs that resolve to the SAME aisle (concept twins in
+   *  the live taxonomy, e.g. /shop/dog/grooming and
+   *  /shop/dog/dog-grooming-supplies) — the active/trail matching checks
+   *  them so the current page always highlights its own row. */
+  altHrefs?: string[]
+  /** Icon key for the TOP rows (SIDEBAR_ICONS). */
+  icon?: string
+  /** Live product count for the subtree (0 when unknown). */
+  productCount: number
+  children?: MarketUnifiedNode[]
+}
+
+/** The route animal slug for a live animal node slug (small-animal → small-pet). */
+const ROUTE_ANIMAL: Record<string, string> = {
+  dog: "dog",
+  cat: "cat",
+  bird: "bird",
+  reptile: "reptile",
+  fish: "fish",
+  "small-animal": "small-pet",
+}
+
+/** Resolve the mapped live nodes for one unified sub slug → live tree rows
+ *  (one row per animal — its richest mapped group) + the union of their
+ *  nodeIds for the /shop/<category>/<sub> hub scope. Fail-soft: a missing
+ *  ref renders no row and contributes no scope (never a dead link). */
+async function mappedLiveNodes(subSlug: string): Promise<{
+  rows: MarketUnifiedNode[]
+  nodeIds: string[]
+  count: number
+}> {
+  const refs = MARKET_NODE_MAP[subSlug] ?? []
+  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const rows: MarketUnifiedNode[] = []
+  const nodeIds: string[] = []
+  let count = 0
+
+  // Best group per animal (most products) = the row; ALL mapped groups of
+  // that animal contribute to the hub scope.
+  const byAnimal = new Map<string, MarketNodeRef[]>()
+  for (const ref of refs) {
+    const list = byAnimal.get(ref.animal) ?? []
+    list.push(ref)
+    byAnimal.set(ref.animal, list)
+  }
+
+  for (const [animalSlug, animalRefs] of byAnimal) {
+    const animal = tree.find((a) => a.slug === animalSlug)
+    if (!animal) continue
+    let best: { name: string; slug: string; productCount: number } | null = null
+    for (const ref of animalRefs) {
+      const group = animal.groups.find((g) => g.slug === ref.group)
+      if (!group) continue
+      nodeIds.push(group.id)
+      count += group.productCount
+      if (!best || group.productCount > best.productCount) {
+        best = { name: group.name, slug: group.slug, productCount: group.productCount }
+      }
+    }
+    if (best) {
+      const routeAnimal = ROUTE_ANIMAL[animalSlug] ?? animalSlug
+      // Concept twins route to the same aisle — surface them as altHrefs so
+      // whichever twin URL the shopper is on, the row is active.
+      const twins = (DEPT_TWINS[`${animalSlug}/${best.slug}`] ?? []).filter((t) =>
+        animal.groups.some((g) => g.slug === t),
+      )
+      rows.push({
+        key: `${subSlug}/${animalSlug}`,
+        label: best.name,
+        href: `/shop/${routeAnimal}/${best.slug}`,
+        altHrefs: twins.map((t) => `/shop/${routeAnimal}/${t}`),
+        productCount: best.productCount,
+      })
+    }
+  }
+  rows.sort((a, b) => b.productCount - a.productCount)
+  return { rows, nodeIds, count }
+}
+
+/** The unified 7-category market tree (LIVE data, cached by the tree layer). */
+export async function getUnifiedMarketTree(): Promise<MarketUnifiedNode[]> {
+  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const out: MarketUnifiedNode[] = []
+
+  for (const cat of UNIFIED_CATEGORIES) {
+    if (cat.slug === "animals") {
+      // 7. Animals — the live species, each expanding to its live taxonomy.
+      const children: MarketUnifiedNode[] = []
+      for (const species of ANIMALS_CATEGORY_CHILDREN) {
+        const live = tree.find((a) => a.slug === species.liveSlug)
+        if (!live) continue
+        const routeAnimal = ROUTE_ANIMAL[species.liveSlug] ?? species.liveSlug
+        let subs: MarketUnifiedNode[] = []
+        const groups = canonicalGroups(live.groups).filter((g) => g.productCount > 0)
+        if (groups.length > 1) {
+          // Rich taxonomy (dog/cat): species → canonical groups → subs.
+          subs = groups.map((g) => ({
+            key: `animals/${species.liveSlug}/${g.slug}`,
+            label: g.name,
+            href: `/shop/${routeAnimal}/${g.slug}`,
+            // Concept twins route to the same aisle — both stay "active".
+            altHrefs: (DEPT_TWINS[`${species.liveSlug}/${g.slug}`] ?? [])
+              .filter((t) => live.groups.some((x) => x.slug === t))
+              .map((t) => `/shop/${routeAnimal}/${t}`),
+            productCount: g.productCount,
+            children: g.subcategories.map((s) => ({
+              key: `animals/${species.liveSlug}/${g.slug}/${s.slug}`,
+              label: s.name,
+              href: `/shop/${routeAnimal}/${g.slug}/${s.slug}`,
+              productCount: s.productCount,
+            })),
+          }))
+        } else if (groups.length === 1) {
+          // Monolithic species (bird/reptile/fish/small-animal): the single
+          // group's L3 subs ARE the leaves.
+          const g = groups[0]
+          subs = g.subcategories.map((s) => ({
+            key: `animals/${species.liveSlug}/${g.slug}/${s.slug}`,
+            label: s.name,
+            href: `/shop/${routeAnimal}/${g.slug}/${s.slug}`,
+            productCount: s.productCount,
+          }))
+        }
+        children.push({
+          key: `animals/${species.liveSlug}`,
+          label: species.label,
+          href: species.href,
+          productCount: live.productCount,
+          children: subs,
+        })
+      }
+      out.push({
+        key: "animals",
+        label: cat.name,
+        href: "/shop/animals",
+        icon: cat.icon,
+        productCount: children.reduce((s, c) => s + c.productCount, 0),
+        children,
+      })
+      continue
+    }
+
+    // The 6 functional categories: subs (cross-animal hub routes) with the
+    // per-animal live aisles under them.
+    const children: MarketUnifiedNode[] = []
+    let scopeIds: string[] = []
+    let count = 0
+    for (const subSlug of UNIFIED_SUB_SLUGS[cat.slug] ?? []) {
+      const mapped = await mappedLiveNodes(subSlug)
+      scopeIds = scopeIds.concat(mapped.nodeIds)
+      count += mapped.count
+      children.push({
+        key: `${cat.slug}/${subSlug}`,
+        label: UNIFIED_SUB_NAMES[subSlug] ?? subSlug,
+        href: `/shop/${cat.slug}/${subSlug}`,
+        productCount: mapped.count,
+        children: mapped.rows,
+      })
+    }
+    out.push({
+      key: cat.slug,
+      label: cat.name,
+      href: `/shop/${cat.slug}`,
+      icon: cat.icon,
+      productCount: count,
+      children,
+    })
+  }
+  return out
+}
+
+export type UnifiedMarketScope = {
+  category: UnifiedCategoryDef
+  sub: { slug: string; name: string } | null
+  /** LIVE node ids for the cross-animal scope (union of the mapped nodes). */
+  nodeIds: string[]
+  title: string
+  count: number
+}
+
+/** Resolve /shop/<category> and /shop/<category>/<sub> against the unified
+ *  taxonomy → the cross-animal scope the PLP renders. Null when the segments
+ *  are not a unified route (the caller falls through to the live resolver). */
+export async function resolveUnifiedMarketScope(
+  segments: string[],
+): Promise<UnifiedMarketScope | null> {
+  if (segments.length === 0 || segments.length > 2) return null
+  const cat = UNIFIED_CATEGORIES.find((c) => c.slug === segments[0])
+  if (!cat) return null
+
+  // /shop/animals — the all-species scope (every live animal's subtree).
+  if (cat.slug === "animals") {
+    if (segments.length > 1) return null
+    const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+    const nodeIds: string[] = []
+    let count = 0
+    for (const species of ANIMALS_CATEGORY_CHILDREN) {
+      const live = tree.find((a) => a.slug === species.liveSlug)
+      if (!live) continue
+      nodeIds.push(live.id)
+      count += live.productCount
+    }
+    return { category: cat, sub: null, nodeIds, title: cat.name, count }
+  }
+
+  const subSlugs = UNIFIED_SUB_SLUGS[cat.slug] ?? []
+  if (segments.length === 2) {
+    if (!subSlugs.includes(segments[1])) return null
+    const mapped = await mappedLiveNodes(segments[1])
+    if (mapped.nodeIds.length === 0) return null
+    return {
+      category: cat,
+      sub: { slug: segments[1], name: UNIFIED_SUB_NAMES[segments[1]] ?? segments[1] },
+      nodeIds: mapped.nodeIds,
+      title: UNIFIED_SUB_NAMES[segments[1]] ?? segments[1],
+      count: mapped.count,
+    }
+  }
+
+  // /shop/<category> hub — union of every sub's mapped nodes.
+  let nodeIds: string[] = []
+  let count = 0
+  for (const subSlug of subSlugs) {
+    const mapped = await mappedLiveNodes(subSlug)
+    nodeIds = nodeIds.concat(mapped.nodeIds)
+    count += mapped.count
+  }
+  if (nodeIds.length === 0) return null
+  return { category: cat, sub: null, nodeIds, title: cat.name, count }
 }

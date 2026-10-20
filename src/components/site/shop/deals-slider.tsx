@@ -50,7 +50,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                   <img src={s.image} alt={s.name} loading={idx === 0 ? "eager" : "lazy"} className="absolute inset-0 h-full w-full object-cover" />
                 </div>
                 <div className="flex flex-col justify-center gap-2 bg-[#0A0A0A] px-6 py-6 text-white sm:px-9">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2C500]">{pct ? `${pct}% off` : "Featured"}</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F05A24]">{pct ? `${pct}% off` : "Featured"}</p>
                   {s.brand && <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/70">{s.brand}</p>}
                   <h2 className="line-clamp-3 font-display text-[22px] font-bold leading-tight sm:text-[28px]">{s.name}</h2>
                   <p className="mt-1 flex items-baseline gap-3">
@@ -58,7 +58,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                     {pct && s.compareAtCents && <span className="text-[16px] text-white/60 line-through">{usd(s.compareAtCents)}</span>}
                   </p>
                   <p className="text-[12px] font-semibold text-white/70">Sold by {s.soldByName}</p>
-                  <span className="mt-2 inline-flex min-h-11 w-fit items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Shop now</span>
+                  <span className="mt-2 inline-flex min-h-11 w-fit items-center bg-[#F05A24] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-white">Shop now</span>
                 </div>
               </Link>
             )
@@ -74,7 +74,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
             </button>
             <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
               {slides.map((s, d) => (
-                <button key={s.slug} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === i ? "bg-[#F2C500]" : "bg-white/70"}`} />
+                <button key={s.slug} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === i ? "bg-[#F05A24]" : "bg-white/70"}`} />
               ))}
             </div>
           </>
