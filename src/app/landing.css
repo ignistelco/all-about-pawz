@@ -120,9 +120,16 @@ body.lock {
 .pawz-landing .head {
   height: 76px;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* The unified /shop-reference header: hamburger | brand | search | nav
+     | account+bag — one row (owner directive 2026-10-21). */
+  grid-template-columns: auto auto minmax(220px, 1fr) auto auto;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
+}
+.pawz-landing .head-search {
+  min-width: 0;
+  display: flex;
+  align-items: center;
 }
 .pawz-landing .head-start,
 .pawz-landing .head-actions {
@@ -182,8 +189,9 @@ body.lock {
 }
 .pawz-landing .nav {
   display: flex;
-  gap: 25px;
+  gap: 20px;
   align-items: center;
+  white-space: nowrap;
 }
 .pawz-landing .navlink {
   font-size: 10px;
@@ -1507,10 +1515,11 @@ body.lock {
   }
 .pawz-landing .head {
     height: 64px;
-    gap: 6px;
+    gap: 10px;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 .pawz-landing .brand {
-    grid-column: 2;
+    grid-column: auto;
     font-size: 19px;
   }
 .pawz-landing .brand b {

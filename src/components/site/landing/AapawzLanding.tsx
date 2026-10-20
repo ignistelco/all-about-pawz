@@ -52,6 +52,7 @@ import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { PdpOverlay, type PdpOpenState } from '@/components/site/market/PdpOverlay';
+import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import type { MarketGridItem } from '@/lib/shop/market-data';
 
@@ -91,24 +92,6 @@ const ANIMAL_SHOP_HREF: Record<AnimalKey, string> = {
   Bird: '/shop/bird',
   Reptiles: '/shop/reptile',
   'Small Animal': '/shop/small-pet',
-};
-
-// Real destinations for the mega-menu links — the SPA mockup's in-page
-// behaviors are gone; every entry routes to the live application. The
-// 'pawzsly' sentinel opens the REAL Pawzsly chat drawer.
-const MEGA_HREF: Record<string, string> = {
-  Dog: '/shop/dog',
-  Cat: '/shop/cat',
-  Bird: '/shop/bird',
-  Reptiles: '/shop/reptile',
-  'Small Animal': '/shop/small-pet',
-  All: '/shop',
-  Grooming: '/book/appointment',
-  Veterinary: '/book/vet',
-  Virtual: '/book/consultation',
-  Location: '/docs/help/contact/contact-us',
-  Triage: 'pawzsly',
-  AI: 'pawzsly',
 };
 
 // The customer-portal tree — the SAME routes the site chrome's account
@@ -186,36 +169,6 @@ const ANIMAL_DATA: Record<AnimalKey, { title: string; text: string }> = {
   },
 };
 
-const MEGA_DATA = {
-  shop: {
-    k: 'Find their kind of good',
-    h: 'Shop with your animal in mind.',
-    p: 'Start with the animal, then discover the categories that belong in their world.',
-    links: [
-      ['Dog essentials', 'Dog'],
-      ['Cat essentials', 'Cat'],
-      ['Bird supplies', 'Bird'],
-      ['Reptile habitat', 'Reptiles'],
-      ['Small animal care', 'Small Animal'],
-      ['Browse all products', 'All'],
-    ] as [string, string][],
-    f: 'A more thoughtful way to fill the basket.',
-  },
-  care: {
-    k: 'Care, connected',
-    h: 'The right support, at the right time.',
-    p: 'Discover in-person services, veterinary pathways, and guided help.',
-    links: [
-      ['Dog grooming', 'Grooming'],
-      ['Veterinary care', 'Veterinary'],
-      ['Virtual guidance', 'Virtual'],
-      ['Start a triage', 'Triage'],
-      ['Find local care', 'Location'],
-      ['Ask Pawzsly', 'AI'],
-    ] as [string, string][],
-    f: 'Start with what you need. We’ll help you find the next step.',
-  },
-};
 
 export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }) {
   const router = useRouter();
@@ -253,9 +206,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   const [toastVisible, setToastVisible] = useState<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Mega menu
-  const [activeMega, setActiveMega] = useState<'shop' | 'care' | null>(null);
-
   // Intent selection
   const [selectedIntent, setSelectedIntent] = useState<IntentKey>('care');
 
@@ -277,11 +227,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // /shop marketplace and every category page render).
   const [pdpState, setPdpState] = useState<PdpOpenState | null>(null);
 
-  // Search Panel
-  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
   // Newsletter Form
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterFeedback, setNewsletterFeedback] = useState<string | null>(null);
@@ -302,20 +247,8 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // the landing is mounted.
   const openPawzsly = () => {
     closeAccount();
-    closeSearch();
     window.dispatchEvent(new Event('pawzsly:open'));
   };
-
-  const openSearch = () => {
-    setIsSearchOpen(true);
-    setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 50);
-  };
-
-  const closeSearch = React.useCallback(() => {
-    setIsSearchOpen(false);
-  }, []);
 
   // Account Drawer
   const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
@@ -343,34 +276,15 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     router.refresh();
   };
 
-  // Keyboard shortcut for Cmd+K and Escape
+  // Keyboard: Escape closes the account drawer (search + mega live in the
+  // ONE global header component now).
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        openSearch();
-      }
-      if (e.key === 'Escape') {
-        if (isAccountOpen) closeAccount();
-        if (isSearchOpen) closeSearch();
-        if (activeMega) setActiveMega(null);
-      }
+      if (e.key === 'Escape' && isAccountOpen) closeAccount();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAccountOpen, isSearchOpen, activeMega, closeAccount, closeSearch]);
-
-  // Close mega menu on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest('header')) {
-        setActiveMega(null);
-      }
-    };
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  }, [isAccountOpen, closeAccount]);
 
   const handleAnimalSelect = (animal: AnimalKey) => {
     setSelectedAnimal(animal);
@@ -405,18 +319,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     } else if (selectedIntent === 'learn') {
       document.querySelector('#learn')?.scrollIntoView({ behavior: 'smooth' });
     }
-  };
-
-  // REAL search — same destination the site-wide header search routes to
-  // (the shop page's ?q= query, which runs the live product/content
-  // catalog search).
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = searchQuery.trim();
-    if (!q) return;
-    closeSearch();
-    setSearchQuery('');
-    router.push(`/shop?q=${encodeURIComponent(q)}`);
   };
 
   // REAL newsletter capture — the same endpoint the site footer posts to.
@@ -463,170 +365,11 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     <MarketChromeProvider toast={triggerToast} openPawzsly={openPawzsly}>
     <div className="pawz-landing">
       {/* 1. ANNOUNCEMENT BAR */}
-      <div className="announcement">
-        CARE, COMMERCE &amp; CURIOSITY — ALL IN ONE PLACE{' '}
-        <a href="#start">Explore the experience ↗</a>
-      </div>
+      {/* 1. GLOBAL CHROME — the ONE global header (announcement + header
+          + real search + nav + zip strip + mobile bar), the same
+          component every other page mounts. */}
+      <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
 
-      {/* 2. HEADER */}
-      <header>
-        <div className="container head">
-          <div className="head-start">
-            <button
-              className="icon"
-              id="menuOpen"
-              aria-label="Ask Pawzsly AI"
-              onClick={openPawzsly}
-            >
-              <svg viewBox="0 0 24 24">
-                <path d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-            <button
-              className="searchbtn"
-              id="searchOpen"
-              onClick={openSearch}
-              aria-label="Open search"
-            >
-              <svg viewBox="0 0 24 24">
-                <circle cx="10.8" cy="10.8" r="6.8" />
-                <path d="m16 16 5 5" />
-              </svg>
-              <span>Search anything</span>
-              <span className="mono">⌘ K</span>
-            </button>
-          </div>
-
-          <Link className="brand" href="/">
-            <b>p</b>
-            <span>
-              all about <span>pawz.</span>
-            </span>
-          </Link>
-
-          <nav className="nav">
-            <button
-              type="button"
-              className="navlink bg-transparent border-0"
-              aria-expanded={activeMega === 'shop'}
-              onClick={() =>
-                setActiveMega((prev) => (prev === 'shop' ? null : 'shop'))
-              }
-            >
-              Shop
-            </button>
-            <button
-              type="button"
-              className="navlink bg-transparent border-0"
-              aria-expanded={activeMega === 'care'}
-              onClick={() =>
-                setActiveMega((prev) => (prev === 'care' ? null : 'care'))
-              }
-            >
-              Book care
-            </button>
-            <Link className="navlink" href="/learn">
-              Learn
-            </Link>
-            <button
-              type="button"
-              className="navlink bg-transparent border-0"
-              onClick={openPawzsly}
-            >
-              Pawzsly AI ↗
-            </button>
-          </nav>
-
-          <div className="head-actions">
-            {!sessionUser ? (
-              <Link
-                href="/access-customer"
-                className="icon"
-                aria-label="Sign in to your account"
-              >
-                <svg viewBox="0 0 24 24">
-                  <circle cx="12" cy="8" r="3.5" />
-                  <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-                </svg>
-              </Link>
-            ) : (
-              <button
-                className="icon"
-                id="account"
-                aria-label="My account"
-                onClick={openAccount}
-              >
-                <svg viewBox="0 0 24 24">
-                  <circle cx="12" cy="8" r="3.5" />
-                  <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-                </svg>
-              </button>
-            )}
-            <button
-              className="icon"
-              id="cart"
-              aria-label={`Shopping bag, ${cartCount} items`}
-              onClick={handleCartClick}
-            >
-              <svg viewBox="0 0 24 24">
-                <path d="M5 8h14l-1 12H6L5 8Z" />
-                <path d="M9 9V6a3 3 0 0 1 6 0v3" />
-              </svg>
-              <span className="cartcount" id="cartCount">
-                {cartCount}
-              </span>
-            </button>
-          </div>
-
-          {/* Mega menu dropdown */}
-          <div className={`mega ${activeMega ? 'open' : ''}`} id="mega">
-            {activeMega && (
-              <div className="container megainner" id="megaInner">
-                <div>
-                  <div className="eyebrow">{MEGA_DATA[activeMega].k}</div>
-                  <h3>{MEGA_DATA[activeMega].h}</h3>
-                  <p>{MEGA_DATA[activeMega].p}</p>
-                </div>
-                <div className="megalinks">
-                  {MEGA_DATA[activeMega].links.map(([label, val]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className="border-0 bg-transparent cursor-pointer"
-                      onClick={() => {
-                        // Real routes — the SPA mockup's in-page behaviors
-                        // are gone. 'pawzsly' opens the real chat drawer.
-                        const href = MEGA_HREF[val];
-                        if (href === 'pawzsly') {
-                          openPawzsly();
-                        } else if (href) {
-                          router.push(href);
-                        }
-                        setActiveMega(null);
-                      }}
-                    >
-                      {label}
-                      <span>↗</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="megafeature">
-                  <span className="micro">
-                    ALL ABOUT PAWZ / {activeMega.toUpperCase()}
-                  </span>
-                  <strong>{MEGA_DATA[activeMega].f}</strong>
-                  <a
-                    href="#start"
-                    onClick={() => setActiveMega(null)}
-                  >
-                    Find your next step ↗
-                  </a>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
 
       <main>
         {/* SECTION 1 (CONVERTED TO WHITE BACKGROUND): HERO */}
@@ -1426,53 +1169,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
       {/* MOBILE BOTTOM NAVIGATION BAR — the hamburger entry here is the
           AI too (same rule as the header: the nav lives in the header).
           Shop, Search, and Account hit the real routes. */}
-      <nav className="mobilebar" aria-label="Quick navigation">
-        <button
-          type="button"
-          id="mobileMenu"
-          onClick={openPawzsly}
-        >
-          <svg viewBox="0 0 24 24">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-          Pawzsly
-        </button>
-        <button type="button" onClick={() => router.push('/shop')}>
-          <svg viewBox="0 0 24 24">
-            <path d="M5 8h14l-1 12H6L5 8Z" />
-            <path d="M9 9V6a3 3 0 0 1 6 0v3" />
-          </svg>
-          Shop
-        </button>
-        <button type="button" id="mobileSearch" onClick={openSearch}>
-          <svg viewBox="0 0 24 24">
-            <circle cx="10.8" cy="10.8" r="6.8" />
-            <path d="m16 16 5 5" />
-          </svg>
-          Search
-        </button>
-        {!sessionUser ? (
-          <button
-            type="button"
-            id="mobileAccount"
-            onClick={() => router.push('/access-customer')}
-          >
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="8" r="3.5" />
-              <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-            </svg>
-            Account
-          </button>
-        ) : (
-          <button type="button" id="mobileAccount" onClick={openAccount}>
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="8" r="3.5" />
-              <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-            </svg>
-            Account
-          </button>
-        )}
-      </nav>
 
       {/* ACCOUNT DRAWER BACKDROP */}
       <div
@@ -1592,78 +1288,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         </div>
       </aside>
 
-      {/* SEARCH PANEL OVERLAY */}
-      <div
-        className={`searchpanel ${isSearchOpen ? 'open' : ''}`}
-        id="searchPanel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Search All About Pawz"
-      >
-        <div className="container searchinner">
-          <div className="searchhead">
-            <Link className="brand" href="/">
-              <b>p</b>
-              <span>
-                all about <span>pawz.</span>
-              </span>
-            </Link>
-            <button
-              className="close"
-              id="searchClose"
-              aria-label="Close search"
-              onClick={closeSearch}
-            >
-              ×
-            </button>
-          </div>
-          <h2>
-            What are you
-            <br />
-            looking for?
-          </h2>
-          <form className="searchline" id="searchForm" onSubmit={handleSearchSubmit}>
-            <input
-              ref={searchInputRef}
-              id="searchInput"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Products, care, questions…"
-              aria-label="Search products, care, and questions"
-            />
-            <button className="icon" type="submit" aria-label="Submit search">
-              <svg viewBox="0 0 24 24">
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
-            </button>
-          </form>
-          <div className="suggestions">
-            {([
-              { label: 'Dog grooming', href: '/services' },
-              { label: 'Cat essentials', href: '/shop/cat' },
-              { label: 'Start a triage', href: 'pawzsly' },
-              { label: 'Learning Academy', href: '/learn' },
-            ] as { label: string; href: string }[]).map((s) => (
-              <button
-                key={s.label}
-                type="button"
-                data-search={s.label}
-                onClick={() => {
-                  closeSearch();
-                  if (s.href === 'pawzsly') {
-                    openPawzsly();
-                  } else {
-                    router.push(s.href);
-                  }
-                }}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
 
       {/* PRODUCT QUICK-LOOK — the ONE shared full-screen PDP overlay
           (same component the /shop marketplace and every category page

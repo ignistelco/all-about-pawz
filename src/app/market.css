@@ -827,26 +827,26 @@ html:has(.pawz-market) {
 }
 
 /* ---- Breadcrumbs: Home / animal / category / product ---- */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs {
+.pawz-market .pdpbody .crumbs, .pawz-market .pdp-route-wrap .crumbs {
   font-size: 11px;
   color: #667078;
   padding: 23px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs a {
+.pawz-market .pdpbody .crumbs a, .pawz-market .pdp-route-wrap .crumbs a {
   color: #667078;
   text-decoration: none;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs a:hover {
+.pawz-market .pdpbody .crumbs a:hover, .pawz-market .pdp-route-wrap .crumbs a:hover {
   color: #087b72;
   text-decoration: underline;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs span {
+.pawz-market .pdpbody .crumbs span, .pawz-market .pdp-route-wrap .crumbs span {
   padding: 0 8px;
   color: #a0a6aa;
 }
 
 /* ---- The two-column product grid ---- */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdp {
+.pawz-market .pdpbody .pdp, .pawz-market .pdp-route-wrap .pdp {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.85fr);
   gap: clamp(32px, 6vw, 82px);
@@ -854,28 +854,28 @@ html:has(.pawz-market) {
 }
 
 /* LEFT — gallery */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .gallery {
+.pawz-market .pdpbody .gallery, .pawz-market .pdp-route-wrap .gallery {
   min-width: 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .mainimage {
+.pawz-market .pdpbody .mainimage, .pawz-market .pdp-route-wrap .mainimage {
   background: #f4f5f5;
   border: 1px solid #eceeef;
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: 3px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .mainimage img {
+.pawz-market .pdpbody .mainimage img, .pawz-market .pdp-route-wrap .mainimage img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumbs {
+.pawz-market .pdpbody .thumbs, .pawz-market .pdp-route-wrap .thumbs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-top: 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb {
+.pawz-market .pdpbody .thumb, .pawz-market .pdp-route-wrap .thumb {
   border: 1px solid #e5e8ea;
   background: #f5f6f6;
   aspect-ratio: 1;
@@ -883,28 +883,28 @@ html:has(.pawz-market) {
   padding: 0;
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb.active {
+.pawz-market .pdpbody .thumb.active, .pawz-market .pdp-route-wrap .thumb.active {
   border: 2px solid #087b72;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb img {
+.pawz-market .pdpbody .thumb img, .pawz-market .pdp-route-wrap .thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .galleryhint {
+.pawz-market .pdpbody .galleryhint, .pawz-market .pdp-route-wrap .galleryhint {
   font-size: 11px;
   color: #667078;
   margin: 10px 0 26px;
 }
 
 /* The media slots — the seller-video / community-media boxes. */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slots {
+.pawz-market .pdpbody .media-slots, .pawz-market .pdp-route-wrap .media-slots {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin: 16px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot {
+.pawz-market .pdpbody .media-slot, .pawz-market .pdp-route-wrap .media-slot {
   position: relative;
   min-height: 235px;
   background: #f0f2f2;
@@ -922,10 +922,10 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot:hover {
+.pawz-market .pdpbody .media-slot:hover, .pawz-market .pdp-route-wrap .media-slot:hover {
   background: #e9eeee;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-symbol {
+.pawz-market .pdpbody .media-symbol, .pawz-market .pdp-route-wrap .media-symbol {
   display: grid;
   place-items: center;
   width: 54px;
@@ -937,10 +937,10 @@ html:has(.pawz-market) {
   box-shadow: 0 4px 18px #0000000d;
   margin-bottom: 8px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-title {
+.pawz-market .pdpbody .media-title, .pawz-market .pdp-route-wrap .media-title {
   color: #596a7b;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-label {
+.pawz-market .pdpbody .media-label, .pawz-market .pdp-route-wrap .media-label {
   position: absolute;
   left: 12px;
   bottom: 10px;
@@ -949,49 +949,49 @@ html:has(.pawz-market) {
   color: #24333a;
   font-size: 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot:focus-visible {
+.pawz-market .pdpbody .media-slot:focus-visible, .pawz-market .pdp-route-wrap .media-slot:focus-visible {
   outline: 2px solid #087b72;
   outline-offset: 2px;
 }
 
 /* Review panel — “No reviews yet” is allowed HERE (the ban applied to the
    card rating lines only). */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel {
+.pawz-market .pdpbody .review-panel, .pawz-market .pdp-route-wrap .review-panel {
   border: 1px solid #e5e8ea;
   padding: 20px;
   margin: 16px 0 0;
   background: #ffffff;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head {
+.pawz-market .pdpbody .review-head, .pawz-market .pdp-route-wrap .review-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head h2 {
+.pawz-market .pdpbody .review-head h2, .pawz-market .pdp-route-wrap .review-head h2 {
   font-size: 18px;
   margin: 0;
   font-family: var(--sans);
   font-weight: 650;
   letter-spacing: -0.3px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head p {
+.pawz-market .pdpbody .review-head p, .pawz-market .pdp-route-wrap .review-head p {
   font-size: 12px;
   color: #667078;
   margin: 5px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel > p {
+.pawz-market .pdpbody .review-panel > p, .pawz-market .pdp-route-wrap .review-panel > p {
   font-size: 12px;
   color: #667078;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-media-note {
+.pawz-market .pdpbody .review-media-note, .pawz-market .pdp-route-wrap .review-media-note {
   border-top: 1px solid #e5e8ea;
   padding-top: 14px;
   margin-top: 14px;
   font-size: 11px;
   color: #667078;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .tag {
+.pawz-market .pdpbody .tag, .pawz-market .pdp-route-wrap .tag {
   font-size: 9px;
   color: #087b72;
   text-transform: uppercase;
@@ -1000,12 +1000,12 @@ html:has(.pawz-market) {
 }
 
 /* RIGHT — the buy column */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo {
+.pawz-market .pdpbody .pdpinfo, .pawz-market .pdp-route-wrap .pdpinfo {
   position: sticky;
   top: 145px;
   min-width: 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo .eyebrow {
+.pawz-market .pdpbody .pdpinfo .eyebrow, .pawz-market .pdp-route-wrap .pdpinfo .eyebrow {
   font-size: 10px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1013,7 +1013,7 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   font-weight: 650;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo h1 {
+.pawz-market .pdpbody .pdpinfo h1, .pawz-market .pdp-route-wrap .pdpinfo h1 {
   font: 700 clamp(32px, 3.5vw, 45px) / 1.1 var(--sans);
   letter-spacing: -1.8px;
   margin: 12px 0;
@@ -1021,33 +1021,33 @@ html:has(.pawz-market) {
   color: #17191c;
   overflow-wrap: anywhere;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .price {
+.pawz-market .pdpbody .price, .pawz-market .pdp-route-wrap .price {
   font-size: 26px;
   font-weight: 750;
   letter-spacing: -0.5px;
   margin: 21px 0 2px;
   color: #17191c;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .price s {
+.pawz-market .pdpbody .price s, .pawz-market .pdp-route-wrap .price s {
   margin-left: 10px;
   font-size: 16px;
   color: #8a9095;
   font-weight: 400;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .desc {
+.pawz-market .pdpbody .desc, .pawz-market .pdp-route-wrap .desc {
   font-size: 14px;
   line-height: 1.8;
   color: #454d51;
   margin: 22px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social {
+.pawz-market .pdpbody .social, .pawz-market .pdp-route-wrap .social {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   border-bottom: 1px solid #e5e8ea;
   padding-bottom: 18px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social button {
+.pawz-market .pdpbody .social button, .pawz-market .pdp-route-wrap .social button {
   border: 1px solid #e5e8ea;
   background: #ffffff;
   padding: 10px 13px;
@@ -1057,19 +1057,19 @@ html:has(.pawz-market) {
   cursor: pointer;
   color: inherit;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social button:hover {
+.pawz-market .pdpbody .social button:hover, .pawz-market .pdp-route-wrap .social button:hover {
   border-color: #17191c;
 }
 
 /* Seller row */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller {
+.pawz-market .pdpbody .seller, .pawz-market .pdp-route-wrap .seller {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 18px 0;
   border-bottom: 1px solid #e5e8ea;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller .avatar {
+.pawz-market .pdpbody .seller .avatar, .pawz-market .pdp-route-wrap .seller .avatar {
   display: grid;
   place-items: center;
   flex: 0 0 42px;
@@ -1079,17 +1079,17 @@ html:has(.pawz-market) {
   color: #087b72;
   font-weight: 700;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo {
+.pawz-market .pdpbody .sellerinfo, .pawz-market .pdp-route-wrap .sellerinfo {
   flex: 1;
   font-size: 12px;
   min-width: 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo small {
+.pawz-market .pdpbody .sellerinfo small, .pawz-market .pdp-route-wrap .sellerinfo small {
   display: block;
   color: #667078;
   margin-top: 3px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo .viewshop {
+.pawz-market .pdpbody .sellerinfo .viewshop, .pawz-market .pdp-route-wrap .sellerinfo .viewshop {
   border: 0;
   background: transparent;
   padding: 4px 0 0;
@@ -1099,7 +1099,7 @@ html:has(.pawz-market) {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button {
+.pawz-market .pdpbody .seller > button, .pawz-market .pdp-route-wrap .seller > button {
   background: #ffffff;
   border: 1px solid #cfd5d8;
   padding: 9px 11px;
@@ -1110,13 +1110,13 @@ html:has(.pawz-market) {
   color: inherit;
   white-space: nowrap;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button:hover {
+.pawz-market .pdpbody .seller > button:hover, .pawz-market .pdp-route-wrap .seller > button:hover {
   border-color: #17191c;
 }
 
 /* Variant options — REAL listings only; the block is omitted entirely when
    a listing carries none. */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .optionlabel {
+.pawz-market .pdpbody .optionlabel, .pawz-market .pdp-route-wrap .optionlabel {
   display: flex;
   justify-content: space-between;
   gap: 10px;
@@ -1124,12 +1124,12 @@ html:has(.pawz-market) {
   font-weight: 650;
   margin: 20px 0 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .options {
+.pawz-market .pdpbody .options, .pawz-market .pdp-route-wrap .options {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option {
+.pawz-market .pdpbody .option, .pawz-market .pdp-route-wrap .option {
   border: 1px solid #d8dde0;
   background: #ffffff;
   padding: 10px 16px;
@@ -1139,10 +1139,10 @@ html:has(.pawz-market) {
   cursor: pointer;
   color: inherit;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option:hover {
+.pawz-market .pdpbody .option:hover, .pawz-market .pdp-route-wrap .option:hover {
   border-color: #17191c;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option.active {
+.pawz-market .pdpbody .option.active, .pawz-market .pdp-route-wrap .option.active {
   border: 2px solid #087b72;
   background: #edf7f5;
   color: #075f59;
@@ -1150,13 +1150,13 @@ html:has(.pawz-market) {
 }
 
 /* Buy row — qty stepper + the teal Add to bag */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .buyrow {
+.pawz-market .pdpbody .buyrow, .pawz-market .pdp-route-wrap .buyrow {
   display: grid;
   grid-template-columns: 104px 1fr;
   gap: 10px;
   margin: 22px 0 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty {
+.pawz-market .pdpbody .qty, .pawz-market .pdp-route-wrap .qty {
   height: 52px;
   border: 1px solid #d8dde0;
   border-radius: 3px;
@@ -1164,7 +1164,7 @@ html:has(.pawz-market) {
   align-items: center;
   justify-content: space-around;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty button {
+.pawz-market .pdpbody .qty button, .pawz-market .pdp-route-wrap .qty button {
   border: 0;
   background: transparent;
   font-size: 19px;
@@ -1173,10 +1173,13 @@ html:has(.pawz-market) {
   align-self: stretch;
   color: inherit;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty span {
+.pawz-market .pdpbody .qty span, .pawz-market .pdp-route-wrap .qty span {
   font-size: 13px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .add {
+.pawz-market .pdpbody .add, .pawz-market .pdp-route-wrap .add {
+  position: static;
+  width: auto;
+  min-width: 0;
   height: 52px;
   background: #087b72;
   border: 1px solid #087b72;
@@ -1187,10 +1190,10 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .add:hover {
+.pawz-market .pdpbody .add:hover, .pawz-market .pdp-route-wrap .add:hover {
   background: #075f59;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .guest {
+.pawz-market .pdpbody .guest, .pawz-market .pdp-route-wrap .guest {
   display: block;
   text-align: center;
   width: 100%;
@@ -1204,36 +1207,36 @@ html:has(.pawz-market) {
   cursor: pointer;
   color: inherit;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .guest:hover {
+.pawz-market .pdpbody .guest:hover, .pawz-market .pdp-route-wrap .guest:hover {
   background: #17191c;
   color: #ffffff;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .trust {
+.pawz-market .pdpbody .trust, .pawz-market .pdp-route-wrap .trust {
   font-size: 11px;
   line-height: 2;
   color: #596166;
   text-align: center;
   margin: 12px 0 18px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .trust span {
+.pawz-market .pdpbody .trust span, .pawz-market .pdp-route-wrap .trust span {
   color: #087b72;
   margin-right: 5px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery {
+.pawz-market .pdpbody .delivery, .pawz-market .pdp-route-wrap .delivery {
   border: 1px solid #e5e8ea;
   padding: 15px;
   border-radius: 4px;
   margin: 18px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery strong {
+.pawz-market .pdpbody .delivery strong, .pawz-market .pdp-route-wrap .delivery strong {
   font-size: 12px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery p {
+.pawz-market .pdpbody .delivery p, .pawz-market .pdp-route-wrap .delivery p {
   font-size: 11px;
   color: #667078;
   margin: 5px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery button {
+.pawz-market .pdpbody .delivery button, .pawz-market .pdp-route-wrap .delivery button {
   border: 0;
   background: transparent;
   padding: 5px 0;
@@ -1245,15 +1248,15 @@ html:has(.pawz-market) {
 }
 
 /* Accordions */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord {
+.pawz-market .pdpbody .accord, .pawz-market .pdp-route-wrap .accord {
   border-top: 1px solid #e5e8ea;
   margin-top: 20px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord details {
+.pawz-market .pdpbody .accord details, .pawz-market .pdp-route-wrap .accord details {
   border-bottom: 1px solid #e5e8ea;
   padding: 16px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary {
+.pawz-market .pdpbody .accord summary, .pawz-market .pdp-route-wrap .accord summary {
   font-size: 12px;
   font-weight: 650;
   font-family: var(--sans);
@@ -1263,23 +1266,23 @@ html:has(.pawz-market) {
   justify-content: space-between;
   gap: 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary::-webkit-details-marker {
+.pawz-market .pdpbody .accord summary::-webkit-details-marker, .pawz-market .pdp-route-wrap .accord summary::-webkit-details-marker {
   display: none;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary::after {
+.pawz-market .pdpbody .accord summary::after, .pawz-market .pdp-route-wrap .accord summary::after {
   content: "+";
   font-size: 17px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord details[open] summary::after {
+.pawz-market .pdpbody .accord details[open] summary::after, .pawz-market .pdp-route-wrap .accord details[open] summary::after {
   content: "−";
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord p {
+.pawz-market .pdpbody .accord p, .pawz-market .pdp-route-wrap .accord p {
   font-size: 12px;
   line-height: 1.8;
   color: #667078;
   margin: 10px 0 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord .visit-shop {
+.pawz-market .pdpbody .accord .visit-shop, .pawz-market .pdp-route-wrap .accord .visit-shop {
   border: 0;
   background: transparent;
   padding: 6px 0 0;
@@ -1291,17 +1294,17 @@ html:has(.pawz-market) {
 }
 
 /* ---- Sections below the grid ---- */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .section {
+.pawz-market .pdpbody .section, .pawz-market .pdp-route-wrap .section {
   padding: 76px 0 10px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead {
+.pawz-market .pdpbody .sectionhead, .pawz-market .pdp-route-wrap .sectionhead {
   display: flex;
   justify-content: space-between;
   align-items: end;
   gap: 24px;
   margin-bottom: 25px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead .eyebrow {
+.pawz-market .pdpbody .sectionhead .eyebrow, .pawz-market .pdp-route-wrap .sectionhead .eyebrow {
   color: #087b72;
   font-size: 10px;
   letter-spacing: 0.09em;
@@ -1309,13 +1312,13 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   font-weight: 650;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead h2 {
+.pawz-market .pdpbody .sectionhead h2, .pawz-market .pdp-route-wrap .sectionhead h2 {
   font: 700 clamp(28px, 4vw, 42px) / 1.12 var(--sans);
   letter-spacing: -1.7px;
   margin: 8px 0 0;
   color: #17191c;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead p {
+.pawz-market .pdpbody .sectionhead p, .pawz-market .pdp-route-wrap .sectionhead p {
   max-width: 350px;
   color: #667078;
   font-size: 12px;
@@ -1323,45 +1326,45 @@ html:has(.pawz-market) {
 }
 
 /* Pawsly Picks — the three editorial cards */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+.pawz-market .pdpbody .picks, .pawz-market .pdp-route-wrap .picks {
   display: grid;
   grid-template-columns: 1.15fr 1fr 1fr;
   gap: 14px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick {
+.pawz-market .pdpbody .pick, .pawz-market .pdp-route-wrap .pick {
   border: 1px solid #e5e8ea;
   border-radius: 4px;
   overflow: hidden;
   background: #ffffff;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg {
+.pawz-market .pdpbody .pickimg, .pawz-market .pdp-route-wrap .pickimg {
   height: 210px;
   background: #f4f5f5;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg img {
+.pawz-market .pdpbody .pickimg img, .pawz-market .pdp-route-wrap .pickimg img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickbody {
+.pawz-market .pdpbody .pickbody, .pawz-market .pdp-route-wrap .pickbody {
   padding: 16px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickbody .tag {
+.pawz-market .pdpbody .pickbody .tag, .pawz-market .pdp-route-wrap .pickbody .tag {
   white-space: normal;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick h3 {
+.pawz-market .pdpbody .pick h3, .pawz-market .pdp-route-wrap .pick h3 {
   font-size: 18px;
   letter-spacing: -0.5px;
   margin: 7px 0;
   font-family: var(--sans);
   font-weight: 700;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick p {
+.pawz-market .pdpbody .pick p, .pawz-market .pdp-route-wrap .pick p {
   font-size: 12px;
   color: #667078;
   margin: 0 0 14px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick .picklink {
+.pawz-market .pdpbody .pick .picklink, .pawz-market .pdp-route-wrap .pick .picklink {
   border: 0;
   background: transparent;
   padding: 0;
@@ -1373,12 +1376,12 @@ html:has(.pawz-market) {
   text-underline-offset: 4px;
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick .picklink:hover {
+.pawz-market .pdpbody .pick .picklink:hover, .pawz-market .pdp-route-wrap .pick .picklink:hover {
   color: #087b72;
 }
 
 /* The pale personalization / seller-preview band */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly {
+.pawz-market .pdpbody .pawsly, .pawz-market .pdp-route-wrap .pawsly {
   background: #f3f8f6;
   padding: 32px;
   border-radius: 4px;
@@ -1387,20 +1390,20 @@ html:has(.pawz-market) {
   gap: 24px;
   align-items: center;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly h2 {
+.pawz-market .pdpbody .pawsly h2, .pawz-market .pdp-route-wrap .pawsly h2 {
   font: 700 clamp(27px, 4vw, 40px) / 1.15 var(--sans);
   letter-spacing: -1.5px;
   margin: 8px 0;
   color: #17191c;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly p {
+.pawz-market .pdpbody .pawsly p, .pawz-market .pdp-route-wrap .pawsly p {
   max-width: 620px;
   color: #56615f;
   font-size: 13px;
   line-height: 1.7;
   margin: 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button {
+.pawz-market .pdpbody .pawsly button, .pawz-market .pdp-route-wrap .pawsly button {
   background: #17191c;
   color: #ffffff;
   border: 1px solid #17191c;
@@ -1411,12 +1414,12 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button:hover {
+.pawz-market .pdpbody .pawsly button:hover, .pawz-market .pdp-route-wrap .pawsly button:hover {
   background: #000;
 }
 
 /* Questions & conversation — the question & comment box */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-line {
+.pawz-market .pdpbody .conversation-line, .pawz-market .pdp-route-wrap .conversation-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1425,7 +1428,7 @@ html:has(.pawz-market) {
   border-bottom: 1px solid #e5e8ea;
   font-size: 13px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-plus {
+.pawz-market .pdpbody .conversation-plus, .pawz-market .pdp-route-wrap .conversation-plus {
   width: 36px;
   height: 36px;
   border: 1px solid #d8dde0;
@@ -1439,14 +1442,14 @@ html:has(.pawz-market) {
   cursor: pointer;
   flex: none;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-plus:hover {
+.pawz-market .pdpbody .conversation-plus:hover, .pawz-market .pdp-route-wrap .conversation-plus:hover {
   border-color: #087b72;
   color: #087b72;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-composer {
+.pawz-market .pdpbody .conversation-composer, .pawz-market .pdp-route-wrap .conversation-composer {
   padding: 16px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-composer textarea {
+.pawz-market .pdpbody .conversation-composer textarea, .pawz-market .pdp-route-wrap .conversation-composer textarea {
   width: 100%;
   min-height: 54px;
   max-height: 140px;
@@ -1457,18 +1460,18 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   resize: vertical;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions {
+.pawz-market .pdpbody .composer-actions, .pawz-market .pdp-route-wrap .composer-actions {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions p {
+.pawz-market .pdpbody .composer-actions p, .pawz-market .pdp-route-wrap .composer-actions p {
   font-size: 12px;
   color: #667078;
   margin: 8px 0;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions button {
+.pawz-market .pdpbody .composer-actions button, .pawz-market .pdp-route-wrap .composer-actions button {
   background: #17191c;
   color: #ffffff;
   border: 1px solid #17191c;
@@ -1478,17 +1481,17 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   cursor: pointer;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions button:hover {
+.pawz-market .pdpbody .composer-actions button:hover, .pawz-market .pdp-route-wrap .composer-actions button:hover {
   background: #000;
 }
 
 /* You may also like — real related products */
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .related {
+.pawz-market .pdpbody .related, .pawz-market .pdp-route-wrap .related {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 14px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel {
+.pawz-market .pdpbody .rel, .pawz-market .pdp-route-wrap .rel {
   border: 1px solid #e5e8ea;
   border-radius: 4px;
   overflow: hidden;
@@ -1499,23 +1502,23 @@ html:has(.pawz-market) {
   font-family: var(--sans);
   color: inherit;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel img {
+.pawz-market .pdpbody .rel img, .pawz-market .pdp-route-wrap .rel img {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   background: #f5f6f6;
   display: block;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody {
+.pawz-market .pdpbody .relbody, .pawz-market .pdp-route-wrap .relbody {
   padding: 13px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody small {
+.pawz-market .pdpbody .relbody small, .pawz-market .pdp-route-wrap .relbody small {
   color: #667078;
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody h3 {
+.pawz-market .pdpbody .relbody h3, .pawz-market .pdp-route-wrap .relbody h3 {
   font-size: 13px;
   line-height: 1.4;
   margin: 6px 0;
@@ -1523,10 +1526,10 @@ html:has(.pawz-market) {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody strong {
+.pawz-market .pdpbody .relbody strong, .pawz-market .pdp-route-wrap .relbody strong {
   font-size: 15px;
 }
-.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel:hover {
+.pawz-market .pdpbody .rel:hover, .pawz-market .pdp-route-wrap .rel:hover {
   border-color: #087b72;
 }
 
@@ -1549,29 +1552,29 @@ html:has(.pawz-market) {
 
 /* Overlay responsive — the standalone page's breakpoints. */
 @media (max-width: 850px) {
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdp {
+  .pawz-market .pdpbody .pdp, .pawz-market .pdp-route-wrap .pdp {
     grid-template-columns: 1fr;
     gap: 25px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo {
+  .pawz-market .pdpbody .pdpinfo, .pawz-market .pdp-route-wrap .pdpinfo {
     position: static;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .gallery {
+  .pawz-market .pdpbody .gallery, .pawz-market .pdp-route-wrap .gallery {
     max-width: 760px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+  .pawz-market .pdpbody .picks, .pawz-market .pdp-route-wrap .picks {
     grid-template-columns: 1fr 1fr;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child {
+  .pawz-market .pdpbody .pick:first-child, .pawz-market .pdp-route-wrap .pick:first-child {
     grid-column: span 2;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child .pickimg {
+  .pawz-market .pdpbody .pick:first-child .pickimg, .pawz-market .pdp-route-wrap .pick:first-child .pickimg {
     height: 260px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly {
+  .pawz-market .pdpbody .pawsly, .pawz-market .pdp-route-wrap .pawsly {
     grid-template-columns: 1fr;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button {
+  .pawz-market .pdpbody .pawsly button, .pawz-market .pdp-route-wrap .pawsly button {
     justify-self: start;
   }
 }
@@ -1582,55 +1585,54 @@ html:has(.pawz-market) {
   .pawz-market .pdpbar .micro {
     display: none;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs {
+  .pawz-market .pdpbody .crumbs, .pawz-market .pdp-route-wrap .crumbs {
     padding: 17px 0;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo h1 {
+  .pawz-market .pdpbody .pdpinfo h1, .pawz-market .pdp-route-wrap .pdpinfo h1 {
     font-size: 34px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumbs {
+  .pawz-market .pdpbody .thumbs, .pawz-market .pdp-route-wrap .thumbs {
     gap: 6px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .buyrow {
+  .pawz-market .pdpbody .buyrow, .pawz-market .pdp-route-wrap .buyrow {
     grid-template-columns: 90px 1fr;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .section {
+  .pawz-market .pdpbody .section, .pawz-market .pdp-route-wrap .section {
     padding-top: 55px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead {
+  .pawz-market .pdpbody .sectionhead, .pawz-market .pdp-route-wrap .sectionhead {
     display: block;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead p {
+  .pawz-market .pdpbody .sectionhead p, .pawz-market .pdp-route-wrap .sectionhead p {
     margin-top: 12px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+  .pawz-market .pdpbody .picks, .pawz-market .pdp-route-wrap .picks {
     grid-template-columns: 1fr;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child {
+  .pawz-market .pdpbody .pick:first-child, .pawz-market .pdp-route-wrap .pick:first-child {
     grid-column: auto;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child .pickimg,
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg {
+  .pawz-market .pdpbody .pick:first-child .pickimg, .pawz-market .pdp-route-wrap .pick:first-child .pickimg {
     height: 210px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .related {
+  .pawz-market .pdpbody .related, .pawz-market .pdp-route-wrap .related {
     grid-template-columns: repeat(2, 1fr);
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller {
+  .pawz-market .pdpbody .seller, .pawz-market .pdp-route-wrap .seller {
     align-items: flex-start;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button {
+  .pawz-market .pdpbody .seller > button, .pawz-market .pdp-route-wrap .seller > button {
     padding: 8px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot {
+  .pawz-market .pdpbody .media-slot, .pawz-market .pdp-route-wrap .media-slot {
     min-height: 190px;
     padding-left: 8px;
     padding-right: 8px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-title {
+  .pawz-market .pdpbody .media-title, .pawz-market .pdp-route-wrap .media-title {
     font-size: 10px;
   }
-  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel {
+  .pawz-market .pdpbody .review-panel, .pawz-market .pdp-route-wrap .review-panel {
     padding: 16px;
   }
 }
@@ -1655,7 +1657,7 @@ html:has(.pawz-market) {
 }
 
 @media (max-width: 900px) {
-  .pawz-market .marketgrid {
+  .pawz-market .products.marketgrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 26px 16px;
   }
@@ -1731,7 +1733,7 @@ html:has(.pawz-market) {
 }
 
 @media (max-width: 620px) {
-  .pawz-market .marketgrid {
+  .pawz-market .products.marketgrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px 12px;
   }

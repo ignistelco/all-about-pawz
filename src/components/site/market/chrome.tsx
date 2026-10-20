@@ -26,6 +26,7 @@ import {
   LogOut,
 } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
+import { GlobalSiteHeader } from "@/components/site/global-header"
 
 // ---------------------------------------------------------------------------
 // MarketChrome — the SHARED marketplace chrome for every market surface
@@ -152,13 +153,6 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
     toastTimerRef.current = setTimeout(() => setToastVisible(false), 2500)
   }
 
-  // ---- search panel + global search ----
-  const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [globalQuery, setGlobalQuery] = useState("")
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const globalSearchRef = useRef<HTMLInputElement>(null)
-
   // ---- account drawer ----
   const [isAccountOpen, setIsAccountOpen] = useState(false)
   const openAccount = () => {
@@ -185,192 +179,32 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
   // The REAL AI — the root-layout Pawzsly chat drawer.
   const openPawzsly = () => {
     closeAccount()
-    setIsSearchOpen(false)
     window.dispatchEvent(new Event("pawzsly:open"))
   }
 
-  // ---- keyboard: Cmd+K → global search, Escape closes the panels ----
+  // ---- keyboard: Escape closes the account drawer (search + mega live
+  // in the ONE global header component now). ----
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault()
-        globalSearchRef.current?.focus()
-        return
-      }
-      if (e.key === "Escape") {
-        if (isAccountOpen) closeAccount()
-        if (isSearchOpen) setIsSearchOpen(false)
-      }
+      if (e.key === "Escape" && isAccountOpen) closeAccount()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [isAccountOpen, isSearchOpen, closeAccount])
-
-  // ---- search submits → the REAL catalog search ----
-  const handleGlobalSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const q = globalQuery.trim()
-    if (!q) return
-    router.push(`/shop?q=${encodeURIComponent(q)}`)
-  }
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const q = searchQuery.trim()
-    if (!q) return
-    setIsSearchOpen(false)
-    setSearchQuery("")
-    router.push(`/shop?q=${encodeURIComponent(q)}`)
-  }
-
-  const scrollToProducts = () => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    document.querySelector("#products")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })
-  }
+  }, [isAccountOpen, closeAccount])
 
   return (
     <MarketChromeContext.Provider value={{ toast: triggerToast, openPawzsly }}>
       <div className="pawz-landing pawz-market">
-        {/* 1. UTILITY ANNOUNCEMENT BAR — white, hairline, locale right */}
-        <div className="announcement marketplace-utility">
-          <span>Shop worldwide</span>
-          <span>Secure checkout</span>
-          <span>Order tracking</span>
-          <span className="utility-locale">
-            Deliver to <strong>United States · USD $</strong>⌄
-          </span>
-        </div>
-
-        <MarketHeader
-          sessionUser={sessionUser}
-          cartCount={cartCount}
-          globalQuery={globalQuery}
-          globalSearchRef={globalSearchRef}
-          onGlobalQueryChange={setGlobalQuery}
-          onGlobalSearchSubmit={handleGlobalSearchSubmit}
-          onOpenPawzsly={openPawzsly}
-          onOpenAccount={openAccount}
-          onOpenSearch={() => {
-            setIsSearchOpen(true)
-            setTimeout(() => searchInputRef.current?.focus(), 50)
-          }}
-          onOpenBag={() => router.push("/shop/bag")}
-        />
+        {/* 1. THE ONE GLOBAL HEADER — announcement + header + real search
+            + nav (Shop / Book care / Learn / Pawzsly AI ↗) + zip strip +
+            mobile bar: the same component every page mounts. */}
+        <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
 
         <main>{children}</main>
 
         <MarketFooter onOpenPawzsly={openPawzsly} />
 
-        {/* MOBILE BOTTOM BAR — Guide / Shop / Search / Account (the design's
-            mobilebar: the hamburger button is "Guide" — it opens the AI
-            drawer, same as the header hamburger). */}
-        <nav className="mobilebar" aria-label="Quick navigation">
-          <button type="button" id="mobileMenu" onClick={openPawzsly}>
-            <svg viewBox="0 0 24 24">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-            Guide
-          </button>
-          <button type="button" onClick={scrollToProducts}>
-            <svg viewBox="0 0 24 24">
-              <path d="M5 8h14l-1 12H6L5 8Z" />
-              <path d="M9 9V6a3 3 0 0 1 6 0v3" />
-            </svg>
-            Shop
-          </button>
-          <button
-            type="button"
-            id="mobileSearch"
-            onClick={() => globalSearchRef.current?.focus()}
-          >
-            <svg viewBox="0 0 24 24">
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 5 5" />
-            </svg>
-            Search
-          </button>
-          {!sessionUser ? (
-            <button type="button" id="mobileAccount" onClick={() => router.push("/access-customer")}>
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-              </svg>
-              Account
-            </button>
-          ) : (
-            <button type="button" id="mobileAccount" onClick={openAccount}>
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-              </svg>
-              Account
-            </button>
-          )}
-        </nav>
 
-        {/* SEARCH PANEL OVERLAY — submits to the real catalog search */}
-        <div
-          className={`searchpanel ${isSearchOpen ? "open" : ""}`}
-          id="searchPanel"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Search All About Pawz"
-        >
-          <div className="container searchinner">
-            <div className="searchhead">
-              <Link className="brand" href="/">
-                <b>p</b>
-                <span>
-                  all about <span>pawz.</span>
-                </span>
-              </Link>
-              <button className="close" id="searchClose" aria-label="Close search" onClick={() => setIsSearchOpen(false)}>
-                ×
-              </button>
-            </div>
-            <h2>
-              What are you
-              <br />
-              looking for?
-            </h2>
-            <form className="searchline" id="searchForm" onSubmit={handleSearchSubmit}>
-              <input
-                ref={searchInputRef}
-                id="searchInput"
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Products, care, questions…"
-                aria-label="Search products, care, and questions"
-              />
-              <button className="icon" type="submit" aria-label="Submit search">
-                <svg viewBox="0 0 24 24">
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </button>
-            </form>
-            <div className="suggestions">
-              {([
-                { label: "Dog grooming", href: "/services" },
-                { label: "Cat essentials", href: "/shop/cat" },
-                { label: "Start a triage", href: "pawzsly" },
-                { label: "Learning Academy", href: "/learn" },
-              ] as { label: string; href: string }[]).map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  onClick={() => {
-                    setIsSearchOpen(false)
-                    if (s.href === "pawzsly") openPawzsly()
-                    else router.push(s.href)
-                  }}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
 
         {/* ACCOUNT DRAWER — real session + the real portal tree */}
         <div
@@ -488,118 +322,6 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
   )
 }
 
-// ===========================================================================
-// MarketHeader — hamburger (AI) + brand + global search + account + bag
-// ===========================================================================
-
-export function MarketHeader({
-  sessionUser,
-  cartCount,
-  globalQuery,
-  globalSearchRef,
-  onGlobalQueryChange,
-  onGlobalSearchSubmit,
-  onOpenPawzsly,
-  onOpenAccount,
-  onOpenSearch,
-  onOpenBag,
-}: {
-  sessionUser: MarketSessionUser
-  cartCount: number
-  globalQuery: string
-  globalSearchRef: React.RefObject<HTMLInputElement | null>
-  onGlobalQueryChange: (v: string) => void
-  onGlobalSearchSubmit: (e: React.FormEvent) => void
-  onOpenPawzsly: () => void
-  onOpenAccount: () => void
-  onOpenSearch: () => void
-  onOpenBag: () => void
-}) {
-  return (
-    <header className="market-header">
-      <div className="container head">
-        <div className="head-start">
-          <button
-            className="icon"
-            id="menuOpen"
-            aria-label="Ask Pawzsly AI"
-            onClick={onOpenPawzsly}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-        </div>
-
-        <Link className="brand" href="/" aria-label="All About Pawz home">
-          <b>p</b>
-          <span>
-            all about <span>pawz.</span>
-          </span>
-        </Link>
-
-        <form className="global-search" id="globalSearchForm" role="search" onSubmit={onGlobalSearchSubmit}>
-          <button aria-label="Search" type="submit">
-            <svg viewBox="0 0 24 24">
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 5 5" />
-            </svg>
-          </button>
-          <input
-            ref={globalSearchRef}
-            id="globalSearchInput"
-            type="search"
-            placeholder="Search products, categories, brands and more"
-            aria-label="Search products, categories, brands and more"
-            value={globalQuery}
-            onChange={(e) => onGlobalQueryChange(e.target.value)}
-          />
-          <kbd>⌘ K</kbd>
-        </form>
-
-        <div className="head-actions">
-          <button
-            className="header-action"
-            id="searchOpen"
-            aria-label="Open advanced search"
-            onClick={onOpenSearch}
-          >
-            Search
-          </button>
-          {!sessionUser ? (
-            <Link href="/access-customer" className="icon" aria-label="Sign in to your account">
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-              </svg>
-            </Link>
-          ) : (
-            <button className="icon" id="account" aria-label="My account" onClick={onOpenAccount}>
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M4.5 21v-1.8a7.5 7.5 0 0 1 15 0V21" />
-              </svg>
-            </button>
-          )}
-          <button
-            className="icon"
-            id="cart"
-            aria-label={`Shopping bag, ${cartCount} items`}
-            onClick={onOpenBag}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M5 8h14l-1 12H6L5 8Z" />
-              <path d="M9 9V6a3 3 0 0 1 6 0v3" />
-            </svg>
-            <span className="cartcount" id="cartCount">
-              {cartCount}
-            </span>
-          </button>
-        </div>
-      </div>
-    </header>
-  )
-}
 
 // ===========================================================================
 // MarketNewsletter — the teal band that rides ABOVE the footer on EVERY

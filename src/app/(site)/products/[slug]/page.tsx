@@ -167,16 +167,18 @@ export default async function ProductPage({ params }: Params) {
   }
 
   return (
-    <div className="pawz-market pdp-route-wrap">
-      <ProductRouteView record={record} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
-      />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
-      />
+    <div className="pawz-market">
+      <div className="pdp-route-wrap">
+        <ProductRouteView record={record} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        />
+      </div>
     </div>
   )
 }
