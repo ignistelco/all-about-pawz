@@ -1,7 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import { SiteChrome } from "@/components/site/site-chrome"
+import { DesignChrome } from "@/components/site/design-chrome"
 
 // ---------------------------------------------------------------------------
 // LearnChrome — wraps the Learning Center in the site chrome (owner ruling:
@@ -25,5 +25,5 @@ export function LearnChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || ""
   const isAppSurface = APP_PREFIXES.some((p) => pathname.startsWith(p))
   if (isAppSurface) return <>{children}</>
-  return <SiteChrome>{children}</SiteChrome>
+  return <DesignChrome>{children}</DesignChrome>
 }

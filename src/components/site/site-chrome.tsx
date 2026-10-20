@@ -838,14 +838,15 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
   )
 }
 
-export function PageHeader({ n, label }: { n: string; label: string }) {
+export function PageHeader({ n: _n, label }: { n: string; label: string }) {
+  // The design's micro-band (2026-10-20): white ground, hairline, teal mono
+  // label. The legacy numbered presentation (01 SERVICES …) is retired with
+  // the old salon skin — the page's own headline carries the hierarchy.
   return (
-    <div className="flex items-center gap-3 border-b border-gold/25 bg-cream px-8 py-3.5 lg:px-12">
-      <span className="text-[10.5px] font-bold tracking-[0.2em] text-black">{n}</span>
-      <span className="text-[10.5px] font-bold tracking-[0.2em] text-ink-soft">{label}</span>
-      {/* Account + bag intentionally NOT here — the sticky header already
-          carries both on every page; a second pair here stacked a duplicate
-          SIGN IN + BAG directly under it (owner flagged it). */}
+    <div className="flex items-center gap-3 border-b border-[#dedfd7] bg-white px-8 py-3.5 lg:px-12">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#126e68]">
+        {label}
+      </span>
     </div>
   )
 }

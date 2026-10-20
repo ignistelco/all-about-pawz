@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Bebas_Neue, Barlow } from "next/font/google";
-import { SiteChrome } from "@/components/site/site-chrome";
+import { DesignChrome } from "@/components/site/design-chrome";
 import { HelpCenterHeader } from "@/components/help-center/header";
 import { hcUnionIndex, hcViewData } from "@/lib/help-center/data";
 
-// The Help Center SHARES THE GLOBAL SITE CHROME (owner ruling 2026-10-19):
-// the global left hamburger menu drawer, the user badge + account tan bar,
-// and the same global footer as every other page. SiteChrome provides all
-// of it; the Help Center's own mega-menu band rides in the chrome's subNav
-// slot (the same slot /shop fills with its department row).
+// The Help Center shares the GLOBAL DESIGN chrome (2026-10-20): the
+// design header (hamburger = Pawzsly AI from the left, account + bag in
+// the header), the one global footer, and the Help Center's own mega-menu
+// band riding in the chrome's subNav slot — identical to how it mounted
+// before, now under the marketplace skin.
 //
 // Fonts: Bebas Neue display + Barlow body via next/font, scoped with the
 // .hc-scope token class to the header band and the content column only —
@@ -44,7 +44,7 @@ export default function DocsLayout({
   const view = hcViewData("public");
   return (
     <div className={`${bebasNeue.variable} ${barlow.variable} w-full`}>
-      <SiteChrome
+      <DesignChrome
         subNav={
           <HelpCenterHeader
             sections={view.sections}
@@ -56,7 +56,7 @@ export default function DocsLayout({
         <div className="hc-scope flex w-full flex-col bg-background text-foreground">
           {children}
         </div>
-      </SiteChrome>
+      </DesignChrome>
     </div>
   );
 }
