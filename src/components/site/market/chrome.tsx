@@ -259,7 +259,7 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
 
         <main>{children}</main>
 
-        <MarketFooter sessionUser={sessionUser} onSignOut={handleSignOut} onOpenPawzsly={openPawzsly} />
+        <MarketFooter onOpenPawzsly={openPawzsly} />
 
         {/* MOBILE BOTTOM BAR — Guide / Shop / Search / Account (the design's
             mobilebar: the hamburger button is "Guide" — it opens the AI
@@ -602,16 +602,16 @@ export function MarketHeader({
 }
 
 // ===========================================================================
-// MarketFooter — the landing's streamlined footer, pure #ffffff
+// MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20):
+// brand + tagline, six fixed columns (Support / Seller-U · Services · Shop ·
+// Partners · Education · Corporate), trademark logo hanging right, and the
+// bottom line. Rendered by the shared chrome AND the landing — a single
+// change updates every route. Do not modify without explicit authorization.
 // ===========================================================================
 
 export function MarketFooter({
-  sessionUser,
-  onSignOut,
   onOpenPawzsly,
 }: {
-  sessionUser: MarketSessionUser
-  onSignOut: () => void
   onOpenPawzsly: () => void
 }) {
   return (
@@ -626,70 +626,59 @@ export function MarketFooter({
               </span>
             </Link>
             <p>A global marketplace for the animals who make life better.</p>
-            <div className="contact">
-              699 Waring Rd, Memphis, TN 38122
-              <br />
-              <a href="tel:+19017221114">(901) 722-1114</a>
-              <br />
-              <a href="mailto:booking@aapawz.com">booking@aapawz.com</a>
-              <br />
-              <br />
-              Tue–Sat 9am–6pm · Sun 10am–4pm
-              <br />
-              Monday closed
-            </div>
           </div>
 
           <div className="footcol">
-            <h3>Company</h3>
-            <Link href="/about">About Us</Link>
-            <Link href="/services">Services</Link>
-            <Link href="/process">Our Process</Link>
-            <Link href="/pricing">Pricing</Link>
-            <Link href="/gallery">Gallery</Link>
+            <h3>Support</h3>
+            <Link href="/feedback">Open a Ticket</Link>
+            <Link href="/policies/refunds-returns">Start a Return</Link>
+            <Link href="/feedback">Leave Feedback</Link>
+            <Link href="/docs">Find Help</Link>
+            <Link href="/partners">Partner Directory</Link>
+            <Link href="/seller/docs">Seller-U</Link>
           </div>
 
           <div className="footcol">
-            <h3>Care &amp; Help</h3>
-            <Link href="/book">Book</Link>
-            <Link href="/docs/help/contact/contact-us">Contact</Link>
-            <Link href="/faq">FAQ / Policies</Link>
-            <Link href="/learn">Learn</Link>
+            <h3>Services</h3>
+            <Link href="/book/appointment">Book Grooming</Link>
+            <Link href="/book/vet">Book Veterinary Care</Link>
             <button type="button" className="footlink" onClick={onOpenPawzsly}>
               AI teletriage
             </button>
           </div>
 
           <div className="footcol">
-            <h3>Marketplace</h3>
-            <Link href="/shop">Shop All</Link>
+            <h3>Shop</h3>
             <Link href="/subscriptions">Subscription Perks</Link>
+            <Link href="/shop">Shop by Animal</Link>
             <Link href="/gift-cards">Gift Cards</Link>
             <Link href="/offers">Promo</Link>
-            <Link href="/seller">Become a Seller</Link>
+            <Link href="/pet-insurance">Pet Insurance</Link>
           </div>
 
           <div className="footcol">
-            <h3>Account</h3>
-            {sessionUser ? (
-              <>
-                <Link href="/customer/dashboard">My Account</Link>
-                <Link href="/customer/orders">Order History</Link>
-                <Link href="/customer/appointments">Appointments</Link>
-                <Link href="/pawzsly-u">Enroll in Pawzsly U</Link>
-                <button type="button" className="footlink" onClick={onSignOut}>
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <>
-                <Link href="/access-customer">Sign In</Link>
-                <Link href="/access-customer">Create Account</Link>
-                <Link href="/customer/orders/wish-list">Wish List</Link>
-                <Link href="/pawzsly-u">Enroll in Pawzsly U</Link>
-                <Link href="/docs">Find Help</Link>
-              </>
-            )}
+            <h3>Partners</h3>
+            <Link href="/seller">Become a Seller</Link>
+            <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
+            <Link href="/partners/grooming">Become a Grooming Partner</Link>
+            <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
+          </div>
+
+          <div className="footcol">
+            <h3>Education</h3>
+            <Link href="/learn">Enroll in Pawzsly U</Link>
+            <Link href="/pawzsly-u">Pet Education Center</Link>
+            <Link href="/pawzsly-u">Pet – Care Blog</Link>
+          </div>
+
+          <div className="footcol">
+            <h3>Corporate</h3>
+            <Link href="/about">About Us</Link>
+            <Link href="/about">Investors</Link>
+            <Link href="/policies/sustainability">Sustainability</Link>
+            <Link href="/partners">Advertise With Us</Link>
+            <Link href="/policies">Legal</Link>
+            <Link href="/developers">Developers</Link>
           </div>
         </div>
 
@@ -703,7 +692,7 @@ export function MarketFooter({
         </div>
 
         <div className="footbottom">
-          <span>© 2026 All About Pawz · All creatures welcome.</span>
+          <span>© 2026 All About Pawz</span>
           <div className="social">
             <a href="https://www.facebook.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Facebook">
               f
@@ -718,9 +707,31 @@ export function MarketFooter({
               p
             </a>
           </div>
-          <Link href="/policies">Privacy &amp; accessibility</Link>
+          <Link href="/policies">Privacy · Accessibility · Legal</Link>
         </div>
       </div>
     </footer>
+  )
+}
+
+// ===========================================================================
+// MarketChromeProvider — the toast + AI-opener bridge for surfaces that
+// render the SHARED card/overlay OUTSIDE the full MarketChrome (the landing
+// mounts its own chrome but renders the same MarketProductCard + PdpOverlay).
+// ===========================================================================
+
+export function MarketChromeProvider({
+  toast,
+  openPawzsly,
+  children,
+}: {
+  toast: (msg: string) => void
+  openPawzsly: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <MarketChromeContext.Provider value={{ toast, openPawzsly }}>
+      {children}
+    </MarketChromeContext.Provider>
   )
 }

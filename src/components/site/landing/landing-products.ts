@@ -17,6 +17,9 @@ import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { eyebrowKind } from "@/lib/shop/market-data"
 import { whiteImageFor } from "@/lib/shop/white-images"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
+import { cleanDescription } from "@/components/site/market/market-ui"
 
 export type LandingProduct = {
   id: string
@@ -34,6 +37,10 @@ export type LandingProduct = {
   ratingCount: number
   description: string | null
   inStock: boolean
+  /** REAL seller attribution — the house shop (ALL About Pawz) today, each
+   *  seller's own designation once they onboard. */
+  sellerName: string
+  sellerHref: string | null
 }
 
 // The grid is EXACTLY 8 products (owner directive: "the grid is only 8")
@@ -71,7 +78,13 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
         const items = (res?.items ?? [])
           .filter((p) => p.image && p.priceCents > 0)
           .slice(0, per)
+        // REAL seller attribution — house shop (ALL About Pawz) today, each
+        // seller's own designation the moment they onboard.
+        const soldByMap = await loadSoldByForItems(items.map((p) => p.id)).catch(
+          () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+        )
         return items.map((p) => {
+          const soldBy = soldByMap.get(p.id) ?? soldByAttribution([])
           return {
             id: p.id,
             slug: p.slug,
@@ -87,8 +100,10 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
             badge: badgeFor(p),
             ratingAvg: p.ratingAvg,
             ratingCount: p.ratingCount,
-            description: p.shortDescription,
+            description: cleanDescription(p.shortDescription, p.name),
             inStock: p.inStock,
+            sellerName: soldBy.name,
+            sellerHref: soldBy.href,
           } satisfies LandingProduct
         })
       })

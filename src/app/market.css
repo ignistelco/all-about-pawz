@@ -413,9 +413,21 @@ html:has(.pawz-market) {
   position: relative;
   display: flex;
   flex-direction: column;
+  border: 1px solid #e8eaec;
+  border-radius: 4px;
+  overflow: hidden;
+  min-width: 0;
+  background: #ffffff;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.pawz-market .marketcard:hover {
+  border-color: #c8cecf;
+  box-shadow: 0 8px 24px #17252a0a;
 }
 .pawz-market .marketcard .marketopen {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   width: 100%;
   padding: 0;
   border: 0;
@@ -426,30 +438,55 @@ html:has(.pawz-market) {
   cursor: pointer;
 }
 
+/* Photo — square, proportional (object-fit: cover), light neutral ground
+   behind the whitened product images. Comp final layer: aspect 1/1. */
+.pawz-market .marketcard .productphoto {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  height: auto;
+  background: #f5f6f6;
+  position: relative;
+  overflow: hidden;
+}
+.pawz-market .marketcard .productphoto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.pawz-market .marketcard .productinfo {
+  padding: 13px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
 /* Eyebrow — “DOG · NUTRITION”: uppercase sans, letter-spaced, cool gray. */
 .pawz-market .marketcard .kind {
   font: 10px var(--sans);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: #737b7f;
 }
 
-/* Title — the design's serif product name, one clean line (clamped to 2
-   for real long names). Uniform two-line min-height keeps the grid even. */
+/* Title — the comp's final card layer: 600 15px sans on 1.4 — clean and
+   professional (the owner rejected the heavy serif as “too bold”). Uniform
+   two-line min-height keeps the grid even. */
 .pawz-market .marketcard .productinfo h3 {
-  font: clamp(17px, 1.5vw, 22px) / 1.15 var(--serif);
-  font-weight: 400;
-  letter-spacing: -0.025em;
-  margin: 7px 0;
+  font: 600 15px / 1.4 var(--sans);
+  letter-spacing: -0.01em;
+  margin: 7px 0 9px;
   color: #171916;
-  min-height: 2.3em;
+  min-height: 42px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-/* Rating — golden stars, gray “4.9 (128)”. */
+/* Rating — golden stars (always rendered), gray “4.9 (128)”. */
 .pawz-market .marketcard .ratingline {
   font-size: 11px;
   letter-spacing: 0.05em;
@@ -459,69 +496,78 @@ html:has(.pawz-market) {
   color: #d9953a;
   letter-spacing: 0.08em;
 }
+.pawz-market .marketcard .ratingline .unrated {
+  color: #9aa1a5;
+}
 
-/* Price row — price left, the round “+” quick add right. */
+/* Price — the design's 16px strong, pinned to the bottom block. */
 .pawz-market .marketcard .productbottom {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  border: 0;
+  padding: 0;
+  margin-top: auto;
+  padding-top: 14px;
 }
 .pawz-market .marketcard .productbottom strong {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
   color: #171916;
 }
-.pawz-market .marketcard .plusbtn {
-  width: 36px;
-  height: 36px;
+
+/* Seller — “Shop ALL About Pawz” with the 22px avatar chip. The name comes
+   from the REAL sold-by attribution (house shop today, each seller's own
+   designation once they onboard). */
+.pawz-market .marketcard .seller-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  font-size: 11px;
+  color: #555f63;
+}
+.pawz-market .marketcard .seller-line .seller-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e8f3f1;
+  color: #087b72;
+  font-size: 10px;
+  font-weight: 700;
   flex: none;
-  border: 1px solid #e3e6e7;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #202629;
-  font: 400 21px/1 var(--sans);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s, border-color 0.2s;
-}
-.pawz-market .marketcard .plusbtn:hover {
-  background: #087b72;
-  border-color: #087b72;
-  color: #ffffff;
 }
 
-/* ♡ wish — the design's heart circle on the photo (top-right). */
-.pawz-market .marketcard .wish {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 36px;
-  height: 36px;
-  border: 1px solid #e3e6e7;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #202629;
-  font-size: 16px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
+/* Like / Discuss — the design's social row (real wishlist; Discuss opens
+   the product conversation in the quick-look). */
+.pawz-market .marketcard .social-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 0 14px 12px;
+  font-size: 11px;
+  color: #596166;
+}
+.pawz-market .marketcard .social-line button {
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
-  z-index: 2;
-  transition: background 0.2s, color 0.2s, border-color 0.2s;
 }
-.pawz-market .marketcard .wish:hover,
-.pawz-market .marketcard .wish.saved {
-  background: #087b72;
-  border-color: #087b72;
-  color: #ffffff;
+.pawz-market .marketcard .social-line button:hover {
+  color: #087b72;
 }
-
-.pawz-market .marketcard .productphoto img {
-  user-select: none;
-  -webkit-user-drag: none;
+.pawz-market .marketcard .social-line button.liked {
+  color: #d52c55;
 }
 
 /* Empty state (DB hiccup / no matches) — honest, with real department links. */
@@ -1118,21 +1164,16 @@ html:has(.pawz-market) {
     margin-top: 35px;
     padding-top: 28px;
   }
-  /* Design mobile card: smaller serif title, tighter wish circle. */
+  /* Design mobile card: smaller title per the comp's mobile layer. */
   .pawz-market .marketcard .productinfo h3 {
-    font-size: 17px;
-    min-height: 2.2em;
+    font-size: 13px;
+    min-height: 37px;
   }
-  .pawz-market .marketcard .wish {
-    top: 7px;
-    right: 7px;
-    width: 32px;
-    height: 32px;
+  .pawz-market .marketcard .productinfo {
+    padding: 10px;
   }
-  .pawz-market .marketcard .plusbtn {
-    width: 32px;
-    height: 32px;
-    font-size: 19px;
+  .pawz-market .marketcard .social-line {
+    padding: 0 10px 10px;
   }
 }
 

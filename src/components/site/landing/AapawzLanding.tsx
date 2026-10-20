@@ -50,7 +50,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
-import { displayTitle, RatingLine } from '@/components/site/market/market-ui';
+import { MarketProductCard } from '@/components/site/market/MarketProductCard';
+import { PdpOverlay, type PdpOpenState } from '@/components/site/market/PdpOverlay';
+import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
+import type { MarketGridItem } from '@/lib/shop/market-data';
 
 type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
@@ -263,19 +266,14 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // Product grid — REAL catalog products passed from the server page
   // (landing-products.ts loads them from the live taxonomy + enterprise
   // catalog). Filter pills follow the marketplace design (ALL FINDS + the
-  // five animals).
+  // five animals). The cards are the ONE shared MarketProductCard (7
+  // elements: category / name / stars / price / seller / Like / Discuss —
+  // no description on the card) and the quick-look is the shared PdpOverlay.
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
 
-  // ♡ wish hearts on the grid cards (local wishlist state — same behavior
-  // as the market cards).
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
-
-  // Quick-look modal — centered product + quick checkout (design intent:
-  // click a product card, the modal opens in the middle of the page with
-  // the product and an ADD TO BAG path).
-  const [modalProduct, setModalProduct] = useState<LandingProduct | null>(null);
-  const [modalQty, setModalQty] = useState(1);
-  const [modalTab, setModalTab] = useState<'details' | 'shipping' | 'reviews'>('details');
+  // Quick-look — the shared full-screen PDP overlay (same component the
+  // /shop marketplace and every category page render).
+  const [pdpState, setPdpState] = useState<PdpOpenState | null>(null);
 
   // Search Panel
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -353,16 +351,12 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
       if (e.key === 'Escape') {
         if (isAccountOpen) closeAccount();
         if (isSearchOpen) closeSearch();
-        if (modalProduct) {
-          setModalProduct(null);
-          document.body.classList.remove('lock');
-        }
         if (activeMega) setActiveMega(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAccountOpen, isSearchOpen, modalProduct, activeMega, closeAccount, closeSearch]);
+  }, [isAccountOpen, isSearchOpen, activeMega, closeAccount, closeSearch]);
 
   // Close mega menu on outside click
   useEffect(() => {
@@ -381,40 +375,15 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     setActiveFilter(animal);
   };
 
-  // REAL quick-add — the shared cart store (same add() the PLP cards and
-  // the buy box use). Server re-verifies price at checkout.
-  const addToBag = useCart((s) => s.add);
-
-  // Quick-look modal — click a product card, the modal opens centered on
-  // the page with the product and quick checkout (ADD TO BAG).
-  const openModal = (p: LandingProduct) => {
-    setModalProduct(p);
-    setModalQty(1);
-    setModalTab('details');
-    document.body.classList.add('lock');
+  // Quick-look — the shared PdpOverlay (real record via /api/shop/pdp,
+  // pool fallback, real cart + guest checkout).
+  const openPdp = (item: MarketGridItem, target?: 'top' | 'comments') => {
+    setPdpState({ slug: item.slug, fallback: item, scrollTarget: target ?? 'top' });
   };
 
-  const closeModal = React.useCallback(() => {
-    setModalProduct(null);
-    document.body.classList.remove('lock');
+  const closePdp = React.useCallback(() => {
+    setPdpState(null);
   }, []);
-
-  const handleModalAdd = () => {
-    if (!modalProduct) return;
-    const n = Math.max(1, Math.min(99, modalQty));
-    for (let i = 0; i < n; i++) {
-      addToBag({
-        productId: modalProduct.id,
-        name: modalProduct.name,
-        price: `$${(modalProduct.priceCents / 100).toFixed(2)}`,
-        image: modalProduct.image,
-        alt: modalProduct.name,
-        badge: modalProduct.badge,
-        category: modalProduct.kind,
-      });
-    }
-    triggerToast(`Added ${n} × ${modalProduct.name} to your bag ✓`);
-  };
 
   // The bag icon opens the REAL bag page — same route the site chrome's
   // bag link targets, with the real shared cart count above.
@@ -476,6 +445,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     : products.filter((p) => p.animal === activeFilter);
 
   return (
+    <MarketChromeProvider toast={triggerToast} openPawzsly={openPawzsly}>
     <div className="pawz-landing">
       {/* 1. ANNOUNCEMENT BAR */}
       <div className="announcement">
@@ -1125,10 +1095,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         </section>
 
         {/* SECTION 3: PRODUCTS — the REAL catalog grid (owner directive
-            2026-10-20: the old sample product switcher is replaced by a
-            product grid by category on white cards, wired to the live
-            database. Clicking a card opens the centered quick-checkout
-            modal with the product and ADD TO BAG). */}
+            2026-10-20: 4 columns × max 2 rows, capped at 8 — the ONE shared
+            MarketProductCard with exactly 7 elements, no description on the
+            card; clicking a card opens the shared PDP quick-look). */}
         <section className="content section" id="products">
           <div className="container">
             <div className="sectionhead">
@@ -1185,80 +1154,16 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             </div>
 
             {filteredProducts.length > 0 ? (
-              <div className="products" id="productGrid">
-                {filteredProducts.map((p) => {
-                  const title = displayTitle(p.name)
-                  return (
-                  <article key={p.id} className="product" data-kind={p.animal}>
-                    <button
-                      type="button"
-                      className="findopen"
-                      aria-label={`View ${title}`}
-                      onClick={() => openModal(p)}
-                    >
-                      <div className="productphoto">
-                        {p.image && (
-                          <img
-                            src={p.image}
-                            alt={p.alt}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                          />
-                        )}
-                        {p.badge && <span className="badge">{p.badge}</span>}
-                      </div>
-                      <div className="productinfo">
-                        <div className="kind">{p.kind}</div>
-                        <h3>{title}</h3>
-                        <RatingLine item={p} />
-                      </div>
-                    </button>
-                    <div className="productbottom">
-                      <strong>${(p.priceCents / 100).toFixed(2)}</strong>
-                      <button
-                        type="button"
-                        className="plusbtn"
-                        aria-label={`Quick add ${title} to bag`}
-                        onClick={() => {
-                          addToBag({
-                            productId: p.id,
-                            name: title,
-                            price: `$${(p.priceCents / 100).toFixed(2)}`,
-                            image: p.image,
-                            alt: p.alt,
-                            badge: p.badge,
-                            category: p.kind,
-                          });
-                          triggerToast(`Added ${title} to your bag ✓`);
-                        }}
-                      >
-                        +
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      className={`wish${likedIds.has(p.id) ? ' saved' : ''}`}
-                      aria-pressed={likedIds.has(p.id)}
-                      aria-label={`${likedIds.has(p.id) ? 'Remove' : 'Save'} ${title}`}
-                      onClick={() => {
-                        setLikedIds((prev) => {
-                          const next = new Set(prev)
-                          if (next.has(p.id)) {
-                            next.delete(p.id)
-                            triggerToast('Removed from your wishlist')
-                          } else {
-                            next.add(p.id)
-                            triggerToast('Saved to your wishlist')
-                          }
-                          return next
-                        })
-                      }}
-                    >
-                      {likedIds.has(p.id) ? '♥' : '♡'}
-                    </button>
-                  </article>
-                  )
-                })}
+              /* .pawz-market scopes the ONE shared card's stylesheet — the
+                 same MarketProductCard the /shop grid and every category
+                 page render; the provider bridges the landing's toast + the
+                 real AI opener into the shared card/overlay. */
+              <div className="pawz-market">
+                <div className="products marketgrid" id="productGrid">
+                  {filteredProducts.slice(0, 8).map((p) => (
+                    <MarketProductCard key={p.id} item={p} onOpen={openPdp} />
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="findempty" role="status">
@@ -1479,131 +1384,13 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         </section>
       </main>
 
-      {/* FOOTER — THE DESIGN'S FOOTER, RESTORED (owner ruling 2026-10-20:
-          "who authorized you to change my footer?"). This is the comp's
-          footer verbatim — Support / Services / Shop / Partners / Education
-          / Corporate, "A global marketplace for the animals who make life
-          better." — every link wired to its real production route so the
-          Help Center, Seller Center, Legal, and Pawzsly U stay reachable
-          (they are covered HERE, per the owner: the marketplace nav
-          doesn't need the editorial pages because the footer carries
-          ABOUT US / SERVICES / OUR PROCESS / PRICING / GALLERY / BOOK /
-          CONTACT / FAQ-POLICIES / LEARN). Pure #ffffff. Trademark logo
-          hangs right at a restrained size. */}
-      <footer>
-        <div className="container">
-          <div className="footgrid">
-            <div className="footbrand">
-              <Link className="brand" href="/">
-                <b>p</b>
-                <span>
-                  all about <span>pawz.</span>
-                </span>
-              </Link>
-              <p>
-                A global marketplace for the animals who make life better.
-              </p>
-              <div className="contact">
-                699 Waring Rd, Memphis, TN 38122
-                <br />
-                <a href="tel:+19017221114">(901) 722-1114</a>
-                <br />
-                <a href="mailto:booking@aapawz.com">booking@aapawz.com</a>
-                <br />
-                <br />
-                Tue–Sat 9am–6pm · Sun 10am–4pm
-                <br />
-                Monday closed
-              </div>
-            </div>
-
-            <div className="footcol">
-              <h3>Support</h3>
-              <Link href="/feedback">Open a Ticket</Link>
-              <Link href="/policies/refunds-returns">Start a Return</Link>
-              <Link href="/feedback">Leave Feedback</Link>
-              <Link href="/docs">Find Help</Link>
-              <Link href="/partners">Partner Directory</Link>
-              <Link href="/seller">Seller-U</Link>
-            </div>
-
-            <div className="footcol">
-              <h3>Services</h3>
-              <Link href="/services">All Services</Link>
-              <Link href="/book/appointment">Book Grooming</Link>
-              <Link href="/book/vet">Book Veterinary Care</Link>
-              <button type="button" className="footlink" onClick={openPawzsly}>AI teletriage</button>
-              <Link href="/process">Our Process</Link>
-              <Link href="/pricing">Pricing</Link>
-            </div>
-
-            <div className="footcol">
-              <h3>Shop</h3>
-              <Link href="/subscriptions">Subscription Perks</Link>
-              <Link href="/shop">Shop by Animal</Link>
-              <Link href="/gift-cards">Gift Cards</Link>
-              <Link href="/offers">Promo</Link>
-              <Link href="/pet-insurance">Pet Insurance</Link>
-            </div>
-
-            <div className="footcol">
-              <h3>Partners</h3>
-              <Link href="/seller">Become a Seller</Link>
-              <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
-              <Link href="/partners/grooming">Become a Grooming Partner</Link>
-              <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
-            </div>
-
-            <div className="footcol">
-              <h3>Education</h3>
-              <Link href="/learn">Enroll in Pawzsly U</Link>
-              <Link href="/pawzsly-u">Pet Education Center</Link>
-              <Link href="/pawzsly-u">Pet – Care Blog</Link>
-            </div>
-
-            <div className="footcol">
-              <h3>Corporate</h3>
-              <Link href="/about">About Us</Link>
-              <Link href="/gallery">Gallery</Link>
-              <Link href="/docs/help/contact/contact-us">Contact</Link>
-              <Link href="/faq">FAQ / Policies</Link>
-              <Link href="/docs/help/contact/contact-us">Investors</Link>
-              <Link href="/policies/sustainability">Sustainability</Link>
-              <Link href="/docs/help/contact/contact-us">Advertise With Us</Link>
-              <Link href="/policies">Legal</Link>
-              <Link href="/docs">Developers</Link>
-            </div>
-          </div>
-
-          {/* TRADEMARK LOGO — hanging right, restrained size (owner directive) */}
-          <div className="footmark">
-            <img
-              src="/AaPAWZFOOGTERLOGOTRANAPARENT.png"
-              alt="All About Pawz"
-              className="footmarkimg"
-            />
-          </div>
-
-          <div className="footbottom">
-            <span>© 2026 All About Pawz · All creatures welcome.</span>
-            <div className="social">
-              <a href="https://www.facebook.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Facebook">
-                f
-              </a>
-              <a href="https://www.instagram.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Instagram">
-                ig
-              </a>
-              <a href="https://www.tiktok.com/@allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on TikTok">
-                tk
-              </a>
-              <a href="https://www.pinterest.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Pinterest">
-                p
-              </a>
-            </div>
-            <Link href="/policies">Privacy &amp; accessibility</Link>
-          </div>
-        </div>
-      </footer>
+      {/* FOOTER — the ONE global footer component (owner-approved spec:
+          Support / Seller-U · Services · Shop · Partners · Education ·
+          Corporate + the marketplace tagline + © 2026 + Privacy ·
+          Accessibility · Legal). Rendered from market/chrome.tsx so a
+          single change updates the landing, /shop, and every category
+          page — never edit locally. */}
+      <MarketFooter onOpenPawzsly={openPawzsly} />
 
       {/* MOBILE BOTTOM NAVIGATION BAR — the hamburger entry here is the
           AI too (same rule as the header: the nav lives in the header).
@@ -1847,132 +1634,13 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         </div>
       </div>
 
-      {/* PRODUCT QUICK-LOOK MODAL — centered on the page with the product
-          and quick checkout (owner directive). ADD TO BAG is the REAL
-          shared cart; DETAILS / SHIPPING / REVIEWS tabs carry the real
-          catalog data; the title links to the full PDP. */}
-      {modalProduct && (
-        <div
-          className="findmodal"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${modalProduct.name} quick checkout`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeModal();
-          }}
-        >
-          <div className="findmodalpanel">
-            <button
-              type="button"
-              className="findmodalclose"
-              aria-label="Close product view"
-              onClick={closeModal}
-            >
-              ×
-            </button>
-            <div className="findmodalgrid">
-              <div className="findmodalmedia">
-                {modalProduct.image && (
-                  <img
-                    src={modalProduct.image}
-                    alt={modalProduct.alt}
-                    referrerPolicy="no-referrer"
-                  />
-                )}
-                {modalProduct.badge && (
-                  <span className="badge">{modalProduct.badge}</span>
-                )}
-              </div>
-              <div className="findmodalinfo">
-                <div className="kind">{modalProduct.kind}</div>
-                <h2>{modalProduct.name}</h2>
-                <div className="findmodalprice">
-                  ${(modalProduct.priceCents / 100).toFixed(2)}
-                  {modalProduct.compareAtPriceCents && modalProduct.compareAtPriceCents > modalProduct.priceCents && (
-                    <s>${(modalProduct.compareAtPriceCents / 100).toFixed(2)}</s>
-                  )}
-                </div>
-                <p className="findmodalnote">
-                  Transparent pricing · Shipping calculated before payment
-                </p>
-
-                <div className="findmodalbuy">
-                  <div className="qty" aria-label="Quantity">
-                    <button
-                      type="button"
-                      aria-label="Decrease quantity"
-                      onClick={() => setModalQty((q) => Math.max(1, q - 1))}
-                    >
-                      −
-                    </button>
-                    <span>{modalQty}</span>
-                    <button
-                      type="button"
-                      aria-label="Increase quantity"
-                      onClick={() => setModalQty((q) => Math.min(99, q + 1))}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button type="button" className="btn primary" onClick={handleModalAdd}>
-                    Add to bag · ${(modalProduct.priceCents * modalQty / 100).toFixed(2)}
-                  </button>
-                </div>
-                <div className="findmodalship">
-                  <span>✓</span> Guest checkout · No account required
-                  <br />
-                  <span>✓</span> Shipping and delivery terms shown before payment
-                </div>
-
-                <div className="findmodaltabs" role="tablist" aria-label="Product information">
-                  {(['details', 'shipping', 'reviews'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={modalTab === t}
-                      className={modalTab === t ? 'active' : ''}
-                      onClick={() => setModalTab(t)}
-                    >
-                      {t === 'details' ? 'Details' : t === 'shipping' ? 'Shipping' : 'Reviews'}
-                    </button>
-                  ))}
-                </div>
-                <div className="findmodaltabbody" role="tabpanel">
-                  {modalTab === 'details' && (
-                    <p>
-                      {modalProduct.description?.trim() ||
-                        'Full specifications, materials, and care guidance live on the product page.'}
-                    </p>
-                  )}
-                  {modalTab === 'shipping' && (
-                    <p>
-                      Free standard shipping on orders over $49. Temperature-monitored transit
-                      for nutrition and wellness items, with live door-to-door tracking. In-store
-                      pickup available at 699 Waring Rd, Memphis.
-                    </p>
-                  )}
-                  {modalTab === 'reviews' && (
-                    <p>
-                      {modalProduct.ratingAvg != null && modalProduct.ratingCount > 0
-                        ? `${modalProduct.ratingAvg.toFixed(1)} out of 5 · ${modalProduct.ratingCount} verified buyer review${modalProduct.ratingCount === 1 ? '' : 's'}.`
-                        : 'No reviews yet — be the first to review this product after your order arrives.'}
-                    </p>
-                  )}
-                </div>
-
-                <Link
-                  className="findmodalfull"
-                  href={`/products/${modalProduct.slug}`}
-                  onClick={closeModal}
-                >
-                  View full product details <span>↗</span>
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* PRODUCT QUICK-LOOK — the ONE shared full-screen PDP overlay
+          (same component the /shop marketplace and every category page
+          render): real record via /api/shop/pdp with pool fallback, real
+          cart, real guest-checkout hand-off, real share. */}
+      <div className="pawz-market">
+        <PdpOverlay state={pdpState} related={products} onClose={closePdp} onOpenItem={openPdp} />
+      </div>
 
       {/* TOAST NOTIFICATION — also confirms real quick-adds from the grid
           and the quick-checkout modal ("Added … to your bag ✓") */}
@@ -1986,5 +1654,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         {toastMessage}
       </div>
     </div>
+    </MarketChromeProvider>
   );
 }

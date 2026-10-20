@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
-import { displayTitle, money, RatingLine, Stars, hasPrice, type MarketGridItem } from "./market-ui"
+import { displayTitle, money, RatingLine, Stars, hasPrice, cleanDescription, type MarketGridItem } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 
 // ---------------------------------------------------------------------------
@@ -183,8 +183,13 @@ export function PdpOverlay({
     ratingCount: data?.ratingCount ?? fallback?.ratingCount ?? 0,
   }
   const pdpBadge = fallback?.badge ?? null
-  const pdpDescription =
-    data?.description?.trim() || fallback?.description?.trim() || null
+  // The REAL description only — cleanDescription nulls supplier feed rows
+  // whose "description" is just the product name echoed back (owner:
+  // no placeholder text, no name-echo under the title).
+  const pdpDescription = cleanDescription(
+    data?.description ?? fallback?.description ?? null,
+    data?.name || fallback?.name || null,
+  )
   const pdpSeller = data?.seller ?? (fallback
     ? { name: fallback.sellerName, href: fallback.sellerHref }
     : null)
@@ -305,19 +310,16 @@ export function PdpOverlay({
                   <div className="reviewbox">
                     <div className="review-summary">
                       <div>
-                        {pdpRating.ratingAvg != null && pdpRating.ratingCount > 0 ? (
-                          <>
-                            <span className="review-stars">
-                              <Stars avg={pdpRating.ratingAvg} />
-                            </span>
-                            <strong>
-                              {pdpRating.ratingAvg.toFixed(1)} ({pdpRating.ratingCount} review
-                              {pdpRating.ratingCount === 1 ? "" : "s"})
-                            </strong>
-                          </>
-                        ) : (
-                          <strong>No reviews yet</strong>
-                        )}
+                        <span className="review-stars">
+                          <Stars avg={pdpRating.ratingAvg ?? 0} />
+                        </span>
+                        <strong>
+                          {pdpRating.ratingAvg != null && pdpRating.ratingCount > 0
+                            ? `${pdpRating.ratingAvg.toFixed(1)} (${pdpRating.ratingCount} review${
+                                pdpRating.ratingCount === 1 ? "" : "s"
+                              })`
+                            : "No reviews yet"}
+                        </strong>
                         <p>
                           {pdpRating.ratingCount > 0
                             ? "Rating rollup from verified catalog data."
@@ -354,12 +356,10 @@ export function PdpOverlay({
                       <s>{money(pdpCompareAt)}</s>
                     ) : null}
                   </div>
-                  <div className="pdpnote">Transparent pricing · Shipping calculated before payment</div>
 
-                  <p className="pdpdesc">
-                    {pdpDescription ||
-                      "Full specifications, materials, and care guidance live on the product page."}
-                  </p>
+                  {/* The real description only — nothing when the catalog
+                      doesn't carry one (owner: no placeholder copy). */}
+                  {pdpDescription && <p className="pdpdesc">{pdpDescription}</p>}
 
                   <div className="product-social">
                     <button type="button" onClick={handleShare}>
@@ -466,23 +466,27 @@ export function PdpOverlay({
                   <div className="pdpaccord">
                     <details open>
                       <summary>Product details</summary>
-                      <p>
-                        {pdpDescription ||
-                          data?.specifications?.trim() ||
-                          "Key details, sizing, and use guidance are maintained on the full product page."}
-                      </p>
+                      {/* Real catalog data only — no placeholder sentence
+                          when the record carries none (owner directive). */}
+                      {pdpDescription && <p>{pdpDescription}</p>}
+                      {data?.specifications?.trim() && <p>{data.specifications.trim()}</p>}
+                      {!pdpDescription && !data?.specifications?.trim() && (
+                        <p className="pdp-silent">Details for this listing are maintained by the seller.</p>
+                      )}
                     </details>
                     <details>
                       <summary>Materials &amp; care</summary>
-                      <p>
-                        {[
-                          data?.ingredients ? `Ingredients: ${data.ingredients}` : null,
-                          data?.directions ? `Directions: ${data.directions}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" ") ||
-                          "Materials and care guidance for this listing are provided by the seller on the product page."}
-                      </p>
+                      {[
+                        data?.ingredients ? `Ingredients: ${data.ingredients}` : null,
+                        data?.directions ? `Directions: ${data.directions}` : null,
+                      ]
+                        .filter(Boolean)
+                        .map((line) => (
+                          <p key={line}>{line}</p>
+                        ))}
+                      {!data?.ingredients?.trim() && !data?.directions?.trim() && (
+                        <p className="pdp-silent">Materials and care guidance for this listing come from the seller.</p>
+                      )}
                     </details>
                     <details data-delivery>
                       <summary>Delivery &amp; returns</summary>

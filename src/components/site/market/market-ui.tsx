@@ -47,6 +47,9 @@ export function Stars({ avg }: { avg: number }) {
   )
 }
 
+/** Stars ALWAYS render (owner directive 2026-10-20): rated items show
+ *  filled stars + "4.9 (128)"; unrated items show five empty stars with an
+ *  honest "No reviews yet" — never a blank space where the stars belong. */
 export function RatingLine({ item }: { item: { ratingAvg: number | null; ratingCount: number } }) {
   if (item.ratingAvg != null && item.ratingCount > 0) {
     return (
@@ -60,9 +63,37 @@ export function RatingLine({ item }: { item: { ratingAvg: number | null; ratingC
   }
   return (
     <div className="ratingline">
-      <span>No reviews yet</span>
+      <Stars avg={0} /> <span className="unrated">No reviews yet</span>
     </div>
   )
+}
+
+/** The REAL description, or nothing. Supplier feed rows carry the product
+ *  name (or the flattened variant name) echoed into the description column —
+ *  rendering that produces a duplicated-title mess under the price. This
+ *  returns null unless the description is genuinely different prose.
+ *  (Owner directive: "If the database doesn't have it, leave it blank — do
+ *  not ship placeholder text.") */
+export function cleanDescription(
+  desc: string | null | undefined,
+  rawName: string | null | undefined,
+): string | null {
+  const d = (desc ?? "").trim()
+  if (!d || d.length < 3) return null
+  const names = [rawName, displayTitle(rawName)].filter(Boolean) as string[]
+  const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+  const dFlat = flat(d)
+  for (const n of names) {
+    const nFlat = flat(n)
+    if (!nFlat) continue
+    if (dFlat === nFlat) return null
+    // "Name — more words" where the tail is under 5 words is an echo, not prose
+    if (dFlat.startsWith(nFlat)) {
+      const tail = dFlat.slice(nFlat.length).trim()
+      if (tail.split(" ").filter(Boolean).length < 5) return null
+    }
+  }
+  return d
 }
 
 // Sidebar category icons — the comp's icon set (stroke SVG paths), shared by
