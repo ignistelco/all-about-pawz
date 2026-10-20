@@ -216,14 +216,25 @@ export function PdpOwnerDesign({
             {cleanProductName(product.name)}
           </h1>
 
-          {product.ratingCount != null && product.ratingCount > 0 && product.ratingAvg != null ? (
-            <div className="flex items-center gap-2 text-[12px] text-[#344256]">
+          {/* Stars ALWAYS render (owner directive 2026-10-20): rated rows
+              carry the score; unrated rows show five empty stars with the
+              honest "No reviews yet" — never blank space. */}
+          <div className="flex items-center gap-2 text-[12px] text-[#344256]">
+            <span aria-hidden="true" className="tracking-[0.08em] text-[#d9953a]">
+              {product.ratingAvg != null && product.ratingCount > 0
+                ? "★".repeat(Math.max(0, Math.min(5, Math.round(product.ratingAvg)))) +
+                  "☆".repeat(5 - Math.max(0, Math.min(5, Math.round(product.ratingAvg))))
+                : "☆☆☆☆☆"}
+            </span>
+            {product.ratingAvg != null && product.ratingCount > 0 ? (
               <span className="font-semibold">{product.ratingAvg.toFixed(1)}</span>
-              <span>({product.ratingCount.toLocaleString()} reviews)</span>
-            </div>
-          ) : (
-            <div className="text-[12px] text-[#77808d]">No reviews yet</div>
-          )}
+            ) : null}
+            <span className="text-[#77808d]">
+              {product.ratingCount > 0
+                ? `(${product.ratingCount.toLocaleString()} reviews)`
+                : "No reviews yet"}
+            </span>
+          </div>
 
           <div className="mb-[2px] mt-[9px] flex items-center gap-3">
             <span className="text-[25px] font-extrabold tracking-[-0.8px]" style={{ color: RED }}>

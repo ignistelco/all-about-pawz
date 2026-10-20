@@ -197,25 +197,31 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
           </p>
         )}
 
-        {/* 4c. Stars — real review data only; honest empty state, never fake */}
-        {ratingAvg != null ? (
-          <div
-            className="mt-2 flex items-center gap-1.5"
-            aria-label={`Rated ${ratingAvg} out of 5 from ${ratingCount} review${ratingCount === 1 ? "" : "s"}`}
-          >
-            <span className="flex items-center gap-0.5" aria-hidden="true">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <Star
-                  key={i}
-                  className={`h-4 w-4 ${i < filledStars ? "fill-amber-400 text-amber-400" : "fill-neutral-200 text-neutral-200"}`}
-                />
-              ))}
-            </span>
+        {/* 4c. Stars — ALWAYS rendered (owner directive 2026-10-20): real
+            review data fills them; zero reviews renders five empty stars
+            beside the honest "No reviews yet" — never blank space. */}
+        <div
+          className="mt-2 flex items-center gap-1.5"
+          aria-label={
+            ratingAvg != null
+              ? `Rated ${ratingAvg} out of 5 from ${ratingCount} review${ratingCount === 1 ? "" : "s"}`
+              : "No reviews yet"
+          }
+        >
+          <span className="flex items-center gap-0.5" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Star
+                key={i}
+                className={`h-4 w-4 ${i < filledStars ? "fill-amber-400 text-amber-400" : "fill-neutral-200 text-neutral-200"}`}
+              />
+            ))}
+          </span>
+          {ratingAvg != null ? (
             <span className="text-[13px] font-semibold text-neutral-600">({ratingCount})</span>
-          </div>
-        ) : (
-          <p className="mt-2 text-[12.5px] text-neutral-400">No reviews yet</p>
-        )}
+          ) : (
+            <span className="text-[12.5px] text-neutral-400">No reviews yet</span>
+          )}
+        </div>
 
         {/* 5. Price row */}
         <div className="mt-2 flex items-center gap-2">
