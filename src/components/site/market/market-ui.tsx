@@ -18,11 +18,45 @@ export type { MarketGridItem }
 /** $12.34 from cents. */
 export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
+/** Shared variant-tail stripper — the ONE rule, mirrored in
+ *  lib/shop/product-clean.ts (data layer). The feed welds the variant
+ *  descriptor onto the end of the product name with NO separator:
+ *    "Parrot Baby Diapers Large And Medium Size Pet Bird Clothes"
+ *  The product is "Parrot Baby Diapers"; "Large And Medium Size …" is the
+ *  VARIANT, not the product. This strips a trailing size/quantity cluster
+ *  (Large/Medium/Small/Size/One Size/XS–XXXL/2Pcs…) when the remaining
+ *  base is a real name (≥ 2 words). Real names that merely START with a
+ *  size word ("Large Breed Adult Dry Food") are untouched — the cut only
+ *  happens when the size cluster starts a TAIL. */
+export function stripVariantTail(n: string): string {
+  if (!n) return n
+  // Word-token scan: find the FIRST token index whose word is a variant
+  // marker, with at least 2 real words before it.
+  const words = n.split(/\s+/)
+  const isMarker = (w: string) =>
+    /^(?:large|medium|small|size|one|xs|s|m|l|xl|xxl|xxxl|big|pcs|pack|set)$/i.test(w) ||
+    /^\d+pcs?$/i.test(w)
+  for (let i = 2; i < words.length; i++) {
+    if (isMarker(words[i])) {
+      // Require the tail to actually read like a variant descriptor:
+      // it must contain a size/qty word (Large|Medium|Small|Size|XL…|Pcs)
+      const tail = words.slice(i).join(" ")
+      if (/\b(?:large|medium|small|size|xs|xl|xxl|xxxl)\b|\d+\s*pcs?/i.test(tail)) {
+        const base = words.slice(0, i).join(" ").trim()
+        if (base.length >= 8) return base
+      }
+    }
+  }
+  return n
+}
+
 /** The CLEAN card/PDP title from a catalog name. Supplier catalog rows carry
- *  the variant flattened into the item name as "Base - Base Variant Color
- *  Size" (the base repeated before the variant suffix). The design card is a
- *  clean one-line serif title — this strips the duplicated suffix and keeps
- *  the base product name. Names with no duplication pass through untouched. */
+ *  the variant flattened into the item name two ways:
+ *    1. "Base - Base Variant Color Size"   (the base repeated after " - ")
+ *    2. "Base Large And Medium Size …"     (variant welded on with no mark)
+ *  Both strip to the clean product name ("Parrot Baby Diapers"), rendered
+ *  as the design's ONE-LINE title. Names with no variant disease pass
+ *  through untouched. */
 export function displayTitle(raw: string | null | undefined): string {
   const n = (raw ?? "").trim()
   if (!n) return ""
@@ -32,9 +66,11 @@ export function displayTitle(raw: string | null | undefined): string {
     const rest = n.slice(i + 3).trim()
     // Only strip when the suffix repeats the base (the flattened-variant
     // pattern); a legitimate "Name - Subtitle" keeps its full name.
-    if (rest.toLowerCase().startsWith(base.toLowerCase())) return base
+    if (rest.toLowerCase().startsWith(base.toLowerCase())) {
+      return stripVariantTail(base)
+    }
   }
-  return n
+  return stripVariantTail(n)
 }
 
 export function Stars({ avg }: { avg: number }) {
@@ -47,9 +83,10 @@ export function Stars({ avg }: { avg: number }) {
   )
 }
 
-/** Stars ALWAYS render (owner directive 2026-10-20): rated items show
- *  filled stars + "4.9 (128)"; unrated items show five empty stars with an
- *  honest "No reviews yet" — never a blank space where the stars belong. */
+/** Stars ALWAYS render (owner directive 2026-10-20; reconfirmed in the final
+ *  spec pass): rated items show filled stars + "4.9 (128)". Unrated items
+ *  render the five empty stars with NO text — the owner banned "No reviews
+ *  yet" from card rating lines (the PDP review panel may still say it). */
 export function RatingLine({ item }: { item: { ratingAvg: number | null; ratingCount: number } }) {
   if (item.ratingAvg != null && item.ratingCount > 0) {
     return (
@@ -63,7 +100,7 @@ export function RatingLine({ item }: { item: { ratingAvg: number | null; ratingC
   }
   return (
     <div className="ratingline">
-      <Stars avg={0} /> <span className="unrated">No reviews yet</span>
+      <Stars avg={0} />
     </div>
   )
 }

@@ -1,32 +1,35 @@
 "use client";
 
-// Help Center header — now a BAND inside the global site chrome (owner
-// ruling 2026-10-19: the Help Center shares the site chrome — the global
-// left hamburger drawer, the user badge/account tan bar, and the global
-// footer — exactly like every other page). The band renders through
-// SiteChrome's subNav slot, under the tan bar, the same way /shop carries
-// its department row. It keeps the Help Center's own ways:
-//   - The Musicosy mega-menu pattern from the reference repo, restored:
-//     the category items (Help Guides, Legal & Policies) open full-width
-//     hover mega panels exactly like the reference — intro rail, three
-//     columns of icon'd leaves, ink promo panel. NOT dropdowns.
+// Help Center header — a BAND inside the global site chrome (owner ruling
+// 2026-10-19: the Help Center shares the site chrome — the global left
+// hamburger drawer, the account icon and bag, and the global footer —
+// exactly like every other page). The band renders through DesignChrome's
+// subNav slot, under the header, the same way /shop carries its department
+// row.
+//
+// Owner rulings honored here (2026-10-20):
+//   - NO brand wordmark in the band — the global header logo above is the
+//     ONE logo. The band starts with the category nav.
+//   - NO second search box — the global header's ⌘K search panel is the one
+//     search. The band carries only the mega-menu nav and the Book CTA.
+//
+// The band keeps the Help Center's own ways:
+//   - The mega-menu pattern from the reference repo: the category items
+//     (Help Guides, Legal & Policies) open full-width hover mega panels —
+//     intro rail, three columns of icon'd leaves, ink promo panel. NOT
+//     dropdowns.
 //   - Owner ruling honored inside the panels: they never fill the page and
 //     never try to fit every category. One bounded row of columns, five
 //     links per column, and every column ends in a "See all" link to its
-//     category landing page — the full lists live on the landing pages,
-//     exactly like the reference's See-all affordances.
+//     category landing page — the full lists live on the landing pages.
 //   - Support keeps a compact two-link dropdown (utility links, not
 //     categories); Developers links straight to its own surface.
-//   - One search box over the public + staff corpus (the Developer Portal
-//     carries its own search).
 //   - Mobile: NO second hamburger — the global chrome's drawer is the one
-//     true mobile nav. The band carries the doc search row and a
-//     scrollable domain row instead.
+//     true mobile nav. The band carries a scrollable domain row only.
 
-import { useEffect, useMemo, useRef, useState, createElement } from "react";
+import { useMemo, createElement } from "react";
 import {
   ChevronDown,
-  Search,
   CalendarCheck,
   ArrowRight,
   ArrowUpRight,
@@ -52,7 +55,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { HCArticleMeta, HCSectionMeta } from "@/lib/help-center/data";
-import { articleMode } from "@/lib/help-center/data";
 import { NavLink } from "@/components/help-center/nav-link";
 import { hcArticleHref, hcSectionHref, audienceLabel } from "@/components/help-center/text";
 
@@ -187,13 +189,13 @@ function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
         <div className="pointer-events-none absolute -bottom-16 -right-10 h-56 w-56 rounded-full bg-accent/25 blur-3xl" />
         <div className="relative">
           <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
-            <Megaphone className="h-4 w-4" /> Talk to the salon
+            <Megaphone className="h-4 w-4" /> Talk to the team
           </p>
-          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+          <h4 className="hc-display mt-4 text-2xl leading-[1.15]">
             Still stuck? A human answers.
           </h4>
           <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-            Call (901) 722-1114 during salon hours, or send the team a message:
+            Call (901) 722-1114 during business hours, or send the team a message:
             replies land within one business day.
           </p>
           <NavLink
@@ -219,7 +221,7 @@ function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
         <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
           <ScrollText className="h-4 w-4" /> The instruments
         </p>
-        <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+        <h4 className="hc-display mt-4 text-2xl leading-[1.15]">
           Binding, versioned, by audience.
         </h4>
         <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
@@ -244,14 +246,14 @@ function MegaPanel({ item }: { item: MegaItem }) {
   if (!item.columns.length) return null;
   return (
     <div className="invisible absolute left-0 right-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.55)]">
+      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_rgba(23,25,28,0.35)]">
         <div className="grid grid-cols-1 lg:grid-cols-[19rem_repeat(3,minmax(0,1fr))_20rem]">
           {/* Intro rail — pinned to column 1. */}
           <div className="border-r border-border bg-card px-8 py-8 lg:col-start-1">
             <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
               {item.label} overview
             </p>
-            <h3 className="hc-display mt-3 text-3xl leading-[1.05] tracking-wide text-foreground">
+            <h3 className="hc-display mt-3 text-3xl leading-[1.1] text-foreground">
               {item.label}
             </h3>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
@@ -309,7 +311,7 @@ function MegaPanel({ item }: { item: MegaItem }) {
 function SupportDropdown() {
   return (
     <div className="invisible absolute left-0 top-full z-50 -translate-y-1 pt-2 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-      <div className="w-80 border border-border bg-popover shadow-[0_18px_40px_-24px_oklch(0.2_0.01_60/0.45)]">
+      <div className="w-80 border border-border bg-popover shadow-[0_18px_40px_-24px_rgba(23,25,28,0.35)]">
         <ul className="py-1.5">
           {SUPPORT_LINKS.map((link) => (
             <li key={link.href}>
@@ -334,177 +336,6 @@ function SupportDropdown() {
 }
 
 // ---------------------------------------------------------------------------
-// Search
-// ---------------------------------------------------------------------------
-
-function HeaderSearch({ index }: { index: HCArticleMeta[] }) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  const q = query.trim().toLowerCase();
-  const results = useMemo(() => {
-    if (q.length < 2) return [];
-    const out: HCArticleMeta[] = [];
-    for (const a of index) {
-      const hay = `${a.title} ${a.sectionTitle}`.toLowerCase();
-      if (hay.includes(q)) out.push(a);
-      if (out.length >= 8) break;
-    }
-    return out;
-  }, [q, index]);
-
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
-
-  return (
-    <div ref={boxRef} className="relative hidden w-56 xl:w-72 lg:block">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-      <input
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setOpen(false);
-            setQuery("");
-          }
-          if (e.key === "Enter" && results[0]) {
-            window.location.assign(hcArticleHref(results[0]));
-          }
-        }}
-        placeholder="Search guides and policies"
-        aria-label="Search the Help Center"
-        className="h-8 w-full rounded-none border border-border bg-card pl-9 pr-3 text-[13px] text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
-      />
-      {open && q.length >= 2 && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 border border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.5)]">
-          {results.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-muted-foreground">
-              Nothing matches &ldquo;{query.trim()}&rdquo;.
-            </p>
-          ) : (
-            <ul className="max-h-80 overflow-y-auto py-1">
-              {results.map((a) => {
-                const isStaff = articleMode(a.audience) === "staff";
-                return (
-                  <li key={`${a.domainSlug}/${a.slug}`}>
-                    <NavLink
-                      href={hcArticleHref(a)}
-                      onClick={() => {
-                        setOpen(false);
-                        setQuery("");
-                      }}
-                      className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-secondary"
-                    >
-                      {isStaff && (
-                        <span className="shrink-0 border border-ink/25 px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.14em] text-foreground">
-                          Staff
-                        </span>
-                      )}
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-foreground">{a.title}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {a.sectionTitle}
-                        </span>
-                      </span>
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Mobile search — full-width doc-corpus search row (the tan bar's product
-// search and the global drawer handle everything else on mobile).
-// ---------------------------------------------------------------------------
-
-function MobileSearch({ index }: { index: HCArticleMeta[] }) {
-  const [query, setQuery] = useState("");
-
-  const q = query.trim().toLowerCase();
-  const results = useMemo(() => {
-    if (q.length < 2) return [];
-    const out: HCArticleMeta[] = [];
-    for (const a of index) {
-      const hay = `${a.title} ${a.sectionTitle}`.toLowerCase();
-      if (hay.includes(q)) out.push(a);
-      if (out.length >= 8) break;
-    }
-    return out;
-  }, [q, index]);
-
-  return (
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setQuery("");
-          if (e.key === "Enter" && results[0]) {
-            window.location.assign(hcArticleHref(results[0]));
-          }
-        }}
-        placeholder="Search guides and policies"
-        aria-label="Search the Help Center"
-        className="h-9 w-full rounded-none border border-border bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
-      />
-      {q.length >= 2 && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 border border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.5)]">
-          {results.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-muted-foreground">
-              Nothing matches &ldquo;{query.trim()}&rdquo;.
-            </p>
-          ) : (
-            <ul className="max-h-80 overflow-y-auto py-1">
-              {results.map((a) => {
-                const isStaff = articleMode(a.audience) === "staff";
-                return (
-                  <li key={`${a.domainSlug}/${a.slug}`}>
-                    <NavLink
-                      href={hcArticleHref(a)}
-                      onClick={() => setQuery("")}
-                      className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-secondary"
-                    >
-                      {isStaff && (
-                        <span className="shrink-0 border border-ink/25 px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.14em] text-foreground">
-                          Staff
-                        </span>
-                      )}
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-foreground">{a.title}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {a.sectionTitle}
-                        </span>
-                      </span>
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Header — the Help Center band inside the global site chrome
 // ---------------------------------------------------------------------------
 
@@ -518,11 +349,9 @@ const MOBILE_DOMAINS: { label: string; href: string }[] = [
 export function HelpCenterHeader({
   sections,
   articles,
-  index,
 }: {
   sections: HCSectionMeta[];
   articles: HCArticleMeta[];
-  index: HCArticleMeta[];
 }) {
   const mega = useMemo(
     () => [
@@ -550,22 +379,15 @@ export function HelpCenterHeader({
 
   return (
     // Not sticky by itself: the band renders inside the global chrome's
-    // sticky header block (SiteChrome subNav), directly under the tan bar,
-    // so it travels with it. hc-scope scopes the Help Center tokens + fonts
-    // to the band without leaking them into the chrome.
+    // header block (DesignChrome subNav), directly under the header, so it
+    // travels with it. hc-scope resolves to the site's global palette
+    // (white ground, ink, teal accent) and fonts (Inter body, Georgia
+    // display) — the same design language as the front page.
     <header className="hc-scope relative border-b border-border bg-background">
-      {/* Desktop (lg+) — one row: wordmark, the mega-menu nav, doc search
-          and the Book CTA. */}
+      {/* Desktop (lg+) — one row: the mega-menu nav and the Book CTA. No
+          wordmark (the global header logo above is the ONE logo) and no
+          search box (the global header's ⌘K search is the ONE search). */}
       <div className="hidden w-full items-center gap-6 px-6 py-3 lg:flex lg:gap-8 lg:px-10">
-        <NavLink href="/docs" className="flex items-baseline gap-3">
-          <span className="hc-display text-2xl leading-none tracking-[0.12em] text-foreground">
-            ALL ABOUT <span className="text-accent">PAWZ</span>
-          </span>
-          <span className="hidden text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground sm:inline">
-            Help Center
-          </span>
-        </NavLink>
-
         <nav className="flex flex-1 items-center gap-7" aria-label="Help Center sections">
           {mega.map((item) => (
             <div key={item.label} className="group static">
@@ -598,7 +420,6 @@ export function HelpCenterHeader({
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <HeaderSearch index={index} />
           <NavLink
             href="/book"
             className="flex items-center gap-2 bg-accent px-4 py-2 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent-foreground transition-colors hover:bg-accent/90"
@@ -610,11 +431,8 @@ export function HelpCenterHeader({
       </div>
 
       {/* Mobile — the global chrome's hamburger drawer is the one true
-          mobile navigation now; the band carries only the Help Center's own
-          ways: the doc search row and a scrollable domain row. */}
-      <div className="px-4 pb-2.5 pt-3 lg:hidden">
-        <MobileSearch index={index} />
-      </div>
+          mobile navigation now, and the global search panel is the one
+          search; the band carries only a scrollable domain row. */}
       <nav
         className="hc-scroll flex items-center gap-5 overflow-x-auto border-t border-border px-4 py-2.5 lg:hidden"
         aria-label="Help Center sections"

@@ -48,6 +48,7 @@ export async function GET(req: Request) {
         ratingAvg: data.ratingAvg,
         ratingCount: data.ratingCount,
         media: data.media.slice(0, 4).map((m) => ({ url: m.url, alt: m.alt })),
+        breadcrumb: data.breadcrumb.map((b) => ({ name: b.name, path: b.path })),
         description: data.description ?? data.shortDescription ?? null,
         ingredients: data.ingredients,
         directions: data.directions,

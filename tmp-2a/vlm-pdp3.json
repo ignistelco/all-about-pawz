@@ -1,0 +1,28 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "1) **Yes.** The heading 'Questions & conversation' is present with the eyebrow 'PRODUCT CONVERSATION' above it.\n2) **Yes.** The line 'Have a question about this product?' is visible, and there is a round **+** button on the right side of that line.\n3) **No.** The section below the question line is titled 'You may also like' (eyebrow: 'MORE TO DISCOVER'). There is no pale green band or text saying 'Picks for your pet.' / 'Personalize my picks' visible in this screenshot.",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1792468806,
+  "id": "2026102012000382a58a22b8fd4543",
+  "model": "glm-5v-turbo",
+  "object": "chat.completion",
+  "request_id": "2026102012000382a58a22b8fd4543",
+  "usage": {
+    "completion_tokens": 123,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "prompt_tokens": 1751,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 1874
+  }
+}

@@ -1,0 +1,26 @@
+
+/* White, borderless, content-first marketplace interaction layer */
+#productGrid .marketcard .seller-line{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:11px;color:#555f63}
+#productGrid .marketcard .seller-avatar{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#e8f3f1;color:#087b72;font-size:10px;font-weight:700;flex:none}
+#productGrid .marketcard .social-line{display:flex;align-items:center;gap:14px;margin-top:8px;font-size:11px;color:#596166}
+#productGrid .marketcard .social-line button{border:0;background:transparent;padding:3px 0;display:inline-flex;gap:5px;align-items:center}
+#productGrid .marketcard .social-line button.liked{color:#d52c55}
+#productGrid .marketcard .productphoto{scrollbar-width:none}
+#productGrid .marketcard .productphoto img{user-select:none;-webkit-user-drag:none}
+.pdp-seller{display:flex;align-items:center;gap:12px;margin:18px 0;padding:0}
+.pdp-seller .seller-avatar{width:44px;height:44px;border-radius:50%;background:#e8f3f1;color:#087b72;display:grid;place-items:center;font-weight:700}
+.pdp-seller .seller-meta{flex:1;font-size:12px}.pdp-seller .seller-meta small{display:block;color:#687176;margin-top:3px}
+.pdp-seller button,.pdp-community button{border:1px solid #d8dddf;background:#fff;padding:9px 12px;font-size:12px}
+.pdp-community{margin:30px 0 0;padding-top:20px;border-top:1px solid #eceeef}
+.pdp-community-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pdp-community-head h3{font-size:22px;margin:0;font-weight:650}
+.pdp-community-head button{font-size:24px;line-height:1;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#f2f4f4}
+.pdp-community-form{display:none;margin-top:14px}.pdp-community-form.open{display:block}
+.pdp-community-form textarea{width:100%;min-height:84px;border:1px solid #d8dddf;padding:12px;resize:vertical;background:white}
+.pdp-media-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 18px}
+.pdp-video-box{aspect-ratio:4/3;position:relative;background:#f1f3f3;display:grid;place-items:center;overflow:hidden;color:#222}
+.pdp-video-box .playmark{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#fff;font-size:20px;box-shadow:0 2px 15px #0001}
+.pdp-video-box .videolabel{position:absolute;left:12px;bottom:10px;font-size:11px;background:#fff;padding:5px 8px}
+.pdp-video-box small{display:block;color:#687176;text-align:center;max-width:190px;padding:10px;font-size:11px}
+.pdp-gallery-hint{font-size:11px;color:#687176;margin:7px 0 14px}
+@media(max-width:620px){#productGrid .marketcard .seller-line{font-size:10px}.pdp-media-strip{gap:6px}}

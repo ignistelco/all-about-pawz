@@ -2,16 +2,15 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Suspense } from "react"
 import { SITE_URL } from "@/lib/site-url"
-import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { Marketplace } from "@/components/site/market/Marketplace"
 import { getMarketPool, getMarketTaxonomy } from "@/lib/shop/market-data"
 
 const baseMetadata: Metadata = {
-  title: "Dog & Cat Supplies, grooming & shopping in Memphis, TN | All About Pawz",
+  title: "Shop the Marketplace — Pet Products for Every Animal | All About Pawz",
   description:
-    "Shop dog and cat supplies, book grooming, and find Memphis deals at All About Pawz — Memphis' full-service grooming and shopping destination.",
+    "Browse the All About Pawz global marketplace: real products for dogs, cats, birds, reptiles, small pets and fish — live pricing, seller details, and guest checkout.",
   alternates: { canonical: `${SITE_URL}/shop` },
 }
 
@@ -52,7 +51,6 @@ export default async function ShopPage({ searchParams }: PageProps) {
   const sp = await searchParams
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim()
   if (q) return <SearchResults searchParams={sp} />
-  const seo = findSeoCopy("/shop")
 
   const [pool, taxonomy] = await Promise.all([getMarketPool(), getMarketTaxonomy()])
 
@@ -82,22 +80,33 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
       <Marketplace pool={pool} taxonomy={taxonomy} />
 
-      {/* SEO block — hidden for crawlers */}
-      {seo && seo.copyParagraphs.length > 0 && (
-        <details className="hidden">
-          <summary>SEO copy + related searches</summary>
-          {seo.copyParagraphs.map((p, i) => <p key={i}>{p}</p>)}
-          {seo.relatedSearches.length > 0 && (
-            <ul>{seo.relatedSearches.map((s, i) => <li key={i}><Link href={`/shop?q=${encodeURIComponent(s)}`}>{s}</Link></li>)}</ul>
-          )}
-          {seo.relatedGuides.length > 0 && (
-            <ul>{seo.relatedGuides.map((g, i) => {
-              const slug = g.split("/").pop() || g
-              return <li key={i}><Link href={`/pawzsly-u/${slug}`}>{slug.replace(/-/g, " ")}</Link></li>
-            })}</ul>
-          )}
-        </details>
-      )}
+      {/* SEO block — hidden for crawlers. The marketplace page renders its
+          own honest copy (the salon-era SEO corpus entry for /shop — grooming
+          salon, Bath Club, Waring Rd — is NOT shipped on the shop page). The
+          department links below are the REAL live taxonomy routes. */}
+      <details className="hidden">
+        <summary>SEO copy + marketplace departments</summary>
+        <p>
+          The All About Pawz marketplace brings together products for every kind of animal — dogs,
+          cats, birds, reptiles, small pets, and fish — from the live catalog. Browse by animal,
+          drill into departments, compare options side by side, and check out as a guest.
+        </p>
+        <p>
+          Every listing carries real pricing, seller attribution, and product information from the
+          catalog. Guest checkout is designed in: no account required to place an order, and
+          delivery terms are shown before payment.
+        </p>
+        <ul>
+          {taxonomy.nodes
+            .filter((n) => n.live && n.href)
+            .slice(0, 8)
+            .map((n) => (
+              <li key={n.key}>
+                <Link href={n.href as string}>{n.label} supplies</Link>
+              </li>
+            ))}
+        </ul>
+      </details>
     </article>
   )
 }

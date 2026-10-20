@@ -1,24 +1,23 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// PawzslyUHeader — the Education Center band (owner directive 2026-10-20:
-// "PAWZSLY U — THE NEXT THING TO DO… apply the same Help Center layout"),
-// the Musicosy band pattern ported from help-center/header.tsx 1:1:
-//   - wordmark + center tag, the mega-menu nav (full-width hover panels:
-//     intro rail + three bounded columns of icon'd leaves + ink promo —
-//     NOT dropdowns), one search box over the corpus, an accent CTA
-//   - mobile: the doc search row + a scrollable topic row (NO second
-//     hamburger — the global chrome's drawer is the one true mobile nav)
+// PawzslyUHeader — the Education Center band (owner directive: "PAWZSLY U —
+// apply the same Help Center layout"), the Help Center band pattern:
+//   - the mega-menu nav (full-width hover panels: intro rail + three bounded
+//     columns of icon'd leaves + ink promo — NOT dropdowns) + the Enroll CTA
+//   - NO wordmark (the global header logo above is the ONE logo) and NO
+//     search box (the global header's ⌘K search is the ONE search)
+//   - mobile: a scrollable topic row (NO second hamburger — the global
+//     chrome's drawer is the one true mobile nav)
 // The nav exposes ALL THREE destinations (not enrollment alone):
 //   1. Enroll in Pawzsly U   → the real /learn course surface (CTA + link)
 //   2. Pet Education Center  → Grooming / Nutrition / Wellness mega panel
-//   3. Pet – Care Blog       → Buying Guides (Supplies renamed) mega panel
+//   3. Pet-Care Blog         → Buying Guides (Supplies renamed) mega panel
 // ---------------------------------------------------------------------------
 
-import { createElement, useMemo, useState } from "react";
+import { createElement, useMemo } from "react";
 import {
   ChevronDown,
-  Search,
   GraduationCap,
   ArrowRight,
   ArrowUpRight,
@@ -68,7 +67,7 @@ const PANEL_LEAVES = 5;
 const PILLARS = ["Grooming", "Nutrition", "Wellness"] as const;
 
 function hintFor(e: CatalogEntry): string {
-  return e.kind === "Guide" ? "Guide" : "Buying & care";
+  return e.kind === "Guide" ? "Guide" : "Buying Guide";
 }
 
 function buildEducationMega(entries: CatalogEntry[], topics: CatalogTopic[]): MegaItem {
@@ -77,7 +76,7 @@ function buildEducationMega(entries: CatalogEntry[], topics: CatalogTopic[]): Me
     label: "Pet Education Center",
     href: "/pawzsly-u?topic=Grooming",
     blurb:
-      "Editorial care guides by pillar — grooming, nutrition and wellness — written by the team that runs the shop and the salon.",
+      "Editorial care guides by pillar: grooming, nutrition and wellness, written by the team that runs the shop and the care network.",
     columns: PILLARS.map((pillar) => {
       const inPillar = entries.filter((e) => e.group === pillar);
       return {
@@ -109,16 +108,16 @@ function buildBlogMega(entries: CatalogEntry[], categories: CatalogCategoryNode[
   const buyingCount = topicsBuyingCount(entries);
   if (columns.length > 0) {
     return {
-      label: "Pet – Care Blog",
+      label: "Pet-Care Blog",
       href: "/pawzsly-u?topic=Buying%20Guides",
       blurb:
-        "Buying guides for every aisle of the marketplace — what to look for, what to skip, and how to choose well for your animal.",
+        "Buying guides for every aisle of the marketplace: what to look for, what to skip, and how to choose well for your animal.",
       columns,
       promo: "guides",
     };
   }
   return {
-    label: "Pet – Care Blog",
+    label: "Pet-Care Blog",
     href: "/pawzsly-u?topic=Buying%20Guides",
     blurb: "Buying guides for every aisle of the marketplace.",
     columns: [
@@ -141,7 +140,7 @@ function topicsBuyingCount(entries: CatalogEntry[]): number {
 }
 
 // ---------------------------------------------------------------------------
-// Leaf iconography — the reference's deterministic hash pattern
+// Leaf iconography — the deterministic hash pattern
 // ---------------------------------------------------------------------------
 
 const ICONS: LucideIcon[] = [
@@ -198,12 +197,12 @@ function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
           <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
             <GraduationCap className="h-4 w-4" /> Enroll in Pawzsly U
           </p>
-          <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+          <h4 className="hc-display mt-4 text-2xl leading-[1.15]">
             Learn with structure.
           </h4>
           <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
             Courses with instructors, lessons, quizzes and the interactive AI
-            classroom — progress saved to your account.
+            classroom: progress saved to your account.
           </p>
           <NavLink
             href="/learn"
@@ -228,11 +227,11 @@ function PromoPanel({ kind }: { kind: MegaItem["promo"] }) {
         <p className="flex items-center gap-2 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-accent">
           <ShoppingBag className="h-4 w-4" /> Before you buy
         </p>
-        <h4 className="hc-display mt-4 text-2xl leading-[1.1] tracking-wide">
+        <h4 className="hc-display mt-4 text-2xl leading-[1.15]">
           Guides, not guesswork.
         </h4>
         <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">
-          Every buying guide is written against the live marketplace catalog —
+          Every buying guide is written against the live marketplace catalog:
           what matters, what to skip, and how to choose well.
         </p>
         <span className="mt-5 inline-block border border-accent/50 px-3 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-accent">
@@ -253,14 +252,14 @@ function MegaPanel({ item }: { item: MegaItem }) {
   if (!item.columns.length || item.columns.every((c) => c.leaves.length === 0)) return null;
   return (
     <div className="invisible absolute left-0 right-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.55)]">
+      <div className="w-full border-t border-border bg-popover shadow-[0_24px_60px_-30px_rgba(23,25,28,0.35)]">
         <div className="grid grid-cols-1 lg:grid-cols-[19rem_repeat(3,minmax(0,1fr))_20rem]">
           {/* Intro rail — pinned to column 1. */}
           <div className="border-r border-border bg-card px-8 py-8 lg:col-start-1">
             <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
               {item.label} overview
             </p>
-            <h3 className="hc-display mt-3 text-3xl leading-[1.05] tracking-wide text-foreground">
+            <h3 className="hc-display mt-3 text-3xl leading-[1.1] text-foreground">
               {item.label}
             </h3>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
@@ -312,67 +311,6 @@ function MegaPanel({ item }: { item: MegaItem }) {
 }
 
 // ---------------------------------------------------------------------------
-// Corpus search — one box over the Pawzsly U entries
-// ---------------------------------------------------------------------------
-
-function HeaderSearch({ entries }: { entries: CatalogEntry[] }) {
-  const [query, setQuery] = useState("");
-  const q = query.trim().toLowerCase();
-  const results = useMemo(() => {
-    if (q.length < 2) return [];
-    return entries
-      .filter((e) => e.title.toLowerCase().includes(q) || e.group.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [entries, q]);
-
-  return (
-    <div className="relative w-56 xl:w-72">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setQuery("");
-          if (e.key === "Enter" && results[0]) {
-            window.location.assign(results[0].href);
-          }
-        }}
-        placeholder="Search guides and courses"
-        aria-label="Search the Education Center"
-        className="h-9 w-full rounded-none border border-border bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
-      />
-      {q.length >= 2 && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 border border-border bg-popover shadow-[0_24px_60px_-30px_oklch(0.2_0.01_60/0.5)]">
-          {results.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-muted-foreground">
-              Nothing matches &ldquo;{query.trim()}&rdquo;.
-            </p>
-          ) : (
-            <ul className="max-h-80 overflow-y-auto py-1">
-              {results.map((e) => (
-                <li key={e.href}>
-                  <NavLink
-                    href={e.href}
-                    onClick={() => setQuery("")}
-                    className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-secondary"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-foreground">{e.title}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{e.group}</span>
-                    </span>
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // The band — Help Center structure, Education Center headings
 // ---------------------------------------------------------------------------
 
@@ -382,7 +320,7 @@ const MOBILE_TOPICS: { label: string; href: string }[] = [
   { label: "Grooming", href: "/pawzsly-u?topic=Grooming" },
   { label: "Nutrition", href: "/pawzsly-u?topic=Nutrition" },
   { label: "Wellness", href: "/pawzsly-u?topic=Wellness" },
-  { label: "Pet – Care Blog", href: "/pawzsly-u?topic=Buying%20Guides" },
+  { label: "Pet-Care Blog", href: "/pawzsly-u?topic=Buying%20Guides" },
 ];
 
 export function PawzslyUHeader({
@@ -400,21 +338,14 @@ export function PawzslyUHeader({
   );
 
   return (
-    // hc-scope scopes the Help Center tokens + fonts to the band without
-    // leaking them into the chrome (same mechanism as the HC band).
+    // hc-scope resolves to the site's global palette (white ground, ink,
+    // teal accent) and fonts (Inter body, Georgia display) — the same
+    // design language as the Help Center band and the front page.
     <header className="hc-scope relative border-b border-border bg-background">
-      {/* Desktop (lg+) — one row: wordmark, the mega-menu nav, corpus search
-          and the Enroll CTA. */}
+      {/* Desktop (lg+) — one row: the mega-menu nav and the Enroll CTA. No
+          wordmark (the global header logo above is the ONE logo) and no
+          search box (the global header's ⌘K search is the ONE search). */}
       <div className="hidden w-full items-center gap-6 px-6 py-3 lg:flex lg:gap-8 lg:px-10">
-        <NavLink href="/pawzsly-u" className="flex items-baseline gap-3">
-          <span className="hc-display text-2xl leading-none tracking-[0.12em] text-foreground">
-            ALL ABOUT <span className="text-accent">PAWZ</span>
-          </span>
-          <span className="hidden text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground sm:inline">
-            Education Center
-          </span>
-        </NavLink>
-
         <nav className="flex flex-1 items-center gap-7" aria-label="Education Center sections">
           {/* 1 — Enroll in Pawzsly U (the learning pages live here). */}
           <div className="group relative">
@@ -427,7 +358,7 @@ export function PawzslyUHeader({
             </NavLink>
           </div>
 
-          {/* 2 + 3 — the mega panels (Pet Education Center / Pet – Care Blog). */}
+          {/* 2 + 3 — the mega panels (Pet Education Center / Pet-Care Blog). */}
           {mega.map((item) => (
             <div key={item.label} className="group static">
               <NavLink
@@ -444,7 +375,6 @@ export function PawzslyUHeader({
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <HeaderSearch entries={entries} />
           <NavLink
             href="/learn/enroll"
             className="flex items-center gap-2 bg-accent px-4 py-2 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent-foreground transition-colors hover:bg-accent/90"
@@ -456,27 +386,8 @@ export function PawzslyUHeader({
       </div>
 
       {/* Mobile — the global chrome's hamburger drawer is the one true
-          mobile navigation; the band carries only the Education Center's
-          own ways: the corpus search row and a scrollable topic row. */}
-      <div className="px-4 pb-2.5 pt-3 lg:hidden">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
-          <input
-            type="search"
-            value={undefined}
-            onChange={() => {}}
-            placeholder="Search guides and courses"
-            aria-label="Search the Education Center"
-            className="h-9 w-full rounded-none border border-border bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-accent focus:outline-none"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                const v = (e.target as HTMLInputElement).value.trim();
-                if (v) window.location.assign(`/pawzsly-u?q=${encodeURIComponent(v)}`);
-              }
-            }}
-          />
-        </div>
-      </div>
+          mobile navigation, and the global search panel is the one search;
+          the band carries only a scrollable topic row. */}
       <nav
         className="hc-scroll flex items-center gap-5 overflow-x-auto border-t border-border px-4 py-2.5 lg:hidden"
         aria-label="Education Center sections"

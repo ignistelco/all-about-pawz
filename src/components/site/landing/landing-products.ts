@@ -15,7 +15,7 @@
 import "server-only"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
-import { eyebrowKind } from "@/lib/shop/market-data"
+import { eyebrowKind, loadMediaForItems } from "@/lib/shop/market-data"
 import { whiteImageFor } from "@/lib/shop/white-images"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
@@ -31,6 +31,9 @@ export type LandingProduct = {
   priceCents: number
   compareAtPriceCents: number | null
   image: string | null
+  /** ALL images on the listing (primary first) — the shared card's swipe
+   *  strip + gallery dots. Real commerce_product_media rows only. */
+  images: { url: string; alt: string | null }[]
   alt: string
   badge: string | null
   ratingAvg: number | null
@@ -78,13 +81,24 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
         const items = (res?.items ?? [])
           .filter((p) => p.image && p.priceCents > 0)
           .slice(0, per)
-        // REAL seller attribution — house shop (ALL About Pawz) today, each
-        // seller's own designation the moment they onboard.
-        const soldByMap = await loadSoldByForItems(items.map((p) => p.id)).catch(
-          () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-        )
+        // REAL seller attribution + REAL multi-image media — house shop
+        // (ALL About Pawz) today, each seller's own designation the moment
+        // they onboard.
+        const [soldByMap, mediaMap] = await Promise.all([
+          loadSoldByForItems(items.map((p) => p.id)).catch(
+            () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+          ),
+          loadMediaForItems(items.map((p) => p.id)).catch(
+            () => new Map<string, { url: string; alt: string | null }[]>(),
+          ),
+        ])
         return items.map((p) => {
           const soldBy = soldByMap.get(p.id) ?? soldByAttribution([])
+          // Same white-ground pipeline as the primary image, so the swipe
+          // strip's first frame is exactly the image the card leads with.
+          const images = (mediaMap.get(p.id) ?? [])
+            .slice(0, 5)
+            .map((m) => ({ url: whiteImageFor(m.url) ?? m.url, alt: m.alt }))
           return {
             id: p.id,
             slug: p.slug,
@@ -96,6 +110,7 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
             // White-background processed copy when the pipeline has one
             // (scripts/whiten-product-images.mjs); the feed URL otherwise.
             image: whiteImageFor(p.image) ?? p.image,
+            images,
             alt: p.name,
             badge: badgeFor(p),
             ratingAvg: p.ratingAvg,

@@ -57,12 +57,14 @@ const SITE_JSON_LD = {
   ],
 };
 
+// The marketplace voice (owner directive: the single-store salon identity —
+// "Luxury Dog Grooming & Spa", Memphis store framing — is dead everywhere).
 const SITE_DESCRIPTION =
-  "Spa-level dog grooming where every detail is designed for your pup's comfort, style, and happiness. From Pawz to PAWfection.";
+  "A global marketplace for the animals who make life better. Shop every kind of pet, book grooming and veterinary care, and learn from the All About Pawz education network.";
 
 const BASE_METADATA: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "All About Pawz | Luxury Dog Grooming & Spa",
+  title: "All About Pawz — A global marketplace for the animals who make life better.",
   description: SITE_DESCRIPTION,
   applicationName: "All About Pawz",
   manifest: "/manifest.webmanifest",
@@ -81,20 +83,20 @@ const BASE_METADATA: Metadata = {
     siteName: "All About Pawz",
     locale: "en_US",
     url: "/",
-    title: "All About Pawz | Luxury Dog Grooming & Spa",
+    title: "All About Pawz — A global marketplace for the animals who make life better.",
     description: SITE_DESCRIPTION,
     images: [
       {
         url: "/assets/og-image.png",
         width: 1344,
         height: 768,
-        alt: "All About Pawz — Luxury Dog Grooming & Spa",
+        alt: "All About Pawz — A global marketplace for the animals who make life better.",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "All About Pawz | Luxury Dog Grooming & Spa",
+    title: "All About Pawz — A global marketplace for the animals who make life better.",
     description: SITE_DESCRIPTION,
     images: ["/assets/og-image.png"],
   },

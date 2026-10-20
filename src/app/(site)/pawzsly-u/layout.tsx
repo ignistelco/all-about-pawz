@@ -1,5 +1,3 @@
-import '../../(education)/seopages.css';
-import { Bebas_Neue, Barlow } from 'next/font/google';
 import { PawzslyUShell } from '@/components/site/pawzsly-u-shell';
 import { PawzslyUHeader } from '@/components/site/pawzsly-u-header';
 import {
@@ -9,30 +7,23 @@ import {
   getCatalogTotal,
 } from '@/lib/seopages/catalog';
 
-// Pawzsly U — the Education Center (owner directive 2026-10-20: "THE NEXT
-// THING TO DO… apply the same Help Center layout"). The Musicosy band
-// (PawzslyUHeader — wordmark, mega panels over the real pillars, corpus
-// search, Enroll CTA, mobile search + topic row) rides ABOVE the shell,
-// exactly where the Help Center's band rides under the global chrome; the
-// tree sidebar + article column keep the Help Center treatment underneath.
-// Fonts: Bebas display + Barlow body via the .hc-scope tokens, same as the
-// Help Center band.
-const bebas = Bebas_Neue({
-  variable: '--font-hc-display',
-  subsets: ['latin'],
-  weight: '400',
-  display: 'swap',
-});
-const barlow = Barlow({
-  variable: '--font-hc-sans',
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  display: 'swap',
-});
+// Pawzsly U — the Education Center (owner directive: "apply the same Help
+// Center layout"). The (site) group layout wraps the whole tree in the
+// GLOBAL DesignChrome (design header + the ONE global footer), and the
+// Education Center band (PawzslyUHeader — the three destinations' mega
+// panels + the Enroll CTA) rides directly under it, exactly where the Help
+// Center's band rides. The tree sidebar + article column keep the Help
+// Center treatment underneath.
+//
+// Fonts/colors (owner ruling 2026-10-20: no private font stacks, no
+// seopages.css drift): the shell carries the .hc-scope token class, which
+// resolves to the SITE's global design language — white ground, ink
+// #17191c, teal #087b72 accents, Georgia serif display + Inter sans body.
+// No Bebas/Barlow, no .seo-pages wrapper, no square-everything override.
 
 export default function PawzslyULayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`${bebas.variable} ${barlow.variable} w-full`}>
+    <>
       <PawzslyUHeader
         entries={getCatalogEntries()}
         topics={getCatalogTopics()}
@@ -43,8 +34,8 @@ export default function PawzslyULayout({ children }: { children: React.ReactNode
         categories={getCatalogCategoryTree()}
         total={getCatalogTotal()}
       >
-        <div className="seo-pages">{children}</div>
+        {children}
       </PawzslyUShell>
-    </div>
+    </>
   );
 }

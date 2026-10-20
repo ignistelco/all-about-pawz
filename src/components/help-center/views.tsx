@@ -82,7 +82,7 @@ export function HCSectionGrid({
             i === sections.length - 1 ? lgSpan : ""
           }`}
         >
-          <span className="hc-display text-2xl tracking-wide text-foreground">{s.title}</span>
+          <span className="hc-display text-2xl text-foreground">{s.title}</span>
           <span className="mt-6 flex items-center gap-1 text-xs uppercase tracking-widest text-muted-foreground transition-colors group-hover:text-accent">
             {countFor(s)} article{countFor(s) === 1 ? "" : "s"}
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -180,7 +180,7 @@ export function HCNotFound({
   return (
     <div className="border border-border bg-card p-10 text-center">
       <BookOpen className="mx-auto h-10 w-10 text-muted-foreground/40" strokeWidth={1.6} />
-      <h2 className="hc-display mt-3 text-2xl tracking-wide text-foreground">{title}</h2>
+      <h2 className="hc-display mt-3 text-2xl text-foreground">{title}</h2>
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{body}</p>
       <Link
         href={cta.href}

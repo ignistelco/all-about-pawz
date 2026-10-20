@@ -1,18 +1,18 @@
 "use client";
 
-// Help Center document renderer: the Musicosy doc-content treatment applied
-// to the library Charter's Markdown, ported 1:1 from the reference repo.
-//   - 16px Barlow body on leading-relaxed (the reference reading size)
-//   - Bebas Neue display headings: H2 24px / H3 20px, tracking-wide,
+// Help Center document renderer: the site's doc-content treatment applied
+// to the library Charter's Markdown.
+//   - 16px Inter body on leading-relaxed (the site's reading size)
+//   - Georgia serif display headings: H2 24px / H3 20px,
 //     section separation mt-12 / mt-8
-//   - orange dot bullets + filled ink circle number badges + hairline
+//   - teal dot bullets + filled ink circle number badges + hairline
 //     nested rails (driven by the .hc-prose CSS in globals.css)
 //   - numbered TOC anchors on H2/H3 (ids for deep links)
 //   - the Charter's five callouts (> [!NOTICE] …) as labelled boxes with
 //     lucide icons, uppercase micro labels and the center's palette
 //   - tables, quotes and code in the Help Center tokens
-// The scoped .hc-scope wrapper supplies the fonts and colors; this
-// component only shapes density and rhythm.
+// The scoped .hc-scope wrapper supplies the fonts and colors (the site's
+// global palette); this component only shapes density and rhythm.
 
 import React from "react";
 import ReactMarkdown from "react-markdown";
@@ -160,17 +160,17 @@ export function HCDocumentBody({
 
   const components: Record<string, any> = {
     h1: ({ node, children, ...p }: any) => (
-      <h1 className="mb-1 mt-12 scroll-mt-28 text-2xl tracking-wide text-foreground" {...p}>
+      <h1 className="mb-1 mt-12 scroll-mt-28 text-2xl text-foreground" {...p}>
         {children}
       </h1>
     ),
     h2: ({ node, children, ...p }: any) => (
-      <h2 id={headingId(textOf(children))} className="mb-1 mt-12 scroll-mt-28 text-2xl tracking-wide text-foreground" {...p}>
+      <h2 id={headingId(textOf(children))} className="mb-1 mt-12 scroll-mt-28 text-2xl text-foreground" {...p}>
         {children}
       </h2>
     ),
     h3: ({ node, children, ...p }: any) => (
-      <h3 id={headingId(textOf(children))} className="mb-1 mt-8 scroll-mt-28 text-xl tracking-wide text-foreground" {...p}>
+      <h3 id={headingId(textOf(children))} className="mb-1 mt-8 scroll-mt-28 text-xl text-foreground" {...p}>
         {children}
       </h3>
     ),
@@ -178,7 +178,7 @@ export function HCDocumentBody({
     a: ({ node, ...p }: any) => (
       <a className="break-words font-medium text-accent underline decoration-accent/30 underline-offset-2 hover:text-accent/80" {...p} />
     ),
-    // List markers (orange dots, number circle badges, nested rails) are
+    // List markers (teal dots, number circle badges, nested rails) are
     // supplied by the .hc-prose CSS in globals.css — the components map
     // stays out of their way.
     strong: ({ node, ...p }: any) => <strong className="font-semibold text-foreground" {...p} />,

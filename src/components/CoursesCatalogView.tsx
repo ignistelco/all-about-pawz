@@ -187,60 +187,60 @@ export function CoursesCatalogView() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-stone-900">
+    <div className="min-h-screen flex flex-col bg-white text-[#17191c]">
       {/* Hero Header Banner — split grid: marble/cream left, image right */}
       <section className="grid grid-cols-1 lg:grid-cols-[1fr_1.25fr]">
         <div className="flex flex-col justify-center bg-white px-8 py-16 lg:px-12">
           <div className="flex items-center gap-2">
-            <GraduationCap className="w-4 h-4 text-orange-800" strokeWidth={1.5} />
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-800">ACADEMY CURRICULUM &amp; SYLLABUS</p>
+            <GraduationCap className="w-4 h-4 text-[#087b72]" strokeWidth={1.5} />
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#087b72]">ACADEMY CURRICULUM &amp; SYLLABUS</p>
           </div>
 
-          <h1 className="mt-3 font-display text-[34px] leading-[1.15] text-stone-900">
+          <h1 className="mt-3 font-serif text-[34px] leading-[1.15] text-[#17191c]">
             View All Academy Courses
           </h1>
-          <p className="mt-4 max-w-[460px] text-[13px] leading-[1.8] text-stone-600">
+          <p className="mt-4 max-w-[460px] text-[13px] leading-[1.8] text-[#6c726b]">
             Explore our 15 career pathways and 147 courses. Search by module code, skill, or credential to find your path.
           </p>
 
           {/* Quick Route Shortcut to Enroll */}
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/learn/enroll" className="inline-flex items-center justify-center gap-2 rounded-full bg-orange-600 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-orange-700">
+            <Link href="/learn/enroll" className="inline-flex items-center justify-center gap-2 rounded-full bg-[#087b72] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#126e68]">
               GET STARTED / ENROLL NOW
             </Link>
-            <Link href="/learn/classroom" className="inline-flex items-center justify-center gap-2 rounded-full border border-stone-300 px-6 py-3 text-sm font-bold text-stone-900 transition-colors hover:border-orange-600 hover:text-orange-800">
+            <Link href="/learn/classroom" className="inline-flex items-center justify-center gap-2 rounded-full border border-[#eceef0] px-6 py-3 text-sm font-bold text-[#17191c] transition-colors hover:border-[#087b72] hover:text-[#087b72]">
               INTERACTIVE AI CLASSROOM
             </Link>
           </div>
 
           {/* 3 Pillars */}
-          <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-stone-200 pt-6">
+          <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-[#eceef0] pt-6">
             <div>
-              <div className="flex items-center gap-2 text-orange-800 mb-1">
+              <div className="flex items-center gap-2 text-[#087b72] mb-1">
                 <Award className="w-4 h-4" strokeWidth={1.5} />
-                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-stone-600">15 Pathways</span>
+                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-[#6c726b]">15 Pathways</span>
               </div>
-              <p className="text-[0.75rem] text-stone-600 leading-relaxed">
+              <p className="text-[0.75rem] text-[#6c726b] leading-relaxed">
                 Grooming, training, veterinary, behavior, practice management.
               </p>
             </div>
 
             <div>
-              <div className="flex items-center gap-2 text-orange-800 mb-1">
+              <div className="flex items-center gap-2 text-[#087b72] mb-1">
                 <Clock className="w-4 h-4" strokeWidth={1.5} />
-                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-stone-600">Flexible Formats</span>
+                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-[#6c726b]">Flexible Formats</span>
               </div>
-              <p className="text-[0.75rem] text-stone-600 leading-relaxed">
+              <p className="text-[0.75rem] text-[#6c726b] leading-relaxed">
                 2 to 104 weeks with term-based and hands-on tracks.
               </p>
             </div>
 
             <div>
-              <div className="flex items-center gap-2 text-orange-800 mb-1">
+              <div className="flex items-center gap-2 text-[#087b72] mb-1">
                 <BookOpen className="w-4 h-4" strokeWidth={1.5} />
-                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-stone-600">Hands-on Practice</span>
+                <span className="text-[0.7rem] uppercase tracking-wider font-semibold text-[#6c726b]">Hands-on Practice</span>
               </div>
-              <p className="text-[0.75rem] text-stone-600 leading-relaxed">
+              <p className="text-[0.75rem] text-[#6c726b] leading-relaxed">
                 Key skills checks, real animals, and portfolios.
               </p>
             </div>
@@ -262,17 +262,17 @@ export function CoursesCatalogView() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-0">
           {/* Left Sidebar Filters */}
           <aside className="lg:col-span-4 xl:col-span-3 space-y-6 px-8 lg:px-12">
-            <div className="bg-white p-6 border border-stone-200 sticky top-24">
+            <div className="bg-white p-6 border border-[#eceef0] sticky top-24">
               {/* Academy Nav Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-stone-200">
-                <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-stone-900 uppercase">
-                  <BookOpen className="w-4 h-4 text-orange-800" />
+              <div className="flex items-center justify-between pb-4 border-b border-[#eceef0]">
+                <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-[#17191c] uppercase">
+                  <BookOpen className="w-4 h-4 text-[#087b72]" />
                   <span>CURRICULUM TRACKS</span>
                 </div>
                 {hasActiveFilters && (
                   <button
                     onClick={handleResetFilters}
-                    className="text-[0.7rem] font-bold text-orange-700 hover:underline"
+                    className="text-[0.7rem] font-bold text-[#087b72] hover:underline"
                   >
                     Reset
                   </button>
@@ -280,15 +280,15 @@ export function CoursesCatalogView() {
               </div>
 
               {/* Direct Pathway Quick Links to Syllabus Pages */}
-              <div className="py-4 border-b border-stone-200 space-y-1 text-xs">
+              <div className="py-4 border-b border-[#eceef0] space-y-1 text-xs">
                 {COURSES_PROGRAMS.map((prog) => (
                   <Link
                     key={prog.id}
                     href={`/learn/courses/${prog.slug}`}
-                    className="flex items-center justify-between py-1.5 px-2 rounded-lg text-stone-600 hover:bg-stone-100 hover:text-stone-900 font-medium transition-colors"
+                    className="flex items-center justify-between py-1.5 px-2 rounded-sm text-[#6c726b] hover:bg-[#f4f5f3] hover:text-[#17191c] font-medium transition-colors"
                   >
                     <span className="truncate">{prog.title}</span>
-                    <span className="font-mono text-[0.68rem] text-stone-500 bg-stone-100 px-1.5 py-0.5 rounded">
+                    <span className="font-mono text-[0.68rem] text-[#6c726b] bg-[#f4f5f3] px-1.5 py-0.5 rounded">
                       {prog.code}
                     </span>
                   </Link>
@@ -297,14 +297,14 @@ export function CoursesCatalogView() {
 
               {/* Filter Controls */}
               <div className="pt-4 space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-900 flex items-center gap-2">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-orange-800" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#17191c] flex items-center gap-2">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#087b72]" />
                   <span>Filter Catalog</span>
                 </h3>
 
                 {/* Search Input with Clear Button */}
                 <div>
-                  <label className="block text-[0.72rem] font-bold text-stone-600 uppercase mb-1">
+                  <label className="block text-[0.72rem] font-bold text-[#6c726b] uppercase mb-1">
                     Search Course or Skill
                   </label>
                   <div className="relative">
@@ -313,31 +313,31 @@ export function CoursesCatalogView() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="e.g. VET-101, anatomy, surgical nursing, lion cut..."
-                      className="w-full bg-white border border-stone-200 rounded-lg pl-3 pr-8 py-2 text-xs text-stone-900 focus:outline-none focus:border-orange-600"
+                      className="w-full bg-white border border-[#eceef0] rounded-sm pl-3 pr-8 py-2 text-xs text-[#17191c] focus:outline-none focus:border-[#087b72]"
                     />
                     {searchQuery ? (
                       <button
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
-                        className="absolute right-2.5 top-2.5 text-stone-500 hover:text-stone-900"
+                        className="absolute right-2.5 top-2.5 text-[#6c726b] hover:text-[#17191c]"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     ) : (
-                      <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-stone-500" />
+                      <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-[#6c726b]" />
                     )}
                   </div>
                 </div>
 
                 {/* Pathway Dropdown */}
                 <div>
-                  <label className="block text-[0.72rem] font-bold text-stone-600 uppercase mb-1">
+                  <label className="block text-[0.72rem] font-bold text-[#6c726b] uppercase mb-1">
                     Pathway
                   </label>
                   <select
                     value={selectedPathway}
                     onChange={(e) => setSelectedPathway(e.target.value)}
-                    className="w-full bg-white border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-900 font-medium focus:outline-none focus:border-orange-600"
+                    className="w-full bg-white border border-[#eceef0] rounded-sm px-3 py-2 text-xs text-[#17191c] font-medium focus:outline-none focus:border-[#087b72]"
                   >
                     <option value="all">All Pathways</option>
                     <option value="veterinary">Veterinary Clinical (VET, VTE, VST, VTN, PVM, VPT)</option>
@@ -350,13 +350,13 @@ export function CoursesCatalogView() {
 
                 {/* Course Level Dropdown */}
                 <div>
-                  <label className="block text-[0.72rem] font-bold text-stone-600 uppercase mb-1">
+                  <label className="block text-[0.72rem] font-bold text-[#6c726b] uppercase mb-1">
                     Course Level
                   </label>
                   <select
                     value={selectedLevel}
                     onChange={(e) => setSelectedLevel(e.target.value)}
-                    className="w-full bg-white border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-900 font-medium focus:outline-none focus:border-orange-600"
+                    className="w-full bg-white border border-[#eceef0] rounded-sm px-3 py-2 text-xs text-[#17191c] font-medium focus:outline-none focus:border-[#087b72]"
                   >
                     <option value="all">All Levels (100–400)</option>
                     <option value="100">100 Level – Foundation &amp; Safety</option>
@@ -368,13 +368,13 @@ export function CoursesCatalogView() {
 
                 {/* Duration Filter */}
                 <div>
-                  <label className="block text-[0.72rem] font-bold text-stone-600 uppercase mb-1">
+                  <label className="block text-[0.72rem] font-bold text-[#6c726b] uppercase mb-1">
                     Duration
                   </label>
                   <select
                     value={selectedDuration}
                     onChange={(e) => setSelectedDuration(e.target.value)}
-                    className="w-full bg-white border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-900 font-medium focus:outline-none focus:border-orange-600"
+                    className="w-full bg-white border border-[#eceef0] rounded-sm px-3 py-2 text-xs text-[#17191c] font-medium focus:outline-none focus:border-[#087b72]"
                   >
                     <option value="all">All Durations</option>
                     <option value="short">Short Courses (≤ 16 Weeks)</option>
@@ -384,7 +384,7 @@ export function CoursesCatalogView() {
 
                 {/* Suggested Quick Search Chips */}
                 <div className="pt-2">
-                  <div className="text-[0.68rem] font-bold uppercase tracking-wider text-stone-500 mb-1.5">
+                  <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#6c726b] mb-1.5">
                     Popular Inquiries
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -392,10 +392,10 @@ export function CoursesCatalogView() {
                       <button
                         key={term}
                         onClick={() => setSearchQuery(term)}
-                        className={`text-[0.68rem] px-2 py-0.5 rounded-md border transition-colors ${
+                        className={`text-[0.68rem] px-2 py-0.5 rounded-sm border transition-colors ${
                           searchQuery.toLowerCase() === term.toLowerCase()
-                            ? 'bg-orange-700 text-white border-orange-700'
-                            : 'bg-stone-100 text-stone-500 border-stone-200 hover:bg-orange-100'
+                            ? 'bg-[#087b72] text-white border-orange-700'
+                            : 'bg-[#f4f5f3] text-[#6c726b] border-[#eceef0] hover:bg-[#dcebe6]'
                         }`}
                       >
                         {term}
@@ -406,11 +406,11 @@ export function CoursesCatalogView() {
               </div>
 
               {/* Advisor Callout Card */}
-              <div className="mt-6 p-4 rounded-xl bg-stone-900 text-white">
-                <div className="w-8 h-8 rounded-full bg-orange-100 text-stone-900 flex items-center justify-center mb-2.5">
+              <div className="mt-6 p-4 rounded-none bg-[#17191c] text-white">
+                <div className="w-8 h-8 rounded-full bg-[#dcebe6] text-[#17191c] flex items-center justify-center mb-2.5">
                   <PawPrint className="w-4 h-4" />
                 </div>
-                <h4 className="font-display text-sm font-bold mb-1">
+                <h4 className="font-serif text-sm font-bold mb-1">
                   Need Help Choosing?
                 </h4>
                 <p className="text-[0.75rem] text-white/80 leading-relaxed mb-3">
@@ -418,7 +418,7 @@ export function CoursesCatalogView() {
                 </p>
                 <Link
                   href="/learn/enroll"
-                  className="block text-center py-1.5 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-orange-200 text-xs font-bold transition-colors border border-white/15"
+                  className="block text-center py-1.5 px-3 rounded-sm bg-white/10 hover:bg-white/20 text-[#dcebe6] text-xs font-bold transition-colors border border-white/15"
                 >
                   Start Enrollment &amp; Advising
                 </Link>
@@ -429,35 +429,35 @@ export function CoursesCatalogView() {
           {/* Right Main Catalog Content */}
           <section className="lg:col-span-8 xl:col-span-9 space-y-6 px-8 lg:px-12">
             {/* Top Toolbar: View Switcher + Count + Sort */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-stone-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#eceef0]">
               {/* Tabs: Programs vs Modules */}
-              <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl">
+              <div className="flex items-center gap-1.5 bg-[#f4f5f3] p-1 rounded-none">
                 <button
                   onClick={() => setViewMode('programs')}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-sm text-xs font-bold transition-all ${
                     viewMode === 'programs'
-                      ? 'bg-white text-stone-900 shadow-sm'
-                      : 'text-stone-600 hover:text-stone-900'
+                      ? 'bg-white text-[#17191c] shadow-sm'
+                      : 'text-[#6c726b] hover:text-[#17191c]'
                   }`}
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-orange-800" />
+                  <BookOpen className="w-3.5 h-3.5 text-[#087b72]" />
                   <span>Programs &amp; Tracks</span>
-                  <span className="text-[0.68rem] px-1.5 py-0.2 rounded-full bg-orange-100 text-stone-900">
+                  <span className="text-[0.68rem] px-1.5 py-0.2 rounded-full bg-[#dcebe6] text-[#17191c]">
                     {filteredPrograms.length}
                   </span>
                 </button>
 
                 <button
                   onClick={() => setViewMode('modules')}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-sm text-xs font-bold transition-all ${
                     viewMode === 'modules'
-                      ? 'bg-white text-stone-900 shadow-sm'
-                      : 'text-stone-600 hover:text-stone-900'
+                      ? 'bg-white text-[#17191c] shadow-sm'
+                      : 'text-[#6c726b] hover:text-[#17191c]'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 text-orange-800" />
+                  <Layers className="w-3.5 h-3.5 text-[#087b72]" />
                   <span>Course Modules Catalog</span>
-                  <span className="text-[0.68rem] px-1.5 py-0.2 rounded-full bg-orange-100 text-stone-900">
+                  <span className="text-[0.68rem] px-1.5 py-0.2 rounded-full bg-[#dcebe6] text-[#17191c]">
                     {filteredModules.length}
                   </span>
                 </button>
@@ -465,11 +465,11 @@ export function CoursesCatalogView() {
 
               {/* Sort By Dropdown */}
               <div className="flex items-center gap-2 self-end sm:self-auto">
-                <span className="text-xs text-stone-600">Sort by</span>
+                <span className="text-xs text-[#6c726b]">Sort by</span>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="bg-white border border-stone-200 rounded-lg px-2.5 py-1 text-xs text-stone-900 font-medium focus:outline-none"
+                  className="bg-white border border-[#eceef0] rounded-sm px-2.5 py-1 text-xs text-[#17191c] font-medium focus:outline-none"
                 >
                   <option value="featured">Featured (Curriculum Order)</option>
                   <option value="hours">Hours (High to Low)</option>
@@ -481,7 +481,7 @@ export function CoursesCatalogView() {
 
             {/* Active search summary notice */}
             {searchQuery && (
-              <div className="p-3 bg-stone-100 rounded-xl border border-stone-200 flex items-center justify-between text-xs text-stone-600">
+              <div className="p-3 bg-[#f4f5f3] rounded-none border border-[#eceef0] flex items-center justify-between text-xs text-[#6c726b]">
                 <div>
                   Showing results for &ldquo;<strong>{searchQuery}</strong>&rdquo; across{' '}
                   <strong>{filteredPrograms.length}</strong> programs and{' '}
@@ -489,7 +489,7 @@ export function CoursesCatalogView() {
                 </div>
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="text-xs font-bold text-orange-700 hover:underline"
+                  className="text-xs font-bold text-[#087b72] hover:underline"
                 >
                   Clear search
                 </button>
@@ -500,17 +500,17 @@ export function CoursesCatalogView() {
             {viewMode === 'programs' && (
               <>
                 {filteredPrograms.length === 0 ? (
-                  <div className="bg-white rounded-2xl p-12 text-center border border-stone-200 space-y-4">
-                    <div className="w-12 h-12 rounded-full bg-stone-100 text-orange-800 flex items-center justify-center mx-auto">
+                  <div className="bg-white rounded-none p-12 text-center border border-[#eceef0] space-y-4">
+                    <div className="w-12 h-12 rounded-full bg-[#f4f5f3] text-[#087b72] flex items-center justify-center mx-auto">
                       <Search className="w-6 h-6" />
                     </div>
-                    <h3 className="font-display text-lg font-bold text-stone-900">No programs found</h3>
-                    <p className="text-xs text-stone-600 max-w-md mx-auto">
+                    <h3 className="font-serif text-lg font-bold text-[#17191c]">No programs found</h3>
+                    <p className="text-xs text-[#6c726b] max-w-md mx-auto">
                       We couldn&rsquo;t find any programs matching your current search or filter combination.
                     </p>
                     <button
                       onClick={handleResetFilters}
-                      className="px-4 py-2 rounded-full bg-orange-700 text-white font-bold text-xs hover:bg-orange-800 transition-colors"
+                      className="px-4 py-2 rounded-full bg-[#087b72] text-white font-bold text-xs hover:bg-[#126e68] transition-colors"
                     >
                       Reset All Filters
                     </button>
@@ -522,11 +522,11 @@ export function CoursesCatalogView() {
                       return (
                         <div
                           key={program.id}
-                          className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md hover:border-orange-400 transition-all flex flex-col justify-between"
+                          className="bg-white rounded-none border border-[#eceef0] overflow-hidden shadow-xs hover:shadow-md hover:border-[#087b72] transition-all flex flex-col justify-between"
                         >
                           <div>
                             {/* Top Image Banner with Badges - Crisp & Bright */}
-                            <div className="relative w-full aspect-[16/9] bg-stone-100 overflow-hidden">
+                            <div className="relative w-full aspect-[16/9] bg-[#f4f5f3] overflow-hidden">
                               <Image
                                 src={program.heroImage}
                                 alt={program.title}
@@ -539,43 +539,43 @@ export function CoursesCatalogView() {
 
                             {/* Card Body */}
                             <div className="p-5">
-                              <h3 className="font-display text-lg font-bold text-stone-900 leading-snug mb-1.5 line-clamp-1">
+                              <h3 className="font-serif text-lg font-bold text-[#17191c] leading-snug mb-1.5 line-clamp-1">
                                 {program.title}
                               </h3>
-                              <p className="text-xs text-stone-600 leading-relaxed mb-4 line-clamp-2">
+                              <p className="text-xs text-[#6c726b] leading-relaxed mb-4 line-clamp-2">
                                 {program.subtitle}
                               </p>
 
                               {/* 3 Metric Pills */}
-                              <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-white border border-stone-200 text-center mb-4">
+                              <div className="grid grid-cols-3 gap-2 p-2.5 rounded-none bg-white border border-[#eceef0] text-center mb-4">
                                 <div>
-                                  <div className="text-[0.68rem] text-stone-600 font-semibold uppercase">Duration</div>
-                                  <div className="text-xs font-bold text-stone-900">{program.totalWeeks} Wks</div>
+                                  <div className="text-[0.68rem] text-[#6c726b] font-semibold uppercase">Duration</div>
+                                  <div className="text-xs font-bold text-[#17191c]">{program.totalWeeks} Wks</div>
                                 </div>
-                                <div className="border-x border-stone-200">
-                                  <div className="text-[0.68rem] text-stone-600 font-semibold uppercase">Modules</div>
-                                  <div className="text-xs font-bold text-stone-900">{program.totalModules}</div>
+                                <div className="border-x border-[#eceef0]">
+                                  <div className="text-[0.68rem] text-[#6c726b] font-semibold uppercase">Modules</div>
+                                  <div className="text-xs font-bold text-[#17191c]">{program.totalModules}</div>
                                 </div>
                                 <div>
-                                  <div className="text-[0.68rem] text-stone-600 font-semibold uppercase">Hours</div>
-                                  <div className="text-xs font-bold text-stone-900">{program.totalClockHours}</div>
+                                  <div className="text-[0.68rem] text-[#6c726b] font-semibold uppercase">Hours</div>
+                                  <div className="text-xs font-bold text-[#17191c]">{program.totalClockHours}</div>
                                 </div>
                               </div>
 
                               {/* Matched Modules Indicator (when user searches) */}
                               {matchedModules.length > 0 && searchQuery && (
-                                <div className="mb-4 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs">
-                                  <div className="text-[0.68rem] font-bold text-amber-900 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                                <div className="mb-4 p-2.5 rounded-none bg-[#dcebe6]/70 border border-[#087b72]/30 text-xs">
+                                  <div className="text-[0.68rem] font-bold text-[#17191c] uppercase tracking-wider mb-1.5 flex items-center gap-1">
                                     
                                     <span>Matched Courses in this Track ({matchedModules.length})</span>
                                   </div>
                                   <div className="space-y-1">
                                     {matchedModules.slice(0, 2).map((m) => (
-                                      <div key={m.code} className="flex items-center gap-1.5 text-[0.72rem] text-stone-900">
-                                        <span className="font-mono font-bold text-orange-800">{m.code}:</span>
+                                      <div key={m.code} className="flex items-center gap-1.5 text-[0.72rem] text-[#17191c]">
+                                        <span className="font-mono font-bold text-[#087b72]">{m.code}:</span>
                                         <span className="truncate">{m.title}</span>
                                         {m.safetyGate && (
-                                          <span className="shrink-0 text-[0.62rem] px-1 rounded bg-orange-700/10 text-orange-800 font-bold">
+                                          <span className="shrink-0 text-[0.62rem] px-1 rounded bg-[#087b72]/10 text-[#087b72] font-bold">
                                             Key Skills Check
                                           </span>
                                         )}
@@ -584,7 +584,7 @@ export function CoursesCatalogView() {
                                     {matchedModules.length > 2 && (
                                       <button
                                         onClick={() => setViewMode('modules')}
-                                        className="text-[0.68rem] font-bold text-orange-800 hover:underline block pt-1"
+                                        className="text-[0.68rem] font-bold text-[#087b72] hover:underline block pt-1"
                                       >
                                         + {matchedModules.length - 2} more matching modules in catalog →
                                       </button>
@@ -595,16 +595,16 @@ export function CoursesCatalogView() {
 
                               {/* 4 Term Breadcrumb Pills */}
                               <div className="space-y-1.5 mb-4">
-                                <div className="text-[0.68rem] font-bold uppercase tracking-wider text-stone-600">
+                                <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#6c726b]">
                                   4-Term Integrated Curriculum:
                                 </div>
-                                <div className="grid grid-cols-2 gap-1.5 text-[0.72rem] text-stone-600">
+                                <div className="grid grid-cols-2 gap-1.5 text-[0.72rem] text-[#6c726b]">
                                   {program.terms.map((t) => (
                                     <div
                                       key={t.termNumber}
-                                      className="px-2 py-1 rounded-lg bg-stone-100 border border-stone-200 truncate font-medium flex items-center gap-1"
+                                      className="px-2 py-1 rounded-sm bg-[#f4f5f3] border border-[#eceef0] truncate font-medium flex items-center gap-1"
                                     >
-                                      <span className="font-bold text-orange-800">T{t.termNumber}:</span>
+                                      <span className="font-bold text-[#087b72]">T{t.termNumber}:</span>
                                       <span className="truncate">{t.name}</span>
                                     </div>
                                   ))}
@@ -614,11 +614,11 @@ export function CoursesCatalogView() {
                           </div>
 
                           {/* Card Actions Footer */}
-                          <div className="p-5 pt-0 flex items-center justify-between gap-3 border-t border-stone-200 mt-2">
+                          <div className="p-5 pt-0 flex items-center justify-between gap-3 border-t border-[#eceef0] mt-2">
                             {/* Basic Info Quick Modal Button */}
                             <button
                               onClick={() => setActiveCourseModal(program)}
-                              className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline underline-offset-2"
+                              className="text-xs font-semibold text-[#6c726b] hover:text-[#17191c] underline underline-offset-2"
                             >
                               Quick Overview
                             </button>
@@ -626,7 +626,7 @@ export function CoursesCatalogView() {
                             {/* See More Button Routing to Dedicated Course Page & Syllabus */}
                             <Link
                               href={`/learn/courses/${program.slug}`}
-                              className="inline-flex items-center justify-center gap-2 rounded-full bg-orange-600 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+                              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#087b72] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#126e68]"
                             >
                               <span>Full Syllabus &amp; Schedule</span>
                               <ArrowRight className="w-3.5 h-3.5" />
@@ -643,20 +643,20 @@ export function CoursesCatalogView() {
             {/* VIEW MODE 2: COURSE MODULES CATALOG (ALL 147 MODULES) */}
             {viewMode === 'modules' && (
               <div className="space-y-4">
-                <div className="bg-white rounded-2xl p-5 border border-stone-200 shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200">
+                <div className="bg-white rounded-none p-5 border border-[#eceef0] shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#eceef0]">
                     <div>
-                      <h2 className="font-display text-lg font-bold text-stone-900">
+                      <h2 className="font-serif text-lg font-bold text-[#17191c]">
                         Academic Course Modules Catalog
                       </h2>
-                      <p className="text-xs text-stone-500">
+                      <p className="text-xs text-[#6c726b]">
                         Showing {filteredModules.length} courses
                       </p>
                     </div>
                     {hasActiveFilters && (
                       <button
                         onClick={handleResetFilters}
-                        className="text-xs font-bold text-orange-700 hover:underline self-start sm:self-auto"
+                        className="text-xs font-bold text-[#087b72] hover:underline self-start sm:self-auto"
                       >
                         Reset All Filters
                       </button>
@@ -665,67 +665,67 @@ export function CoursesCatalogView() {
 
                   {filteredModules.length === 0 ? (
                     <div className="py-12 text-center space-y-3">
-                      <div className="w-12 h-12 rounded-full bg-stone-100 text-orange-800 flex items-center justify-center mx-auto">
+                      <div className="w-12 h-12 rounded-full bg-[#f4f5f3] text-[#087b72] flex items-center justify-center mx-auto">
                         <Search className="w-6 h-6" />
                       </div>
-                      <h3 className="font-display text-base font-bold text-stone-900">No matching course modules found</h3>
-                      <p className="text-xs text-stone-600 max-w-md mx-auto">
+                      <h3 className="font-serif text-base font-bold text-[#17191c]">No matching course modules found</h3>
+                      <p className="text-xs text-[#6c726b] max-w-md mx-auto">
                         Try clearing or modifying your search terms to explore modules across all 6 pathways.
                       </p>
                       <button
                         onClick={handleResetFilters}
-                        className="px-4 py-2 rounded-full bg-orange-700 text-white font-bold text-xs hover:bg-orange-800 transition-colors"
+                        className="px-4 py-2 rounded-full bg-[#087b72] text-white font-bold text-xs hover:bg-[#126e68] transition-colors"
                       >
                         Clear Filters
                       </button>
                     </div>
                   ) : (
-                    <div className="divide-y divide-stone-200 mt-2">
+                    <div className="divide-y divide-[#eceef0] mt-2">
                       {filteredModules.map((m) => (
                         <div
                           key={m.code}
-                          className="py-4 hover:bg-stone-100 px-3 -mx-3 rounded-xl transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                          className="py-4 hover:bg-[#f4f5f3] px-3 -mx-3 rounded-none transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-4"
                         >
                           <div className="space-y-1.5 flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-orange-100 text-stone-900">
+                              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#dcebe6] text-[#17191c]">
                                 {m.code}
                               </span>
-                              <span className="text-[0.68rem] font-bold uppercase tracking-wider text-orange-800 bg-stone-100 px-2 py-0.5 rounded">
+                              <span className="text-[0.68rem] font-bold uppercase tracking-wider text-[#087b72] bg-[#f4f5f3] px-2 py-0.5 rounded">
                                 {m.trackTitle}
                               </span>
-                              <span className="text-[0.68rem] text-stone-500 bg-stone-100 px-2 py-0.5 rounded">
+                              <span className="text-[0.68rem] text-[#6c726b] bg-[#f4f5f3] px-2 py-0.5 rounded">
                                 Term {m.term} • Level {m.level}
                               </span>
                               {m.safetyGate && (
-                                <span className="inline-flex items-center gap-1 text-[0.68rem] font-bold px-2 py-0.5 rounded bg-orange-700 text-white">
+                                <span className="inline-flex items-center gap-1 text-[0.68rem] font-bold px-2 py-0.5 rounded bg-[#087b72] text-white">
                                   <Shield className="w-3 h-3" />
                                   <span>Key Skills Check</span>
                                 </span>
                               )}
                               {m.practicum && (
-                                <span className="inline-flex items-center gap-1 text-[0.68rem] font-bold px-2 py-0.5 rounded bg-stone-900 text-white">
+                                <span className="inline-flex items-center gap-1 text-[0.68rem] font-bold px-2 py-0.5 rounded bg-[#17191c] text-white">
                                   <span>Hands-on Practice</span>
                                 </span>
                               )}
                             </div>
 
-                            <h3 className="font-display text-base font-bold text-stone-900">
+                            <h3 className="font-serif text-base font-bold text-[#17191c]">
                               {m.title}
                             </h3>
 
-                            <p className="text-xs text-stone-500 leading-relaxed">
+                            <p className="text-xs text-[#6c726b] leading-relaxed">
                               {m.description}
                             </p>
                           </div>
 
                           <div className="sm:text-right shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
-                            <div className="text-xs font-bold text-stone-900 bg-stone-100 sm:bg-transparent px-2.5 py-1 sm:p-0 rounded-md">
+                            <div className="text-xs font-bold text-[#17191c] bg-[#f4f5f3] sm:bg-transparent px-2.5 py-1 sm:p-0 rounded-sm">
                               {m.hours} Hours
                             </div>
                             <Link
                               href={`/learn/courses/${m.slug}`}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-orange-700 hover:bg-orange-800 text-white font-bold text-[0.72rem] transition-colors"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#087b72] hover:bg-[#126e68] text-white font-bold text-[0.72rem] transition-colors"
                             >
                               <span>View Track &amp; Syllabus</span>
                               <ArrowRight className="w-3 h-3" />
@@ -740,12 +740,12 @@ export function CoursesCatalogView() {
             )}
 
             {/* Bottom Promo Banner */}
-            <div className="mt-12 rounded-2xl bg-stone-900 text-white p-8 relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
+            <div className="mt-12 rounded-none bg-[#17191c] text-white p-8 relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
               <div className="max-w-xl z-10">
-                <span className="text-[0.7rem] uppercase tracking-widest text-orange-700 font-bold block mb-1">
+                <span className="text-[0.7rem] uppercase tracking-widest text-[#087b72] font-bold block mb-1">
                   CAREER OPPORTUNITY
                 </span>
-                <h3 className="font-display text-2xl font-bold mb-2">
+                <h3 className="font-serif text-2xl font-bold mb-2">
                   More Than a School — It’s a Future in Pet Care.
                 </h3>
                 <p className="text-xs text-white/80 leading-relaxed">
@@ -756,7 +756,7 @@ export function CoursesCatalogView() {
               <div className="z-10 shrink-0 flex flex-wrap gap-3">
                 <Link
                   href="/learn/enroll"
-                  className="px-6 py-3 rounded-full bg-orange-100 hover:bg-orange-200 text-stone-900 font-bold text-xs transition-colors shadow-sm inline-flex items-center gap-2"
+                  className="px-6 py-3 rounded-full bg-[#dcebe6] hover:bg-[#cfe3dd] text-[#17191c] font-bold text-xs transition-colors shadow-sm inline-flex items-center gap-2"
                 >
                   <span>Get Started / Enroll</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -770,67 +770,67 @@ export function CoursesCatalogView() {
       {/* Quick Info Modal */}
       {activeCourseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-stone-300 relative max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-none max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-[#eceef0] relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setActiveCourseModal(null)}
               aria-label="Close dialog"
-              className="absolute top-4 right-4 text-stone-500 hover:text-stone-900 text-xl font-bold w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center"
+              className="absolute top-4 right-4 text-[#6c726b] hover:text-[#17191c] text-xl font-bold w-8 h-8 rounded-full bg-[#f4f5f3] flex items-center justify-center"
             >
               ×
             </button>
 
-            <span className="text-[0.7rem] font-bold text-orange-800 uppercase tracking-widest block mb-1">
+            <span className="text-[0.7rem] font-bold text-[#087b72] uppercase tracking-widest block mb-1">
               {activeCourseModal.code} • {activeCourseModal.credential}
             </span>
-            <h3 className="font-display text-2xl font-bold text-stone-900 mb-2">
+            <h3 className="font-serif text-2xl font-bold text-[#17191c] mb-2">
               {activeCourseModal.title}
             </h3>
-            <p className="text-xs text-stone-500 leading-relaxed mb-6">
+            <p className="text-xs text-[#6c726b] leading-relaxed mb-6">
               {activeCourseModal.subtitle}
             </p>
 
-            <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-white border border-stone-200 text-center mb-6">
+            <div className="grid grid-cols-3 gap-3 p-3 rounded-none bg-white border border-[#eceef0] text-center mb-6">
               <div>
-                <div className="text-[0.68rem] text-stone-500 uppercase font-bold">Total Duration</div>
-                <div className="text-sm font-bold text-stone-900">{activeCourseModal.totalWeeksFormatted}</div>
+                <div className="text-[0.68rem] text-[#6c726b] uppercase font-bold">Total Duration</div>
+                <div className="text-sm font-bold text-[#17191c]">{activeCourseModal.totalWeeksFormatted}</div>
               </div>
-              <div className="border-x border-stone-200">
-                <div className="text-[0.68rem] text-stone-500 uppercase font-bold">Modules</div>
-                <div className="text-sm font-bold text-stone-900">{activeCourseModal.totalModules}</div>
+              <div className="border-x border-[#eceef0]">
+                <div className="text-[0.68rem] text-[#6c726b] uppercase font-bold">Modules</div>
+                <div className="text-sm font-bold text-[#17191c]">{activeCourseModal.totalModules}</div>
               </div>
               <div>
-                <div className="text-[0.68rem] text-stone-500 uppercase font-bold">Instruction</div>
-                <div className="text-sm font-bold text-stone-900">{activeCourseModal.totalClockHours} Hours</div>
+                <div className="text-[0.68rem] text-[#6c726b] uppercase font-bold">Instruction</div>
+                <div className="text-sm font-bold text-[#17191c]">{activeCourseModal.totalClockHours} Hours</div>
               </div>
             </div>
 
             <div className="space-y-3 mb-6">
-              <h4 className="font-display text-sm font-bold text-stone-900">
+              <h4 className="font-serif text-sm font-bold text-[#17191c]">
                 4-Term Progression Outline:
               </h4>
               {activeCourseModal.terms.map((t) => (
-                <div key={t.termNumber} className="p-2.5 rounded-lg bg-stone-100 border border-stone-200 text-xs">
-                  <div className="font-bold text-stone-900 flex items-center justify-between">
+                <div key={t.termNumber} className="p-2.5 rounded-sm bg-[#f4f5f3] border border-[#eceef0] text-xs">
+                  <div className="font-bold text-[#17191c] flex items-center justify-between">
                     <span>Term {t.termNumber}: {t.name}</span>
-                    <span className="text-stone-500 font-normal">{t.clockHours} hrs • {t.durationWeeks}</span>
+                    <span className="text-[#6c726b] font-normal">{t.clockHours} hrs • {t.durationWeeks}</span>
                   </div>
-                  <p className="text-[0.72rem] text-stone-600 mt-0.5">{t.description}</p>
+                  <p className="text-[0.72rem] text-[#6c726b] mt-0.5">{t.description}</p>
                 </div>
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#eceef0]">
               <Link
                 href="/learn/enroll"
                 onClick={() => setActiveCourseModal(null)}
-                className="px-4 py-2 rounded-full bg-orange-100 text-stone-900 font-bold text-xs hover:bg-orange-200 transition-colors"
+                className="px-4 py-2 rounded-full bg-[#dcebe6] text-[#17191c] font-bold text-xs hover:bg-[#cfe3dd] transition-colors"
               >
                 Enroll Now
               </Link>
 
               <Link
                 href={`/learn/courses/${activeCourseModal.slug}`}
-                className="px-5 py-2 rounded-full bg-orange-700 hover:bg-orange-800 text-white font-bold text-xs transition-colors flex items-center gap-1.5"
+                className="px-5 py-2 rounded-full bg-[#087b72] hover:bg-[#126e68] text-white font-bold text-xs transition-colors flex items-center gap-1.5"
               >
                 <span>Full Syllabus &amp; Catalog</span>
                 <ArrowRight className="w-3.5 h-3.5" />

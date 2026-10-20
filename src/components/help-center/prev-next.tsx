@@ -1,9 +1,9 @@
 "use client";
 
-// Back / Next rail — the reference DocNav port: sequential reading buttons
-// at the foot of every article, derived from the center's sidebar order so
-// readers can page through the Help Center without scrolling back to the
-// top. Titles speak display type (Bebas) like the reference panels.
+// Back / Next rail — sequential reading buttons at the foot of every
+// article, derived from the center's sidebar order so readers can page
+// through the Help Center without scrolling back to the top. Titles speak
+// the site's serif display voice like the rest of the design.
 
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { HCArticleMeta } from "@/lib/help-center/data";
@@ -30,7 +30,7 @@ function Panel({ dir, article }: { dir: "prev" | "next"; article: HCArticleMeta 
           </>
         )}
       </span>
-      <span className="hc-display text-lg leading-tight tracking-wide text-foreground group-hover:text-accent">
+      <span className="hc-display text-lg leading-tight text-foreground group-hover:text-accent">
         {article.title}
       </span>
     </NavLink>

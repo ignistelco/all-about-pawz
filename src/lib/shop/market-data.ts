@@ -25,6 +25,7 @@ import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
+import { pgQuery } from "@/lib/pg"
 
 // ------------------------------ types --------------------------------------
 
@@ -39,12 +40,23 @@ export type MarketProduct = {
   /** Live taxonomy group name when the item came from a group query
    *  (e.g. "Dog Treats"); null for animal-level picks. */
   group: string | null
+  /** REAL /shop/{animal}/{group} href when the item came from a live group
+   *  query (feeds the PDP breadcrumbs' category crumb); null otherwise. */
+  groupHref: string | null
+  /** REAL /shop/{animal}/{group} href when the item came from a live group
+   *  query (feeds the PDP breadcrumbs' category crumb); null otherwise. */
+  groupHref: string | null
   /** Mapped owner intent labels ("Food & Treats", …) for cross-animal
    *  intent filtering; empty when no live group is known. */
   intents: string[]
   priceCents: number
   compareAtPriceCents: number | null
   image: string | null
+  /** ALL images on the listing (primary first) — the card's horizontal
+   *  scroll-snap swipe strip renders one <img> per entry; single-image
+   *  items render one image and no dots. Only REAL commerce_product_media
+   *  rows — never fabricated. */
+  images: { url: string; alt: string | null }[]
   alt: string
   badge: string | null
   ratingAvg: number | null
@@ -100,6 +112,10 @@ export type MarketGridItem = {
   priceCents: number | null
   compareAtPriceCents: number | null
   image: string | null
+  /** ALL images on the listing (primary first) — feeds the shared card's
+   *  swipe strip + gallery dots. Absent/empty = single-image card (the
+   *  primary `image` only). Real media rows only, never fabricated. */
+  images?: { url: string; alt: string | null }[]
   alt: string
   badge: string | null
   ratingAvg: number | null
@@ -109,6 +125,14 @@ export type MarketGridItem = {
   /** REAL seller attribution (house shop "Pawz Shop" by default). */
   sellerName: string
   sellerHref: string | null
+  /** Animal department label ("Dog", "Cat", …) when the surface knows it —
+   *  feeds the PDP overlay's breadcrumb trail. Optional: surfaces without
+   *  an animal context (search results) simply omit it. */
+  animal?: string | null
+  /** Live taxonomy group name (e.g. "Dog Treats") + its REAL category href
+   *  when the surface resolved one — the PDP breadcrumb [Category] crumb. */
+  group?: string | null
+  groupHref?: string | null
 }
 
 // ---------------------------- constants ------------------------------------
@@ -332,7 +356,41 @@ function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean 
 
 // ------------------------------ pool ---------------------------------------
 
-type PoolRow = { item: EntGridItem; animal: string; group: string | null }
+type PoolRow = { item: EntGridItem; animal: string; group: string | null; groupHref: string | null }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MEDIA_SQL = `
+  SELECT m.catalog_item_id::text AS item_id, m.url, m.alt_text
+    FROM public.commerce_product_media m
+   WHERE m.catalog_item_id = ANY($1::uuid[])
+   ORDER BY m.catalog_item_id, m.is_primary DESC, m.sort_order ASC NULLS LAST
+`
+
+/** Bulk multi-image load for a page of catalog items (ONE query): the
+ *  card swipe strip's images, keyed by item id, primary first. Fail-soft —
+ *  an empty map renders honest single-image cards, never fake media. */
+export async function loadMediaForItems(
+  itemIds: string[],
+): Promise<Map<string, { url: string; alt: string | null }[]>> {
+  const out = new Map<string, { url: string; alt: string | null }[]>()
+  const ids = [...new Set(itemIds.filter((id) => id && UUID_RE.test(id)))]
+  if (ids.length === 0) return out
+  try {
+    const rows = await pgQuery<{ item_id: string; url: string; alt_text: string | null }>(
+      MEDIA_SQL,
+      [ids],
+    )
+    for (const r of rows) {
+      if (!r.url) continue
+      const list = out.get(r.item_id) ?? []
+      list.push({ url: String(r.url), alt: r.alt_text ? String(r.alt_text) : null })
+      out.set(r.item_id, list)
+    }
+  } catch (err) {
+    console.error("[market-data] loadMediaForItems failed:", err)
+  }
+  return out
+}
 
 export async function getMarketPool(): Promise<MarketProduct[]> {
   try {
@@ -378,7 +436,7 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
             }).catch(() => null)
             const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, 3)
             const label = slug === "dog" ? "Dog" : "Cat"
-            return items.map((item) => ({ item, animal: label, group: g.name })) satisfies PoolRow[]
+            return items.map((item) => ({ item, animal: label, group: g.name, groupHref: `/shop/${slug}/${g.slug}` })) satisfies PoolRow[]
           }),
         )
         return perGroup.flat()
@@ -391,7 +449,7 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
       const existing = byId.get(row.item.id)
       if (existing) {
         if (!existing.group && row.group) {
-          byId.set(row.item.id, { ...existing, group: row.group })
+          byId.set(row.item.id, { ...existing, group: row.group, groupHref: row.groupHref })
         }
       } else if (byId.size < 40) {
         byId.set(row.item.id, row)
@@ -399,13 +457,20 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
     }
     const rows = [...byId.values()].slice(0, 40)
 
-    // --- REAL seller attribution for the whole pool in one query ---
-    const soldByMap = await loadSoldByForItems(rows.map((r) => r.item.id)).catch(
-      () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-    )
+    // --- REAL seller attribution + REAL media for the whole pool in two
+    // bulk reads (sold-by + the multi-image rows behind the card swipe) ---
+    const [soldByMap, mediaMap] = await Promise.all([
+      loadSoldByForItems(rows.map((r) => r.item.id)).catch(
+        () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+      ),
+      loadMediaForItems(rows.map((r) => r.item.id)).catch(
+        () => new Map<string, { url: string; alt: string | null }[]>(),
+      ),
+    ])
 
-    return rows.map(({ item, animal, group }) => {
+    return rows.map(({ item, animal, group, groupHref }) => {
       const soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
+      const images = (mediaMap.get(item.id) ?? []).slice(0, 5)
       return {
         id: item.id,
         slug: item.slug,
@@ -413,10 +478,12 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
         kind: eyebrowKind(animal, group, item.name),
         animal,
         group,
+        groupHref,
         intents: intentsForGroup(group).length ? intentsForGroup(group) : intentsForName(item.name),
         priceCents: item.priceCents,
         compareAtPriceCents: item.compareAtPriceCents,
         image: item.image,
+        images,
         alt: item.name,
         badge: badgeFor(item),
         ratingAvg: item.ratingAvg,
@@ -602,6 +669,9 @@ export function toMarketGridItem(
     category?: string | null
     image?: string | null
     alt?: string | null
+    /** Optional multi-image strip (real commerce_product_media rows) —
+     *  surfaced as MarketGridItem.images for the card swipe carousel. */
+    images?: { url: string; alt: string | null }[]
     shortDescription?: string | null
     priceCents?: number | null
     compareAtPriceCents?: number | null
@@ -619,14 +689,24 @@ export function toMarketGridItem(
     /** Legacy rows carry `stock` (null = untracked) instead of inStock. */
     stock?: number | null
   },
-  opts: { animalLabel?: string | null; fallbackImage?: string | null } = {},
+  opts: {
+    animalLabel?: string | null
+    fallbackImage?: string | null
+    /** The page's own category scope (department/sub name + REAL href) —
+     *  overrides the item-level group so the PDP breadcrumb's [Category]
+     *  crumb matches the page the visitor is browsing. */
+    group?: string | null
+    groupHref?: string | null
+  } = {},
 ): MarketGridItem {
   // Eyebrow — the design's “DOG · NUTRITION”: the animal label plus the
   // intent category the product belongs to (live group first, honest
   // name-keyword fallback). Supplier names are NEVER shown (R5).
   const animalLabel = opts.animalLabel ?? null
+  const group = opts.group ?? p.group ?? null
+  const groupHref = opts.groupHref ?? (p.group ? groupHrefFor(opts.animalLabel, p.group) : null)
   const kind = animalLabel
-    ? eyebrowKind(animalLabel, p.group ?? null, p.name)
+    ? eyebrowKind(animalLabel, group, p.name)
     : (() => {
         const intents = intentsForName(p.name)
         const short = intents.map((i) => INTENT_SHORT[i]).find(Boolean)
@@ -646,6 +726,7 @@ export function toMarketGridItem(
     priceCents: p.priceCents ?? null,
     compareAtPriceCents: p.compareAtPriceCents ?? null,
     image: p.image ?? opts.fallbackImage ?? null,
+    images: (p.images ?? []).slice(0, 5),
     alt: p.alt || p.name,
     badge: badgeFor(p),
     ratingAvg: ratingAvg != null && ratingCount > 0 ? ratingAvg : null,
@@ -654,5 +735,31 @@ export function toMarketGridItem(
     inStock,
     sellerName: soldBy.name,
     sellerHref: soldBy.href,
+    animal: opts.animalLabel ?? null,
+    group,
+    groupHref,
   }
+}
+
+/** Best-effort REAL category href for a grid item's live taxonomy group —
+ *  the PDP breadcrumb [Category] crumb. Only the two rich taxonomies
+ *  (dog/cat) resolve group slugs; anything else stays null (no crumb). */
+function groupHrefFor(animalLabel: string | null | undefined, group: string): string | null {
+  const slug = ANIMAL_SLUGS[animalLabel ?? ""]
+  if (!slug) return null
+  return `/shop/${slug}/${group
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")}`
+}
+
+/** Animal label → live department slug (crumbs + any animal-level link). */
+const ANIMAL_SLUGS: Record<string, string> = {
+  Dog: "dog",
+  Cat: "cat",
+  Bird: "bird",
+  Reptiles: "reptile",
+  "Small Animal": "small-pet",
+  Fish: "fish",
 }

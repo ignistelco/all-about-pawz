@@ -160,15 +160,75 @@ html:has(.pawz-market) {
 }
 
 /* ==========================================================================
-   3. THE MARKETPLACE SECTION (#products) — search bar, photo-circle
-   category shortcuts, catalog layout (sidebar + results grid)
+   3. THE MARKETPLACE SECTION (#products) — title row, search bar,
+   photo-circle category shortcuts, catalog layout (sidebar + results grid)
    ========================================================================== */
 .pawz-market .market-section {
-  padding-top: 22px;
+  padding-top: 38px;
   min-height: 75vh;
 }
 
-/* Marketplace search — live client-side filter of the loaded pool. */
+/* Market title row — the marketplace's own masthead (eyebrow / h1 with the
+   teal em / sub-p / assurance chips). Comp layer: sans h1, weight 680,
+   tracking -.055em; the em carries the brand teal. */
+.pawz-market .market-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 28px;
+  margin-bottom: 26px;
+}
+.pawz-market .market-title-row h1 {
+  font: 680 clamp(34px, 4.5vw, 58px) / 1.04 var(--sans);
+  letter-spacing: -0.055em;
+  margin: 0;
+  max-width: 800px;
+  color: #17191a;
+}
+.pawz-market .market-title-row h1 em {
+  font-style: normal;
+  color: #087b72;
+}
+.pawz-market .market-title-row p {
+  font-size: 14px;
+  color: #62696e;
+  margin: 12px 0 0;
+}
+.pawz-market .market-assurance {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 400px;
+}
+.pawz-market .market-assurance span {
+  border: 1px solid #e5e7e9;
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-size: 10px;
+  color: #454b4f;
+  white-space: nowrap;
+}
+@media (max-width: 1000px) {
+  .pawz-market .market-title-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .pawz-market .market-assurance {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 650px) {
+  .pawz-market .market-title-row h1 {
+    font-size: 36px;
+  }
+  .pawz-market .market-assurance {
+    display: none;
+  }
+}
+
+/* Marketplace search — live client-side filter of the loaded pool;
+   Enter submits to the REAL catalog search (/shop?q=…). */
 .pawz-market .marketplace-search {
   display: flex;
   align-items: center;
@@ -361,8 +421,9 @@ html:has(.pawz-market) {
   min-width: 0;
 }
 
-/* Toolbar — the filter chips are HIDDEN on this design (the sidebar is the
- * filter); only the sort control + live product count remain. */
+/* Toolbar — the owner's written task doc keeps the animal pills VISIBLE
+   (All products · Dog · Cat · Bird · Reptiles · Small animal) alongside the
+   sort select and the live product count. */
 .pawz-market .market-toolbar {
   display: flex;
   align-items: center;
@@ -375,9 +436,29 @@ html:has(.pawz-market) {
   flex-wrap: wrap;
 }
 .pawz-market .market-toolbar .filters {
-  display: none !important;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
 }
-.pawz-market .sortlabel {
+.pawz-market .market-toolbar .chip {
+  font: 400 11px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 9px 13px;
+  border: 1px solid #dfe2e4;
+  background: #ffffff;
+  border-radius: 3px;
+  color: #343840;
+  cursor: pointer;
+}
+.pawz-market .market-toolbar .chip.active,
+.pawz-market .market-toolbar .chip:hover {
+  background: #edf7f5;
+  border-color: #087b72;
+  color: #075f59;
+}
+.pawz-landing .sortlabel {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -387,7 +468,7 @@ html:has(.pawz-market) {
   color: #444;
   white-space: nowrap;
 }
-.pawz-market .sortlabel select {
+.pawz-landing .sortlabel select {
   font: 400 12px var(--sans);
   border-radius: 3px;
   border: 1px solid #e1e4e6;
@@ -403,67 +484,118 @@ html:has(.pawz-market) {
 }
 
 /* ==========================================================================
-   4. PRODUCT GRID — the design's borderless card (owner rescan 2026-10-20):
-   photo (lime badge + ♡ wish circle) / “DOG · NUTRITION” eyebrow / clean
-   serif title / rating line / price row with the round “+” quick add.
-   (.product / .productphoto / .productinfo base styles come from
-   landing.css; this layer scopes the design card exacts for the market.)
+   4. PRODUCT GRID — the FINAL card cascade (comp blocks 11 + 5 + 4 + 3,
+   owner rescan 2026-10-21: “The cards I gave you have no borders — why did
+   you create borders around my cards?”). The card is content on white:
+   NO border, NO radius, NO shadow, NO hover lift. The photo is a 4/4.7
+   horizontal scroll-snap strip — multi-image listings swipe between their
+   REAL frames with the gallery dots beneath; single-image listings render
+   one frame and no dots.
    ========================================================================== */
+.pawz-market .products.marketgrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 34px 20px;
+  align-items: start;
+}
 .pawz-market .marketcard {
   position: relative;
   display: flex;
   flex-direction: column;
-  border: 1px solid #e8eaec;
-  border-radius: 4px;
-  overflow: hidden;
   min-width: 0;
-  background: #ffffff;
-  transition: border-color 0.18s, box-shadow 0.18s;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  overflow: visible !important;
 }
 .pawz-market .marketcard:hover {
-  border-color: #c8cecf;
-  box-shadow: 0 8px 24px #17252a0a;
+  transform: none !important;
+  box-shadow: none !important;
 }
 .pawz-market .marketcard .marketopen {
   display: flex;
   flex-direction: column;
   flex: 1;
   width: 100%;
-  padding: 0;
-  border: 0;
-  background: #ffffff;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  overflow: visible;
   text-align: left;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-/* Photo — square, proportional (object-fit: cover), light neutral ground
-   behind the whitened product images. Comp final layer: aspect 1/1. */
+/* Photo — the 4/4.7 swipe strip: horizontal scroll-snap rail, one
+   full-width frame per REAL listing image (touch swipe + pointer drag). */
 .pawz-market .marketcard .productphoto {
-  aspect-ratio: 1 / 1;
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  aspect-ratio: 4 / 4.7 !important;
   width: 100%;
   height: auto;
-  background: #f5f6f6;
-  position: relative;
-  overflow: hidden;
+  background: #f5f5f5;
+  border-radius: 0 !important;
+  touch-action: pan-x pan-y;
+}
+.pawz-market .marketcard .productphoto::-webkit-scrollbar {
+  display: none;
 }
 .pawz-market .marketcard .productphoto img {
+  flex: 0 0 100%;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  transform: none !important;
   user-select: none;
   -webkit-user-drag: none;
 }
+.pawz-market .marketcard .productphoto .badge {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  top: 12px;
+}
+
+/* Swipe position indicator — only multi-image cards render the dots. */
+.pawz-market .marketcard .gallery-dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding-top: 9px;
+}
+.pawz-market .marketcard .gallery-dots button {
+  width: 5px;
+  height: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #c8c8c8;
+  cursor: pointer;
+}
+.pawz-market .marketcard .gallery-dots button.active {
+  background: #17191a;
+}
 
 .pawz-market .marketcard .productinfo {
-  padding: 13px 14px 12px;
+  padding: 13px 0 0 !important;
   display: flex;
   flex-direction: column;
   flex: 1;
+  background: transparent;
 }
 
-/* Eyebrow — “DOG · NUTRITION”: uppercase sans, letter-spaced, cool gray. */
+/* Eyebrow — “DOG · NUTRITION”: 10px sans uppercase, cool gray. */
 .pawz-market .marketcard .kind {
   font: 10px var(--sans);
   text-transform: uppercase;
@@ -471,45 +603,44 @@ html:has(.pawz-market) {
   color: #737b7f;
 }
 
-/* Title — the comp's final card layer: 600 15px sans on 1.4 — clean and
-   professional (the owner rejected the heavy serif as “too bold”). Uniform
-   two-line min-height keeps the grid even. */
+/* Title — 600 15px sans, letter-spacing -.01em. Owner ruling 2026-10-21:
+   ONE LINE only ("There only needs to be one line on the product card.
+   Not double.") — nowrap + ellipsis, no clamp, no forced height. */
 .pawz-market .marketcard .productinfo h3 {
-  font: 600 15px / 1.4 var(--sans);
+  font: 600 15px var(--sans);
+  line-height: 1.25;
   letter-spacing: -0.01em;
-  margin: 7px 0 9px;
   color: #171916;
-  min-height: 42px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  min-height: 0;
+  margin: 6px 0 8px;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Rating — golden stars (always rendered), gray “4.9 (128)”. */
+/* Rating — teal stars (unrated renders the five empty stars with NO text),
+   gray “4.9 (128)” count. */
 .pawz-market .marketcard .ratingline {
   font-size: 11px;
-  letter-spacing: 0.05em;
-  color: #596166;
+  color: #087b72;
 }
 .pawz-market .marketcard .ratingline > span[aria-hidden] {
-  color: #d9953a;
-  letter-spacing: 0.08em;
+  color: #087b72;
+  letter-spacing: 0.05em;
 }
-.pawz-market .marketcard .ratingline .unrated {
-  color: #9aa1a5;
+.pawz-market .marketcard .ratingline span {
+  color: #5e666b;
 }
 
-/* Price — the design's 16px strong, pinned to the bottom block. */
+/* Price row — borderless, 9px above. */
 .pawz-market .marketcard .productbottom {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  border: 0;
-  padding: 0;
-  margin-top: auto;
-  padding-top: 14px;
+  justify-content: space-between;
+  flex-direction: row !important;
+  border: 0 !important;
+  padding: 0 !important;
+  margin-top: 9px;
 }
 .pawz-market .marketcard .productbottom strong {
   font-size: 16px;
@@ -517,7 +648,48 @@ html:has(.pawz-market) {
   color: #171916;
 }
 
-/* Seller — “Shop ALL About Pawz” with the 22px avatar chip. The name comes
+/* wish + quickadd — spec-exact rules for the surfaces that render them
+   (the seven-element card carries the Like row below instead). */
+.pawz-market .marketcard .wish {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0 !important;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #111;
+  font-size: 21px;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+.pawz-market .marketcard .quickadd {
+  display: block;
+  position: static;
+  opacity: 1;
+  transform: none;
+  width: 100%;
+  margin: 12px 0 0 !important;
+  padding: 11px 8px;
+  border: 1px solid #17191a !important;
+  border-radius: 0 !important;
+  background: #ffffff;
+  color: #17191a;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  cursor: pointer;
+}
+.pawz-market .marketcard .quickadd:hover {
+  background: #17191a;
+  color: #ffffff;
+}
+
+/* Seller — “Shop <soldBy>” with the 22px avatar chip. The name comes
    from the REAL sold-by attribution (house shop today, each seller's own
    designation once they onboard). */
 .pawz-market .marketcard .seller-line {
@@ -542,13 +714,13 @@ html:has(.pawz-market) {
 }
 
 /* Like / Discuss — the design's social row (real wishlist; Discuss opens
-   the product conversation in the quick-look). */
+   the product conversation in the quick-look). No side padding: the card
+   is borderless content, not a box. */
 .pawz-market .marketcard .social-line {
   display: flex;
   align-items: center;
   gap: 14px;
   margin-top: 8px;
-  padding: 0 14px 12px;
   font-size: 11px;
   color: #596166;
 }
@@ -584,15 +756,24 @@ html:has(.pawz-market) {
 }
 
 /* ==========================================================================
-   5. PDP OVERLAY — full-screen product detail with real variants, real
-   cart, and the real guest-checkout wizard hand-off.
+   5. PDP OVERLAY — rebuilt to the owner's standalone product-page spec
+   (upload/all_about_pawz_standalone_product_page.html, Task 2-a 2026-10-21):
+   the overlay renders THAT page inside `.pdp.open` under the `.pdpbar`, with
+   the standalone file's exact class names (crumbs / pdp / gallery /
+   mainimage / thumbs / media-slots / review-panel / pdpinfo / seller /
+   buyrow / accord / picks / pawsly / conversation-* / related / rel) so the
+   modal and the /products/[slug] route match. All rules are scoped to
+   .pawz-market .pdpbody, .pawz-market .pdp-route-wrap (the overlay's scroll body), so the root .pdp.open
+   positioning never collides with the inner .pdp grid.
+   Tokens (standalone :root): --ink #17191c · --muted #667078 · --line
+   #e5e8ea · --teal #087b72 · --soft #f5f7f7 · --pale #edf7f5 · Inter sans.
    ========================================================================== */
-.pawz-market .pdp {
+.pawz-market .pdp.open {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  overflow: auto;
   background: #ffffff;
-  overflow-y: auto;
+  z-index: 1000;
   overscroll-behavior: contain;
 }
 .pawz-market .pdpbar {
@@ -626,407 +807,724 @@ html:has(.pawz-market) {
 .pawz-market .backmarket:hover {
   color: #087b72;
 }
-.pawz-market .pdpbody {
+.pawz-market .pdpbar .icon {
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  padding: 10px;
+  cursor: pointer;
+  color: inherit;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap {
   max-width: 1320px;
   margin: 0 auto;
-  padding: 34px 28px 70px;
+  padding: 0 clamp(18px, 4vw, 60px) 70px;
+  font-family: var(--sans);
+  color: #17191c;
 }
-.pawz-market .pdpgrid {
+
+/* ---- Breadcrumbs: Home / animal / category / product ---- */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs {
+  font-size: 11px;
+  color: #667078;
+  padding: 23px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs a {
+  color: #667078;
+  text-decoration: none;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs a:hover {
+  color: #087b72;
+  text-decoration: underline;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs span {
+  padding: 0 8px;
+  color: #a0a6aa;
+}
+
+/* ---- The two-column product grid ---- */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdp {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: clamp(38px, 6vw, 86px);
+  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.85fr);
+  gap: clamp(32px, 6vw, 82px);
   align-items: start;
 }
-.pawz-market .pdpgallery {
-  display: block;
+
+/* LEFT — gallery */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .gallery {
+  min-width: 0;
 }
-.pawz-market .pdpimage {
-  overflow: hidden;
-  background: #f5f6f6;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .mainimage {
+  background: #f4f5f5;
   border: 1px solid #eceeef;
-  border-radius: 3px;
   aspect-ratio: 1 / 1;
-  cursor: zoom-in;
-  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
 }
-.pawz-market .pdpimage img {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .mainimage img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.25s;
 }
-.pawz-market .pdpimage:hover img {
-  transform: scale(1.025);
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 10px;
 }
-.pawz-market .pdp-gallery-hint {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb {
+  border: 1px solid #e5e8ea;
+  background: #f5f6f6;
+  aspect-ratio: 1;
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb.active {
+  border: 2px solid #087b72;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .galleryhint {
   font-size: 11px;
-  color: #687176;
-  margin: 7px 0 0;
+  color: #667078;
+  margin: 10px 0 26px;
 }
 
-/* Review box under the gallery — REAL rating rollup, honest copy. */
-.pawz-market .reviewbox {
-  border: 1px solid #e5e7e9;
+/* The media slots — the seller-video / community-media boxes. */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 16px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot {
+  position: relative;
+  min-height: 235px;
+  background: #f0f2f2;
+  border: 0;
+  padding: 26px 14px 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  color: #52616a;
+  font-size: 11px;
+  line-height: 1.5;
+  font-family: var(--sans);
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot:hover {
+  background: #e9eeee;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-symbol {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #102d43;
+  font-size: 20px;
+  box-shadow: 0 4px 18px #0000000d;
+  margin-bottom: 8px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-title {
+  color: #596a7b;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-label {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  background: #ffffff;
+  padding: 5px 8px;
+  color: #24333a;
+  font-size: 10px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot:focus-visible {
+  outline: 2px solid #087b72;
+  outline-offset: 2px;
+}
+
+/* Review panel — “No reviews yet” is allowed HERE (the ban applied to the
+   card rating lines only). */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel {
+  border: 1px solid #e5e8ea;
   padding: 20px;
-  margin-top: 16px;
+  margin: 16px 0 0;
   background: #ffffff;
 }
-.pawz-market .review-summary {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 15px;
+  gap: 12px;
 }
-.pawz-market .review-stars {
-  display: block;
-  color: #087b72;
-  font-size: 15px;
-  letter-spacing: 2px;
-  margin-bottom: 8px;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head h2 {
+  font-size: 18px;
+  margin: 0;
+  font-family: var(--sans);
+  font-weight: 650;
+  letter-spacing: -0.3px;
 }
-.pawz-market .review-summary strong {
-  font: 600 18px var(--sans);
-}
-.pawz-market .review-summary p {
-  font-size: 11px;
-  color: #656d71;
-  line-height: 1.6;
-  margin: 8px 0 0;
-}
-.pawz-market .review-jump {
-  border: 0;
-  background: transparent;
-  padding: 5px 0;
-  color: #087b72;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-head p {
   font-size: 12px;
-  cursor: pointer;
+  color: #667078;
+  margin: 5px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel > p {
+  font-size: 12px;
+  color: #667078;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-media-note {
+  border-top: 1px solid #e5e8ea;
+  padding-top: 14px;
+  margin-top: 14px;
+  font-size: 11px;
+  color: #667078;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .tag {
+  font-size: 9px;
+  color: #087b72;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   white-space: nowrap;
 }
-.pawz-market .review-connection {
-  border-top: 1px solid #eceeef;
-  margin-top: 14px;
-  padding-top: 13px;
-  font-size: 11px;
-  color: #656d71;
-}
-.pawz-market .review-connection a {
-  color: #087b72;
-}
 
-/* Right info column. */
-.pawz-market .pdpinfo {
+/* RIGHT — the buy column */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo {
   position: sticky;
-  top: 88px;
-  padding: 4px 0 18px;
+  top: 145px;
   min-width: 0;
 }
-.pawz-market .pdpinfo .eyebrow {
-  font: 650 11px var(--sans);
-  letter-spacing: 0.07em;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo .eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
   color: #687176;
+  font-family: var(--sans);
+  font-weight: 650;
 }
-.pawz-market .pdpinfo h1 {
-  font: 650 clamp(30px, 3vw, 44px) / 1.12 var(--sans);
-  letter-spacing: -0.045em;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo h1 {
+  font: 700 clamp(32px, 3.5vw, 45px) / 1.1 var(--sans);
+  letter-spacing: -1.8px;
   margin: 12px 0;
   max-width: 640px;
+  color: #17191c;
+  overflow-wrap: anywhere;
 }
-.pawz-market .pdpinfo .ratingline {
-  font-size: 13px;
-  color: #59616b;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .price {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+  margin: 21px 0 2px;
+  color: #17191c;
 }
-.pawz-market .pdpprice {
-  font: 400 24px var(--serif);
-  letter-spacing: -0.02em;
-  margin: 20px 0 5px;
-}
-.pawz-market .pdpprice s {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .price s {
   margin-left: 10px;
   font-size: 16px;
   color: #8a9095;
+  font-weight: 400;
 }
-.pawz-market .pdpnote {
-  font: 400 9px var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--muted);
-  margin: 7px 0 0;
-}
-.pawz-market .pdpdesc {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .desc {
   font-size: 14px;
-  line-height: 1.7;
-  color: #444c50;
-  margin: 20px 0;
+  line-height: 1.8;
+  color: #454d51;
+  margin: 22px 0;
 }
-.pawz-market .product-social {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin: 18px 0;
-  padding: 0 0 18px;
-  border-bottom: 1px solid #e5e7e9;
+  border-bottom: 1px solid #e5e8ea;
+  padding-bottom: 18px;
 }
-.pawz-market .product-social button {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social button {
+  border: 1px solid #e5e8ea;
   background: #ffffff;
-  border: 1px solid #e1e4e6;
-  padding: 10px 12px;
+  padding: 10px 13px;
+  border-radius: 3px;
   font-size: 12px;
   font-family: var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
-  border-radius: 3px;
   cursor: pointer;
   color: inherit;
 }
-.pawz-market .product-social button:hover {
-  border-color: #222;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .social button:hover {
+  border-color: #17191c;
 }
-.pawz-market .pdpdivider {
-  border-top: 1px solid #e5e7e9;
-  margin: 0;
+
+/* Seller row */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 0;
+  border-bottom: 1px solid #e5e8ea;
 }
-.pawz-market .optionlabel {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller .avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #edf7f5;
+  color: #087b72;
+  font-weight: 700;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo {
+  flex: 1;
+  font-size: 12px;
+  min-width: 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo small {
+  display: block;
+  color: #667078;
+  margin-top: 3px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sellerinfo .viewshop {
+  border: 0;
+  background: transparent;
+  padding: 4px 0 0;
+  color: #087b72;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button {
+  background: #ffffff;
+  border: 1px solid #cfd5d8;
+  padding: 9px 11px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: var(--sans);
+  cursor: pointer;
+  color: inherit;
+  white-space: nowrap;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button:hover {
+  border-color: #17191c;
+}
+
+/* Variant options — REAL listings only; the block is omitted entirely when
+   a listing carries none. */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .optionlabel {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font: 650 11px var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
-  margin: 18px 0 11px;
+  font-size: 12px;
+  font-weight: 650;
+  margin: 20px 0 10px;
 }
-.pawz-market .optionlabel:first-of-type {
-  margin-top: 18px;
-}
-.pawz-market .optionrow {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .options {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
-.pawz-market .option {
-  background: transparent;
-  border: 1px solid #e1e4e6;
-  padding: 10px 15px;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option {
+  border: 1px solid #d8dde0;
+  background: #ffffff;
+  padding: 10px 16px;
+  border-radius: 3px;
   font-size: 12px;
   font-family: var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
-  border-radius: 3px;
   cursor: pointer;
   color: inherit;
 }
-.pawz-market .option:hover {
-  border-color: #222;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option:hover {
+  border-color: #17191c;
 }
-.pawz-market .option.active {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .option.active {
   border: 2px solid #087b72;
-  background: #f0f8f6;
+  background: #edf7f5;
   color: #075f59;
+  padding: 9px 15px;
 }
-.pawz-market .pdpbuy {
-  display: flex;
-  flex-wrap: wrap;
+
+/* Buy row — qty stepper + the teal Add to bag */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .buyrow {
+  display: grid;
+  grid-template-columns: 104px 1fr;
   gap: 10px;
-  margin: 20px 0 10px;
+  margin: 22px 0 10px;
 }
-.pawz-market .qty {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty {
+  height: 52px;
+  border: 1px solid #d8dde0;
+  border-radius: 3px;
   display: flex;
   align-items: center;
   justify-content: space-around;
-  border: 1px solid #e1e4e6;
-  border-radius: 3px;
-  min-height: 52px;
-  background: #ffffff;
 }
-.pawz-market .qty button {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty button {
   border: 0;
   background: transparent;
-  font-size: 18px;
+  font-size: 19px;
   cursor: pointer;
   min-width: 44px;
   align-self: stretch;
   color: inherit;
 }
-.pawz-market .qty span {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .qty span {
   font-size: 13px;
-  min-width: 26px;
-  text-align: center;
 }
-.pawz-market .pdpbuy .btn {
-  font-family: var(--sans);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0;
-  text-transform: none;
-  border-radius: 3px;
-  min-height: 52px;
-  flex: 1;
-  min-width: 150px;
-}
-.pawz-market .pdpbuy .btn.primary {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .add {
+  height: 52px;
   background: #087b72;
-  border-color: #087b72;
+  border: 1px solid #087b72;
+  color: #ffffff;
+  border-radius: 3px;
+  font-weight: 650;
+  font-size: 13px;
+  font-family: var(--sans);
+  cursor: pointer;
 }
-.pawz-market .pdpbuy .btn.primary:hover {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .add:hover {
   background: #075f59;
 }
-.pawz-market .pdpbuy .pdpcheckout {
-  flex: 1;
-  min-width: 170px;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .guest {
+  display: block;
+  text-align: center;
+  width: 100%;
+  border: 1px solid #17191c;
+  padding: 14px;
   background: #ffffff;
-  color: #17191c;
-  border: 1px solid #cfd4dc;
+  border-radius: 3px;
+  font-weight: 600;
+  font-size: 13px;
+  font-family: var(--sans);
+  cursor: pointer;
+  color: inherit;
 }
-.pawz-market .pdpbuy .pdpcheckout:hover {
-  border-color: #222;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .guest:hover {
+  background: #17191c;
+  color: #ffffff;
 }
-.pawz-market .shipnote {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .trust {
   font-size: 11px;
   line-height: 2;
-  color: #515a5e;
+  color: #596166;
+  text-align: center;
+  margin: 12px 0 18px;
 }
-.pawz-market .shipnote span {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .trust span {
   color: #087b72;
   margin-right: 5px;
 }
-.pawz-market .delivery-card {
-  border: 1px solid #e5e7e9;
-  border-radius: 4px;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery {
+  border: 1px solid #e5e8ea;
   padding: 15px;
+  border-radius: 4px;
   margin: 18px 0;
-  background: #ffffff;
 }
-.pawz-market .delivery-card strong {
-  font: 650 13px var(--sans);
-}
-.pawz-market .delivery-card p {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery strong {
   font-size: 12px;
-  line-height: 1.6;
-  color: #656d71;
-  margin: 6px 0;
 }
-.pawz-market .delivery-card button {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery p {
+  font-size: 11px;
+  color: #667078;
+  margin: 5px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .delivery button {
   border: 0;
   background: transparent;
   padding: 5px 0;
   color: #087b72;
   font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
-.pawz-market .pdpaccord {
+
+/* Accordions */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord {
+  border-top: 1px solid #e5e8ea;
   margin-top: 20px;
-  border-top: 1px solid #e5e7e9;
 }
-.pawz-market .pdpaccord details {
-  border-bottom: 1px solid #e5e7e9;
-  padding: 17px 0;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord details {
+  border-bottom: 1px solid #e5e8ea;
+  padding: 16px 0;
 }
-.pawz-market .pdpaccord summary {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary {
+  font-size: 12px;
+  font-weight: 650;
+  font-family: var(--sans);
   cursor: pointer;
   list-style: none;
-  font: 600 12px var(--sans);
-  text-transform: none;
-  letter-spacing: 0;
   display: flex;
   justify-content: space-between;
   gap: 10px;
 }
-.pawz-market .pdpaccord summary::-webkit-details-marker {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary::-webkit-details-marker {
   display: none;
 }
-.pawz-market .pdpaccord summary::after {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord summary::after {
   content: "+";
   font-size: 17px;
 }
-.pawz-market .pdpaccord details[open] summary::after {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord details[open] summary::after {
   content: "−";
 }
-.pawz-market .pdpaccord details p {
-  font: 400 12px/1.7 var(--sans);
-  color: #596166;
-  max-width: 500px;
-}
-
-/* Questions & comments — a local demo form, labeled honestly. */
-.pawz-market .product-comments {
-  margin: 28px 0 0;
-  padding: 22px;
-  border: 1px solid #e5e7e9;
-  border-radius: 4px;
-  background: #ffffff;
-}
-.pawz-market .product-comments h3 {
-  font: 650 22px var(--sans);
-  letter-spacing: -0.02em;
-  margin: 0 0 10px;
-}
-.pawz-market .product-comments p {
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord p {
   font-size: 12px;
-  color: var(--muted);
-}
-.pawz-market .product-comments textarea {
-  display: block;
-  width: 100%;
-  min-height: 82px;
-  border: 1px solid #e1e4e6;
-  border-radius: 3px;
-  padding: 10px;
-  margin: 10px 0;
-  background: #ffffff;
-  resize: vertical;
-  font: 400 13px var(--sans);
-  color: inherit;
-}
-.pawz-market .product-comments .comment-list {
-  font-size: 12px;
-  line-height: 1.5;
-}
-.pawz-market .product-comments .comment-entry {
-  padding: 10px 12px;
-  border: 1px solid #eceeef;
-  border-radius: 4px;
-  margin-top: 10px;
-  background: #fafbfb;
-}
-.pawz-market .product-comments .comment-entry p {
-  color: #343840;
-  margin: 0;
-}
-.pawz-market .product-comments .btn.quiet {
-  min-height: 44px;
-}
-
-/* Related grid at the bottom of the overlay. */
-.pawz-market .pdpreviews {
-  border-top: 1px solid #e5e7e9;
-  margin-top: 56px;
-  padding-top: 42px;
-}
-.pawz-market .pdpreviews h2 {
-  font: 650 clamp(27px, 3vw, 38px) / 1.15 var(--sans);
-  letter-spacing: -0.04em;
+  line-height: 1.8;
+  color: #667078;
   margin: 10px 0 0;
 }
-.pawz-market .pdpreviews .marketgrid {
-  margin-top: 22px;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .accord .visit-shop {
+  border: 0;
+  background: transparent;
+  padding: 6px 0 0;
+  color: #087b72;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-/* Zoom lightbox — above the PDP overlay. */
-.pawz-market .zoomview {
-  position: fixed;
-  inset: 0;
-  background: #111118;
-  z-index: 1200;
+/* ---- Sections below the grid ---- */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .section {
+  padding: 76px 0 10px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 24px;
+  margin-bottom: 25px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead .eyebrow {
+  color: #087b72;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-family: var(--sans);
+  font-weight: 650;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead h2 {
+  font: 700 clamp(28px, 4vw, 42px) / 1.12 var(--sans);
+  letter-spacing: -1.7px;
+  margin: 8px 0 0;
+  color: #17191c;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead p {
+  max-width: 350px;
+  color: #667078;
+  font-size: 12px;
+  margin: 0;
+}
+
+/* Pawsly Picks — the three editorial cards */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 14px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick {
+  border: 1px solid #e5e8ea;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg {
+  height: 210px;
+  background: #f4f5f5;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickbody {
+  padding: 16px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickbody .tag {
+  white-space: normal;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick h3 {
+  font-size: 18px;
+  letter-spacing: -0.5px;
+  margin: 7px 0;
+  font-family: var(--sans);
+  font-weight: 700;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick p {
+  font-size: 12px;
+  color: #667078;
+  margin: 0 0 14px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick .picklink {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 650;
+  font-family: var(--sans);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick .picklink:hover {
+  color: #087b72;
+}
+
+/* The pale personalization / seller-preview band */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly {
+  background: #f3f8f6;
+  padding: 32px;
+  border-radius: 4px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+  align-items: center;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly h2 {
+  font: 700 clamp(27px, 4vw, 40px) / 1.15 var(--sans);
+  letter-spacing: -1.5px;
+  margin: 8px 0;
+  color: #17191c;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly p {
+  max-width: 620px;
+  color: #56615f;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button {
+  background: #17191c;
+  color: #ffffff;
+  border: 1px solid #17191c;
+  padding: 14px 18px;
+  border-radius: 3px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-family: var(--sans);
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button:hover {
+  background: #000;
+}
+
+/* Questions & conversation — the question & comment box */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid #e5e8ea;
+  font-size: 13px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-plus {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #d8dde0;
+  background: #ffffff;
+  border-radius: 50%;
+  font-size: 22px;
+  line-height: 1;
+  color: #17191c;
   display: grid;
   place-items: center;
-  padding: 5vw;
-  cursor: zoom-out;
+  cursor: pointer;
+  flex: none;
 }
-.pawz-market .zoomview img {
-  max-width: 90vw;
-  max-height: 88vh;
-  width: auto;
-  height: auto;
-  object-fit: contain;
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-plus:hover {
+  border-color: #087b72;
+  color: #087b72;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-composer {
+  padding: 16px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .conversation-composer textarea {
+  width: 100%;
+  min-height: 54px;
+  max-height: 140px;
+  border: 1px solid #d8dde0;
+  border-radius: 3px;
+  padding: 12px;
+  font: inherit;
+  font-family: var(--sans);
+  resize: vertical;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions p {
+  font-size: 12px;
+  color: #667078;
+  margin: 8px 0;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions button {
+  background: #17191c;
+  color: #ffffff;
+  border: 1px solid #17191c;
+  padding: 10px 16px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-family: var(--sans);
+  cursor: pointer;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .composer-actions button:hover {
+  background: #000;
+}
+
+/* You may also like — real related products */
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .related {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel {
+  border: 1px solid #e5e8ea;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  font-family: var(--sans);
+  color: inherit;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: #f5f6f6;
+  display: block;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody {
+  padding: 13px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody small {
+  color: #667078;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody h3 {
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 6px 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .relbody strong {
+  font-size: 15px;
+}
+.pawz-market .pdpbody, .pawz-market .pdp-route-wrap .rel:hover {
+  border-color: #087b72;
 }
 
 /* The toast must sit above the PDP overlay so cart confirmations from
@@ -1046,6 +1544,94 @@ html:has(.pawz-market) {
   letter-spacing: 0.08em;
 }
 
+/* Overlay responsive — the standalone page's breakpoints. */
+@media (max-width: 850px) {
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdp {
+    grid-template-columns: 1fr;
+    gap: 25px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo {
+    position: static;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .gallery {
+    max-width: 760px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child {
+    grid-column: span 2;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child .pickimg {
+    height: 260px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly {
+    grid-template-columns: 1fr;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pawsly button {
+    justify-self: start;
+  }
+}
+@media (max-width: 560px) {
+  .pawz-market .pdpbar {
+    padding: 0 16px;
+  }
+  .pawz-market .pdpbar .micro {
+    display: none;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .crumbs {
+    padding: 17px 0;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pdpinfo h1 {
+    font-size: 34px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .thumbs {
+    gap: 6px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .buyrow {
+    grid-template-columns: 90px 1fr;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .section {
+    padding-top: 55px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead {
+    display: block;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .sectionhead p {
+    margin-top: 12px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .picks {
+    grid-template-columns: 1fr;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child {
+    grid-column: auto;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pick:first-child .pickimg,
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .pickimg {
+    height: 210px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .related {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller {
+    align-items: flex-start;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .seller > button {
+    padding: 8px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-slot {
+    min-height: 190px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .media-title {
+    font-size: 10px;
+  }
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap .review-panel {
+    padding: 16px;
+  }
+}
+
 /* ==========================================================================
    6. RESPONSIVE — the comp's final breakpoints
    ========================================================================== */
@@ -1062,13 +1648,6 @@ html:has(.pawz-market) {
     grid-row: 2;
     height: 42px;
     margin-bottom: 2px;
-  }
-  .pawz-market .pdpgrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 30px;
-  }
-  .pawz-market .pdpinfo {
-    position: static;
   }
 }
 
@@ -1134,46 +1713,17 @@ html:has(.pawz-market) {
     flex-direction: column;
     gap: 8px;
   }
-  .pawz-market .sortlabel {
+  .pawz-landing .sortlabel {
     width: 100%;
     justify-content: space-between;
   }
   .pawz-market .market-toolbar .productcount {
     width: auto;
   }
-  .pawz-market .pdpbar {
-    padding: 0 16px;
-  }
-  .pawz-market .pdpbar .micro {
-    display: none;
-  }
-  .pawz-market .pdpbody {
-    padding: 18px 16px 45px;
-  }
-  .pawz-market .pdpgrid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .pawz-market .pdpinfo h1 {
-    font-size: 30px;
-  }
-  .pawz-market .reviewbox {
-    padding: 15px;
-  }
-  .pawz-market .pdpreviews {
-    margin-top: 35px;
-    padding-top: 28px;
-  }
-  /* Design mobile card: smaller title per the comp's mobile layer. */
-  .pawz-market .marketcard .productinfo h3 {
-    font-size: 13px;
-    min-height: 37px;
-  }
-  .pawz-market .marketcard .productinfo {
-    padding: 10px;
-  }
-  .pawz-market .marketcard .social-line {
-    padding: 0 10px 10px;
+  .pawz-market .pdpbody, .pawz-market .pdp-route-wrap {
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-bottom: 45px;
   }
 }
 
@@ -1181,6 +1731,32 @@ html:has(.pawz-market) {
   .pawz-market .marketgrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px 12px;
+  }
+  /* Final card mobile layer (comp block 11): the strip keeps its 4/4.7
+     aspect, the info tightens, and the title holds at 15px. */
+  .pawz-market .marketcard .productphoto {
+    aspect-ratio: 4 / 4.7 !important;
+  }
+  .pawz-market .marketcard .productinfo {
+    padding-top: 10px !important;
+  }
+  .pawz-market .marketcard .productinfo h3 {
+    font-size: 15px !important;
+  }
+  .pawz-market .marketcard .productbottom {
+    align-items: flex-start !important;
+    flex-direction: row !important;
+  }
+  .pawz-market .marketcard .quickadd {
+    width: 100% !important;
+    margin: 10px 0 0 !important;
+    padding: 10px 4px !important;
+  }
+  .pawz-market .marketcard .wish {
+    top: 7px;
+    right: 7px;
+    width: 32px;
+    height: 32px;
   }
 }
 
@@ -1680,5 +2256,346 @@ html:has(.pawz-market) {
     min-width: 40px;
     min-height: 40px;
     padding: 0 10px;
+  }
+}
+
+/* ==========================================================================
+   8. BENEATH-THE-GRID SECTIONS (/shop only — comp's final marketplace
+   journey: the loyalty band, the grooming section, the ordering promise;
+   they ride between the product grid and the teal newsletter band).
+   Ported from the comp's final layer, scoped to .pawz-market.
+   ========================================================================== */
+
+.pawz-market .loyalty-band {
+  padding: clamp(56px, 7vw, 92px) 0;
+  background: #f6f6f4;
+  border-top: 1px solid #e8e9e6;
+  border-bottom: 1px solid #e8e9e6;
+}
+.pawz-market .loyalty-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 30px;
+  margin-bottom: 32px;
+}
+.pawz-market .loyalty-intro h2,
+.pawz-market .grooming-heading h2,
+.pawz-market .promise-head h2 {
+  font: 400 clamp(2.6rem, 5vw, 4.6rem) / 0.96 var(--serif);
+  letter-spacing: -0.065em;
+  margin: 12px 0 0;
+}
+.pawz-market .loyalty-intro h2 em,
+.pawz-market .grooming-heading h2 em,
+.pawz-market .promise-head h2 em {
+  color: var(--orange);
+  font-style: normal;
+}
+.pawz-market .loyalty-intro > p {
+  max-width: 340px;
+  color: #636a6d;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0 0 4px;
+}
+.pawz-market .loyalty-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid #d9dcda;
+  border-bottom: 1px solid #d9dcda;
+}
+.pawz-market .loyalty-link {
+  display: grid;
+  grid-template-columns: 35px 1fr 22px;
+  gap: 12px;
+  align-items: start;
+  padding: 23px 20px 24px 0;
+  border-right: 1px solid #d9dcda;
+  text-decoration: none;
+  color: inherit;
+}
+.pawz-market .loyalty-link:not(:first-child) {
+  padding-left: 20px;
+}
+.pawz-market .loyalty-link:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+.pawz-market .loyalty-index,
+.pawz-market .grooming-no {
+  font: 10px var(--mono);
+  color: var(--orange);
+  padding-top: 4px;
+}
+.pawz-market .loyalty-copy strong {
+  display: block;
+  font: 400 25px / 1.1 var(--serif);
+  margin-bottom: 8px;
+}
+.pawz-market .loyalty-copy small {
+  display: block;
+  max-width: 280px;
+  color: #62696d;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.pawz-market .loyalty-arrow {
+  color: var(--orange);
+  font-size: 18px;
+  transition: transform 0.2s;
+}
+.pawz-market .loyalty-link:hover .loyalty-arrow {
+  transform: translate(3px, -3px);
+}
+
+.pawz-market .grooming-section {
+  padding: clamp(70px, 9vw, 118px) 0;
+  background: #fff;
+}
+.pawz-market .grooming-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 32px;
+  margin-bottom: 36px;
+}
+.pawz-market .grooming-side {
+  max-width: 330px;
+}
+.pawz-market .grooming-side p {
+  font-size: 13px;
+  color: #62696d;
+  line-height: 1.7;
+  margin: 0 0 18px;
+}
+.pawz-market .orange-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: #d94b1c;
+  font: 10px var(--mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 7px;
+}
+.pawz-market .orange-link span {
+  font-size: 16px;
+  transition: transform 0.2s;
+}
+.pawz-market .orange-link:hover span {
+  transform: translateX(4px);
+}
+.pawz-market .grooming-layout {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: clamp(28px, 5vw, 68px);
+  align-items: stretch;
+}
+.pawz-market .grooming-photo {
+  position: relative;
+  min-height: 460px;
+  background: #f1f1ed;
+  overflow: hidden;
+}
+.pawz-market .grooming-photo img {
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+}
+.pawz-market .grooming-photo-caption {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px 16px;
+  background: #ffffffF0;
+  font: 9px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pawz-market .grooming-services {
+  border-top: 1px solid #dfe1de;
+  display: flex;
+  flex-direction: column;
+}
+.pawz-market .grooming-service {
+  display: grid;
+  grid-template-columns: 32px 1fr 22px;
+  gap: 12px;
+  align-items: center;
+  flex: 1;
+  min-height: 98px;
+  border-bottom: 1px solid #dfe1de;
+  padding: 17px 3px 17px 0;
+  text-decoration: none;
+  color: inherit;
+  transition: padding 0.2s;
+}
+.pawz-market .grooming-service:hover {
+  padding-left: 8px;
+}
+.pawz-market .grooming-detail strong {
+  display: block;
+  font: 400 clamp(22px, 2.5vw, 29px) / 1.1 var(--serif);
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.pawz-market .grooming-detail small {
+  font-size: 12px;
+  color: #62696d;
+  line-height: 1.5;
+}
+.pawz-market .grooming-arrow {
+  color: var(--orange);
+  font-size: 19px;
+}
+
+.pawz-market .service-promise {
+  background: #f7f7f5;
+  padding: clamp(72px, 9vw, 120px) 0;
+  border-top: 1px solid #eceeeb;
+}
+.pawz-market .promise-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 40px;
+  align-items: end;
+  margin-bottom: 34px;
+}
+.pawz-market .promise-head .eyebrow {
+  grid-column: 1 / -1;
+}
+.pawz-market .promise-head h2 {
+  grid-column: 1;
+  grid-row: 2;
+}
+.pawz-market .promise-head > p {
+  grid-column: 2;
+  grid-row: 2;
+  max-width: 340px;
+  margin: 0 0 4px;
+  color: #62696d;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.pawz-market .promise-list {
+  border-top: 1px solid #d9dcda;
+}
+.pawz-market .promise-item {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) minmax(0, 1.6fr) 70px;
+  gap: 28px;
+  align-items: start;
+  padding: 28px 0;
+  border-bottom: 1px solid #d9dcda;
+}
+.pawz-market .promise-number {
+  font: 10px var(--mono);
+  letter-spacing: 0.06em;
+  color: #6d7476;
+  padding-top: 8px;
+}
+.pawz-market .promise-main h3 {
+  font: 400 clamp(25px, 3vw, 36px) / 1.08 var(--serif);
+  letter-spacing: -0.035em;
+  margin: 0 0 12px;
+}
+.pawz-market .promise-main p {
+  max-width: 650px;
+  color: #62696d;
+  font-size: 13px;
+  line-height: 1.75;
+  margin: 0 0 17px;
+}
+.pawz-market .promise-mark {
+  width: 54px;
+  height: 54px;
+  border: 1px solid #d9dcda;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--orange);
+}
+.pawz-market .promise-mark svg {
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 900px) {
+  .pawz-market .loyalty-row {
+    grid-template-columns: 1fr;
+  }
+  .pawz-market .loyalty-link,
+  .pawz-market .loyalty-link:not(:first-child) {
+    padding: 18px 0;
+    border-right: 0;
+    border-bottom: 1px solid #d9dcda;
+  }
+  .pawz-market .loyalty-link:last-child {
+    border-bottom: 0;
+  }
+  .pawz-market .loyalty-copy strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 720px) {
+  .pawz-market .loyalty-intro,
+  .pawz-market .grooming-heading {
+    display: block;
+  }
+  .pawz-market .loyalty-intro > p {
+    margin-top: 18px;
+  }
+  .pawz-market .grooming-side {
+    margin-top: 18px;
+  }
+  .pawz-market .grooming-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .pawz-market .grooming-photo {
+    min-height: clamp(280px, 85vw, 430px);
+  }
+  .pawz-market .grooming-service {
+    min-height: 92px;
+  }
+  .pawz-market .promise-head {
+    display: block;
+  }
+  .pawz-market .promise-head > p {
+    margin-top: 18px;
+  }
+  .pawz-market .promise-item {
+    grid-template-columns: 1fr 46px;
+    gap: 12px;
+    padding: 23px 0;
+  }
+  .pawz-market .promise-number {
+    grid-column: 1 / -1;
+  }
+  .pawz-market .promise-main {
+    grid-column: 1;
+  }
+  .pawz-market .promise-mark {
+    grid-column: 2;
+    grid-row: 2;
+    width: 42px;
+    height: 42px;
+  }
+  .pawz-market .promise-mark svg {
+    width: 22px;
+    height: 22px;
   }
 }

@@ -1,0 +1,583 @@
+"use client"
+
+import React, { useRef, useState, useSyncExternalStore } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useCart } from "@/lib/wizard/cart-store"
+import { useWishlist } from "@/lib/wishlist-store"
+import { displayTitle, money } from "./market-ui"
+import { useMarketChrome } from "./chrome"
+
+// ---------------------------------------------------------------------------
+// ProductRouteView — the /products/[slug] ROUTE page body (owner spec
+// 2026-10-21: "I told you that every goddamn product page has a page route…
+// Where are the fucking breadcrumbs?"). The EXACT standalone product page
+// (all_about_pawz_standalone_product_page.html) rendered as a real route
+// under the global chrome — the same design the quick-look overlay carries,
+// so the modal and the route always match:
+//
+//   crumbs → .pdp grid (.gallery | .pdpinfo)
+//     LEFT  .gallery — .mainimage (1:1) + .thumbs + .galleryhint +
+//            .media-slots (the video / community boxes) + .review-panel
+//     RIGHT .pdpinfo — eyebrow · h1 (bold Inter clamp(32px,3.5vw,45px)) ·
+//            price · REAL description only · .social · .seller · REAL
+//            variants · qty + Add to bag (real cart) · Checkout as guest →
+//            (real checkout entry) · .trust · .delivery · 4 accordions
+//   then: Pawsly Picks (3) · "Picks for your pet." band · #community
+//         Questions & conversation (＋ circle → composer) · #related
+//         "You may also like" (4 REAL related products) · seller band.
+//
+// Server-rendered from the server page's normalized record (SEO: h1,
+// description, breadcrumbs, JSON-LD all in the first HTML paint) — this is
+// a client component only because the buy box, thumbs and composer are
+// interactive.
+// ---------------------------------------------------------------------------
+
+export interface PdpRouteOption {
+  label: string
+  priceCents: number | null
+  inStock: boolean
+}
+
+export interface PdpRouteRelated {
+  id: string
+  slug: string
+  name: string
+  image: string | null
+  priceCents: number | null
+  kind: string
+}
+
+export interface PdpRouteRecord {
+  slug: string
+  id: string
+  rawName: string
+  petKind: string | null
+  categoryLabel: string | null
+  badge: string | null
+  priceCents: number | null
+  compareAtPriceCents: number | null
+  description: string | null
+  specifications: string | null
+  ingredients: string | null
+  directions: string | null
+  media: { url: string; alt: string | null }[]
+  breadcrumb: { name: string; path: string }[]
+  ratingAvg: number | null
+  ratingCount: number
+  inStock: boolean
+  options: PdpRouteOption[]
+  sellerName: string
+  sellerHref: string | null
+  related: PdpRouteRelated[]
+}
+
+const PAWSLY_PICKS = [
+  {
+    tag: "Pawsly’s pick · On the go",
+    h: "Build a better walk kit",
+    p: "Pair everyday essentials for walks, travel, and spontaneous stops along the way.",
+    a: "Explore walk essentials ↗",
+    img: "https://images.unsplash.com/photo-1551717743-49959800b1f6?auto=format&fit=crop&w=900&q=85",
+    alt: "Dog enjoying an outdoor walk",
+  },
+  {
+    tag: "Routine match",
+    h: "For active companions",
+    p: "Useful picks for pet parents who spend more time outside.",
+    a: "See the edit ↗",
+    img: "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=900&q=85",
+    alt: "Dogs outdoors together",
+  },
+  {
+    tag: "Care essentials",
+    h: "Small things that help",
+    p: "Discover simple additions that make everyday care easier.",
+    a: "Browse care essentials ↗",
+    img: "https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=900&q=85",
+    alt: "Dog receiving gentle grooming",
+  },
+]
+
+export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
+  const router = useRouter()
+  const { toast, openPawzsly } = useMarketChrome()
+  const addToBag = useCart((s) => s.add)
+  const wishHas = useWishlist((s) => s.has)
+  const wishToggle = useWishlist((s) => s.toggle)
+
+  const [qty, setQty] = useState(1)
+  const [option, setOption] = useState<string | null>(null)
+  const [activeThumb, setActiveThumb] = useState(0)
+  const [following, setFollowing] = useState(false)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [commentText, setCommentText] = useState("")
+  const [commentStatus, setCommentStatus] = useState("")
+  const communityRef = useRef<HTMLElement | null>(null)
+  const sellerShopRef = useRef<HTMLElement | null>(null)
+  const shippingAccordRef = useRef<HTMLDetailsElement | null>(null)
+
+  const emptySubscribe = () => () => {}
+  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
+  const saved = hydrated ? wishHas(record.id) : false
+
+  const title = displayTitle(record.rawName)
+  const images = record.media.length > 0 ? record.media : []
+  const mainImage = images[activeThumb]?.url ?? images[0]?.url ?? null
+  const crumbs = record.breadcrumb
+  const eyebrow = [record.petKind, record.categoryLabel, record.badge].filter(Boolean).join(" · ")
+  const sellerInitial = record.sellerName.trim().charAt(0).toUpperCase()
+  const options = record.options.filter((o) => o.label && o.label.trim().length > 0)
+  const chosenOption = option ?? options[0]?.label ?? null
+
+  const scrollTo = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: "smooth", block: "start" })
+
+  const handleAdd = () => {
+    const n = Math.max(1, Math.min(99, qty))
+    const price = record.priceCents ?? 0
+    if (price > 0) {
+      for (let i = 0; i < n; i++) {
+        addToBag({
+          productId: record.id,
+          name: title,
+          price: money(price),
+          image: images[0]?.url ?? null,
+          alt: title,
+          badge: record.badge,
+          category: record.petKind ?? undefined,
+        })
+      }
+      toast(`Added ${n > 1 ? `${n} × ` : ""}${title} to your bag ✓`)
+    } else {
+      toast("Pricing for this listing is confirmed at checkout")
+    }
+  }
+
+  const handleGuestCheckout = () => {
+    handleAdd()
+    router.push("/shop/bag?checkout=1")
+  }
+
+  const handleShare = async () => {
+    const url = `${window.location.origin}/products/${record.slug}`
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text: `${title} · ${record.priceCents ? money(record.priceCents) : ""}`, url })
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url)
+        toast("Product link copied")
+      } else {
+        toast("Copy this product link from your browser address bar")
+      }
+    } catch (e) {
+      if (e instanceof Error && e.name !== "AbortError") toast("Unable to share right now")
+    }
+  }
+
+  const handleSave = () => {
+    wishToggle(record.id)
+    toast(saved ? "Removed from favourites" : "Saved to favourites")
+  }
+
+  const handleFollow = () => {
+    setFollowing((f) => !f)
+    toast(following ? `Unfollowed ${record.sellerName}` : `Following ${record.sellerName}`)
+  }
+
+  const handleViewShop = () => {
+    if (record.sellerHref) {
+      router.push(record.sellerHref)
+      return
+    }
+    scrollTo(sellerShopRef.current)
+    toast("Seller shop profile preview")
+  }
+
+  const toggleComposer = () => {
+    setComposerOpen((open) => {
+      if (!open) {
+        setTimeout(() => document.getElementById("conversationText")?.focus(), 60)
+      }
+      return !open
+    })
+  }
+
+  const handleSubmitComment = () => {
+    const value = commentText.trim()
+    // No product-comment/Q&A service is connected yet — the honest status
+    // line from the spec's own JS (never a fake "posted" state).
+    setCommentStatus(
+      value
+        ? "Your message is ready for the connected seller/community service. It has not been published in this preview."
+        : "Write a question or comment first.",
+    )
+  }
+
+  const openShippingAccordion = () => {
+    if (shippingAccordRef.current) {
+      shippingAccordRef.current.open = true
+      scrollTo(shippingAccordRef.current)
+    }
+  }
+
+  return (
+    <main className="wrap" aria-label={`${title} product details`}>
+      {/* Breadcrumbs — Home / shop chain / product (owner: "Where are the
+          fucking breadcrumbs?") */}
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link href="/">Home</Link>
+        {crumbs.map((c) => (
+          <React.Fragment key={`${c.name}-${c.path}`}>
+            <span>/</span>
+            <Link href={c.path || "/shop"}>{c.name}</Link>
+          </React.Fragment>
+        ))}
+        <span>/</span>
+        {title}
+      </nav>
+
+      <section className="pdp" id="product">
+        {/* LEFT — gallery, media slots, review panel */}
+        <div className="gallery">
+          <div className="mainimage">
+            {mainImage ? <img src={mainImage} alt={title} referrerPolicy="no-referrer" /> : null}
+          </div>
+          {images.length > 1 && (
+            <div className="thumbs">
+              {images.slice(0, 6).map((m, i) => (
+                <button
+                  key={`${m.url}-${i}`}
+                  type="button"
+                  className={`thumb ${i === activeThumb ? "active" : ""}`}
+                  aria-label={`View product image ${i + 1}`}
+                  onClick={() => setActiveThumb(i)}
+                >
+                  <img src={m.url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="galleryhint">Product photography · Select a thumbnail to explore more</div>
+
+          {/* The media slots — seller video + community media boxes */}
+          <div className="media-slots" aria-label="Product video and customer community media">
+            <button
+              className="media-slot"
+              type="button"
+              onClick={() => toast("Seller video appears here when supplied.")}
+            >
+              <span className="media-symbol" aria-hidden="true">▶</span>
+              <span className="media-title">Product video slot</span>
+              <span>
+                Seller video appears here when<br />supplied
+              </span>
+              <span className="media-label">VIDEO</span>
+            </button>
+            <button
+              className="media-slot"
+              type="button"
+              onClick={() => toast("Customer photos and clips appear here when uploaded.")}
+            >
+              <span className="media-symbol" aria-hidden="true">▧</span>
+              <span className="media-title">Customer photos and clips</span>
+              <span>
+                Community media appears here when<br />customers upload
+              </span>
+              <span className="media-label">COMMUNITY</span>
+            </button>
+          </div>
+
+          {/* Review panel — "No reviews yet" is allowed HERE */}
+          <div className="review-panel" id="reviews">
+            <div className="review-head">
+              <div>
+                <h2>Customer reviews</h2>
+                <p>
+                  {record.ratingAvg != null && record.ratingCount > 0
+                    ? `${record.ratingAvg.toFixed(1)} (${record.ratingCount})`
+                    : "No reviews yet"}
+                </p>
+              </div>
+              <span className="tag">Customer feedback</span>
+            </div>
+            <p>Verified-purchase status and customer-submitted ratings will appear here when available.</p>
+            <div className="review-media-note">
+              Customer photos, verified purchases, seller replies, and review filters
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT — the buy column */}
+        <div className="pdpinfo">
+          <div className="eyebrow">{eyebrow || "Marketplace product"}</div>
+          <h1>{title}</h1>
+          <div className="price">
+            {record.priceCents != null ? money(record.priceCents) : "Price at checkout"}
+            {record.compareAtPriceCents && record.priceCents && record.compareAtPriceCents > record.priceCents ? (
+              <s>{money(record.compareAtPriceCents)}</s>
+            ) : null}
+          </div>
+
+          {/* The REAL description only — nothing when the catalog doesn't
+              carry one (owner: no placeholder copy). */}
+          {record.description && <p className="desc">{record.description}</p>}
+
+          <div className="social">
+            <button type="button" onClick={handleShare}>↗ Share product</button>
+            <button type="button" onClick={handleSave}>
+              {saved ? "♥ Saved to favourites" : "♡ Save to favourites"}
+            </button>
+            <button type="button" onClick={() => scrollTo(communityRef.current)}>
+              ＋ Join the conversation
+            </button>
+          </div>
+
+          <div className="seller" id="seller">
+            <div className="avatar" aria-hidden="true">{sellerInitial}</div>
+            <div className="sellerinfo">
+              <strong>{record.sellerName}</strong>
+              <small>Marketplace shop · Seller profile and policies</small>
+              <button type="button" className="viewshop" onClick={handleViewShop}>
+                View seller shop ↗
+              </button>
+            </div>
+            <button type="button" onClick={handleFollow}>
+              {following ? "✓ Following" : "＋ Follow shop"}
+            </button>
+          </div>
+
+          {/* REAL variants only — the whole block is omitted when the
+              listing carries none (never fake size options). */}
+          {options.length > 0 && (
+            <>
+              <div className="optionlabel">
+                <span>Choose size</span>
+                <span aria-live="polite">{chosenOption}</span>
+              </div>
+              <div className="options">
+                {options.map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    className={`option ${chosenOption === o.label ? "active" : ""}`}
+                    aria-pressed={chosenOption === o.label}
+                    onClick={() => setOption(o.label)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="optionlabel">
+            <span>Quantity</span>
+            <span>{record.inStock ? "In stock" : "Backorder"}</span>
+          </div>
+          <div className="buyrow">
+            <div className="qty" aria-label="Quantity">
+              <button type="button" aria-label="Decrease quantity" onClick={() => setQty((q) => Math.max(1, q - 1))}>
+                −
+              </button>
+              <span id="qtyValue">{qty}</span>
+              <button type="button" aria-label="Increase quantity" onClick={() => setQty((q) => Math.min(99, q + 1))}>
+                +
+              </button>
+            </div>
+            <button type="button" className="add" id="pdpAdd" onClick={handleAdd}>
+              Add to bag · {record.priceCents != null ? money(record.priceCents * qty) : "—"}
+            </button>
+          </div>
+          <button type="button" className="guest" id="pdpCheckout" onClick={handleGuestCheckout}>
+            Checkout as guest →
+          </button>
+          <div className="trust">
+            <span>✓</span> No account required<br />
+            <span>✓</span> Delivery terms shown before payment<br />
+            <span>✓</span> Secure checkout when connected
+          </div>
+
+          <div className="delivery">
+            <strong>Delivery &amp; returns</strong>
+            <p>Estimated delivery and seller-specific return terms should be confirmed before checkout.</p>
+            <button type="button" onClick={openShippingAccordion}>
+              View delivery details ↓
+            </button>
+          </div>
+
+          <div className="accord" id="details">
+            <details open>
+              <summary>Product details</summary>
+              {record.description && <p>{record.description}</p>}
+              {record.specifications?.trim() && <p>{record.specifications.trim()}</p>}
+              {!record.description && !record.specifications?.trim() && (
+                <p>Confirm dimensions and product specifications with the seller before purchase.</p>
+              )}
+            </details>
+            <details>
+              <summary>Materials &amp; care</summary>
+              {[
+                record.ingredients ? `Ingredients: ${record.ingredients}` : null,
+                record.directions ? `Directions: ${record.directions}` : null,
+              ]
+                .filter(Boolean)
+                .map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              {!record.ingredients?.trim() && !record.directions?.trim() && (
+                <p>Materials, cleaning instructions, and care information should be provided by the seller on the live listing.</p>
+              )}
+            </details>
+            <details ref={shippingAccordRef}>
+              <summary>Shipping &amp; returns</summary>
+              <p>
+                Shipping estimates, delivery options, and the seller&apos;s return policy should be visible before payment.
+              </p>
+            </details>
+            <details>
+              <summary>About the seller</summary>
+              <p>
+                {record.sellerName} is a marketplace shop. Seller verification, fulfilment details, and shop policies can
+                be surfaced here.
+              </p>
+              <button type="button" className="visit-shop" onClick={handleViewShop}>
+                Visit shop profile ↗
+              </button>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      {/* PAWSLY PICKS — the spec's three editorial cards */}
+      <section className="section" id="pawsly">
+        <div className="sectionhead">
+          <div>
+            <div className="eyebrow">A little help choosing</div>
+            <h2>Pawsly Picks</h2>
+          </div>
+          <p>Thoughtful suggestions built around your pet’s routines, needs, and next adventure.</p>
+        </div>
+        <div className="picks">
+          {PAWSLY_PICKS.map((pick) => (
+            <article className="pick" key={pick.h}>
+              <div className="pickimg">
+                <img src={pick.img} alt={pick.alt} loading="lazy" referrerPolicy="no-referrer" />
+              </div>
+              <div className="pickbody">
+                <div className="tag">{pick.tag}</div>
+                <h3>{pick.h}</h3>
+                <p>{pick.p}</p>
+                <button
+                  type="button"
+                  className="picklink"
+                  onClick={() => scrollTo(document.getElementById("related"))}
+                >
+                  {pick.a}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* PICKS FOR YOUR PET — personalization band */}
+      <section className="section">
+        <div className="pawsly">
+          <div>
+            <div className="eyebrow">Personalized for your pet</div>
+            <h2>Picks for your pet.</h2>
+            <p>
+              Tell Pawsly a little about your companion and get a more relevant edit of products, care essentials, and
+              community recommendations.
+            </p>
+          </div>
+          <button type="button" onClick={() => openPawzsly()}>Personalize my picks ↗</button>
+        </div>
+      </section>
+
+      {/* QUESTIONS & CONVERSATION — the question & comment box */}
+      <section className="section" id="community" ref={communityRef}>
+        <div className="sectionhead">
+          <div>
+            <div className="eyebrow">Product conversation</div>
+            <h2>Questions &amp; conversation</h2>
+          </div>
+          <p>Ask the seller a question or share a useful tip about this product.</p>
+        </div>
+        <div className="conversation-line">
+          <span>Have a question about this product?</span>
+          <button
+            className="conversation-plus"
+            type="button"
+            aria-label="Start a conversation"
+            aria-expanded={composerOpen}
+            onClick={toggleComposer}
+          >
+            {composerOpen ? "−" : "＋"}
+          </button>
+        </div>
+        {composerOpen && (
+          <div className="conversation-composer" id="conversationComposer">
+            <textarea
+              id="conversationText"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              maxLength={500}
+              placeholder="Write your question or comment…"
+              aria-label="Write your question or comment"
+            />
+            <div className="composer-actions">
+              <p id="commentStatus" aria-live="polite">{commentStatus}</p>
+              <button type="button" onClick={handleSubmitComment}>Submit</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* YOU MAY ALSO LIKE — real related products */}
+      {record.related.length > 0 && (
+        <section className="section" id="related">
+          <div className="sectionhead">
+            <div>
+              <div className="eyebrow">More to discover</div>
+              <h2>You may also like</h2>
+            </div>
+            <p>Related items from across the marketplace, without distracting from the product and its buy box.</p>
+          </div>
+          <div className="related">
+            {record.related.map((p) => (
+              <Link
+                href={`/products/${p.slug}`}
+                className="rel"
+                key={p.id}
+                aria-label={`View ${displayTitle(p.name)}`}
+              >
+                {p.image && <img src={p.image} alt={displayTitle(p.name)} loading="lazy" referrerPolicy="no-referrer" />}
+                <div className="relbody">
+                  <small>{p.kind}</small>
+                  <h3>{displayTitle(p.name)}</h3>
+                  <strong>{p.priceCents != null ? money(p.priceCents) : "—"}</strong>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* SELLER PROFILE PREVIEW band */}
+      <section className="section" id="seller-shop" ref={sellerShopRef}>
+        <div className="pawsly">
+          <div>
+            <div className="eyebrow">Seller profile preview</div>
+            <h2>Shop {record.sellerName}</h2>
+            <p>
+              A dedicated seller page can show the full catalogue, shop story, fulfilment and return policies, seller
+              ratings, and community questions in one place.
+            </p>
+          </div>
+          <button type="button" onClick={handleViewShop}>View shop profile ↗</button>
+        </div>
+      </section>
+    </main>
+  )
+}

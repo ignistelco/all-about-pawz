@@ -2,48 +2,48 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { 
-  ChevronRight, 
-  MapPin, 
-  ChevronDown, 
-  Clock, 
-  UserCheck, 
-  CheckCircle2 
+import {
+  ChevronRight,
+  MapPin,
+  ChevronDown,
+  Clock,
+  UserCheck,
 } from 'lucide-react';
 import { GuidePageData } from '@/lib/seopages/types';
 
 interface ArticleBodyViewProps {
   data: GuidePageData;
-  onBookCity?: (city: string) => void;
 }
 
-export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ 
-  data, 
-  onBookCity 
-}) => {
+// The longform editorial body — the site's global design language: white
+// ground, ink #17191c, muted grays, teal #087b72 accents, hairline
+// #eceef0 borders, Georgia serif display + Inter sans body. Local-area
+// links route into the Pawzsly U library's own local guides.
+export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data }) => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [activeTocId, setActiveTocId] = useState<string>(data.tableOfContents[0]?.id || '');
   const isProductCategory = data.archetype === 'product_category';
 
+  // Local guides live in the Pawzsly U library itself.
   const getCityPath = (city: string) => {
     const clean = city.toLowerCase();
-    if (clean.includes('memphis')) return '/grooming/memphis-tn';
-    if (clean.includes('bartlett')) return '/grooming/bartlett-tn';
-    if (clean.includes('collierville')) return '/grooming/collierville-tn';
-    if (clean.includes('arlington')) return '/grooming/arlington-tn';
-    if (clean.includes('millington')) return '/grooming/millington-tn';
-    return '/grooming/shelby-county';
+    if (clean.includes('memphis')) return '/pawzsly-u/grooming/memphis-tn';
+    if (clean.includes('bartlett')) return '/pawzsly-u/grooming/bartlett-tn';
+    if (clean.includes('collierville')) return '/pawzsly-u/grooming/collierville-tn';
+    if (clean.includes('arlington')) return '/pawzsly-u/grooming/arlington-tn';
+    if (clean.includes('millington')) return '/pawzsly-u/grooming/millington-tn';
+    return '/pawzsly-u/grooming/shelby-county';
   };
 
   return (
     <section className="my-16 scroll-mt-24" id="guide-content">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        
-        {/* Sticky Table of Contents (Left Rail - 100% Square) */}
-        <aside className="lg:col-span-4 hidden lg:block">
-          <div className="sticky top-28 bg-[#FBFBFA] border border-stone-300 p-6 rounded-none">
-            <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-4 pb-3 border-b border-stone-300">
-              Guide Outline & Sections
+
+        {/* Sticky table of contents (left rail) */}
+        <aside className="hidden lg:block lg:col-span-4">
+          <div className="sticky top-28 border border-[#eceef0] bg-[#fafafa] p-6">
+            <div className="mb-4 border-b border-[#eceef0] pb-3 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+              Guide outline &amp; sections
             </div>
 
             <nav className="space-y-1 text-xs">
@@ -52,10 +52,10 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
                   key={toc.id}
                   href={`#${toc.id}`}
                   onClick={() => setActiveTocId(toc.id)}
-                  className={`block py-2 px-3 transition-colors leading-snug rounded-none border border-transparent ${
+                  className={`block border border-transparent px-3 py-2 leading-snug transition-colors ${
                     activeTocId === toc.id
-                      ? 'bg-stone-900 text-white font-bold border-stone-900'
-                      : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100 hover:border-stone-200'
+                      ? 'border-[#17191c] bg-[#17191c] font-semibold text-white'
+                      : 'text-[#454b4f] hover:border-[#eceef0] hover:bg-white hover:text-[#17191c]'
                   }`}
                 >
                   {toc.label}
@@ -63,25 +63,25 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
               ))}
             </nav>
 
-            {/* Shop this guide — the guide's products live on the left rail,
-                with the links, not in a bottom list. Shop Now goes to the
-                guide's pillar shop hub until the catalog rewire gives each
-                card its own product page. */}
+            {/* Shop this guide — the guide's products on the left rail,
+                with the links. Shop Now routes to the guide's pillar shop
+                hub until the catalog rewire gives each card its own product
+                page. */}
             {!isProductCategory && data.relatedProducts.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-stone-300">
-                <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-3">
-                  Shop This Guide
+              <div className="mt-6 border-t border-[#eceef0] pt-5">
+                <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+                  Shop this guide
                 </div>
                 <div className="space-y-3">
                   {data.relatedProducts.map((product) => (
-                    <div key={product.id} className="border border-stone-200 bg-white p-3">
-                      <p className="text-xs font-bold text-stone-950 leading-snug">{product.name}</p>
-                      <p className="mt-0.5 text-[11px] text-stone-500">{product.category}</p>
+                    <div key={product.id} className="border border-[#eceef0] bg-white p-3">
+                      <p className="text-xs font-semibold leading-snug text-[#17191c]">{product.name}</p>
+                      <p className="mt-0.5 text-[11px] text-[#6c726b]">{product.category}</p>
                       <div className="mt-2 flex items-center justify-between">
-                        <span className="text-sm font-black text-stone-950">{product.price}</span>
+                        <span className="text-sm font-semibold text-[#17191c]">{product.price}</span>
                         <Link
                           href={/^[a-z0-9-]+$/.test(data.pillar) ? `/${data.pillar}` : "/shop"}
-                          className="bg-stone-900 px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-stone-700"
+                          className="bg-[#17191c] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#087b72]"
                         >
                           Shop Now
                         </Link>
@@ -92,60 +92,60 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
               </div>
             )}
 
-            {/* Author & Reviewer Stamp */}
-            <div className="mt-6 pt-5 border-t border-stone-300 text-xs space-y-2 text-stone-600">
+            {/* Author & reviewer stamp */}
+            <div className="mt-6 space-y-2 border-t border-[#eceef0] pt-5 text-xs text-[#454b4f]">
               <div className="flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-stone-900 shrink-0" />
+                <UserCheck className="h-4 w-4 shrink-0 text-[#087b72]" />
                 <span><strong>Author:</strong> {data.author.name}</span>
               </div>
-              <div className="flex items-center gap-2 text-stone-500 pt-1">
-                <Clock className="w-4 h-4 shrink-0" />
+              <div className="flex items-center gap-2 pt-1 text-[#6c726b]">
+                <Clock className="h-4 w-4 shrink-0" />
                 <span>{data.lastUpdated} · {data.readTime}</span>
               </div>
             </div>
           </div>
         </aside>
 
-        {/* Longform Editorial Content (Right Rail) */}
-        <article className="lg:col-span-8 space-y-12">
-          
-          {/* Executive Intro Summary (Square Callout) */}
-          <div className="bg-[#F8F7F4] border-l-4 border-stone-900 p-6 sm:p-7 rounded-none border-y border-r border-stone-300">
-            <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-2">
-              {isProductCategory ? 'Category Overview' : 'Clinical & Salon Overview'}
+        {/* Longform editorial content (right rail) */}
+        <article className="space-y-12 lg:col-span-8">
+
+          {/* Executive intro summary */}
+          <div className="border-l-4 border-[#087b72] border-y border-r border-[#eceef0] bg-[#fafafa] p-6 sm:p-7">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+              {isProductCategory ? 'Category overview' : 'Care overview'}
             </h3>
-            <p className="text-base sm:text-lg text-stone-900 leading-relaxed font-normal">
+            <p className="text-base leading-relaxed text-[#17191c] sm:text-lg">
               {data.introSummary}
             </p>
           </div>
 
-          {/* Deep Content Sections */}
+          {/* Deep content sections */}
           {data.sections.map((section) => (
             <section
               key={section.id}
               id={section.id}
-              className="scroll-mt-28 pt-6 border-t border-stone-300 first:border-t-0 first:pt-0"
+              className="scroll-mt-28 border-t border-[#eceef0] pt-6 first:border-t-0 first:pt-0"
             >
               {section.title && (
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-950 tracking-tight mb-4">
+                <h2 className="font-serif text-2xl tracking-tight text-[#17191c] sm:text-3xl mb-4">
                   {section.title}
                 </h2>
               )}
 
-              <p className="text-base text-stone-700 leading-relaxed mb-6">
+              <p className="mb-6 text-base leading-relaxed text-[#454b4f]">
                 {section.content}
               </p>
 
-              {/* Tips Checklist (Square) */}
+              {/* Tips checklist */}
               {section.tips && (
-                <div className="my-6 bg-white border border-stone-300 p-6 rounded-none shadow-xs">
-                  <h4 className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-4">
-                    {isProductCategory ? 'Selection Tips' : 'Recommended Salon Protocol'}
+                <div className="my-6 border border-[#eceef0] bg-white p-6">
+                  <h4 className="mb-4 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+                    {isProductCategory ? 'Selection tips' : 'Recommended protocol'}
                   </h4>
-                  <ul className="space-y-3 text-sm text-stone-700">
+                  <ul className="space-y-3 text-sm text-[#454b4f]">
                     {section.tips.map((tip, idx) => (
                       <li key={idx} className="flex items-start gap-3">
-                        <span className="w-1.5 h-1.5 bg-stone-900 shrink-0 mt-2 rounded-none"></span>
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 bg-[#087b72]" />
                         <span>{tip}</span>
                       </li>
                     ))}
@@ -153,35 +153,35 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
                 </div>
               )}
 
-              {/* Callout Box: White canvas with crisp orange border, square geometry */}
+              {/* Callout box: white canvas with a crisp teal border */}
               {section.callout && (
-                <div className="my-6 p-6 bg-white border-2 border-orange-500 text-stone-900 text-sm leading-relaxed rounded-none shadow-xs">
-                  <div className="font-bold mb-1.5 text-xs uppercase tracking-wider text-orange-600 flex items-center gap-2">
-                    <span className="w-2 h-2 bg-orange-500 rounded-none inline-block"></span>
-                    <span>{section.callout.type === 'pro-tip' ? 'Master Protocol' : 'Veterinary Consultation'}: {section.callout.title}</span>
+                <div className="my-6 border-2 border-[#087b72] bg-white p-6 text-sm leading-relaxed text-[#17191c]">
+                  <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#087b72]">
+                    <span className="inline-block h-2 w-2 bg-[#087b72]" />
+                    <span>{section.callout.type === 'pro-tip' ? 'Pro tip' : 'Veterinary consultation'}: {section.callout.title}</span>
                   </div>
-                  <p className="text-stone-800">{section.callout.text}</p>
+                  <p className="text-[#454b4f]">{section.callout.text}</p>
                 </div>
               )}
 
-              {/* Structured Comparison Data Table (Square) */}
+              {/* Structured comparison data table */}
               {section.tableData && (
-                <div className="my-6 overflow-x-auto border border-stone-300 rounded-none shadow-xs">
+                <div className="my-6 overflow-x-auto border border-[#eceef0]">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-[#F8F7F4] text-stone-900 font-bold border-b border-stone-300">
+                    <thead className="border-b border-[#eceef0] bg-[#fafafa] font-semibold text-[#17191c]">
                       <tr>
                         {section.tableData.headers.map((h, idx) => (
-                          <th key={idx} className="py-3.5 px-4 whitespace-nowrap">
+                          <th key={idx} className="whitespace-nowrap px-4 py-3.5">
                             {h}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-200 bg-white">
+                    <tbody className="divide-y divide-[#eceef0] bg-white">
                       {section.tableData.rows.map((row, rIdx) => (
-                        <tr key={rIdx} className="hover:bg-stone-50 transition-colors">
+                        <tr key={rIdx} className="transition-colors hover:bg-[#fafafa]">
                           {row.map((cell, cIdx) => (
-                            <td key={cIdx} className={`py-3.5 px-4 text-stone-700 ${cIdx === 0 ? 'font-bold text-stone-950' : ''}`}>
+                            <td key={cIdx} className={`px-4 py-3.5 text-[#454b4f] ${cIdx === 0 ? 'font-semibold text-[#17191c]' : ''}`}>
                               {cell}
                             </td>
                           ))}
@@ -195,48 +195,51 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
           ))}
 
           {isProductCategory && data.relatedArticles && data.relatedArticles.length > 0 && (
-            <section id="related-categories" className="pt-8 border-t border-stone-300">
-              <h2 className="text-2xl font-black text-stone-950 tracking-tight mb-5">
-                Related {data.pillar} Categories
+            <section id="related-categories" className="border-t border-[#eceef0] pt-8">
+              <h2 className="font-serif text-2xl tracking-tight text-[#17191c] mb-5">
+                Related {data.pillar} categories
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {data.relatedArticles.map((article) => (
                   <Link
                     key={article.path}
-                    href={article.path}
-                    className="border border-stone-300 p-4 flex items-center justify-between gap-3 text-sm font-semibold text-stone-900 hover:border-orange-600 hover:text-orange-700 transition-colors"
+                    href={article.path.startsWith('/pawzsly-u') ? article.path : `/pawzsly-u${article.path}`}
+                    className="flex items-center justify-between gap-3 border border-[#eceef0] p-4 text-sm font-semibold text-[#17191c] transition-colors hover:border-[#087b72] hover:text-[#087b72]"
                   >
                     <span>{article.title}</span>
-                    <ChevronRight className="w-4 h-4 shrink-0" />
+                    <ChevronRight className="h-4 w-4 shrink-0" />
                   </Link>
                 ))}
               </div>
             </section>
           )}
 
-          {/* Local Mid-South Cities Showcase (Square) */}
-          {!isProductCategory && <section id="local-service-areas" className="pt-8 border-t border-stone-300">
-            <div className="bg-[#1C1917] text-white p-8 lg:p-10 rounded-none border border-stone-800">
-              <div className="flex items-center gap-2 text-xs font-bold text-stone-400 uppercase tracking-wider mb-2">
-                <MapPin className="w-4 h-4 text-orange-500" />
-                <span>Mid-South Salon Coverage</span>
+          {/* Local Mid-South coverage — routes into the library's own local
+              guides (marketplace voice, not single-store identity). */}
+          {!isProductCategory && <section id="local-service-areas" className="border-t border-[#eceef0] pt-8">
+            <div className="border border-[#ffffff2e] bg-[#17191c] p-8 text-white lg:p-10">
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#b9c0bc]">
+                <MapPin className="h-4 w-4 text-[#087b72]" />
+                <span>Mid-South care coverage</span>
               </div>
-              <h3 className="text-2xl font-black text-white mb-3">
-                Serving Pets Across Greater Memphis & Shelby County
+              <h3 className="font-serif text-2xl text-white mb-3">
+                Serving pets across greater Memphis &amp; Shelby County
               </h3>
-              <p className="text-sm text-stone-300 mb-6 max-w-xl leading-relaxed">
-                Whether you live near Midtown, Germantown, Bartlett, Collierville, or Arlington, All About Pawz offers full salon appointments and concierge pet care.
+              <p className="mb-6 max-w-xl text-sm leading-relaxed text-[#b9c0bc]">
+                Whether you live near Midtown, Germantown, Bartlett, Collierville, or
+                Arlington, All About Pawz providers offer full-service appointments and
+                concierge pet care.
               </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {data.localServiceAreas.map((city, idx) => (
                   <Link
                     key={idx}
                     href={getCityPath(city)}
-                    className="p-3 bg-stone-800/80 hover:bg-[#FF6200] text-stone-200 hover:text-white text-xs font-bold flex items-center justify-between transition-colors border border-stone-700 cursor-pointer rounded-none"
+                    className="flex cursor-pointer items-center justify-between border border-[#ffffff2e] bg-[#ffffff14] p-3 text-xs font-semibold text-[#e7eae7] transition-colors hover:bg-[#087b72] hover:text-white"
                   >
                     <span>{city}, TN</span>
-                    <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    <ChevronRight className="h-3.5 w-3.5 opacity-60" />
                   </Link>
                 ))}
               </div>
@@ -244,13 +247,13 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
           </section>
           }
 
-          {/* FAQ Accordion Section (Square Accordion Items) */}
-          <section id="faq" className="pt-8 border-t border-stone-300">
-            <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-2">
-              {isProductCategory ? 'Product Category Questions' : 'Veterinary & Salon Questions'}
+          {/* FAQ accordion */}
+          <section id="faq" className="border-t border-[#eceef0] pt-8">
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+              {isProductCategory ? 'Product category questions' : 'Care questions'}
             </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-stone-950 tracking-tight mb-6">
-              Frequently Asked Questions
+            <h2 className="font-serif text-2xl tracking-tight text-[#17191c] sm:text-3xl mb-6">
+              Frequently asked questions
             </h2>
 
             <div className="space-y-3">
@@ -259,22 +262,22 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
                 return (
                   <div
                     key={idx}
-                    className="border border-stone-300 bg-white rounded-none"
+                    className="border border-[#eceef0] bg-white"
                   >
                     <button
                       onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                      className="w-full text-left p-5 flex items-center justify-between gap-4 font-bold text-base text-stone-950 hover:text-orange-600 transition-colors cursor-pointer rounded-none"
+                      className="flex w-full cursor-pointer items-center justify-between gap-4 p-5 text-left text-base font-semibold text-[#17191c] transition-colors hover:text-[#087b72]"
                     >
                       <span>{faq.question}</span>
                       <ChevronDown
-                        className={`w-4 h-4 text-stone-400 shrink-0 transition-transform ${
-                          isOpen ? 'rotate-180 text-orange-500' : ''
+                        className={`h-4 w-4 shrink-0 text-[#6c726b] transition-transform ${
+                          isOpen ? 'rotate-180 text-[#087b72]' : ''
                         }`}
                       />
                     </button>
 
                     {isOpen && (
-                      <div className="px-5 pb-5 text-sm text-stone-700 leading-relaxed border-t border-stone-200 pt-4 rounded-none">
+                      <div className="border-t border-[#eceef0] px-5 pb-5 pt-4 text-sm leading-relaxed text-[#454b4f]">
                         {faq.answer}
                       </div>
                     )}

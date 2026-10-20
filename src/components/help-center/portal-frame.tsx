@@ -203,7 +203,7 @@ export function PortalFrame({
         <div className="flex w-full items-center justify-between px-6 py-2.5 lg:px-10">
           <div className="flex items-center gap-3">
             <identity.Icon className="h-5 w-5 text-accent" strokeWidth={1.6} />
-            <span className="hc-display text-lg tracking-[0.2em]">{identity.title}</span>
+            <span className="text-sm font-semibold uppercase tracking-[0.18em]">{identity.title}</span>
             <span className="hidden text-xs uppercase tracking-widest text-on-dark-muted/60 sm:inline">
               {identity.note}
             </span>

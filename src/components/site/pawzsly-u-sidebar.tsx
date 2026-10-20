@@ -2,14 +2,14 @@
 
 // ---------------------------------------------------------------------------
 // Education Center sidebar — the Help Center tree pattern, verbatim
-// (owner ruling 2026-10-19: "we need to make the sidebar the same").
+// (owner ruling: "we need to make the sidebar the same").
 //   - uppercase micro group labels: ENROLL IN PAWZSLY U / PET EDUCATION
 //     CENTER / PET-CARE BLOG
 //   - links carry chevron expanders; leaves nest under a hairline border-l
 //   - the active article carries the accent; its category stays in the trail
-// The rail renders inside .hc-scope (declared in the shell wrapper) so the
-// tokens, hairlines and burnt-orange accent resolve exactly like the Help
-// Center sidebar.
+// The rail renders inside .hc-scope (declared on the shell wrapper) so its
+// tokens, hairlines and teal accent resolve exactly like the Help Center
+// sidebar.
 // ---------------------------------------------------------------------------
 
 import { useState } from "react";

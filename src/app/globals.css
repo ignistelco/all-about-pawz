@@ -777,67 +777,67 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Help Center scoped design system — port of the Musicosy help center
-   (stonish-gray light ground, burnt-orange accent, near-black ink,
-   Bebas Neue display + Barlow body). Everything lives under .hc-scope so
-   the main site (Playfair/Lato, cream/gold) is untouched: the help center
-   is its own surface, not the home page's typography pushed everywhere.
-   Fonts arrive as --font-hc-display / --font-hc-sans from next/font in
-   the (help)/docs layout.
+   Help Center scoped design system (owner ruling 2026-10-20: "Exact means
+   exact"). The Help Center / Education Center / Pawzsly U surfaces speak the
+   SAME design language as the global chrome (landing.css / market.css):
+   white ground, ink #17191c, muted grays, teal #087b72 accents, Georgia
+   serif display + Inter sans body. Everything lives under .hc-scope so the
+   token classes (bg-background, text-accent, …) resolve to the global
+   palette on these surfaces; no Bebas/Barlow, no burnt orange.
    --------------------------------------------------------------------------- */
 .hc-scope {
   --radius: 0.25rem;
-  /* Pure white ground: the Help Center reads as paper, with hairline gray
-     borders and the burnt-orange accent. No gray page background. */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.18 0.006 60);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.006 60);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.006 60);
-  --primary: oklch(0.16 0.004 60);
-  --primary-foreground: oklch(0.98 0.004 92);
-  --secondary: oklch(0.955 0.003 92);
-  --secondary-foreground: oklch(0.2 0.006 60);
-  --muted: oklch(0.94 0.003 92);
-  --muted-foreground: oklch(0.46 0.008 70);
-  --accent: oklch(0.67 0.185 44);
-  --accent-foreground: oklch(0.99 0.01 90);
+  /* The global marketplace palette: pure white ground, ink foreground,
+     hairline gray borders, teal accent. */
+  --background: #ffffff;
+  --foreground: #17191c;
+  --card: #ffffff;
+  --card-foreground: #17191c;
+  --popover: #ffffff;
+  --popover-foreground: #17191c;
+  --primary: #17191c;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f5f3;
+  --secondary-foreground: #17191c;
+  --muted: #eceef0;
+  --muted-foreground: #6c726b;
+  --accent: #087b72;
+  --accent-foreground: #ffffff;
   --destructive: oklch(0.55 0.21 27);
-  --destructive-foreground: oklch(0.98 0.003 92);
-  --border: oklch(0.9 0.004 92);
-  --input: oklch(0.9 0.004 92);
-  --ring: oklch(0.67 0.185 44);
-  --ink: oklch(0.13 0.004 60);
-  --on-dark: oklch(0.98 0.004 92);
-  --on-dark-muted: oklch(0.72 0.006 70);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.18 0.006 60);
-  --sidebar-accent: oklch(0.955 0.003 92);
-  --sidebar-border: oklch(0.9 0.004 92);
+  --destructive-foreground: #ffffff;
+  --border: #eceef0;
+  --input: #eceef0;
+  --ring: #087b72;
+  --ink: #17191c;
+  --on-dark: #ffffff;
+  --on-dark-muted: #b9c0bc;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #17191c;
+  --sidebar-accent: #f4f5f3;
+  --sidebar-border: #eceef0;
 
   background-color: var(--background);
   color: var(--foreground);
-  font-family: var(--font-hc-sans), "Barlow", system-ui, sans-serif;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Display type — headings and labels that carry the Musicosy voice. */
+/* Display type — the site's serif voice (Georgia), exactly like the front
+   page's headings. No condensed faces, no all-caps display families. */
 .hc-scope h1,
 .hc-scope h2,
 .hc-scope h3,
 .hc-display {
-  font-family: var(--font-hc-display), "Bebas Neue", system-ui, sans-serif;
-  letter-spacing: 0.01em;
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
   font-weight: 400;
 }
 
-/* Document prose headings speak display type like the reference: every
-   in-body H2/H3 renders in Bebas Neue (all-caps, condensed), exactly as
-   the imported Help Center design does. */
+/* Document prose headings speak the same serif display voice as the rest of
+   the site (the old Bebas treatment is gone with the fonts). */
 
-/* Document prose lists — the reference doc-content treatment: burnt-orange
-   dot bullets with hanging indents, filled ink circle number badges, and
+/* Document prose lists — the site's doc-content treatment: teal dot
+   bullets with hanging indents, filled ink circle number badges, and
    hairline rails on nested lists. Markers are CSS so every Markdown list
    in the corpus gets the reference icons without per-item components. */
 .hc-prose ul,

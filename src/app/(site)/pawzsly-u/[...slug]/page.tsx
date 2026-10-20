@@ -57,5 +57,5 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function PawzslyUArticlePage({ params }: PageProps) {
   const data = await sourceData(params)
-  return <SeoPageTemplate data={data} useSiteChrome />
+  return <SeoPageTemplate data={data} />
 }

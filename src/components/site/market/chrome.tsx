@@ -602,11 +602,82 @@ export function MarketHeader({
 }
 
 // ===========================================================================
+// MarketNewsletter — the teal band that rides ABOVE the footer on EVERY
+// page (owner directive 2026-10-21: "Every footer has the same green above
+// the footer band"). Exact repo pattern (aapawz-landing globals.css):
+// .newsletter{background:var(--teal);color:white;padding:45px 0} with the
+// two-column .newsinner, serif h2 "Good things for good companions." and
+// the lime submit button. The form posts the REAL capture endpoint.
+// ===========================================================================
+
+function MarketNewsletter() {
+  const [email, setEmail] = useState("")
+  const [feedback, setFeedback] = useState<string | null>(null)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const value = email.trim()
+    if (!value || !value.includes("@")) {
+      setFeedback("Enter your email address to keep in the loop.")
+      return
+    }
+    try {
+      const r = await fetch("/api/newsletter/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value, source: "footer-band" }),
+      })
+      const data = await r.json().catch(() => null)
+      if (r.ok) {
+        setFeedback("Thanks — you're in the loop.")
+        setEmail("")
+      } else {
+        setFeedback(data?.error || "Could not subscribe right now. Please try again later.")
+      }
+    } catch {
+      setFeedback("Could not subscribe right now. Please try again later.")
+    }
+  }
+
+  return (
+    <section className="newsletter" aria-label="Newsletter">
+      <div className="container newsinner">
+        <div>
+          <h2>Good things for good companions.</h2>
+          <p>Get useful care ideas, new discoveries, and updates from All About Pawz.</p>
+        </div>
+        <form onSubmit={submit}>
+          <div className="newsform">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Your email address"
+              aria-label="Your email address"
+              required
+            />
+            <button className="btn" type="submit">
+              Keep me in the loop <span>↗</span>
+            </button>
+          </div>
+          {feedback && (
+            <div className="formfeedback" aria-live="polite">
+              {feedback}
+            </div>
+          )}
+        </form>
+      </div>
+    </section>
+  )
+}
+
+// ===========================================================================
 // MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20):
-// brand + tagline, six fixed columns (Support / Seller-U · Services · Shop ·
-// Partners · Education · Corporate), trademark logo hanging right, and the
-// bottom line. Rendered by the shared chrome AND the landing — a single
-// change updates every route. Do not modify without explicit authorization.
+// the teal newsletter band above, then brand + tagline, six fixed columns
+// (Support / Seller-U · Services · Shop · Partners · Education · Corporate),
+// trademark logo hanging right, and the bottom line. Rendered by the shared
+// chrome AND the landing — a single change updates every route. Do not
+// modify without explicit authorization.
 // ===========================================================================
 
 export function MarketFooter({
@@ -615,7 +686,9 @@ export function MarketFooter({
   onOpenPawzsly: () => void
 }) {
   return (
-    <footer>
+    <>
+      <MarketNewsletter />
+      <footer>
       <div className="container">
         <div className="footgrid">
           <div className="footbrand">
@@ -710,7 +783,8 @@ export function MarketFooter({
           <Link href="/policies">Privacy · Accessibility · Legal</Link>
         </div>
       </div>
-    </footer>
+      </footer>
+    </>
   )
 }
 

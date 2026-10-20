@@ -292,6 +292,10 @@ export async function Plp({
       toMarketGridItem(p as Record<string, never>, {
         animalLabel: marketAnimal ?? null,
         fallbackImage,
+        // The page's own category scope → the PDP overlay breadcrumb's
+        // [Category] crumb (department/sub pages only; /shop + merch skip).
+        group: isTax && pathSegments.length >= 3 ? scope.title : null,
+        groupHref: isTax && pathSegments.length >= 3 ? currentPath : null,
       }),
     )
 

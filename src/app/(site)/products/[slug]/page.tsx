@@ -1,28 +1,31 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData } from "@/lib/shop/pdp"
-import { loadProductSellers } from "@/lib/sellers/storefront"
-import { buildNavFromTaxonomyDb } from "@/lib/shop/taxonomy-db"
-import type { PdpData } from "@/lib/shop/taxonomy-db"
-import { cleanText } from "@/lib/shop/clean-text"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
+import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
 import { SITE_URL } from "@/lib/site-url"
-import { PdpOwnerDesign } from "@/components/site/islands/pdp-owner-design"
-import { PawzslyPanel } from "@/components/site/islands/pawzsly-chat"
-import { type BuyBoxProduct } from "@/components/site/islands/product-detail"
+import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
 
 // ---------------------------------------------------------------------------
-// Product detail — /products/[slug]
+// Product detail ROUTE — /products/[slug] (owner directive 2026-10-21:
+// "every goddamn product page has a page route… Where are the fucking
+// bread crumbs? You didn't build the HTML for the product page to spec").
 //
-// Owner's HTML design converted to React (Oct 2026).
-// Dense, cohesive, full-bleed. Lucide icons. Sections flow without gaps:
-//   buy box + gallery → benefits → tabs → FBT → Pawz Recommends → reviews →
-//   Customers Also Bought → You May Also Like → Things for Your Pet.
+// The EXACT standalone product page (all_about_pawz_standalone_product_page
+// .html) as a real route under the global chrome: breadcrumbs → the .pdp
+// grid (gallery + media slots + review panel | buy column) → Pawsly Picks →
+// personalization band → Questions & conversation → You may also like →
+// seller band. Server-rendered (SEO: clean h1, real description, crumbs,
+// JSON-LD in the first paint); the interactive buy box rides in the client
+// view fed by this record.
+//
+// ISR: render on-demand on first request, cache for a day. Build ZERO
+// product pages (18k pages × queries = throttled Supabase).
 // ---------------------------------------------------------------------------
 
 type Params = { params: Promise<{ slug: string }> }
 
-// ISR: Build ZERO product pages. 18k pages × queries = throttled Supabase.
-// Render on-demand on first request, cache for 1 hour.
 export async function generateStaticParams() {
   return []
 }
@@ -33,202 +36,139 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const product = await loadPdpData(slug)
   if (!product) return { title: "Product — All About Pawz Shop" }
+  const cleanName = cleanProductTitle(product.name)
+  const desc =
+    cleanProductDescription(product.description, product.name) ??
+    cleanProductDescription(product.shortDescription, product.name) ??
+    cleanName
   return {
-    title: `${product.name} — All About Pawz Shop`,
-    description: cleanText(product.shortDescription) || cleanText(product.description?.slice(0, 160)) || product.name,
+    title: `${cleanName} — All About Pawz Shop`,
+    description: desc.slice(0, 300),
     alternates: { canonical: `${SITE_URL}/products/${slug}` },
+    openGraph: {
+      title: `${cleanName} — All About Pawz Shop`,
+      description: desc.slice(0, 300),
+      images: product.media[0]?.url ? [{ url: product.media[0].url }] : undefined,
+    },
   }
 }
-
-// ------------------------------ helpers ------------------------------------
-
-const fmt = (cents: number): string =>
-  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })
-
-const hasText = (v: string | null | undefined): v is string =>
-  typeof v === "string" && v.trim().length > 0
-
-/** Honest highlight bullets derived from the product's own published copy. */
-function aiHighlights(product: PdpData): string[] {
-  const out: string[] = []
-  const push = (s: string) => {
-    const t = s.trim()
-    if (t.length > 12 && t.length < 160 && !out.includes(t) && out.length < 4) out.push(t)
-  }
-  if (hasText(product.specifications)) {
-    for (const row of cleanText(product.specifications).split("·")) push(row)
-  }
-  for (const q of product.qa) {
-    if (out.length >= 4) break
-    push(cleanText(q.answer).split(/(?<=\.)\s+/)[0] ?? "")
-  }
-  if (out.length < 4 && hasText(product.shortDescription)) {
-    for (const s of cleanText(product.shortDescription).split(/(?<=\.)\s+/)) {
-      if (out.length >= 4) break
-      push(s)
-    }
-  }
-  return out.slice(0, 4)
-}
-
-/** Split a highlight sentence into a short title + body for the love-it card. */
-
-// ------------------------------ the page ------------------------------------
 
 export default async function ProductPage({ params }: Params) {
   const { slug } = await params
   const product = await loadPdpData(slug)
   if (!product) notFound()
 
-  // Seller-attribution door: approved sellers this product belongs to
-  // (governed listing or the seller's own catalog item), each linking
-  // to their storefront. Empty for the house catalog — the buy box
-  // renders "Sold by Pawz Shop" (the platform is the dropshipper).
-  // A FAILED read resolves null instead: the buy box renders nothing
-  // rather than claim the house sells a product it could not check.
-  // A failed read must never break the PDP. Started now and awaited
-  // below so it overlaps the pet-category nav build instead of
-  // stacking behind it on the cold-render path.
-  const sellersPromise = loadProductSellers(product.id).catch((err) => {
-    console.error("[pdp] loadProductSellers failed:", err)
-    return null
-  })
+  // REAL seller attribution (sold-by map; house shop when unassigned —
+  // never a hardcoded seller string).
+  const soldByMap = await loadSoldByForItems([product.id]).catch(
+    () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+  )
+  const soldBy = soldByMap.get(product.id) ?? soldByAttribution([])
 
-  const buyBoxProduct: BuyBoxProduct = {
-    id: product.id,
+  // Breadcrumb chain — the loader's real taxonomy path (crumbs render Home
+  // first, so a leading "Shop" entry is folded into the chain naturally).
+  const breadcrumb = product.breadcrumb.map((b) => ({ name: b.name, path: b.path || "/shop" }))
+  const categoryLabel =
+    breadcrumb.length > 0 ? breadcrumb[breadcrumb.length - 1].name : null
+
+  // REAL description only — cleanProductDescription nulls supplier rows
+  // whose "description" is just the name echoed back (owner: no placeholder
+  // text, no name-echo under the title).
+  const description =
+    cleanProductDescription(product.description, product.name) ??
+    cleanProductDescription(product.shortDescription, product.name)
+
+  // Related — the record's real "customers also bought" rail (same
+  // category), clean titles, real prices.
+  const related = product.alsoBought.slice(0, 4).map((r) => ({
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    image: r.image,
+    priceCents: r.priceCents,
+    kind: product.petKind ?? "Marketplace",
+  }))
+
+  const record: PdpRouteRecord = {
     slug: product.slug,
-    name: product.name,
-    brand: product.brand,
-    price: product.priceCents != null ? fmt(product.priceCents) : "",
+    id: product.id,
+    rawName: product.name,
+    petKind: product.petKind,
+    categoryLabel,
+    badge: product.isBestseller ? "Bestseller" : product.isNew ? "New" : null,
     priceCents: product.priceCents,
     compareAtPriceCents: product.compareAtPriceCents,
-    isOnSale: product.isOnSale,
-    isNew: product.isNew,
-    isBestseller: product.isBestseller,
-    inStock: product.inStock,
-    stockQuantity: product.stockQuantity,
+    description,
+    specifications: product.specifications,
+    ingredients: product.ingredients,
+    directions: product.directions,
+    media: product.media.slice(0, 6).map((m) => ({ url: m.url, alt: m.alt || cleanProductTitle(product.name) })),
+    breadcrumb,
     ratingAvg: product.ratingAvg,
     ratingCount: product.ratingCount,
-    image: product.media[0]?.url ?? null,
-    alt: product.media[0]?.alt ?? null,
-    shortDescription: product.shortDescription ?? null,
-    description: product.description ?? null,
-    ingredients: product.ingredients ?? null,
-    directions: product.directions ?? null,
-    specifications: product.specifications ?? null,
-    warranty: product.warranty ?? null,
-    breadcrumb: product.breadcrumb,
-    ownVariants: product.ownVariants,
-    reship: product.reship,
-    reviews: product.reviews,
+    inStock: product.inStock,
+    options: [...product.ownVariants, ...product.siblingOptions]
+      .slice(0, 8)
+      .map((o) => ({ label: o.label, priceCents: o.priceCents, inStock: o.inStock })),
+    sellerName: soldBy.name,
+    sellerHref: soldBy.href,
+    related,
   }
 
-  const highlights = aiHighlights(product)
-  const picks = (product.mayLike && product.mayLike.length > 0 ? product.mayLike : product.bestSellersForPet).slice(0, 6)
-
-  // ---- Real category chips for "Things for Your Pet" (item 55) ----
-  // Derive the pet from the breadcrumb (e.g. "/shop/dog" -> "dog"),
-  // then pull that pet's real subcategories from the taxonomy.
-  const petCategoriesPromise = (async (): Promise<{ name: string; path: string }[]> => {
-    try {
-      const petCrumb = product.breadcrumb.find((b) => b.path.match(/^\/shop\/[^/]+$/))
-      if (!petCrumb) return []
-      const petSlug = petCrumb.path.split("/").pop() || ""
-      const nav = await buildNavFromTaxonomyDb()
-      const petNode = nav.find((n) => n.key === petSlug || n.path === petCrumb.path)
-      if (!petNode?.children) return []
-      const withCounts = petNode.children
-        .filter((c) => (c.count ?? 0) > 0)
-        .slice(0, 8)
-        .map((c) => ({ name: c.displayName, path: c.path }))
-      // Fallback: if no counts, take the first 8 children anyway
-      if (withCounts.length > 0) return withCounts
-      return (petNode.children || [])
-        .slice(0, 8)
-        .map((c) => ({ name: c.displayName, path: c.path }))
-    } catch {
-      // Honest empty state: component falls back to "Shop All"
-      return []
-    }
-  })()
-  const [sellers, petCategories] = await Promise.all([sellersPromise, petCategoriesPromise])
-
-  // ---- Structured data ----
-  const canonicalUrl = `${SITE_URL}/products/${slug}`
-  const firstImage = product.media[0]?.url
-  const productImage = firstImage
-    ? firstImage.startsWith("/")
-      ? `${SITE_URL}${firstImage}`
-      : firstImage
-    : undefined
-  const productJsonLd: Record<string, unknown> = {
+  // JSON-LD — Product schema with the CLEAN name, real price, real ratings
+  // (unrated products omit the aggregateRating block entirely — no
+  // fabricated scores).
+  const cleanName = cleanProductTitle(product.name)
+  const productJsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: product.name,
-    description: cleanText(product.shortDescription) || cleanText(product.description) || product.name,
-    url: canonicalUrl,
+    name: cleanName,
+    image: product.media.slice(0, 4).map((m) => m.url),
+    description: description ?? undefined,
     sku: product.id,
-  }
-  if (productImage) productJsonLd.image = productImage
-  if (product.brand) productJsonLd.brand = { "@type": "Brand", name: product.brand }
-  if (product.priceCents != null) {
-    productJsonLd.offers = {
+    brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
+    offers: {
       "@type": "Offer",
-      price: product.priceCents / 100,
+      url: `${SITE_URL}/products/${product.slug}`,
       priceCurrency: "USD",
-      availability: product.inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      url: canonicalUrl,
-    }
-  }
-  if (product.ratingCount > 0 && product.ratingAvg != null) {
-    productJsonLd.aggregateRating = {
-      "@type": "AggregateRating",
-      ratingValue: product.ratingAvg,
-      reviewCount: product.ratingCount,
-    }
+      ...(product.priceCents != null ? { price: (product.priceCents / 100).toFixed(2) } : {}),
+      availability: product.inStock
+        ? "https://schema.org/InStock"
+        : "https://schema.org/BackOrder",
+    },
+    ...(product.ratingAvg != null && product.ratingCount > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: product.ratingAvg.toFixed(1),
+            reviewCount: product.ratingCount,
+          },
+        }
+      : {}),
   }
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
-      ...product.breadcrumb.map((b, i) => ({
+      { "@type": "ListItem", position: 1, name: "Home", item: SITE_URL },
+      ...breadcrumb.map((b, i) => ({
         "@type": "ListItem",
         position: i + 2,
         name: b.name,
-        item: b.path.startsWith("/") ? `${SITE_URL}${b.path}` : b.path,
+        item: `${SITE_URL}${b.path}`,
       })),
       {
         "@type": "ListItem",
-        position: product.breadcrumb.length + 2,
-        name: product.name,
-        item: canonicalUrl,
+        position: breadcrumb.length + 2,
+        name: cleanName,
+        item: `${SITE_URL}/products/${product.slug}`,
       },
     ],
   }
 
   return (
-    <>
-      <PdpOwnerDesign
-        product={buyBoxProduct}
-        sellers={sellers}
-        images={product.media.slice(0, 8).map((m) => ({ url: m.url, alt: m.alt }))}
-        alsoBought={product.alsoBought || []}
-        mayLike={picks}
-        petCategories={petCategories}
-      />
-
-      <PawzslyPanel
-        product={{
-          id: product.id,
-          name: product.name,
-          brand: product.brand || null,
-          priceCents: product.priceCents || null,
-        }}
-        recommendations={picks}
-      />
-
-      {/* Structured data */}
+    <div className="pawz-market pdp-route-wrap">
+      <ProductRouteView record={record} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
@@ -237,6 +177,6 @@ export default async function ProductPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-    </>
+    </div>
   )
 }

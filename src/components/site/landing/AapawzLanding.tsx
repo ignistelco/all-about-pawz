@@ -265,11 +265,13 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
   // Product grid — REAL catalog products passed from the server page
   // (landing-products.ts loads them from the live taxonomy + enterprise
-  // catalog). Filter pills follow the marketplace design (ALL FINDS + the
-  // five animals). The cards are the ONE shared MarketProductCard (7
-  // elements: category / name / stars / price / seller / Like / Discuss —
-  // no description on the card) and the quick-look is the shared PdpOverlay.
+  // catalog). Filter pills follow the marketplace design ("All products" +
+  // the five animals) and the sort select matches the marketplace toolbar.
+  // The cards are the ONE shared MarketProductCard (7 elements: category /
+  // name / stars / price / seller / Like / Discuss — no description on the
+  // card) and the quick-look is the shared PdpOverlay.
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
+  const [gridSort, setGridSort] = useState<'featured' | 'price-low' | 'price-high' | 'rating'>('featured');
 
   // Quick-look — the shared full-screen PDP overlay (same component the
   // /shop marketplace and every category page render).
@@ -439,10 +441,23 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     }
   };
 
-  // Filtered products — REAL catalog items grouped by animal
-  const filteredProducts = activeFilter === 'All'
-    ? products
-    : products.filter((p) => p.animal === activeFilter);
+  // Filtered + sorted products — REAL catalog items grouped by animal,
+  // capped at the grid's 8 (4 columns × 2 rows).
+  const filteredProducts = (() => {
+    const base = activeFilter === 'All'
+      ? products
+      : products.filter((p) => p.animal === activeFilter);
+    switch (gridSort) {
+      case 'price-low':
+        return [...base].sort((a, b) => (a.priceCents ?? 0) - (b.priceCents ?? 0));
+      case 'price-high':
+        return [...base].sort((a, b) => (b.priceCents ?? 0) - (a.priceCents ?? 0));
+      case 'rating':
+        return [...base].sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
+      default:
+        return base;
+    }
+  })();
 
   return (
     <MarketChromeProvider toast={triggerToast} openPawzsly={openPawzsly}>
@@ -1136,13 +1151,29 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                     onClick={() => setActiveFilter(f)}
                   >
                     {f === 'All'
-                      ? 'All finds'
+                      ? 'All products'
                       : f === 'Small Animal'
                       ? 'Small animal'
                       : f}
                   </button>
                 ))}
               </div>
+              <label className="sortlabel">
+                Sort{' '}
+                <select
+                  id="productSort"
+                  aria-label="Sort products"
+                  value={gridSort}
+                  onChange={(e) =>
+                    setGridSort(e.target.value as typeof gridSort)
+                  }
+                >
+                  <option value="featured">Featured</option>
+                  <option value="price-low">Price: low to high</option>
+                  <option value="price-high">Price: high to low</option>
+                  <option value="rating">Top rated</option>
+                </select>
+              </label>
               <span
                 className="productcount"
                 id="productCount"
