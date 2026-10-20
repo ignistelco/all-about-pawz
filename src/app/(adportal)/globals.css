@@ -6,7 +6,7 @@
 /*
  * All About Pawz Ad Center — scoped theme.
  *
- * Copied from the ad-portal source (Musicosy dark social surface + DM Sans)
+ * Copied from the ad-portal source (rebranded AAPAWZ ad portal surface + DM Sans)
  * and SCOPED under `.adp-root` so it can coexist with the main app's
  * globals.css: the source file declared the same CSS variables on :root,
  * which would leak the dark dashboard theme into the whole site after any

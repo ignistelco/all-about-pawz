@@ -1,16 +1,15 @@
-import Link from 'next/link';
-import { BookOpen } from 'lucide-react';
 import type { UnifiedTreeNode } from '@/lib/taxonomy/unified';
 import { PawzslyUSidebar } from './pawzsly-u-sidebar';
 import { PetEducationMobileStrip } from './pet-education-mobile-strip';
 
 // ---------------------------------------------------------------------------
-// Pet Education shell (owner directive 2026-10-21: "Pet Education is the
-// center name, then the Blog section") — the Help Center's white-canvas +
-// tree-sidebar treatment. The whole shell carries .hc-scope so every surface
-// under it resolves to the SITE's global tokens: white ground, ink #17191c,
-// muted grays, teal #087b72 accents, Inter body + Georgia display — the same
-// design language as the front page.
+// Pet Education shell (owner directive 2026-10-22: "the blog center needs to
+// mirror exactly what the help center is — same mega menu, same card design,
+// same fonts") — the Help Center's white-canvas + tree-sidebar treatment,
+// SAME metrics: the BROWSE ALL TOPICS micro-label sidebar header (no hero
+// block), the 20rem tree rail, the gap-10 grid. The whole shell carries
+// .hc-scope so every surface under it resolves to the SITE's global tokens:
+// white ground, ink, muted grays, teal accents, Inter body + Georgia display.
 // ---------------------------------------------------------------------------
 
 export function PawzslyUShell({
@@ -25,22 +24,19 @@ export function PawzslyUShell({
 }) {
   return (
     <div className="hc-scope w-full bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-[1440px] items-start gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="flex w-full items-start gap-10">
         {/* Sidebar — desktop. The tree rail keeps the Help Center sidebar's
-            exact behavior: uppercase micro section labels, chevron expanders,
-            hairline border-l nesting, accent on the active leaf. */}
-        <div className="hidden w-64 shrink-0 py-8 lg:block">
-          <Link
-            href="/pawzsly-u"
-            className="flex items-center gap-2 px-3 text-lg font-semibold tracking-tight text-foreground hover:text-accent"
-          >
-            <BookOpen className="h-5 w-5 text-accent" aria-hidden="true" />
-            Pet Education
-          </Link>
-          <p className="mt-1.5 px-3 text-xs leading-relaxed text-muted-foreground">
-            The All About Pawz blog and course library — {total} guides in one place.
+            exact treatment: the BROWSE ALL TOPICS micro label, uppercase micro
+            section labels, chevron expanders, hairline border-l nesting,
+            accent on the active leaf. */}
+        <div className="hidden w-80 shrink-0 py-10 lg:block">
+          <p className="mb-4 px-3 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+            Browse all topics
           </p>
           <PawzslyUSidebar tree={tree} />
+          <p className="mt-6 border-t border-border px-3 pt-4 text-xs leading-relaxed text-muted-foreground">
+            {total} guides in the library, organized by the same 7 categories as the shop.
+          </p>
         </div>
 
         {/* Sidebar — mobile strip: the 7 categories as pills (the full tree

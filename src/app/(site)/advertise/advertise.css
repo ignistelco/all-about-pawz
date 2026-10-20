@@ -1,31 +1,26 @@
 /* ---------------------------------------------------------------------------
- * advertise.css — the /advertise landing page (owner directive 2026-10-20).
+ * advertise.css — the /advertise landing page (owner directive 2026-10-22).
  *
- * Pixel-for-pixel translation of upload/advertising-marketing.html.
- * Every rule from the reference is preserved verbatim, only scoped under
- * the .advertise-page root wrapper so it can never collide with
- * globals.css / landing.css / market.css or Tailwind utilities.
- *
- * Reference palette: orange #f05a24 · ink #171717 · paper #f7f4ef.
+ * Content sections from upload/advertising-marketing.html, restyled onto the
+ * app's design system: the GLOBAL chrome (DesignChrome header + navigation +
+ * white footer, round logo) wraps the route, so this file styles CONTENT ONLY
+ * — no page-level header/footer. Palette: white / ink #171717 / orange
+ * #f05a24 (no warm-tan/browns). Fonts: the site stack (Inter).
  * ------------------------------------------------------------------------- */
 
 .advertise-page {
   --orange: #f05a24;
   --ink: #171717;
-  --paper: #f7f4ef;
-  --white: #fff;
-  --line: #ddd7cf;
-  --muted: #68635d;
-  --dark: #181818;
+  --white: #ffffff;
+  --tint: #f5f5f5;
+  --line: #e4e4e4;
+  --muted: #5c5c5c;
 
-  margin: 0;
-  background: var(--paper);
+  background: var(--tint);
   color: var(--ink);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--sans, Inter, system-ui, -apple-system, "Segoe UI", sans-serif);
   line-height: 1.5;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
 }
 
 .advertise-page,
@@ -38,83 +33,10 @@
   text-decoration: none;
 }
 
-.advertise-page .announcement {
-  background: var(--orange);
-  color: #fff;
-  text-align: center;
-  padding: 10px 20px;
-  font: 700 11px/1.2 "Courier New", monospace;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
-.advertise-page header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: rgba(247, 244, 239, 0.96);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--line);
-}
-
-.advertise-page .nav {
-  max-width: 1240px;
-  margin: auto;
-  height: 78px;
-  padding: 0 28px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.advertise-page .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 700 21px Georgia, serif;
-  white-space: nowrap;
-}
-
-.advertise-page .brand-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--orange);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font: 700 25px Georgia, serif;
-}
-
-.advertise-page .navlinks {
-  display: flex;
-  gap: 25px;
-  align-items: center;
-  font: 700 11px "Courier New", monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.advertise-page .navlinks a:hover {
-  color: var(--orange);
-}
-
-.advertise-page .nav-cta {
-  background: var(--ink);
-  color: #fff;
-  padding: 13px 18px;
-  border-radius: 999px;
-}
-
-.advertise-page main {
-  overflow: hidden;
-}
-
 .advertise-page .hero {
   max-width: 1240px;
   margin: auto;
-  padding: 88px 28px 105px;
+  padding: 72px 28px 96px;
   display: grid;
   grid-template-columns: 1.08fr 0.92fr;
   gap: 70px;
@@ -123,7 +45,8 @@
 
 .advertise-page .eyebrow,
 .advertise-page .kicker {
-  font: 700 11px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.14em;
 }
@@ -137,32 +60,30 @@
 .advertise-page h2,
 .advertise-page h3 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-weight: 400;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
 }
 
 .advertise-page h1 {
-  font-size: clamp(58px, 7vw, 104px);
-  line-height: 0.92;
+  font-size: clamp(46px, 5.6vw, 78px);
   max-width: 780px;
 }
 
 .advertise-page h2 {
-  font-size: clamp(42px, 5vw, 70px);
-  line-height: 0.96;
+  font-size: clamp(34px, 4vw, 54px);
 }
 
 .advertise-page h3 {
-  font-size: 28px;
-  line-height: 1.05;
+  font-size: 26px;
+  line-height: 1.1;
 }
 
 .advertise-page .hero p {
-  font-size: 19px;
+  font-size: 18px;
   max-width: 610px;
-  color: #4f4b46;
-  margin: 28px 0 30px;
+  color: #4a4a4a;
+  margin: 24px 0 30px;
 }
 
 .advertise-page .buttons {
@@ -179,6 +100,11 @@
   border-radius: 999px;
   font-weight: 700;
   font-size: 13px;
+  transition: opacity 0.15s ease;
+}
+
+.advertise-page .btn:hover {
+  opacity: 0.88;
 }
 
 .advertise-page .btn.primary {
@@ -235,14 +161,15 @@
 }
 
 .advertise-page .ad-label {
-  font: 700 10px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--orange);
 }
 
 .advertise-page .ad-card h3 {
-  font-size: 34px;
+  font-size: 32px;
   margin: 12px 0 18px;
 }
 
@@ -254,7 +181,7 @@
 .advertise-page .fake-lines span {
   height: 9px;
   border-radius: 99px;
-  background: #e9e5df;
+  background: #ececec;
   display: block;
 }
 
@@ -275,7 +202,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font: 700 10px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -288,7 +216,7 @@
 }
 
 .advertise-page .section {
-  padding: 105px 28px;
+  padding: 96px 28px;
 }
 
 .advertise-page .section.white {
@@ -321,7 +249,7 @@
 }
 
 .advertise-page .card {
-  background: var(--paper);
+  background: #fff;
   border: 1px solid var(--line);
   border-radius: 24px;
   padding: 30px;
@@ -341,7 +269,8 @@
 }
 
 .advertise-page .number {
-  font: 700 11px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--orange);
   margin-bottom: 60px;
@@ -380,14 +309,16 @@
 
 .advertise-page .stat strong {
   display: block;
-  font: 400 45px Georgia, serif;
+  font-size: 45px;
+  font-weight: 400;
 }
 
 .advertise-page .stat span {
   display: block;
   margin-top: 7px;
   color: var(--muted);
-  font: 700 10px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -440,13 +371,14 @@
 }
 
 .advertise-page .media small {
-  font: 700 10px "Courier New", monospace;
+  font-weight: 700;
+  font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .advertise-page .media h3 {
-  font-size: 34px;
+  font-size: 32px;
   margin-top: 12px;
 }
 
@@ -495,13 +427,15 @@
 }
 
 .advertise-page .quote blockquote {
-  font: 400 clamp(32px, 4vw, 54px)/1.03 Georgia, serif;
+  font-size: clamp(28px, 3.6vw, 46px);
+  font-weight: 500;
+  line-height: 1.08;
   margin: 0;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
 }
 
 .advertise-page .quote-side {
-  color: #cfcac4;
+  color: #c9c9c9;
   font-size: 16px;
 }
 
@@ -513,7 +447,7 @@
 .advertise-page .cta {
   background: var(--orange);
   color: #fff;
-  padding: 100px 28px;
+  padding: 96px 28px;
 }
 
 .advertise-page .cta-inner {
@@ -540,67 +474,7 @@
   color: var(--ink);
 }
 
-.advertise-page footer {
-  background: var(--ink);
-  color: #fff;
-  padding: 72px 28px 28px;
-  margin-top: auto; /* sticky-footer mandate: pinned when content is short */
-}
-
-.advertise-page .footer-top {
-  max-width: 1184px;
-  margin: auto;
-  display: grid;
-  grid-template-columns: 1.3fr repeat(5, 1fr);
-  gap: 35px;
-}
-
-.advertise-page .footer-brand p {
-  color: #aaa49d;
-  max-width: 260px;
-  margin-top: 18px;
-}
-
-.advertise-page .footer-col h4 {
-  font: 700 10px "Courier New", monospace;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: #fff;
-  margin: 0 0 17px;
-}
-
-.advertise-page .footer-col a {
-  display: block;
-  color: #aaa49d;
-  font-size: 13px;
-  margin: 8px 0;
-}
-
-.advertise-page .footer-col a:hover {
-  color: #fff;
-}
-
-.advertise-page .footer-bottom {
-  max-width: 1184px;
-  margin: 65px auto 0;
-  padding-top: 22px;
-  border-top: 1px solid #343434;
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  color: #85817c;
-  font: 11px "Courier New", monospace;
-}
-
-.advertise-page .footer-bottom div:last-child {
-  display: flex;
-  gap: 15px;
-}
-
 @media (max-width: 900px) {
-  .advertise-page .navlinks {
-    display: none;
-  }
   .advertise-page .hero,
   .advertise-page .feature,
   .advertise-page .quote,
@@ -608,7 +482,7 @@
     grid-template-columns: 1fr;
   }
   .advertise-page .hero {
-    padding-top: 65px;
+    padding-top: 56px;
   }
   .advertise-page .hero-art {
     min-height: 420px;
@@ -625,36 +499,22 @@
   .advertise-page .stat:nth-child(-n + 2) {
     border-bottom: 1px solid var(--line);
   }
-  .advertise-page .footer-top {
-    grid-template-columns: 1fr 1fr;
-  }
-  .advertise-page .footer-brand {
-    grid-column: 1 / -1;
-  }
   .advertise-page .cta-inner {
     display: block;
   }
 }
 
 @media (max-width: 600px) {
-  .advertise-page .nav {
-    padding: 0 18px;
-  }
-  .advertise-page .brand {
-    font-size: 18px;
-  }
   .advertise-page .section,
-  .advertise-page .cta,
-  .advertise-page footer {
+  .advertise-page .cta {
     padding-left: 20px;
     padding-right: 20px;
   }
   .advertise-page .hero {
-    padding: 60px 20px 75px;
+    padding: 48px 20px 64px;
   }
   .advertise-page .grid,
-  .advertise-page .stats,
-  .advertise-page .footer-top {
+  .advertise-page .stats {
     grid-template-columns: 1fr;
   }
   .advertise-page .stat {
@@ -676,12 +536,6 @@
     min-height: 380px;
   }
   .advertise-page h1 {
-    font-size: 58px;
-  }
-  .advertise-page .footer-bottom {
-    display: block;
-  }
-  .advertise-page .footer-bottom div:last-child {
-    margin-top: 14px;
+    font-size: 46px;
   }
 }

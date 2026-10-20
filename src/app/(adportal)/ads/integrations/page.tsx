@@ -15,7 +15,7 @@ export default function Page() {
             className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
           >
             <h3 className="text-sm font-semibold text-neutral-900">Website Pixel</h3>
-            <p className="mt-1 text-xs text-neutral-500">Install and manage the Musicosy pixel</p>
+            <p className="mt-1 text-xs text-neutral-500">Install and manage the All About Pawz pixel</p>
           </Link>
           <Link
             href="#"

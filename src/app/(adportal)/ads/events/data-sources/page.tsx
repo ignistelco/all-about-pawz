@@ -29,7 +29,7 @@ export default function Page() {
             className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
           >
             <h3 className="text-sm font-semibold text-neutral-900">Shop</h3>
-            <p className="mt-1 text-xs text-neutral-500">Track Musicosy shop events</p>
+            <p className="mt-1 text-xs text-neutral-500">Track All About Pawz shop events</p>
           </Link>
           <Link
             href="/ads/events/data-sources/crm"

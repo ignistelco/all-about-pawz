@@ -15,7 +15,7 @@ export default function Onboarding() {
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-8 text-center">
-        <img src="/logo-full-same-row.png" alt="Musicosy" className="mx-auto h-10 w-auto object-contain" />
+        <img src="/icons/icon-512.png" alt="All About Pawz" className="mx-auto h-12 w-12 rounded-full object-contain" />
         <h1 className="mt-4 text-2xl font-bold text-neutral-900">Set up your Ad Center</h1>
         <p className="mt-1 text-sm text-neutral-500">Step {step + 1} of {steps.length}</p>
       </div>

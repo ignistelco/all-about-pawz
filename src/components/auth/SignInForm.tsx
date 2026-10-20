@@ -6,7 +6,7 @@ import { createBrowserClient } from "@/lib/adportal-supabase/client";
 import { isSupabaseConfigured } from "@/lib/adportal-supabase/env";
 
 /**
- * Shared Musicosy sign-in form — used by all three portals.
+ * Shared AAPAWZ sign-in form — used by all three portals.
  *
  * Each portal passes its own `redirectTo` (where to land after auth) and
  * `callbackPath` (the OAuth callback URL Supabase should return to):
@@ -28,7 +28,7 @@ import { isSupabaseConfigured } from "@/lib/adportal-supabase/env";
  * `useSearchParams()`.
  *
  * Layout: 2-column on lg+ viewports.
- *   - LEFT  : oversized transparent Musicosy logo on white background
+ *   - LEFT  : oversized transparent AAPAWZ animal logo on white background
  *   - RIGHT : vertical stack of auth cards (Phone / Google / Apple / Email)
  *
  * On <lg viewports the logo stacks above the auth panel.
@@ -220,11 +220,13 @@ export default function SignInForm({
   return (
     <main className="flex min-h-screen items-center justify-center bg-white text-neutral-900">
       <div className="mx-auto grid w-full max-w-5xl grid-cols-1 items-center gap-12 px-6 py-12 md:px-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12 lg:px-16">
-        {/* Left: oversized transparent Musicosy logo */}
+        {/* Left: oversized transparent AAPAWZ animal logo (the same trademark
+            logo the global site footer carries — rebranded from the imported
+            shell's placeholder, which pointed at a nonexistent file) */}
         <div className="flex items-center justify-start">
           <img
-            src="/musicosy-logo.png"
-            alt="Musicosy"
+            src="/AaPAWZFOOGTERLOGOTRANAPARENT.png"
+            alt="All About Pawz"
             className="w-full max-w-[420px] lg:max-w-[560px]"
           />
         </div>
