@@ -5,7 +5,8 @@ import type { Metadata } from "next"
 import { Plp } from "@/components/site/shop/plp"
 import { MarketCategoryShell } from "@/components/site/market/MarketCategoryShell"
 import { MarketCategoryHeader } from "@/components/site/market/category-header"
-import { MarketShortcuts, groupShortcutItems } from "@/components/site/market/MarketShortcuts"
+import { MarketShortcuts } from "@/components/site/market/MarketShortcuts"
+import { ShopHero } from "@/components/site/shop/shop-hero"
 import {
   getProducts,
   resolveCategory,
@@ -160,8 +161,33 @@ function staticShopFallback(segments: string[]) {
 // Market page pieces
 // ---------------------------------------------------------------------------
 
-/** The market category header + optional circle shortcuts + the market PLP,
- *  wrapped in the market shell — the shared body of every category page. */
+/** Circle items for a node's OWN children — the next taxonomy level (the
+ *  L1→L4 drill-down: departments on animal pages, subcategories on
+ *  department pages, L4 sub-subcategories on subcategory pages). Live
+ *  counts filter empty aisles; the static fallback tree passes no counts so
+ *  every child shows. */
+function childShortcutItems(
+  basePath: string,
+  nodes: { slug: string; name: string; heroImageUrl?: string | null; productCount?: number | null }[],
+) {
+  return nodes
+    .filter((n) => n.productCount == null || n.productCount > 0)
+    .slice(0, 12)
+    .map((n) => {
+      const href = `${basePath}/${n.slug}`
+      return {
+        label: n.name,
+        href,
+        image: n.heroImageUrl ?? categoryImage(href) ?? null,
+      }
+    })
+}
+
+/** The market category header + the L1→L4 circle drill-down + the owner's
+ *  ad slider + the market PLP, wrapped in the market shell — the shared body
+ *  of every category page. The ad slider sits BELOW the categories (owner
+ *  directive 2026-10-22) and scopes its product slides to this page's live
+ *  node ids. */
 function MarketCategoryPage({
   eyebrow,
   title,
@@ -171,6 +197,7 @@ function MarketCategoryPage({
   seoPath,
   plp,
   shortcuts,
+  heroNodeIds,
 }: {
   eyebrow: string
   title: string
@@ -181,6 +208,8 @@ function MarketCategoryPage({
   seoPath: string
   plp: React.ReactNode
   shortcuts?: React.ReactNode
+  /** Live taxonomy node ids for the ad slider's scoped product slides. */
+  heroNodeIds?: string[]
 }) {
   const seo = findSeoCopy(seoPath)
   const breadcrumb = breadcrumbSchema([
@@ -192,10 +221,13 @@ function MarketCategoryPage({
     <MarketCategoryShell>
       <MarketCategoryHeader eyebrow={eyebrow} title={title} trail={trail} count={count} blurb={blurb} />
       <section className="content section market-section">
-        <div className="container">
-          {shortcuts}
-          {plp}
+        <div className="container">{shortcuts}</div>
+        {/* The owner's original ad slider — below the categories (2026-10-22:
+            it replaces the duplicate in-grid search bar). */}
+        <div className="market-hero-wrap">
+          <ShopHero nodeIds={heroNodeIds ?? []} heading={`${title} deals`} />
         </div>
+        <div className="container">{plp}</div>
       </section>
       {/* SEO block — hidden, machine-readable for crawlers only */}
       {seo && seo.copyParagraphs.length > 0 && (
@@ -303,21 +335,14 @@ export async function CategoryView({ params, searchParams }: PageProps) {
       const path = animalPath
       const seo = findSeoCopy(path)
       const groups = canonicalGroups(resolved.animal.groups)
-      // Photo-circle shortcuts scoped to THIS animal: its live groups (rich
-      // taxonomies) or its L3 subcategories (monolithic taxonomies).
+      // L1 circles — this animal's next taxonomy level: its live groups
+      // (rich taxonomies) or its single group's L3 subcategories (monolithic
+      // taxonomies). Every page drills down (owner directive 2026-10-22).
       const shortcutItems =
-        groups.filter((g) => g.productCount > 0).length > 1
-          ? groupShortcutItems(resolved.animal.slug, groups)
+        groups.length > 1
+          ? childShortcutItems(animalPath, groups)
           : groups.length === 1
-            ? groupShortcutItems(
-                resolved.animal.slug,
-                groups[0].subcategories.map((s) => ({
-                  slug: `${groups[0].slug}/${s.slug}`,
-                  name: s.name,
-                  heroImageUrl: s.heroImageUrl,
-                  productCount: s.productCount,
-                })),
-              )
+            ? childShortcutItems(`${animalPath}/${groups[0].slug}`, groups[0].subcategories)
             : []
       return (
         <>
@@ -333,6 +358,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
             blurb={`Shop ${resolved.animal.name.toLowerCase()} at All About Pawz Memphis — selected for quality and everyday use.`}
             seoPath={path}
             shortcuts={<MarketShortcuts items={shortcutItems} />}
+            heroNodeIds={resolved.nodeIds}
             plp={
               <MarketTaxPlp
                 scopeNodeIds={resolved.nodeIds}
@@ -352,6 +378,8 @@ export async function CategoryView({ params, searchParams }: PageProps) {
       // ================= Template 2: department (/shop/dog/food) =================
       const path = `${animalPath}/${resolved.group.slug}`
       const seo = findSeoCopy(path)
+      // L2 circles — this department's subcategories (the drill into L3/L4).
+      const shortcutItems = childShortcutItems(path, resolved.group.subcategories)
       return (
         <>
           {itemListJsonLd(
@@ -371,6 +399,8 @@ export async function CategoryView({ params, searchParams }: PageProps) {
             count={resolved.group.productCount}
             blurb={`Shop ${resolved.group.name.toLowerCase()} for ${animalName.toLowerCase()}s at All About Pawz Memphis — focused picks, easy to refine.`}
             seoPath={path}
+            shortcuts={<MarketShortcuts items={shortcutItems} />}
+            heroNodeIds={resolved.nodeIds}
             plp={
               <MarketTaxPlp
                 scopeNodeIds={resolved.nodeIds}
@@ -390,6 +420,17 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     const deptPath = `${animalPath}/${resolved.group.slug}`
     const path = `${deptPath}/${resolved.sub.slug}`
     const seo = findSeoCopy(path)
+    // L3 circles — this subcategory's L4 children when it has them (the
+    // deepest drill), else its sibling subcategories (the same original
+    // owner convention: the strip never goes empty).
+    const l4Children = resolved.sub.children ?? []
+    const shortcutItems =
+      l4Children.length > 0
+        ? childShortcutItems(path, l4Children)
+        : childShortcutItems(
+            deptPath,
+            resolved.group.subcategories.filter((s) => s.slug !== resolved.sub!.slug),
+          )
     return (
       <MarketCategoryPage
         eyebrow={`ALL ABOUT PAWZ / SHOP / ${animalName.toUpperCase()} / ${resolved.group.name.toUpperCase()} / ${resolved.sub.name.toUpperCase()}`}
@@ -402,6 +443,8 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         count={resolved.sub.productCount}
         blurb={`Shop ${resolved.sub.name.toLowerCase()} at All About Pawz Memphis, selected for quality and everyday use.`}
         seoPath={path}
+        shortcuts={<MarketShortcuts items={shortcutItems} />}
+        heroNodeIds={resolved.nodeIds}
         plp={
           <MarketTaxPlp
             scopeNodeIds={resolved.nodeIds}
@@ -418,8 +461,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
 
   const staticFallback = staticShopFallback(segments)
   if (staticFallback?.kind === "animal") {
-    // Spec-tree animal without a live node — the full catalog grid scoped to
-    // the animal's landing (same scope the old template rendered).
+    // Spec-tree animal without a live node — circles from the canonical
+    // static tree (L1 → departments), the ad slider, then the catalog grid
+    // scoped to the animal's landing (same scope the old template rendered).
     const animal = staticFallback.animal
     const animalName = animal.name.replace(" Supplies", "")
     const path = `/shop/${animal.slug}`
@@ -429,6 +473,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         title={animalName}
         trail={[{ name: animalName, path }]}
         seoPath={path}
+        shortcuts={<MarketShortcuts items={childShortcutItems(path, animal.departments)} />}
         plp={
           <Plp
             skin="market"
@@ -455,6 +500,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
           { name: dept.name, path },
         ]}
         seoPath={path}
+        shortcuts={<MarketShortcuts items={childShortcutItems(path, dept.subcategories)} />}
         plp={
           <Plp
             skin="market"
@@ -472,6 +518,15 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     const { animal, dept, sub } = staticFallback
     const animalName = animal.name.replace(" Supplies", "")
     const path = `/shop/${animal.slug}/${dept.slug}/${sub.slug}`
+    // L4 circles when the static sub has children, else sibling subs.
+    const subChildren = (sub as { children?: { slug: string; name: string }[] }).children ?? []
+    const shortcutItems =
+      subChildren.length > 0
+        ? childShortcutItems(path, subChildren)
+        : childShortcutItems(
+            `/shop/${animal.slug}/${dept.slug}`,
+            dept.subcategories.filter((s) => s.slug !== sub.slug),
+          )
     return (
       <MarketCategoryPage
         eyebrow={`ALL ABOUT PAWZ / SHOP / ${animalName.toUpperCase()} / ${dept.name.toUpperCase()} / ${sub.name.toUpperCase()}`}
@@ -482,6 +537,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
           { name: sub.name, path },
         ]}
         seoPath={path}
+        shortcuts={<MarketShortcuts items={shortcutItems} />}
         plp={
           <Plp
             skin="market"
@@ -566,6 +622,18 @@ export async function CategoryView({ params, searchParams }: PageProps) {
 
   const { node, chain } = resolvedLegacy
   const categoryTrail = chain.map((c) => ({ name: c.displayName, path: c.path }))
+  // Legacy tree children → the circle drill-down (owner convention: every
+  // page shows its associated category circles).
+  const legacyShortcuts =
+    node.children.length > 0 ? (
+      <MarketShortcuts
+        items={node.children.map((c) => ({
+          label: c.displayName,
+          href: c.path,
+          image: categoryImage(c.path) ?? null,
+        }))}
+      />
+    ) : undefined
   const legacyPlp = (
     <Plp
       skin="market"
@@ -584,6 +652,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         trail={categoryTrail}
         count={node.count}
         seoPath={node.path}
+        shortcuts={legacyShortcuts}
         plp={legacyPlp}
       />
     )
@@ -597,6 +666,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
       trail={categoryTrail}
       count={node.count}
       seoPath={node.path}
+      shortcuts={legacyShortcuts}
       plp={legacyPlp}
     />
   )

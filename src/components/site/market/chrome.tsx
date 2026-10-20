@@ -28,6 +28,7 @@ import {
 import { useCart } from "@/lib/wizard/cart-store"
 import { GlobalSiteHeader } from "@/components/site/global-header"
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
+import { HashProductRedirect } from "./hash-product-redirect"
 
 // ---------------------------------------------------------------------------
 // MarketChrome — the SHARED marketplace chrome for every market surface
@@ -217,6 +218,10 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
             + nav (Shop / Book care / Learn / Pawzsly AI ↗) + zip strip +
             mobile bar: the same component every page mounts. */}
         <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
+
+        {/* Legacy #product-<slug> hash URLs (the retired SPA quick-look)
+            migrate once to the REAL /products/<slug> page. */}
+        <HashProductRedirect />
 
         <main>{children}</main>
 
@@ -540,7 +545,7 @@ export function MarketFooter({
 // ===========================================================================
 // MarketChromeProvider — the toast + AI-opener bridge for surfaces that
 // render the SHARED card/overlay OUTSIDE the full MarketChrome (the landing
-// mounts its own chrome but renders the same MarketProductCard + PdpOverlay).
+// mounts its own chrome but renders the same MarketProductCard).
 // ===========================================================================
 
 export function MarketChromeProvider({

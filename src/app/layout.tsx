@@ -44,7 +44,7 @@ const SITE_JSON_LD = {
       name: BUSINESS.name,
       legalName: BUSINESS.legalName,
       url: SITE_URL,
-      logo: `${SITE_URL}/assets/paw.png`,
+      logo: `${SITE_URL}/AaPAWZFOOGTERLOGOTRANAPARENT.png`,
       slogan: BUSINESS.tagline,
       sameAs: BUSINESS.sameAs,
     },
@@ -71,14 +71,18 @@ const BASE_METADATA: Metadata = {
   applicationName: "All About Pawz",
   manifest: "/manifest.webmanifest",
   icons: {
+    // Largest-first + cache-buster so browsers can never fall back to a
+    // cached old icon (the retired paw). The 512 artwork was re-padded to
+    // a 94% fill so the tab icon renders full-size.
     icon: [
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/icon-512.png?v=2026-10-20b", sizes: "512x512", type: "image/png" },
+      { url: "/icons/icon-192.png?v=2026-10-20b", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-48.png?v=2026-10-20b", sizes: "48x48", type: "image/png" },
+      { url: "/icons/icon-32.png?v=2026-10-20b", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-16.png?v=2026-10-20b", sizes: "16x16", type: "image/png" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    shortcut: "/favicon.ico",
+    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-20b", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.ico?v=2026-10-20b",
   },
   openGraph: {
     type: "website",

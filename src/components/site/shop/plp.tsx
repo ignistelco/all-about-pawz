@@ -19,7 +19,6 @@ import { TrackViewItemList } from "../islands/track-view"
 import { getMarketSidebar, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
 import { MarketPlpGrid } from "../market/MarketPlpGrid"
 import { MarketToolbar } from "../market/MarketToolbar"
-import { MarketFilters } from "../market/MarketFilters"
 import { MarketTaxonomySidebar } from "../market/MarketTaxonomySidebar"
 
 // ---------------------------------------------------------------------------
@@ -292,10 +291,6 @@ export async function Plp({
       toMarketGridItem(p as Record<string, never>, {
         animalLabel: marketAnimal ?? null,
         fallbackImage,
-        // The page's own category scope → the PDP overlay breadcrumb's
-        // [Category] crumb (department/sub pages only; /shop + merch skip).
-        group: isTax && pathSegments.length >= 3 ? scope.title : null,
-        groupHref: isTax && pathSegments.length >= 3 ? currentPath : null,
       }),
     )
 
@@ -373,16 +368,18 @@ export async function Plp({
         items={marketItems}
         scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
         sidebar={
-          <>
-            <MarketTaxonomySidebar
-              nodes={side.nodes}
-              activeKey={side.activeKey}
-              activeSubHref={side.activeSubHref}
-              expandedKeys={side.expandedKeys}
-            />
-            <MarketFilters sections={filterSections} applied={applied} />
-          </>
+          <MarketTaxonomySidebar
+            // The "All Products" reset row is a /shop-landing affordance —
+            // on a category page the current category IS the scope (owner
+            // directive 2026-10-22: no button above the page routing back).
+            nodes={side.nodes.filter((n) => n.key !== "All")}
+            activeKey={side.activeKey}
+            activeSubHref={side.activeSubHref}
+            expandedKeys={side.expandedKeys}
+          />
         }
+        filterSections={filterSections}
+        applied={applied}
         toolbar={<MarketToolbar total={result.total} shown={result.items.length} sort={state.sort} />}
         chips={chipsRow}
         pagination={paginationRow}

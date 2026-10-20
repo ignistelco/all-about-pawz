@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react"
+import Link from "next/link"
 import { useWishlist } from "@/lib/wishlist-store"
 import { useCart } from "@/lib/wizard/cart-store"
 import { displayTitle, money, RatingLine, hasPrice, type MarketGridItem } from "./market-ui"
@@ -22,7 +23,8 @@ import { useMarketChrome } from "./chrome"
 //   5. Seller shop name  ("Shop <soldBy>" — the REAL sold-by attribution,
 //                         never a hardcoded seller string)
 //   6. Like              (the REAL persisted wishlist store)
-//   7. Discuss           (opens the product conversation in the quick-look)
+//   7. Discuss           (a link to the product's REAL page — its Questions
+//                         & conversation section lives there)
 //
 //   NO product description on the card, NO border, NO radius, NO hover
 //   border/lift (final card layer: the card is content on white, not a box).
@@ -35,16 +37,17 @@ import { useMarketChrome } from "./chrome"
 //   come from the market data layer's real commerce_product_media rows and
 //   are never fabricated or borrowed from another product.
 //
-//   Card click opens the shared PdpOverlay quick-look (a drag that ends on
-//   the photo never opens it).
+//   ROUTING (owner directive 2026-10-22 — hash routing is dead): the card
+//   surface is a REAL <a href="/products/<slug>"> link — path-based routing
+//   to the product's own page with its own metadata/canonical/JSON-LD, and a
+//   crawlable internal link on every category page. A drag that ends on the
+//   photo never navigates. Quick add adds to the bag and never routes.
 // ---------------------------------------------------------------------------
 
 export function MarketProductCard({
   item,
-  onOpen,
 }: {
   item: MarketGridItem
-  onOpen: (item: MarketGridItem, target?: "top" | "comments") => void
 }) {
   const { toast } = useMarketChrome()
   const wishHas = useWishlist((s) => s.has)
@@ -117,19 +120,12 @@ export function MarketProductCard({
     }
   }
 
-  const handleOpen = () => {
+  // A click that follows a real photo drag is suppressed — the visitor was
+  // swiping the image strip, not choosing the product.
+  const handleCardClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (suppressOpenRef.current) {
       suppressOpenRef.current = false
-      return
-    }
-    onOpen(item)
-  }
-
-  // Keyboard support for the card surface (role="button").
-  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Enter" || e.key === " ") {
       e.preventDefault()
-      handleOpen()
     }
   }
 
@@ -138,7 +134,7 @@ export function MarketProductCard({
   // page" — restored to the reference spec): hover reveals the pill over
   // the photo's bottom-right; one tap adds the REAL item to the REAL bag.
   // A drag that ends on the photo never triggers it; an item without an
-  // honest price falls through to the quick-look instead of adding "—".
+  // honest price falls through to the product page instead of adding "—".
   const handleQuickAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault()
     e.stopPropagation()
@@ -147,7 +143,7 @@ export function MarketProductCard({
       return
     }
     if (!hasPrice(item)) {
-      onOpen(item)
+      routerPushProduct()
       return
     }
     addToBag({
@@ -168,23 +164,25 @@ export function MarketProductCard({
     toast(next ? `Saved ${title} to your wishlist` : `Removed ${title} from your wishlist`)
   }
 
-  const handleDiscuss = () => {
-    onOpen(item, "comments")
+  // Products without an honest price route to the page (the buy box shows
+  // full detail) — the card link itself handles this naturally, this helper
+  // only serves the quick-add fallback path.
+  const routerPushProduct = () => {
+    window.location.assign(`/products/${item.slug}`)
   }
 
   return (
     <article className="product marketcard">
-      {/* The card surface. A div[role=button] (NOT a <button>) so the
-          QUICK ADD pill can live as a real <button> over the photo —
-          nested <button>s are invalid HTML and caused the home grid's
-          hydration failure. Keyboard: Enter/Space open the quick-look. */}
-      <div
+      {/* The card surface — a REAL <a> to the product's page (owner directive
+          2026-10-22: path-based routing, crawlable internal links). The
+          QUICK ADD pill stays a real <button> over the photo (no nested
+          interactive elements inside the link's clickable children). A
+          suppressed drag-click never navigates. */}
+      <Link
+        href={`/products/${item.slug}`}
         className="marketopen"
-        role="button"
-        tabIndex={0}
         aria-label={`View ${title}`}
-        onClick={handleOpen}
-        onKeyDown={handleCardKeyDown}
+        onClick={handleCardClick}
       >
         <div className="photowrap">
           <div
@@ -255,8 +253,9 @@ export function MarketProductCard({
             </span>
           </div>
         </div>
-      </div>
-      {/* 6 + 7 — Like / Discuss */}
+      </Link>
+      {/* 6 + 7 — Like / Discuss (outside the card link — a link may not
+          contain other interactive elements) */}
       <div className="social-line">
         <button
           type="button"
@@ -267,14 +266,9 @@ export function MarketProductCard({
         >
           {saved ? "♥" : "♡"} <span>{saved ? "Liked" : "Like"}</span>
         </button>
-        <button
-          type="button"
-          className="card-comment"
-          aria-label={`Discuss ${title}`}
-          onClick={handleDiscuss}
-        >
+        <Link href={`/products/${item.slug}`} className="card-comment">
           ＋ <span>Discuss</span>
-        </button>
+        </Link>
       </div>
     </article>
   )

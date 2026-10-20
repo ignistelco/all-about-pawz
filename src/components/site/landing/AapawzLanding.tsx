@@ -51,11 +51,10 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
-import { PdpOverlay, type PdpOpenState } from '@/components/site/market/PdpOverlay';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
-import type { MarketGridItem } from '@/lib/shop/market-data';
+import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 
 type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
@@ -231,13 +230,12 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // the five animals) and the sort select matches the marketplace toolbar.
   // The cards are the ONE shared MarketProductCard (7 elements: category /
   // name / stars / price / seller / Like / Discuss — no description on the
-  // card) and the quick-look is the shared PdpOverlay.
+  // card) — every card routes to its REAL /products/<slug> page.
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
   const [gridSort, setGridSort] = useState<'featured' | 'price-low' | 'price-high' | 'rating'>('featured');
 
-  // Quick-look — the shared full-screen PDP overlay (same component the
-  // /shop marketplace and every category page render).
-  const [pdpState, setPdpState] = useState<PdpOpenState | null>(null);
+  // Quick-look is retired (owner directive 2026-10-22: path-based routing —
+  // cards route to the REAL /products/<slug> pages with their own metadata).
 
   // Newsletter Form
 
@@ -303,15 +301,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     setActiveFilter(animal);
   };
 
-  // Quick-look — the shared PdpOverlay (real record via /api/shop/pdp,
-  // pool fallback, real cart + guest checkout).
-  const openPdp = (item: MarketGridItem, target?: 'top' | 'comments') => {
-    setPdpState({ slug: item.slug, fallback: item, scrollTarget: target ?? 'top' });
-  };
-
-  const closePdp = React.useCallback(() => {
-    setPdpState(null);
-  }, []);
+  // Quick-look is retired — cards are REAL /products/<slug> links now.
 
   // The bag icon opens the REAL bag page — same route the site chrome's
   // bag link targets, with the real shared cart count above.
@@ -359,6 +349,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
           + real search + nav + zip strip + mobile bar), the same
           component every other page mounts. */}
       <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
+      {/* Legacy #product-<slug> hash URLs (the retired quick-look) migrate
+          once to the REAL /products/<slug> page. */}
+      <HashProductRedirect />
 
 
       <main>
@@ -925,7 +918,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <div className="pawz-market">
                 <div className="products marketgrid" id="productGrid">
                   {filteredProducts.slice(0, 8).map((p) => (
-                    <MarketProductCard key={p.id} item={p} onOpen={openPdp} />
+                    <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
                   ))}
                 </div>
               </div>
@@ -1258,13 +1251,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
       </aside>
 
 
-      {/* PRODUCT QUICK-LOOK — the ONE shared full-screen PDP overlay
-          (same component the /shop marketplace and every category page
-          render): real record via /api/shop/pdp with pool fallback, real
-          cart, real guest-checkout hand-off, real share. */}
-      <div className="pawz-market">
-        <PdpOverlay state={pdpState} related={products} onClose={closePdp} onOpenItem={openPdp} />
-      </div>
+      {/* PRODUCT ROUTING — the quick-look SPA overlay is retired (owner
+          directive 2026-10-22): every card is a REAL /products/<slug> link
+          carrying its own metadata, canonical, and JSON-LD. */}
 
       {/* TOAST NOTIFICATION — also confirms real quick-adds from the grid
           and the quick-checkout modal ("Added … to your bag ✓") */}

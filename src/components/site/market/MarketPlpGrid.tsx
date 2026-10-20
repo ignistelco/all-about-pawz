@@ -1,30 +1,43 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useMemo, useState } from "react"
 import Link from "next/link"
-import { PdpOverlay, type PdpOpenState } from "./PdpOverlay"
+import { SlidersHorizontal } from "lucide-react"
 import { MarketProductCard } from "./MarketProductCard"
+import { MarketPromoBanner, pickMarketBannerItem, BANNER_EVERY } from "./MarketPromoBanner"
+import { MarketFilters } from "./MarketFilters"
+import { HashProductRedirect } from "./hash-product-redirect"
 import type { MarketGridItem } from "./market-ui"
+import type { FilterSection } from "@/lib/shop/types"
+import type { AppliedUrl } from "@/components/site/shop/shop-sidebar"
 
 // ---------------------------------------------------------------------------
-// MarketPlpGrid — the category pages' catalog body (Task 3): the market
-// search bar scoped to this category + the catalog layout (taxonomy sidebar
-// + filter rail LEFT, results RIGHT) + the borderless market grid + the PDP
-// quick-look overlay.
+// MarketPlpGrid — the category pages' catalog body (Task 3, rebuilt on the
+// 2026-10-22 routing directive):
+//
+//   • NO second search bar — the global header's search is the ONE search on
+//     category pages (owner: the old in-grid "marketplace-search" was a
+//     duplicate; the ad slider now occupies that slot on the page above).
+//   • The catalog layout: taxonomy sidebar + facet rail LEFT, results RIGHT.
+//   • The FILTER control is an icon that sits next to "Browse categories"
+//     (owner directive) — it toggles the facet rail below the tree.
+//   • The ad banner injects between grid rows after EVERY 12 cards (owner
+//     spec: banner between grid rows; cadence 2026-10-22).
+//   • Cards are REAL /products/<slug> links (path-based routing — hash
+//     routing is dead; crawlers can follow every card).
 //
 // The GRID DATA comes from the server (Plp's queryTaxProducts/facets flow —
 // filters, sort and pagination all resolve server-side from URL params and
-// arrive as element props: sidebar / toolbar / chips / pagination rendered
-// by the server inside this layout). The only client-side behaviors are the
-// ones the /shop landing also has:
-//   • the marketplace-search bar filters the CURRENT grid client-side
-//   • card clicks open the PdpOverlay quick-look (real API + pool fallback)
-//   • #product-{slug} deep links open the overlay on first load
+// arrive as element props: toolbar / chips / pagination rendered by the
+// server inside this layout). HashProductRedirect migrates any legacy
+// #product-<slug> URL to the real route once, on mount.
 // ---------------------------------------------------------------------------
 
 export function MarketPlpGrid({
   items,
   sidebar,
+  filterSections,
+  applied,
   toolbar,
   chips,
   pagination,
@@ -33,8 +46,12 @@ export function MarketPlpGrid({
   scopeLabel,
 }: {
   items: MarketGridItem[]
-  /** The market taxonomy sidebar + filter rail (server/client elements). */
+  /** The market taxonomy sidebar (server/client elements). */
   sidebar?: React.ReactNode
+  /** Facet sections — the filter rail renders under this component's control. */
+  filterSections?: FilterSection[]
+  /** Applied URL state for the filter rail. */
+  applied?: AppliedUrl
   /** The market toolbar (count + URL-param sort select). */
   toolbar?: React.ReactNode
   /** Active filter chips (server-rendered URL-param links). */
@@ -45,53 +62,53 @@ export function MarketPlpGrid({
   children?: React.ReactNode
   scopeLabel?: string
 }) {
-  const [marketSearch, setMarketSearch] = useState("")
-  const [pdpState, setPdpState] = useState<PdpOpenState | null>(null)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const hasFilters = (filterSections?.length ?? 0) > 0
 
-  const openPdp = (item: MarketGridItem, scrollTarget: "top" | "comments" = "top") => {
-    setPdpState({ slug: item.slug, fallback: item, scrollTarget })
-  }
+  const bannerItem = useMemo(() => pickMarketBannerItem(items), [items])
 
-  // #product-{slug} deep link on first load — same contract as /shop.
-  useEffect(() => {
-    const m = window.location.hash.match(/^#product-(.+)$/)
-    if (!m) return
-    const slug = decodeURIComponent(m[1])
-    const item = items.find((p) => p.slug === slug)
-    if (item) {
-      setPdpState({ slug: item.slug, fallback: item, scrollTarget: "top" })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const visible = useMemo(() => {
-    const q = marketSearch.trim().toLowerCase()
-    if (!q) return items
-    return items.filter((p) =>
-      `${p.name} ${p.kind} ${p.sellerName}`.toLowerCase().includes(q),
-    )
-  }, [items, marketSearch])
+  // The banner renders after every 12 cards — between rows, never trailing:
+  // a banner only appears when MORE cards follow it.
+  const rows = useMemo(() => {
+    const out: React.ReactNode[] = []
+    items.forEach((p, i) => {
+      out.push(<MarketProductCard key={`${p.id}-${p.slug}`} item={p} />)
+      const after = i + 1
+      if (bannerItem && after % BANNER_EVERY === 0 && after < items.length) {
+        out.push(<MarketPromoBanner key={`banner-${after}`} item={bannerItem} />)
+      }
+    })
+    return out
+  }, [items, bannerItem])
 
   return (
     <>
-      {/* Live client-side filter of the loaded grid — scoped to this category */}
-      <label className="marketplace-search">
-        <span aria-hidden="true">⌕</span>
-        <input
-          type="search"
-          id="marketplaceSearch"
-          placeholder={`Search ${scopeLabel ? `${scopeLabel} — p` : "P"}roducts, brands and more…`}
-          aria-label={`Search products in ${scopeLabel || "this category"}`}
-          value={marketSearch}
-          onChange={(e) => setMarketSearch(e.target.value)}
-        />
-      </label>
+      <HashProductRedirect />
 
       <div className="catalog-layout" id="products">
         {sidebar && (
           <aside className="category-sidebar" aria-label="Browse categories">
-            <h3>Browse categories</h3>
+            <div className="sidebar-head">
+              <h3>Browse categories</h3>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className={`filter-toggle${filtersOpen ? " open" : ""}`}
+                  aria-expanded={filtersOpen}
+                  aria-controls="marketFilterRail"
+                  onClick={() => setFiltersOpen((o) => !o)}
+                >
+                  <SlidersHorizontal strokeWidth={2} aria-hidden="true" />
+                  <span>Filter{applied && countApplied(applied) > 0 ? ` (${countApplied(applied)})` : ""}</span>
+                </button>
+              )}
+            </div>
             {sidebar}
+            {hasFilters && filtersOpen && (
+              <div id="marketFilterRail">
+                <MarketFilters sections={filterSections!} applied={applied ?? EMPTY_APPLIED} hideHeader />
+              </div>
+            )}
           </aside>
         )}
 
@@ -100,13 +117,11 @@ export function MarketPlpGrid({
           {toolbar}
           {chips}
 
-          {visible.length > 0 ? (
+          {items.length > 0 ? (
             <div className="products marketgrid" id="productGrid">
-              {visible.map((p) => (
-                <MarketProductCard key={p.id} item={p} onOpen={openPdp} />
-              ))}
+              {rows}
             </div>
-          ) : items.length === 0 ? (
+          ) : (
             <div className="marketempty" role="status">
               <p>{scopeLabel ? `No products in ${scopeLabel} yet.` : "No products here yet."}</p>
               <p>
@@ -116,33 +131,34 @@ export function MarketPlpGrid({
                 <Link href="/shop/small-pet">Small pets</Link> · <Link href="/shop/fish">Fish</Link>
               </p>
             </div>
-          ) : (
-            <div className="marketempty" role="status">
-              <p>No products match this search.</p>
-              <p>
-                <button
-                  type="button"
-                  className="marketempty-reset"
-                  onClick={() => setMarketSearch("")}
-                >
-                  Clear the search
-                </button>{" "}
-                or browse the full{" "}
-                <Link href="/shop">marketplace ↗</Link>
-              </p>
-            </div>
           )}
 
           {pagination}
         </div>
       </div>
-
-      <PdpOverlay
-        state={pdpState}
-        related={items}
-        onClose={() => setPdpState(null)}
-        onOpenItem={(item, target) => openPdp(item, target ?? "top")}
-      />
     </>
+  )
+}
+
+const EMPTY_APPLIED: AppliedUrl = {
+  minPrice: "",
+  maxPrice: "",
+  priceBucket: null,
+  rating: null,
+  availability: [],
+  facets: {},
+  q: "",
+}
+
+function countApplied(a: AppliedUrl): number {
+  const facetCount = Object.values(a.facets).reduce((s, vs) => s + vs.length, 0)
+  return (
+    (a.minPrice.trim() ? 1 : 0) +
+    (a.maxPrice.trim() ? 1 : 0) +
+    (a.priceBucket ? 1 : 0) +
+    (a.rating ? 1 : 0) +
+    a.availability.length +
+    facetCount +
+    (a.q.trim() ? 1 : 0)
   )
 }

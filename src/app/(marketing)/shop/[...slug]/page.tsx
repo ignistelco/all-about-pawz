@@ -34,5 +34,8 @@ export async function generateMetadata(props: CategoryPageProps): Promise<Metada
 }
 
 export default async function CategoryPage({ params }: Pick<CategoryPageProps, "params">) {
+  // searchParams deliberately NOT read here: filter/sort URLs are rewritten
+  // by proxy.ts to the /shop-filtered dynamic twin so this ISR route stays
+  // cacheable per canonical URL (same architecture as the original repo).
   return <CategoryView params={params} searchParams={Promise.resolve({})} />
 }

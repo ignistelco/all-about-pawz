@@ -32,12 +32,11 @@
 //   • Quick add / cart / guest checkout live in the shared overlay + chrome
 // ---------------------------------------------------------------------------
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { MarketProduct, MarketSideNode, MarketTaxonomy } from "@/lib/shop/market-data"
 import { MarketChrome } from "./chrome"
-import { PdpOverlay, type PdpOpenState } from "./PdpOverlay"
 import { MarketProductCard } from "./MarketProductCard"
 import { SIDEBAR_ICONS, matchesNode, wordsFor } from "./market-ui"
 
@@ -101,12 +100,6 @@ export function Marketplace({
   const [marketSearch, setMarketSearch] = useState("")
   const [sort, setSort] = useState("featured")
 
-  // ---- PDP overlay state (rendering + API live in the shared PdpOverlay) ----
-  const [pdpState, setPdpState] = useState<PdpOpenState | null>(null)
-  const openPdp = (item: MarketProduct, scrollTarget: "top" | "comments" = "top") => {
-    setPdpState({ slug: item.slug, fallback: item, scrollTarget })
-  }
-
   // ---- derived: the visible grid (capped at the landing's 8) ----
   const activeNode = useMemo(() => nodes.find((n) => n.key === sideKey) ?? null, [nodes, sideKey])
 
@@ -150,17 +143,8 @@ export function Marketplace({
     return sorted.slice(0, LANDING_GRID_CAP)
   }, [pool, animalPill, activeNode, sideSub, marketSearch, sort])
 
-  // #product-{slug} deep link on first load.
-  useEffect(() => {
-    const m = window.location.hash.match(/^#product-(.+)$/)
-    if (!m) return
-    const slug = decodeURIComponent(m[1])
-    const item = pool.find((p) => p.slug === slug)
-    if (item) {
-      openPdp(item)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // #product-{slug} deep links are migrated to the REAL product page by
+  // <HashProductRedirect /> (path-based routing — the SPA overlay is dead).
 
   // ---- search: live filter while typing; Enter submits to the REAL
   //      catalog search (/shop?q=… — the SearchResults branch) ----
@@ -365,7 +349,7 @@ export function Marketplace({
               {visible.length > 0 ? (
                 <div className="products marketgrid" id="productGrid">
                   {visible.map((p) => (
-                    <MarketProductCard key={p.id} item={p} onOpen={openPdp} />
+                    <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
                   ))}
                 </div>
               ) : (
@@ -595,13 +579,6 @@ export function Marketplace({
         </div>
       </section>
 
-      {/* PDP quick-look overlay — shared component (real API + pool fallback) */}
-      <PdpOverlay
-        state={pdpState}
-        related={pool}
-        onClose={() => setPdpState(null)}
-        onOpenItem={(item, target) => openPdp(item as MarketProduct, target ?? "top")}
-      />
     </MarketChrome>
   )
 }

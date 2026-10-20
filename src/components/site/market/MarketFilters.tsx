@@ -48,9 +48,13 @@ function buildHref(next: AppliedUrl, path: string): string {
 export function MarketFilters({
   sections,
   applied,
+  hideHeader,
 }: {
   sections: FilterSection[]
   applied: AppliedUrl
+  /** When the FILTER icon next to "Browse categories" owns the toggle
+   * (MarketPlpGrid), the in-rail header button is hidden. */
+  hideHeader?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -105,26 +109,28 @@ export function MarketFilters({
 
   return (
     <div className="market-filters">
-      <button
-        type="button"
-        className="market-filters-head"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span>
-          Filters
-          {appliedCount > 0 && <span className="market-filters-count"> ({appliedCount})</span>}
-        </span>
-        <span className="side-chevron" aria-hidden="true">
-          {open ? "−" : "+"}
-        </span>
-      </button>
-      {appliedCount > 0 && (
+      {!hideHeader && (
+        <button
+          type="button"
+          className="market-filters-head"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span>
+            Filters
+            {appliedCount > 0 && <span className="market-filters-count"> ({appliedCount})</span>}
+          </span>
+          <span className="side-chevron" aria-hidden="true">
+            {open ? "−" : "+"}
+          </span>
+        </button>
+      )}
+      {(!hideHeader || open) && appliedCount > 0 && (
         <button type="button" className="market-filters-clear" onClick={clearAll}>
           Clear all
         </button>
       )}
-      {open && (
+      {(hideHeader ? true : open) && (
         <div className="market-filters-body">
           {sections.map((section) => (
             <FilterBlock key={section.kind === "check" ? `check-${section.key}` : section.kind} label={section.label}>

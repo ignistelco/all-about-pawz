@@ -13,7 +13,7 @@ export const ASSETS = [
   "svc-groom.jpg", "svc-bath.jpg", "svc-nails.jpg", "svc-addon.jpg",
   "product-shampoo.jpg", "product-spray.jpg", "product-brush.jpg", "product-bandana.jpg",
   "g1.jpg", "g2.jpg", "g3.jpg", "g4.jpg", "g5.jpg", "g6.jpg", "g7.jpg", "g8.jpg",
-  "paw.png", "badge.png",
+  "badge.png",
 ]
 
 export type FieldType = "text" | "textarea" | "number" | "switch" | "select" | "image"
