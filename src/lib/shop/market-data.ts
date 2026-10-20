@@ -654,6 +654,171 @@ export async function getMarketSidebar(path: string): Promise<MarketSidebarInfo>
 }
 
 // ---------------------------------------------------------------------------
+// CATEGORY-PAGE BRANCH SIDEBAR (owner directive 2026-10-23) — the sidebar on
+// a category page shows THE CATEGORY'S OWN BRANCH, not the whole animal
+// tree: the current category at the TOP LEVEL with its children under it
+// (recursively to L4), and the animal ancestor row above. This mirrors the
+// original production repo's context-aware ShopSidebar nav exactly:
+//
+//   /shop/dog                          → "Dogs" root + its departments
+//   /shop/dog/grooming-bathing         → "Dogs" ancestor, "Grooming & Bathing"
+//                                        root with its L3 subs (+ L4) under it
+//   /shop/dog/grooming-bathing/<sub>   → same tree, <sub> row active
+//
+// A shopper deep in the grid never scrolls up to the circle strip — the
+// whole aisle is one click away in the sticky rail.
+//
+// Monolithic animals (bird/reptile/fish/small-animal — one live group): the
+// ANIMAL is the root with the group's L3 subs as children at every depth
+// (same tree the /shop landing shows for them).
+//
+// Returns null for anything that is not a fully-resolved canonical LIVE
+// category path (merch collections, legacy mini-catalog routes, spec-tree
+// static fallbacks, aliases) — the caller falls back to the full tree.
+// ---------------------------------------------------------------------------
+
+export type CategoryBranchNode = {
+  key: string
+  label: string
+  href: string
+  active: boolean
+  productCount: number | null
+  children: CategoryBranchNode[]
+}
+
+export type CategorySidebarData = {
+  /** Ancestor rows above the branch root (e.g. "Dogs" on a department page). */
+  ancestors: { label: string; href: string }[]
+  /** The branch root — the current page's category, children under it. */
+  root: CategoryBranchNode
+  /** Sidebar icon key for the root row (the animal's icon). */
+  iconKey: string
+}
+
+function branchNode(
+  key: string,
+  label: string,
+  href: string,
+  active: boolean,
+  productCount: number | null,
+  children: CategoryBranchNode[] = [],
+): CategoryBranchNode {
+  return { key, label, href, active, productCount, children }
+}
+
+/** An L3 subcategory node with its L4 children (href-exact active marks). */
+function subBranch(
+  animalSlug: string,
+  groupSlug: string,
+  s: { slug: string; name: string; productCount: number; children?: { slug: string; name: string; productCount?: number }[] },
+  current: string,
+): CategoryBranchNode {
+  const href = `/shop/${animalSlug}/${groupSlug}/${s.slug}`
+  const l4 = (s.children ?? []).map((c) =>
+    branchNode(
+      `${animalSlug}/${groupSlug}/${s.slug}/${c.slug}`,
+      c.name,
+      `${href}/${c.slug}`,
+      current === `${href}/${c.slug}`,
+      c.productCount ?? null,
+    ),
+  )
+  return branchNode(
+    `${animalSlug}/${groupSlug}/${s.slug}`,
+    s.name,
+    href,
+    current === href,
+    s.productCount,
+    l4,
+  )
+}
+
+export async function getCategorySidebar(path: string): Promise<CategorySidebarData | null> {
+  const current = (path || "/shop").replace(/\/+$/, "")
+  const segments = current.replace(/^\/shop\/?/, "").split("/").filter(Boolean)
+  if (segments.length === 0) return null
+
+  let resolved: Awaited<ReturnType<typeof resolveTaxPath>> = null
+  try {
+    resolved = await resolveTaxPath(segments)
+  } catch {
+    return null
+  }
+  // Only fully-resolved canonical LIVE paths drive the branch sidebar —
+  // alias hits (canonicalPath), misses and 404s fall back to the full tree.
+  if (!resolved || resolved.notFound || resolved.canonicalPath) return null
+
+  const animal = resolved.animal
+  // Match the /shop landing sidebar's labels exactly ("Dogs", "Cats", …).
+  const animalName = ANIMAL_NODE_META[animal.slug]?.label ?? animal.name.replace(/ Supplies/, "")
+  const animalHref = `/shop/${animal.slug}`
+  const iconKey = ANIMAL_NODE_META[animal.slug]?.icon ?? "more"
+  const groups = canonicalGroups(animal.groups)
+  if (groups.length === 0) return null
+
+  // Monolithic taxonomy (bird/reptile/fish/small-animal): the animal is the
+  // root at every depth; children = the single group's L3 subs. Same tree
+  // the /shop landing sidebar shows for these animals.
+  if (groups.length === 1) {
+    const g = groups[0]
+    const children = g.subcategories.map((s) =>
+      subBranch(animal.slug, g.slug, s, current),
+    )
+    return {
+      ancestors: [],
+      root: branchNode(
+        animal.slug,
+        animalName,
+        animalHref,
+        current === animalHref,
+        animal.productCount,
+        children,
+      ),
+      iconKey,
+    }
+  }
+
+  // Rich taxonomy (dog/cat).
+  if (!resolved.group) {
+    // Animal landing — root = the animal with its departments as children.
+    const children = groups.map((g) =>
+      branchNode(
+        `${animal.slug}/${g.slug}`,
+        g.name,
+        `${animalHref}/${g.slug}`,
+        current === `${animalHref}/${g.slug}`,
+        g.productCount,
+        g.subcategories.map((s) => subBranch(animal.slug, g.slug, s, current)),
+      ),
+    )
+    return {
+      ancestors: [],
+      root: branchNode(animal.slug, animalName, animalHref, current === animalHref, animal.productCount, children),
+      iconKey,
+    }
+  }
+
+  // Department or deeper — root = the department with its L3 (+L4) children;
+  // the current sub (or L4) row carries the active mark. This is the owner's
+  // exact description: "the category associated with grooming supplies shows
+  // at the top level with the children under it."
+  const g = resolved.group
+  const groupHref = `${animalHref}/${g.slug}`
+  return {
+    ancestors: [{ label: animalName, href: animalHref }],
+    root: branchNode(
+      `${animal.slug}/${g.slug}`,
+      g.name,
+      groupHref,
+      current === groupHref,
+      g.productCount,
+      g.subcategories.map((s) => subBranch(animal.slug, g.slug, s, current)),
+    ),
+    iconKey,
+  }
+}
+
+// ---------------------------------------------------------------------------
 // toMarketGridItem — map a Plp grid row (LIVE TaxProduct OR the legacy
 // merch/mini-catalog row) into the serializable MarketGridItem the market
 // cards + PDP overlay render. Seller attribution, ratings, badges, and prices

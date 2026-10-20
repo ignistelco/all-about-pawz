@@ -71,18 +71,21 @@ const BASE_METADATA: Metadata = {
   applicationName: "All About Pawz",
   manifest: "/manifest.webmanifest",
   icons: {
-    // Largest-first + cache-buster so browsers can never fall back to a
-    // cached old icon (the retired paw). The 512 artwork was re-padded to
-    // a 94% fill so the tab icon renders full-size.
+    // OWNER DIRECTIVE (2026-10-23): "I gave you three favicons — they go
+    // large, medium, small — I want the largest." The three favicon files
+    // are favicon-16 (small), favicon-32 (medium), apple-touch-icon
+    // (LARGE, 180×180). The LARGE one is THE tab icon: declared as the
+    // single rel=icon with sizes "any" so every browser slot uses it and
+    // scales it down (never the tiny 16/32 renders). All files are the
+    // owner's EXACT artwork from upload/favicon_io.zip — no re-padding,
+    // no regeneration (exact means exact). The shortcut .ico is the owner's
+    // exact favicon.ico (16+32+48 multi-res). Cache-buster c forces the
+    // swap past every cached variant.
     icon: [
-      { url: "/icons/icon-512.png?v=2026-10-20b", sizes: "512x512", type: "image/png" },
-      { url: "/icons/icon-192.png?v=2026-10-20b", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-48.png?v=2026-10-20b", sizes: "48x48", type: "image/png" },
-      { url: "/icons/icon-32.png?v=2026-10-20b", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-16.png?v=2026-10-20b", sizes: "16x16", type: "image/png" },
+      { url: "/icons/apple-touch-icon.png?v=2026-10-20c", sizes: "any", type: "image/png" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-20b", sizes: "180x180", type: "image/png" },
-    shortcut: "/favicon.ico?v=2026-10-20b",
+    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-20c", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.ico?v=2026-10-20c",
   },
   openGraph: {
     type: "website",

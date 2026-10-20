@@ -16,10 +16,11 @@ import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
 import { ProductCard } from "./product-card"
 import { TrackViewItemList } from "../islands/track-view"
-import { getMarketSidebar, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
+import { getMarketSidebar, getCategorySidebar, toMarketGridItem, type MarketGridItem, type MarketSideNode } from "@/lib/shop/market-data"
 import { MarketPlpGrid } from "../market/MarketPlpGrid"
 import { MarketToolbar } from "../market/MarketToolbar"
 import { MarketTaxonomySidebar } from "../market/MarketTaxonomySidebar"
+import { CategoryBranchSidebar } from "../market/CategoryBranchSidebar"
 
 // ---------------------------------------------------------------------------
 // Plp — the shared server-rendered Product Listing Page section used by
@@ -280,12 +281,21 @@ export async function Plp({
   // carry forward through the exact same URL params.
   // =========================================================================
   if (skin === "market") {
-    const side = await getMarketSidebar(currentPath).catch(() => ({
-      nodes: [],
-      activeKey: null,
-      activeSubHref: null,
-      expandedKeys: [],
-    }))
+    // Owner directive 2026-10-23: a category page's sidebar shows THE PAGE'S
+    // OWN BRANCH — the current category at the top level with its children
+    // under it (recursively to L4), the animal ancestor above — exactly the
+    // original production repo's context-aware ShopSidebar nav. Non-category
+    // scopes (merch collections, legacy routes, unmatched paths) fall back
+    // to the full browse tree.
+    const branch = await getCategorySidebar(currentPath).catch(() => null)
+    const side = branch
+      ? null
+      : await getMarketSidebar(currentPath).catch(() => ({
+          nodes: [] as MarketSideNode[],
+          activeKey: null as string | null,
+          activeSubHref: null as string | null,
+          expandedKeys: [] as string[],
+        }))
 
     const marketItems: MarketGridItem[] = gridItems.map((p) =>
       toMarketGridItem(p as Record<string, never>, {
@@ -368,15 +378,19 @@ export async function Plp({
         items={marketItems}
         scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
         sidebar={
-          <MarketTaxonomySidebar
-            // The "All Products" reset row is a /shop-landing affordance —
-            // on a category page the current category IS the scope (owner
-            // directive 2026-10-22: no button above the page routing back).
-            nodes={side.nodes.filter((n) => n.key !== "All")}
-            activeKey={side.activeKey}
-            activeSubHref={side.activeSubHref}
-            expandedKeys={side.expandedKeys}
-          />
+          branch ? (
+            <CategoryBranchSidebar data={branch} />
+          ) : (
+            <MarketTaxonomySidebar
+              // The "All Products" reset row is a /shop-landing affordance —
+              // on a category page the current category IS the scope (owner
+              // directive 2026-10-22: no button above the page routing back).
+              nodes={side!.nodes.filter((n) => n.key !== "All")}
+              activeKey={side!.activeKey}
+              activeSubHref={side!.activeSubHref}
+              expandedKeys={side!.expandedKeys}
+            />
+          )
         }
         filterSections={filterSections}
         applied={applied}

@@ -125,7 +125,9 @@ export function MarketFilters({
           </span>
         </button>
       )}
-      {(!hideHeader || open) && appliedCount > 0 && (
+      {/* In-body clear only in rail mode (hideHeader=false) — the filter
+          drawer's header owns the Clear all when the icon owns the toggle. */}
+      {!hideHeader && appliedCount > 0 && (
         <button type="button" className="market-filters-clear" onClick={clearAll}>
           Clear all
         </button>

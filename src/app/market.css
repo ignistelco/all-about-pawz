@@ -2285,6 +2285,20 @@ html:has(.pawz-market) {
     max-height: 46vh;
     overflow-y: auto;
   }
+  /* The filter drawer owns the facets on every viewport — its body scrolls
+     with the PANEL, never the old rail's 46vh clamp. */
+  .pawz-market .market-filter-panel .market-filters-body {
+    max-height: none;
+    overflow: visible;
+  }
+  /* The branch tree reads as ONE aisle list on mobile — no 2-col grid. */
+  .pawz-market .category-sidebar .taxonomy-tree.category-branch {
+    display: block;
+  }
+  .pawz-market .category-branch .sidebar-subitems {
+    grid-column: auto;
+    padding-left: 36px;
+  }
 }
 @media (max-width: 650px) {
   .pawz-market .category-header {
@@ -2701,6 +2715,137 @@ html:has(.pawz-market) {
 .pawz-market .filter-toggle.open {
   border-color: #087b72;
   color: #087b72;
+}
+
+/* ---- The FILTER FLYOUT DRAWER (owner directive 2026-10-23: "when I click
+   the filter icon I should see a flyout or modal") — a slide-over panel
+   modeled on the original repo's PlpToolbar drawer: backdrop + left
+   slide-in, every facet section, clear-all, instant-apply to the URL. ---- */
+.pawz-market .market-filter-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.pawz-market .market-filter-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 10, 10, 0.45);
+}
+.pawz-market .market-filter-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: 92%;
+  max-width: 400px;
+  background: #ffffff;
+  border-right: 1px solid #e1e4e6;
+  box-shadow: 0 10px 40px rgba(10, 10, 10, 0.18);
+  animation: marketFilterIn 0.25s ease-out;
+}
+@keyframes marketFilterIn {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.pawz-market .market-filter-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid #e1e4e6;
+}
+.pawz-market .market-filter-panel-title {
+  margin: 0;
+  font: 650 14px var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #242830;
+}
+.pawz-market .market-filter-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pawz-market .market-filter-panel-actions .market-filters-clear {
+  width: auto;
+  margin: 0;
+  padding: 4px 0;
+  font: 650 12px var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pawz-market .market-filter-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #dedfd7;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #242830;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.pawz-market .market-filter-close svg {
+  width: 16px;
+  height: 16px;
+}
+.pawz-market .market-filter-close:hover {
+  border-color: #087b72;
+  color: #087b72;
+}
+.pawz-market .market-filter-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 4px 24px;
+  scrollbar-width: thin;
+}
+.pawz-market .market-filter-panel .market-filters {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ---- Category-branch sidebar (owner directive 2026-10-23: the sidebar
+   shows the page's OWN category at the top level with its children under
+   it — the original repo's context-aware ShopSidebar nav). ---- */
+.pawz-market .category-branch .branch-ancestors {
+  padding: 0 0 4px;
+}
+.pawz-market .category-branch .sidebar-ancestor {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 5px;
+  font: 400 13px var(--sans);
+  color: #6a7178;
+}
+.pawz-market .category-branch .sidebar-ancestor::before {
+  content: "↖";
+  font-size: 13px;
+  line-height: 1;
+  color: #828991;
+}
+.pawz-market .category-branch .sidebar-ancestor:hover {
+  background: #edf6f4;
+  color: #176e69;
+}
+.pawz-market .category-branch .sidebar-subcategory.deep {
+  padding-left: 22px;
+  font-size: 12.5px;
+  color: #6a7178;
 }
 
 /* The ad banner between grid rows (owner spec: "banner between grid rows",
