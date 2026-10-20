@@ -38,8 +38,11 @@ export default async function HomePage() {
   //    2026-10-20 per owner directive). The previous house composition is
   //    preserved verbatim below as HomeClassic — return <HomeClassic /> to
   //    restore it instantly.
+  console.error("[HOME-TRACE] start")
   const tenant = await resolveSiteTenant()
+  console.error("[HOME-TRACE] tenant resolved:", tenant.slug, tenant.templateKey)
   const resolved = await resolveSiteTemplate(tenant)
+  console.error("[HOME-TRACE] template resolved:", resolved.kind, resolved.template.key)
   if (resolved.kind === "custom") {
     const homePage = templatePageFor(resolved.template, TEMPLATE_HOME_SLUG)
     return (
@@ -171,7 +174,9 @@ export default async function HomePage() {
   // DEFAULT (house) — the new aapawz-landing design. The product grid
   // inside it carries REAL catalog picks (getLandingProducts → the same
   // taxonomy + enterprise loaders the shop PLP uses).
+  console.error("[HOME-TRACE] fetching landing products")
   const landingProducts = await getLandingProducts()
+  console.error("[HOME-TRACE] products done:", Array.isArray(landingProducts) ? landingProducts.length : typeof landingProducts)
   return <AapawzLanding products={landingProducts} />
 }
 
