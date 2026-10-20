@@ -2,6 +2,7 @@ import { CategoryNode, GuidePageData } from './types';
 import { DOMAIN_PROFILES } from './domain-knowledge';
 import { FEEDING_WATERING_PROFILES } from './feeding-watering-data';
 import { GROOMING_ESSENTIALS_PROFILES } from './grooming-essentials-data';
+import { PRODUCT_GUIDE_PROFILES, BUYING_GUIDE_PROFILES, NUTRITION_HEALTH_PROFILES, type BuyingGuideProfile } from './product-guides';
 
 // Full product categories matching prompt
 export const PRODUCT_CATEGORIES: CategoryNode[] = [
@@ -660,6 +661,76 @@ export const SAMPLE_PAGES: Record<string, GuidePageData> = {
   },
 };
 
+// Build a guide page from a hand-written profile in product-guides.ts —
+// topic-true content for the dog/cat product categories and the Buying
+// Guides pillar (owner directive 2026-10-22: these pages previously rendered
+// the grooming-salon fallback, putting skin and coat copy on stairs, beds,
+// raincoats, carriers, and treats pages).
+function buildProfiledGuidePage(args: {
+  profile: BuyingGuideProfile | (typeof PRODUCT_GUIDE_PROFILES)[string];
+  slug: string;
+  path: string;
+  pillar: string;
+  archetype: 'product_category' | 'buying_guide' | 'nutrition_diet' | 'health_wellness';
+  title: string;
+  relatedArticles: { title: string; path: string }[];
+  whyFeatures?: BuyingGuideProfile['whyFeatures'];
+}): GuidePageData {
+  const { profile, slug, path, pillar, archetype, title, relatedArticles, whyFeatures } = args;
+  const wordCount = [profile.introSummary, ...profile.sections.map((section) => section.content)]
+    .join(' ')
+    .split(/\s+/)
+    .length;
+  const readTime = `${Math.max(4, Math.round(wordCount / 200))} min read`;
+  const isProductCategory = archetype === 'product_category';
+  return {
+    id: slug,
+    slug,
+    path,
+    pillar,
+    archetype,
+    metaTitle: `${profile.heroTitle} | All About Pawz`,
+    metaDescription: profile.metaDescription,
+    canonicalUrl: `https://www.aapawz.com${path}`,
+    targetKeyword: title.toLowerCase(),
+    secondaryKeywords: [`${title.toLowerCase()} guide`, 'pet product guide', 'all about pawz'],
+    readTime,
+    lastUpdated: 'Updated October 2026',
+    author: profile.author,
+    heroTitle: profile.heroTitle,
+    heroSubheadline: profile.heroSubheadline,
+    heroCtaText: isProductCategory
+      ? 'Read the buying guide'
+      : archetype === 'nutrition_diet'
+        ? 'Find Your Pet\u2019s Diet*'
+        : 'Explore Guide & Tools*',
+    heroCtaSubtext: isProductCategory ? '' : 'Certified fear-free handlers & master groomers',
+    heroFootnote: isProductCategory
+      ? 'Editorial product guidance from the All About Pawz marketplace team.'
+      : '*Certified master groomers and fear-free handling protocols.',
+    heroImageUrl: profile.heroImageUrl,
+    heroImageAlt: profile.heroImageAlt,
+    incentivesHeadline: `What to weigh when choosing ${title.toLowerCase()}`,
+    incentivesSubhead: `Use these practical checks to compare ${title.toLowerCase()} options before you buy.`,
+    incentivesLinkText: 'Read the complete guide',
+    takeawayCards: profile.takeawayCards,
+    whyHeadline: `Related guides in ${pillar}`,
+    whyFeatures: whyFeatures || [],
+    whyCtaText: 'Browse related guides',
+    testimonials: [],
+    introSummary: profile.introSummary,
+    tableOfContents: profile.sections.map((section, index) => ({
+      id: section.id,
+      label: `${index + 1}. ${section.title.replace(/^\d+\.\s*/, '')}`,
+    })),
+    sections: profile.sections,
+    relatedProducts: [],
+    relatedArticles,
+    faqs: profile.faqs,
+    localServiceAreas: [],
+  };
+}
+
 // Helper generator to dynamically create rich, authentic data for ANY guide or category in the user's taxonomy
 export function getGuideDataBySlug(slug: string, routeSegments?: string[]): GuidePageData {
   if ((!routeSegments || routeSegments.length === 1) && SAMPLE_PAGES[slug]) {
@@ -743,8 +814,45 @@ export function getGuideDataBySlug(slug: string, routeSegments?: string[]): Guid
   const profile = GROOMING_ESSENTIALS_PROFILES[slug] || FEEDING_WATERING_PROFILES[slug] || DOMAIN_PROFILES[slug] || {};
   const pagePath = foundItem ? foundItem.path : `/${slug}`;
 
-  if (matchedProductCategory && ['fish-and-aquatics', 'bird', 'reptile', 'small-animal'].includes(matchedProductCategory.root.slug)) {
+  if (matchedProductCategory) {
     const { root, node, segments } = matchedProductCategory;
+    const productGuideProfile = PRODUCT_GUIDE_PROFILES[segments.join('/')];
+
+    if (productGuideProfile) {
+      // Hand-written buying-guide content for this category — stairs & steps,
+      // beds, raincoats, lifejackets, carriers, trackers, wellness, and the
+      // rest. The grooming-salon fallback never renders for these topics.
+      const parentSegments = segments.slice(0, -1);
+      const parent = parentSegments.length ? findCategoryAtPath(root, parentSegments.slice(1)) : null;
+      const relatedNodes = node.children?.length
+        ? node.children
+        : parent?.children?.filter((item) => item.slug !== node.slug) || [];
+      const relatedBaseSegments = node.children?.length ? segments : parentSegments;
+      const relatedArticles = relatedNodes.map((item) => ({
+        title: item.name,
+        path: `/${[...relatedBaseSegments, item.slug].join('/')}`,
+      }));
+      return buildProfiledGuidePage({
+        profile: productGuideProfile,
+        slug: node.slug,
+        path: `/${segments.join('/')}`,
+        pillar: root.name,
+        archetype: 'product_category',
+        title: node.name,
+        relatedArticles,
+      });
+    }
+
+    const isExoticRoot = ['fish-and-aquatics', 'bird', 'reptile', 'small-animal'].includes(root.slug);
+    // Grooming-topic categories that carry an overlay profile (the
+    // grooming-essentials family, the feeding-and-watering children) keep
+    // the generic resolver below — the salon fallback is on-topic for them.
+    // Every other category without hand-written content renders the honest
+    // product-category template instead of the grooming fallback.
+    const hasOverlayProfile = !!(
+      GROOMING_ESSENTIALS_PROFILES[slug] || FEEDING_WATERING_PROFILES[slug] || DOMAIN_PROFILES[slug]
+    );
+    if (isExoticRoot || !hasOverlayProfile) {
     const parentSegments = segments.slice(0, -1);
     const parent = parentSegments.length ? findCategoryAtPath(root, parentSegments.slice(1)) : null;
     const relatedNodes = node.children?.length
@@ -829,6 +937,25 @@ export function getGuideDataBySlug(slug: string, routeSegments?: string[]): Guid
       ],
       localServiceAreas: [],
     };
+    }
+  }
+
+  // Hand-written pillar-guide content (harness fitting, collar buying, bed
+  // styles, starter kits, vaccination schedules, breed nutrition…) — never
+  // the grooming-salon fallback.
+  const guideProfile = BUYING_GUIDE_PROFILES[slug] || NUTRITION_HEALTH_PROFILES[slug];
+  if (guideProfile) {
+    const isBuyingGuide = archetype === 'buying_guide' || !foundItem;
+    return buildProfiledGuidePage({
+      profile: guideProfile,
+      slug,
+      path: pagePath,
+      pillar: foundPillar,
+      archetype: isBuyingGuide ? 'buying_guide' : archetype,
+      title,
+      relatedArticles: [],
+      whyFeatures: guideProfile.whyFeatures,
+    });
   }
 
   return {
