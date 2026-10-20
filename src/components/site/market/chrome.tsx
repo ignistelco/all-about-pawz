@@ -503,7 +503,7 @@ export function MarketFooter({
             <Link href="/about">About Us</Link>
             <Link href="/about">Investors</Link>
             <Link href="/policies/sustainability">Sustainability</Link>
-            <Link href="/partners">Advertise With Us</Link>
+            <Link href="/advertise">Advertise With Us</Link>
             <Link href="/policies">Legal</Link>
             <Link href="/developers">Developers</Link>
           </div>

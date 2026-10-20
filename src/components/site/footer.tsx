@@ -198,7 +198,7 @@ export function SiteFooter() {
               <Link href="/policies/sustainability" className={linkCls}>Sustainability</Link>
               <Link href="/docs" className={linkCls}>Help Center</Link>
               <Link href="/feedback" className={linkCls}>Feedback</Link>
-              <Link href="/docs/help/contact/contact-us" className={linkCls}>Advertise with Us</Link>
+              <Link href="/advertise" className={linkCls}>Advertise with Us</Link>
               <Link href="/policies" className={linkCls}>Policies</Link>
             </div>
           </div>
