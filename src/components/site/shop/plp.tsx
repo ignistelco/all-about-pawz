@@ -16,6 +16,11 @@ import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
 import { ProductCard } from "./product-card"
 import { TrackViewItemList } from "../islands/track-view"
+import { getMarketSidebar, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
+import { MarketPlpGrid } from "../market/MarketPlpGrid"
+import { MarketToolbar } from "../market/MarketToolbar"
+import { MarketFilters } from "../market/MarketFilters"
+import { MarketTaxonomySidebar } from "../market/MarketTaxonomySidebar"
 
 // ---------------------------------------------------------------------------
 // Plp — the shared server-rendered Product Listing Page section used by
@@ -54,6 +59,9 @@ export async function Plp({
   path,
   categoryFilter,
   fallbackImage,
+  skin = "site",
+  marketAnimal,
+  scopeLabel,
 }: {
   scope: PlpScope
   searchParams: Record<string, string | string[] | undefined>
@@ -72,6 +80,16 @@ export async function Plp({
    *  the category image is duplicated onto the ecommerce grid so nothing
    *  renders an empty placeholder. */
   fallbackImage?: string | null
+  /** "site" (default — the legacy ShopSidebar rail + bordered cards) or
+   *  "market" (Task 3: the marketplace design — taxonomy sidebar with
+   *  parents first + facet rail + borderless market grid + PDP overlay).
+   *  The DATA FLOW is identical for both skins: facets + products resolve
+   *  server-side from the same URL searchParams. */
+  skin?: "site" | "market"
+  /** Animal display label ("Dog") for the market cards' kind eyebrow. */
+  marketAnimal?: string | null
+  /** Scope title for empty-state + search-bar copy ("Dog Supplies"). */
+  scopeLabel?: string | null
 }) {
   const isTax = scope.kind === "taxonomy"
   const scopeIds =
@@ -253,6 +271,122 @@ export async function Plp({
     item_category: (p.category as string | null) ?? undefined,
     price: p.priceCents != null ? Number(p.priceCents) / 100 : undefined,
   }))
+
+  // =========================================================================
+  // MARKET SKIN (Task 3) — the marketplace design for every category page.
+  // Same server data flow as the site skin (facets + products + pagination
+  // all resolve from searchParams above); the RENDERING is the market grid:
+  // taxonomy sidebar (parents first, current category active/expanded) +
+  // facet rail + borderless market cards + PDP quick-look overlay. Filters
+  // carry forward through the exact same URL params.
+  // =========================================================================
+  if (skin === "market") {
+    const side = await getMarketSidebar(currentPath).catch(() => ({
+      nodes: [],
+      activeKey: null,
+      activeSubHref: null,
+      expandedKeys: [],
+    }))
+
+    const marketItems: MarketGridItem[] = gridItems.map((p) =>
+      toMarketGridItem(p as Record<string, never>, {
+        animalLabel: marketAnimal ?? null,
+        fallbackImage,
+      }),
+    )
+
+    const hasApplied =
+      !!applied.priceBucket ||
+      !!applied.minPrice ||
+      !!applied.maxPrice ||
+      !!applied.rating ||
+      applied.availability.length > 0 ||
+      !!applied.q ||
+      Object.values(applied.facets).some((vs) => vs.length > 0)
+
+    const chipsRow = hasApplied ? (
+      <div className="market-chips" aria-label="Active filters">
+        {applied.q && (
+          <FilterChip skin="market" label={`"${applied.q}"`} params={["q"]} basePath={basePath} searchParams={searchParams} />
+        )}
+        {applied.priceBucket && (
+          <FilterChip skin="market" label={bucketLabel(applied.priceBucket)} params={["priceBucket"]} basePath={basePath} searchParams={searchParams} />
+        )}
+        {!applied.priceBucket && (applied.minPrice || applied.maxPrice) && (
+          <FilterChip
+            skin="market"
+            label={`$${applied.minPrice || "0"} – ${applied.maxPrice || "∞"}`}
+            params={["minPrice", "maxPrice"]}
+            basePath={basePath}
+            searchParams={searchParams}
+          />
+        )}
+        {applied.rating && (
+          <FilterChip skin="market" label={`${applied.rating}★ & up`} params={["rating"]} basePath={basePath} searchParams={searchParams} />
+        )}
+        {applied.availability.map((a) => (
+          <FilterChip
+            skin="market"
+            key={a}
+            label={a === "in-stock" ? "In Stock" : "Out of Stock"}
+            params={["availability"]}
+            basePath={basePath}
+            searchParams={searchParams}
+          />
+        ))}
+        {Object.entries(applied.facets).flatMap(([key, values]) =>
+          values.map((v) => (
+            <FilterChip
+              skin="market"
+              key={`${key}-${v}`}
+              label={facetLabel(key, v)}
+              params={[key]}
+              basePath={basePath}
+              searchParams={searchParams}
+              multiValue={v}
+            />
+          )),
+        )}
+        <Link href={basePath} className="market-chips-clear">
+          Clear all
+        </Link>
+      </div>
+    ) : null
+
+    const paginationRow =
+      result.pages > 1 ? (
+        <MarketPagination
+          basePath={basePath}
+          searchParams={searchParams}
+          page={result.page}
+          pages={result.pages}
+          total={result.total}
+        />
+      ) : null
+
+    return (
+      <MarketPlpGrid
+        items={marketItems}
+        scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
+        sidebar={
+          <>
+            <MarketTaxonomySidebar
+              nodes={side.nodes}
+              activeKey={side.activeKey}
+              activeSubHref={side.activeSubHref}
+              expandedKeys={side.expandedKeys}
+            />
+            <MarketFilters sections={filterSections} applied={applied} />
+          </>
+        }
+        toolbar={<MarketToolbar total={result.total} shown={result.items.length} sort={state.sort} />}
+        chips={chipsRow}
+        pagination={paginationRow}
+      >
+        <TrackViewItemList listId={listId} listName={listName} items={analyticsItems} />
+      </MarketPlpGrid>
+    )
+  }
 
   return (
     <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[280px_1fr]">
@@ -565,13 +699,16 @@ function facetLabel(facetKey: string, value: string): string {
 
 /** A removable filter chip — link to the same path minus the given params.
  *  When `multiValue` is set, only that specific value is removed from the
- *  comma-separated list (preserving any other values for the same key). */
+ *  comma-separated list (preserving any other values for the same key).
+ *  skin="market" swaps the pill styling to the marketplace look (bordered
+ *  chip + ×) — the href logic is identical. */
 function FilterChip({
   label,
   params,
   basePath,
   searchParams,
   multiValue,
+  skin = "site",
 }: {
   label: string
   params: string[]
@@ -581,6 +718,7 @@ function FilterChip({
    *  param (e.g. one brand from ?brand=a,b,c). The chip removes only this
    *  value, not the whole key. */
   multiValue?: string
+  skin?: "site" | "market"
 }) {
   const next = new URLSearchParams()
   for (const [k, v] of Object.entries(searchParams)) {
@@ -603,12 +741,97 @@ function FilterChip({
   return (
     <Link
       href={qs ? `${basePath}?${qs}` : basePath}
-      className="inline-flex items-center gap-2 border border-ink/15 bg-white px-3 py-1.5 text-[14px] font-semibold text-ink transition-colors hover:border-[#F2C500]"
+      className={
+        skin === "market"
+          ? "market-chip"
+          : "inline-flex items-center gap-2 border border-ink/15 bg-white px-3 py-1.5 text-[14px] font-semibold text-ink transition-colors hover:border-[#F2C500]"
+      }
       aria-label={`Remove filter ${label}`}
     >
       {label}
-      <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+      <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
     </Link>
+  )
+}
+
+/** Market pagination (Task 3) — mono, bordered, prev/next + page numbers.
+ *  Same URL-param construction as the site PageLink (every other searchParam
+ *  preserved; page set only when > 1). */
+function MarketPagination({
+  basePath,
+  searchParams,
+  page,
+  pages,
+  total,
+}: {
+  basePath: string
+  searchParams: Record<string, string | string[] | undefined>
+  page: number
+  pages: number
+  total: number
+}) {
+  const hrefFor = (target: number) => {
+    const next = new URLSearchParams()
+    for (const [k, v] of Object.entries(searchParams)) {
+      if (typeof v === "string" && v && k !== "page") next.set(k, v)
+    }
+    if (target > 1) next.set("page", String(target))
+    const qs = next.toString()
+    return qs ? `${basePath}?${qs}` : basePath
+  }
+
+  // Numbered window: all pages when few, otherwise a sliding window of 7.
+  const pageNumbers: number[] = []
+  if (pages <= 9) {
+    for (let p = 1; p <= pages; p++) pageNumbers.push(p)
+  } else {
+    const start = Math.max(1, Math.min(page - 3, pages - 6))
+    for (let p = start; p <= start + 6; p++) pageNumbers.push(p)
+  }
+
+  return (
+    <nav className="market-pagination" aria-label="Pagination">
+      {page > 1 ? (
+        <Link href={hrefFor(page - 1)} className="market-page-link" aria-label="Previous page">
+          <span className="inline-flex items-center gap-1.5">
+            <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} /> Prev
+          </span>
+        </Link>
+      ) : (
+        <span className="market-page-link disabled" aria-disabled="true">
+          <span className="inline-flex items-center gap-1.5">
+            <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} /> Prev
+          </span>
+        </span>
+      )}
+      {pageNumbers.map((p) => (
+        <Link
+          key={p}
+          href={hrefFor(p)}
+          className={`market-page-link ${p === page ? "active" : ""}`}
+          aria-current={p === page ? "page" : undefined}
+          aria-label={`Page ${p}`}
+        >
+          {p}
+        </Link>
+      ))}
+      {page < pages ? (
+        <Link href={hrefFor(page + 1)} className="market-page-link" aria-label="Next page">
+          <span className="inline-flex items-center gap-1.5">
+            Next <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+          </span>
+        </Link>
+      ) : (
+        <span className="market-page-link disabled" aria-disabled="true">
+          <span className="inline-flex items-center gap-1.5">
+            Next <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+          </span>
+        </span>
+      )}
+      <span className="market-pagination-total">
+        {total} product{total === 1 ? "" : "s"}
+      </span>
+    </nav>
   )
 }
 

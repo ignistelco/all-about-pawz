@@ -15,7 +15,8 @@
 import "server-only"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
-import { displayBrand, isSupplierName } from "@/lib/shop/supplier-blocklist"
+import { eyebrowKind } from "@/lib/shop/market-data"
+import { whiteImageFor } from "@/lib/shop/white-images"
 
 export type LandingProduct = {
   id: string
@@ -35,12 +36,14 @@ export type LandingProduct = {
   inStock: boolean
 }
 
+// The grid is EXACTLY 8 products (owner directive: "the grid is only 8")
+// — the comp's own count. 2 dog · 2 cat · 2 bird · 1 reptile · 1 small.
 const ANIMAL_TARGETS: { slug: string; label: LandingProduct["animal"]; per: number }[] = [
   { slug: "dog", label: "Dog", per: 2 },
   { slug: "cat", label: "Cat", per: 2 },
   { slug: "bird", label: "Bird", per: 2 },
   { slug: "reptile", label: "Reptiles", per: 1 },
-  { slug: "small-pet", label: "Small Animal", per: 2 },
+  { slug: "small-pet", label: "Small Animal", per: 1 },
 ]
 
 function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean }): string | null {
@@ -69,17 +72,17 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
           .filter((p) => p.image && p.priceCents > 0)
           .slice(0, per)
         return items.map((p) => {
-          const brand = p.brand ? displayBrand(p.brand) : null
-          const cleanBrand = brand && !isSupplierName(brand) ? brand : null
           return {
             id: p.id,
             slug: p.slug,
             name: p.name,
-            kind: cleanBrand ? `${label} · ${cleanBrand}` : label,
+            kind: eyebrowKind(label, null, p.name),
             animal: label,
             priceCents: p.priceCents,
             compareAtPriceCents: p.compareAtPriceCents,
-            image: p.image,
+            // White-background processed copy when the pipeline has one
+            // (scripts/whiten-product-images.mjs); the feed URL otherwise.
+            image: whiteImageFor(p.image) ?? p.image,
             alt: p.name,
             badge: badgeFor(p),
             ratingAvg: p.ratingAvg,
@@ -91,7 +94,7 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
       })
     )
 
-    return perAnimal.flat().slice(0, 9)
+    return perAnimal.flat().slice(0, 8)
   } catch {
     // The home page must never fail because the catalog is slow — the
     // grid renders its empty state and the marketplace CTA stays.

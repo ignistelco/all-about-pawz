@@ -234,23 +234,31 @@ function setDrawerOpen(open: boolean) {
 // ---------------------------------------------------------------------------
 // Drawer mechanics — shared by both shells.
 //
+// SIDE: the site-wide AI drawer (Shell 1) opens to the LEFT edge — the
+// owner's design (aapawz-landing globals.css: .drawer{inset:0 auto 0 0;
+// transform:translateX(-102%); width:min(470px,100%)}), anchored under the
+// top-left hamburger. The PDP shell (Shell 2) keeps its own right-edge
+// drawer — it hangs off the right-edge handle on /products/* pages.
+//
 // Push, don't cover: while a drawer is open, <body> carries the push class
-// and globals.css gives it a right margin equal to the drawer width, so the
-// page content shifts left to make room. Below md the class has no effect —
-// the drawer is full-width and overlays (a phone has nothing to shift).
+// for its side and globals.css gives it the matching margin, so the page
+// content shifts to make room. Below md the class has no effect — the
+// drawer is full-width and overlays (a phone has nothing to shift).
 // The class is removed on close/unmount so no surface is left shifted.
 // ---------------------------------------------------------------------------
 
-const DRAWER_PUSH_CLASS = "pawzsly-drawer-push";
+const DRAWER_PUSH_CLASS_LEFT = "pawzsly-drawer-push";
+const DRAWER_PUSH_CLASS_RIGHT = "pawzsly-drawer-push-right";
 
-function usePawzslyDrawerPush(open: boolean) {
+function usePawzslyDrawerPush(open: boolean, side: "left" | "right" = "left") {
   useEffect(() => {
     if (!open) return;
-    document.body.classList.add(DRAWER_PUSH_CLASS);
+    const cls = side === "left" ? DRAWER_PUSH_CLASS_LEFT : DRAWER_PUSH_CLASS_RIGHT;
+    document.body.classList.add(cls);
     return () => {
-      document.body.classList.remove(DRAWER_PUSH_CLASS);
+      document.body.classList.remove(cls);
     };
-  }, [open]);
+  }, [open, side]);
 }
 
 /** Escape closes the drawer — it is non-modal, so no library does it. */
@@ -265,19 +273,21 @@ function usePawzslyDrawerEscape(open: boolean, onClose: () => void) {
   }, [open, onClose]);
 }
 
-// Slide timing shared by both drawer shells: the transform eases over
-// 320ms, in step with the body margin transition in globals.css. The
-// visibility flip is delayed until the slide-out completes, so a closing
-// drawer is seen leaving; while closed the drawer is hidden, inert and
-// aria-hidden — never focusable, never announced.
-function drawerSlideStyle(open: boolean): React.CSSProperties {
+// Slide timing shared by both drawer shells — the owner's design timing
+// (aapawz-landing: transform .35s var(--ease), --ease: cubic-bezier(.2,.75,.2,1)),
+// in step with the body margin transition in globals.css. The visibility flip
+// is delayed until the slide-out completes, so a closing drawer is seen
+// leaving; while closed the drawer is hidden, inert and aria-hidden — never
+// focusable, never announced. `side` picks the edge the drawer lives on:
+// "left" (site-wide shell, per the design) hides at translateX(-100%).
+function drawerSlideStyle(open: boolean, side: "left" | "right" = "left"): React.CSSProperties {
   return {
-    transform: open ? "translateX(0)" : "translateX(100%)",
+    transform: open ? "translateX(0)" : side === "left" ? "translateX(-100%)" : "translateX(100%)",
     visibility: open ? "visible" : "hidden",
     transitionProperty: "transform, visibility",
-    transitionDuration: "320ms, 0s",
-    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1), linear",
-    transitionDelay: open ? "0s, 0s" : "0s, 320ms",
+    transitionDuration: "350ms, 0s",
+    transitionTimingFunction: "cubic-bezier(0.2, 0.75, 0.2, 1), linear",
+    transitionDelay: open ? "0s, 0s" : "0s, 350ms",
   };
 }
 
@@ -1321,24 +1331,25 @@ export default function PawzslyChat() {
 
   // The page makes room for the drawer — but not on surfaces where the
   // drawer itself is hidden (the PDP runs its own drawer shell).
-  usePawzslyDrawerPush(open && !hidden);
+  usePawzslyDrawerPush(open && !hidden, "left");
   usePawzslyDrawerEscape(open && !hidden, () => setDrawerOpen(false));
 
   if (hidden) return null;
 
   return (
     <>
-      {/* Collapsed: slim drawer handle on the right edge — brand orange,
-          no gold/tan. Pulling it slides the drawer in and shifts the page.
-          id="pawzsly-tab" lets the aapawz landing hide the handle (its
-          hamburger drawer replaces the tab there — owner ruling
-          2026-10-20); every other page keeps it. */}
+      {/* Collapsed: slim drawer handle on the LEFT edge — the drawer slides
+          in from the left (the owner's design), so the handle lives on that
+          edge. Brand orange, no gold/tan. id="pawzsly-tab" lets the aapawz
+          landing + market surfaces hide the handle (their hamburger drawer
+          replaces the tab there — owner ruling 2026-10-20); every other
+          page keeps it. */}
       {!open && (
         <button
           type="button"
           id="pawzsly-tab"
           onClick={() => setDrawerOpen(true)}
-          className="fixed right-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-1.5 rounded-l-xl py-3.5 pl-2 pr-2.5 text-white shadow-lg transition-transform hover:translate-x-[-4px]"
+          className="fixed left-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-1.5 rounded-r-xl py-3.5 pl-2.5 pr-2 text-white shadow-lg transition-transform hover:translate-x-[4px]"
           style={{ backgroundColor: ORANGE }}
           aria-label="Open Pawzsly chat"
         >
@@ -1347,18 +1358,20 @@ export default function PawzslyChat() {
         </button>
       )}
 
-      {/* Open: the drawer. Slides in from the right while the page content
-          shifts left to make room (push class above) — non-modal, no
-          backdrop: the page stays visible and usable beside it. On phones
-          it is full-width and overlays; there is nothing to shift. */}
+      {/* Open: the drawer. Slides in from the LEFT — the owner's design
+          (.drawer{inset:0 auto 0 0; width:min(470px,100%);
+          box-shadow:20px 0 60px #0002}) — while the page content shifts
+          right to make room (push class above). Non-modal, no backdrop: the
+          page stays visible and usable beside it. On phones it is
+          full-width and overlays; there is nothing to shift. */}
       <div
         role="dialog"
         aria-modal="false"
         aria-label="Pawzsly AI chat"
         aria-hidden={!open}
         inert={!open}
-        style={drawerSlideStyle(open)}
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
+        style={drawerSlideStyle(open, "left")}
+        className="fixed inset-y-0 left-0 z-50 flex w-full flex-col border-r border-neutral-200 bg-white shadow-2xl md:w-[470px]"
       >
         {/* Header */}
         <div className="flex items-start gap-2 border-b border-neutral-200 p-5">
@@ -1448,7 +1461,9 @@ export function PawzslyPanel({
 
   // No body scroll lock anymore: the drawer is non-modal and the page
   // stays live beside it — it makes room via the push class instead.
-  usePawzslyDrawerPush(open);
+  // Shell 2 keeps the RIGHT edge (its handle lives on the right edge of
+  // the PDP); only the site-wide shell follows the owner's left design.
+  usePawzslyDrawerPush(open, "right");
   usePawzslyDrawerEscape(open, () => setOpen(false));
 
   const freshExtras = (
@@ -1494,16 +1509,17 @@ export function PawzslyPanel({
         <Sparkle size={24} weight="fill" aria-hidden />
       </button>
 
-      {/* The drawer — same slide + push mechanics as the site-wide shell.
-          No backdrop, no scroll lock: on desktop the page shifts left to
-          make room; on phones the drawer is full-width over the page. */}
+      {/* The drawer — same slide + push mechanics as the site-wide shell,
+          but on the RIGHT edge (this shell's handles are right-edge /
+          floating on the PDP). No backdrop, no scroll lock: on desktop the
+          page shifts left to make room; on phones the drawer is full-width. */}
       <div
         role="dialog"
         aria-modal="false"
         aria-label="Ask Pawzsly about this product"
         aria-hidden={!open}
         inert={!open}
-        style={drawerSlideStyle(open)}
+        style={drawerSlideStyle(open, "right")}
         className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
       >
             {/* Header */}

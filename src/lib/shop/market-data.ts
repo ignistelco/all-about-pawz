@@ -23,7 +23,6 @@ import "server-only"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
-import { displayBrand, isSupplierName } from "@/lib/shop/supplier-blocklist"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 
@@ -84,6 +83,32 @@ export type MarketSideNode = {
 
 export type MarketTaxonomy = {
   nodes: MarketSideNode[]
+}
+
+/**
+ * The serializable item shape the market product grid + PDP overlay render.
+ * Superset-compatible with {@link MarketProduct} (the /shop landing pool) —
+ * the category pages' Plp maps its TaxProduct/legacy rows into this shape
+ * server-side via {@link toMarketGridItem}.
+ */
+export type MarketGridItem = {
+  id: string
+  slug: string
+  name: string
+  /** Card eyebrow — "DOG · Brand" (supplier names never shown). */
+  kind: string
+  priceCents: number | null
+  compareAtPriceCents: number | null
+  image: string | null
+  alt: string
+  badge: string | null
+  ratingAvg: number | null
+  ratingCount: number
+  description: string | null
+  inStock: boolean
+  /** REAL seller attribution (house shop "Pawz Shop" by default). */
+  sellerName: string
+  sellerHref: string | null
 }
 
 // ---------------------------- constants ------------------------------------
@@ -253,6 +278,51 @@ function intentsForGroup(groupName: string | null): string[] {
   return out
 }
 
+/** Name-keyword intent fallback — the same intent buckets, matched on the
+ *  product name for animal-level pool picks that carry no live group. */
+function intentsForName(name: string): string[] {
+  const n = name.toLowerCase()
+  const out: string[] = []
+  if (/(supplement|vitamin|probiotic|flea|medicine|dental|toothpaste|health|wellness)/.test(n)) {
+    out.push("Pet Care & Health")
+  } else if (/(shampoo|conditioner|wipe|grooming|brush|nail|perfume|deodor|powder|spray)/.test(n)) {
+    out.push("Grooming & Hygiene")
+  } else if (/(food|treat|kibble|feeding|snack|chew|bone|biscuit|nutrition|topper)/.test(n)) {
+    out.push("Food & Treats")
+  } else if (/(toy|ball|fetch|teaser|laser|scratch|tunnel|enrichment|training|clicker|leash|harness|collar)/.test(n)) {
+    out.push("Toys & Training")
+  } else if (/(bed|crate|cage|aquarium|tank|habitat|hammock|mat|pad|blanket|litter|fountain|bowl|feeder)/.test(n)) {
+    out.push("Bedding & Crates")
+  } else if (/(coat|clothes|clothing|sweater|hoodie|vest|costume|shirt|dress|bandana|apparel|carrier|travel|outdoor|walk|pouch|bag|shoes|socks)/.test(n)) {
+    out.push("Apparel & Accessories")
+  }
+  return out
+}
+
+/** Owner intent label → the design eyebrow's short category word
+ *  ("Food & Treats" → "Nutrition", matching the comp's
+ *  “DOG · NUTRITION” / “CAT · PLAY” eyebrows). */
+const INTENT_SHORT: Record<string, string> = {
+  "Food & Treats": "Nutrition",
+  "Toys & Training": "Play",
+  "Grooming & Hygiene": "Grooming",
+  "Bedding & Crates": "Habitat",
+  "Apparel & Accessories": "Apparel",
+  "Pet Care & Health": "Health",
+  "Outdoor & Travel": "Travel",
+}
+
+/** The design card's eyebrow — “DOG · NUTRITION”: the animal plus the
+ *  intent category the product actually belongs to (live group first,
+ *  honest name-keyword fallback), never invented. */
+export function eyebrowKind(animal: string, group: string | null, name: string): string {
+  const intents = intentsForGroup(group).length
+    ? intentsForGroup(group)
+    : intentsForName(name)
+  const short = intents.map((i) => INTENT_SHORT[i]).find(Boolean)
+  return short ? `${animal} · ${short}` : animal
+}
+
 function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean }): string | null {
   if (p.isOnSale) return "Sale"
   if (p.isBestseller) return "Bestseller"
@@ -335,17 +405,15 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
     )
 
     return rows.map(({ item, animal, group }) => {
-      const brand = item.brand ? displayBrand(item.brand) : null
-      const cleanBrand = brand && !isSupplierName(brand) ? brand : null
       const soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
       return {
         id: item.id,
         slug: item.slug,
         name: item.name,
-        kind: cleanBrand ? `${animal} · ${cleanBrand}` : animal,
+        kind: eyebrowKind(animal, group, item.name),
         animal,
         group,
-        intents: intentsForGroup(group),
+        intents: intentsForGroup(group).length ? intentsForGroup(group) : intentsForName(item.name),
         priceCents: item.priceCents,
         compareAtPriceCents: item.compareAtPriceCents,
         image: item.image,
@@ -460,4 +528,131 @@ export async function getMarketTaxonomy(): Promise<MarketTaxonomy> {
   nodes.push(...STATIC_NODES, ...INTENT_NODES)
 
   return { nodes }
+}
+
+// ---------------------------------------------------------------------------
+// CATEGORY-PAGE SIDEBAR (Task 3) — the same tree/order as the /shop landing's
+// sidebar, resolved against the CURRENT category route so the market sidebar
+// renders PARENTS FIRST with the current category's chain active + expanded:
+//   /shop/dog            → "Dogs" row active + expanded
+//   /shop/dog/food       → "Dogs" expanded, "Food" sub active
+//   /shop/bird/<g>/<sub> → "Birds" expanded, the matching L3 sub active
+// Static/intent nodes (Aquatics, Farm & Ranch, the 7 intent categories) have
+// no live node — they link to /shop (the landing filters them client-side),
+// never a dead link. Fail-soft: getMarketTaxonomy already catches DB errors.
+// ---------------------------------------------------------------------------
+
+export type MarketSidebarInfo = {
+  nodes: MarketSideNode[]
+  /** The sidebar node whose row is active (null on unmatched pages). */
+  activeKey: string | null
+  /** The active sub row's href (when the current page is a group/sub page —
+   *  then the parent stays expanded but NOT active). */
+  activeSubHref: string | null
+  /** Node keys whose subcategory list starts expanded. */
+  expandedKeys: string[]
+}
+
+export async function getMarketSidebar(path: string): Promise<MarketSidebarInfo> {
+  const taxonomy = await getMarketTaxonomy()
+  const current = (path || "/shop").replace(/\/+$/, "")
+  let activeKey: string | null = null
+  let activeSubHref: string | null = null
+  const expandedKeys: string[] = []
+
+  for (const node of taxonomy.nodes) {
+    if (!node.live || !node.href) continue
+    if (current === node.href) {
+      activeKey = node.key
+      expandedKeys.push(node.key)
+      break
+    }
+    if (current.startsWith(`${node.href}/`)) {
+      expandedKeys.push(node.key)
+      const sub = node.subs.find(
+        (s) => !!s.href && (current === s.href || current.startsWith(`${s.href}/`)),
+      )
+      if (sub?.href) {
+        activeSubHref = sub.href
+      } else {
+        // Page sits under the animal but no group row matches (deep L4 or
+        // unmatched live group) — the animal row itself stays active.
+        activeKey = node.key
+      }
+      break
+    }
+  }
+
+  return { nodes: taxonomy.nodes, activeKey, activeSubHref, expandedKeys }
+}
+
+// ---------------------------------------------------------------------------
+// toMarketGridItem — map a Plp grid row (LIVE TaxProduct OR the legacy
+// merch/mini-catalog row) into the serializable MarketGridItem the market
+// cards + PDP overlay render. Seller attribution, ratings, badges, and prices
+// pass through from the REAL data — nothing is faked.
+// ---------------------------------------------------------------------------
+
+export function toMarketGridItem(
+  p: {
+    id: string
+    name: string
+    slug: string
+    brand?: string | null
+    category?: string | null
+    image?: string | null
+    alt?: string | null
+    shortDescription?: string | null
+    priceCents?: number | null
+    compareAtPriceCents?: number | null
+    isOnSale?: boolean
+    isNew?: boolean
+    isBestseller?: boolean
+    inStock?: boolean
+    ratingAvg?: number | null
+    ratingCount?: number
+    rating?: { avg: number; count: number } | null
+    soldBy?: { name: string; href: string | null } | null
+    /** Live taxonomy group when the grid scope resolved one (department
+     *  pages) — feeds the design's “DOG · NUTRITION” eyebrow. */
+    group?: string | null
+    /** Legacy rows carry `stock` (null = untracked) instead of inStock. */
+    stock?: number | null
+  },
+  opts: { animalLabel?: string | null; fallbackImage?: string | null } = {},
+): MarketGridItem {
+  // Eyebrow — the design's “DOG · NUTRITION”: the animal label plus the
+  // intent category the product belongs to (live group first, honest
+  // name-keyword fallback). Supplier names are NEVER shown (R5).
+  const animalLabel = opts.animalLabel ?? null
+  const kind = animalLabel
+    ? eyebrowKind(animalLabel, p.group ?? null, p.name)
+    : (() => {
+        const intents = intentsForName(p.name)
+        const short = intents.map((i) => INTENT_SHORT[i]).find(Boolean)
+        return short ?? "Marketplace"
+      })()
+
+  const ratingCount = p.ratingCount ?? p.rating?.count ?? 0
+  const ratingAvg = p.ratingAvg ?? p.rating?.avg ?? null
+  const soldBy = p.soldBy ?? soldByAttribution([])
+  const inStock = p.inStock ?? (p.stock == null || p.stock > 0)
+
+  return {
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    kind: kind || "Marketplace",
+    priceCents: p.priceCents ?? null,
+    compareAtPriceCents: p.compareAtPriceCents ?? null,
+    image: p.image ?? opts.fallbackImage ?? null,
+    alt: p.alt || p.name,
+    badge: badgeFor(p),
+    ratingAvg: ratingAvg != null && ratingCount > 0 ? ratingAvg : null,
+    ratingCount,
+    description: p.shortDescription ?? null,
+    inStock,
+    sellerName: soldBy.name,
+    sellerHref: soldBy.href,
+  }
 }

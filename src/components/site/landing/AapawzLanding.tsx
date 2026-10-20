@@ -50,6 +50,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
+import { displayTitle, RatingLine } from '@/components/site/market/market-ui';
 
 type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
@@ -264,6 +265,10 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   // catalog). Filter pills follow the marketplace design (ALL FINDS + the
   // five animals).
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
+
+  // ♡ wish hearts on the grid cards (local wishlist state — same behavior
+  // as the market cards).
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
 
   // Quick-look modal — centered product + quick checkout (design intent:
   // click a product card, the modal opens in the middle of the page with
@@ -1181,12 +1186,14 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
             {filteredProducts.length > 0 ? (
               <div className="products" id="productGrid">
-                {filteredProducts.map((p) => (
+                {filteredProducts.map((p) => {
+                  const title = displayTitle(p.name)
+                  return (
                   <article key={p.id} className="product" data-kind={p.animal}>
                     <button
                       type="button"
                       className="findopen"
-                      aria-label={`View ${p.name}`}
+                      aria-label={`View ${title}`}
                       onClick={() => openModal(p)}
                     >
                       <div className="productphoto">
@@ -1202,49 +1209,56 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                       </div>
                       <div className="productinfo">
                         <div className="kind">{p.kind}</div>
-                        <h3>{p.name}</h3>
-                        <div className="ratingline">
-                          {p.ratingAvg != null && p.ratingCount > 0 ? (
-                            <>
-                              <span aria-hidden="true">
-                                {'★'.repeat(Math.round(p.ratingAvg))}
-                                {'☆'.repeat(Math.max(0, 5 - Math.round(p.ratingAvg)))}
-                              </span>{' '}
-                              <span>
-                                {p.ratingAvg.toFixed(1)} ({p.ratingCount})
-                              </span>
-                            </>
-                          ) : (
-                            <span>No reviews yet</span>
-                          )}
-                        </div>
-                        <div className="productbottom">
-                          <strong>${(p.priceCents / 100).toFixed(2)}</strong>
-                          <span>View product ↗</span>
-                        </div>
+                        <h3>{title}</h3>
+                        <RatingLine item={p} />
                       </div>
                     </button>
+                    <div className="productbottom">
+                      <strong>${(p.priceCents / 100).toFixed(2)}</strong>
+                      <button
+                        type="button"
+                        className="plusbtn"
+                        aria-label={`Quick add ${title} to bag`}
+                        onClick={() => {
+                          addToBag({
+                            productId: p.id,
+                            name: title,
+                            price: `$${(p.priceCents / 100).toFixed(2)}`,
+                            image: p.image,
+                            alt: p.alt,
+                            badge: p.badge,
+                            category: p.kind,
+                          });
+                          triggerToast(`Added ${title} to your bag ✓`);
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      className="quickadd"
-                      aria-label={`Quick add ${p.name} to bag`}
+                      className={`wish${likedIds.has(p.id) ? ' saved' : ''}`}
+                      aria-pressed={likedIds.has(p.id)}
+                      aria-label={`${likedIds.has(p.id) ? 'Remove' : 'Save'} ${title}`}
                       onClick={() => {
-                        addToBag({
-                          productId: p.id,
-                          name: p.name,
-                          price: `$${(p.priceCents / 100).toFixed(2)}`,
-                          image: p.image,
-                          alt: p.name,
-                          badge: p.badge,
-                          category: p.kind,
-                        });
-                        triggerToast(`Added ${p.name} to your bag ✓`);
+                        setLikedIds((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(p.id)) {
+                            next.delete(p.id)
+                            triggerToast('Removed from your wishlist')
+                          } else {
+                            next.add(p.id)
+                            triggerToast('Saved to your wishlist')
+                          }
+                          return next
+                        })
                       }}
                     >
-                      Quick add +
+                      {likedIds.has(p.id) ? '♥' : '♡'}
                     </button>
                   </article>
-                ))}
+                  )
+                })}
               </div>
             ) : (
               <div className="findempty" role="status">
@@ -1465,13 +1479,17 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         </section>
       </main>
 
-      {/* FOOTER — the streamlined marketplace footer (owner directive
-          2026-10-20: condensed, PURE #ffffff, the core site links the
-          marketplace needs — ABOUT US / SERVICES / OUR PROCESS / PRICING /
-          GALLERY / BOOK / CONTACT / FAQ & POLICIES / LEARN — plus the
-          marketplace + account essentials. Every link routes to its
-          original page; sign-in / account follow the real session. The
-          trademark logo hangs right at a restrained size. */}
+      {/* FOOTER — THE DESIGN'S FOOTER, RESTORED (owner ruling 2026-10-20:
+          "who authorized you to change my footer?"). This is the comp's
+          footer verbatim — Support / Services / Shop / Partners / Education
+          / Corporate, "A global marketplace for the animals who make life
+          better." — every link wired to its real production route so the
+          Help Center, Seller Center, Legal, and Pawzsly U stay reachable
+          (they are covered HERE, per the owner: the marketplace nav
+          doesn't need the editorial pages because the footer carries
+          ABOUT US / SERVICES / OUR PROCESS / PRICING / GALLERY / BOOK /
+          CONTACT / FAQ-POLICIES / LEARN). Pure #ffffff. Trademark logo
+          hangs right at a restrained size. */}
       <footer>
         <div className="container">
           <div className="footgrid">
@@ -1483,8 +1501,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                 </span>
               </Link>
               <p>
-                A more connected world of pet care—bringing products, services,
-                learning, and guidance together.
+                A global marketplace for the animals who make life better.
               </p>
               <div className="contact">
                 699 Waring Rd, Memphis, TN 38122
@@ -1501,55 +1518,64 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             </div>
 
             <div className="footcol">
-              <h3>Company</h3>
-              <Link href="/about">About Us</Link>
-              <Link href="/services">Services</Link>
+              <h3>Support</h3>
+              <Link href="/feedback">Open a Ticket</Link>
+              <Link href="/policies/refunds-returns">Start a Return</Link>
+              <Link href="/feedback">Leave Feedback</Link>
+              <Link href="/docs">Find Help</Link>
+              <Link href="/partners">Partner Directory</Link>
+              <Link href="/seller">Seller-U</Link>
+            </div>
+
+            <div className="footcol">
+              <h3>Services</h3>
+              <Link href="/services">All Services</Link>
+              <Link href="/book/appointment">Book Grooming</Link>
+              <Link href="/book/vet">Book Veterinary Care</Link>
+              <button type="button" className="footlink" onClick={openPawzsly}>AI teletriage</button>
               <Link href="/process">Our Process</Link>
               <Link href="/pricing">Pricing</Link>
-              <Link href="/gallery">Gallery</Link>
             </div>
 
             <div className="footcol">
-              <h3>Care &amp; Help</h3>
-              <Link href="/book">Book</Link>
-              <Link href="/docs/help/contact/contact-us">Contact</Link>
-              <Link href="/faq">FAQ / Policies</Link>
-              <Link href="/learn">Learn</Link>
-              <button type="button" className="footlink" onClick={openPawzsly}>AI teletriage</button>
-            </div>
-
-            <div className="footcol">
-              <h3>Marketplace</h3>
-              <Link href="/shop">Shop All</Link>
+              <h3>Shop</h3>
               <Link href="/subscriptions">Subscription Perks</Link>
+              <Link href="/shop">Shop by Animal</Link>
               <Link href="/gift-cards">Gift Cards</Link>
               <Link href="/offers">Promo</Link>
-              <Link href="/seller">Become a Seller</Link>
+              <Link href="/pet-insurance">Pet Insurance</Link>
             </div>
 
             <div className="footcol">
-              <h3>Account</h3>
-              {sessionUser ? (
-                <>
-                  <Link href="/customer/dashboard">My Account</Link>
-                  <Link href="/customer/orders">Order History</Link>
-                  <Link href="/customer/appointments">Appointments</Link>
-                  <Link href="/pawzsly-u">Enroll in Pawzsly U</Link>
-                  <button type="button" className="footlink" onClick={handleSignOut}>Sign Out</button>
-                </>
-              ) : (
-                <>
-                  <Link href="/access-customer">Sign In</Link>
-                  <Link href="/access-customer">Create Account</Link>
-                  <Link href="/customer/orders/wish-list">Wish List</Link>
-                  <Link href="/pawzsly-u">Enroll in Pawzsly U</Link>
-                  <Link href="/docs">Find Help</Link>
-                </>
-              )}
+              <h3>Partners</h3>
+              <Link href="/seller">Become a Seller</Link>
+              <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
+              <Link href="/partners/grooming">Become a Grooming Partner</Link>
+              <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
+            </div>
+
+            <div className="footcol">
+              <h3>Education</h3>
+              <Link href="/learn">Enroll in Pawzsly U</Link>
+              <Link href="/pawzsly-u">Pet Education Center</Link>
+              <Link href="/pawzsly-u">Pet – Care Blog</Link>
+            </div>
+
+            <div className="footcol">
+              <h3>Corporate</h3>
+              <Link href="/about">About Us</Link>
+              <Link href="/gallery">Gallery</Link>
+              <Link href="/docs/help/contact/contact-us">Contact</Link>
+              <Link href="/faq">FAQ / Policies</Link>
+              <Link href="/docs/help/contact/contact-us">Investors</Link>
+              <Link href="/policies/sustainability">Sustainability</Link>
+              <Link href="/docs/help/contact/contact-us">Advertise With Us</Link>
+              <Link href="/policies">Legal</Link>
+              <Link href="/docs">Developers</Link>
             </div>
           </div>
 
-          {/* TRADEMARK LOGO — resized small, hanging right (owner directive) */}
+          {/* TRADEMARK LOGO — hanging right, restrained size (owner directive) */}
           <div className="footmark">
             <img
               src="/AaPAWZFOOGTERLOGOTRANAPARENT.png"
@@ -1860,21 +1886,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <div className="findmodalinfo">
                 <div className="kind">{modalProduct.kind}</div>
                 <h2>{modalProduct.name}</h2>
-                <div className="ratingline">
-                  {modalProduct.ratingAvg != null && modalProduct.ratingCount > 0 ? (
-                    <>
-                      <span aria-hidden="true">
-                        {'★'.repeat(Math.round(modalProduct.ratingAvg))}
-                        {'☆'.repeat(Math.max(0, 5 - Math.round(modalProduct.ratingAvg)))}
-                      </span>{' '}
-                      <span>
-                        {modalProduct.ratingAvg.toFixed(1)} ({modalProduct.ratingCount} reviews)
-                      </span>
-                    </>
-                  ) : (
-                    <span>No reviews yet</span>
-                  )}
-                </div>
                 <div className="findmodalprice">
                   ${(modalProduct.priceCents / 100).toFixed(2)}
                   {modalProduct.compareAtPriceCents && modalProduct.compareAtPriceCents > modalProduct.priceCents && (

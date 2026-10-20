@@ -748,18 +748,29 @@ input, textarea, select { font-family: var(--font-body); }
 
 /* ---------------------------------------------------------------------------
    Pawzsly drawer push — Pawzsly is a drawer, not a tab/modal: when a
-   Pawzsly shell is open (pawzsly-chat.tsx toggles this class on <body>),
-   the page makes room for it — body margin-right equals the drawer width
-   (400px), so content reflows/shifts left instead of being covered. The
-   margin transition lives on body so the shift animates in step with the
-   drawer's own slide. Below md there is nothing to shift: the class has
-   no effect and the drawer overlays full-width.
+   Pawzsly shell is open (pawzsly-chat.tsx toggles a class on <body>),
+   the page makes room for it — the body margin on the drawer's side
+   equals the drawer width, so content reflows/shifts instead of being
+   covered. The margin transition lives on body so the shift animates in
+   step with the drawer's own slide.
+
+   The site-wide shell opens to the LEFT edge (the owner's design:
+   .drawer{inset:0 auto 0 0; width:min(470px,100%)}), so its push class
+   shifts the page with a LEFT margin. The PDP shell keeps its own
+   right-edge drawer (400px) with the right-margin class. Below md there
+   is nothing to shift: both classes have no effect and the drawers
+   overlay full-width.
    --------------------------------------------------------------------------- */
 body {
-  transition: margin-right 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: margin-left 350ms cubic-bezier(0.2, 0.75, 0.2, 1),
+    margin-right 350ms cubic-bezier(0.2, 0.75, 0.2, 1);
 }
 @media (min-width: 768px) {
   body.pawzsly-drawer-push {
+    margin-left: 470px;
+    overflow-x: clip;
+  }
+  body.pawzsly-drawer-push-right {
     margin-right: 400px;
     overflow-x: clip;
   }
