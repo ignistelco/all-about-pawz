@@ -1,18 +1,28 @@
 import '../../(education)/seopages.css';
-import { Barlow } from 'next/font/google';
+import { Bebas_Neue, Barlow } from 'next/font/google';
 import { PawzslyUShell } from '@/components/site/pawzsly-u-shell';
+import { PawzslyUHeader } from '@/components/site/pawzsly-u-header';
 import {
   getCatalogCategoryTree,
+  getCatalogEntries,
   getCatalogTopics,
   getCatalogTotal,
 } from '@/lib/seopages/catalog';
 
-// Pawzsly U — the Education Center: white canvas + the Help Center's
-// tree-sidebar shell for the catalog at /pawzsly-u and every article under
-// it. The .seo-pages wrapper + scoped stylesheet are preserved from the old
-// memphis layout — the article template's internals were authored against
-// them. Barlow loads as --font-hc-sans so the rail (.hc-scope) typesets
-// exactly like the Help Center sidebar; the article column is unaffected.
+// Pawzsly U — the Education Center (owner directive 2026-10-20: "THE NEXT
+// THING TO DO… apply the same Help Center layout"). The Musicosy band
+// (PawzslyUHeader — wordmark, mega panels over the real pillars, corpus
+// search, Enroll CTA, mobile search + topic row) rides ABOVE the shell,
+// exactly where the Help Center's band rides under the global chrome; the
+// tree sidebar + article column keep the Help Center treatment underneath.
+// Fonts: Bebas display + Barlow body via the .hc-scope tokens, same as the
+// Help Center band.
+const bebas = Bebas_Neue({
+  variable: '--font-hc-display',
+  subsets: ['latin'],
+  weight: '400',
+  display: 'swap',
+});
 const barlow = Barlow({
   variable: '--font-hc-sans',
   subsets: ['latin'],
@@ -22,7 +32,12 @@ const barlow = Barlow({
 
 export default function PawzslyULayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={barlow.variable}>
+    <div className={`${bebas.variable} ${barlow.variable} w-full`}>
+      <PawzslyUHeader
+        entries={getCatalogEntries()}
+        topics={getCatalogTopics()}
+        categories={getCatalogCategoryTree()}
+      />
       <PawzslyUShell
         topics={getCatalogTopics()}
         categories={getCatalogCategoryTree()}

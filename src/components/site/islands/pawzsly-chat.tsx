@@ -1400,6 +1400,69 @@ export default function PawzslyChat() {
 
         {context === "triage" && <TriageDisclosure />}
 
+        {/* The design's drawer tab row (repo: .tabs/.tab — mono uppercase,
+            hairline bottom, active = teal + orange underline), now carrying
+            the owner's four entries: Ask Pawzsly (this chat), Book care (the
+            REAL booking route), Start triage (the real triage context), and
+            Shop — the working marketplace entry the owner requested
+            (2026-10-20: "Add a working Shop entry to the existing Pawzsly AI
+            drawer, linking to the marketplace"). */}
+        <div
+          role="tablist"
+          aria-label="Pawzsly drawer entries"
+          className="grid grid-cols-4 border-b border-neutral-200 bg-white"
+          style={{ padding: "0 18px" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={context === "ask"}
+            onClick={() => switchPawzslyContext("ask")}
+            className="cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-1 py-3.5 font-mono text-[9px] uppercase tracking-[0.05em] transition-colors"
+            style={{
+              color: context === "ask" ? "#126e68" : "#6c726b",
+              borderBottomColor: context === "ask" ? "#f05a24" : "transparent",
+            }}
+          >
+            Ask Pawzsly
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={context === "book"}
+            onClick={() => switchPawzslyContext("book")}
+            className="cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-1 py-3.5 font-mono text-[9px] uppercase tracking-[0.05em] transition-colors"
+            style={{
+              color: context === "book" ? "#126e68" : "#6c726b",
+              borderBottomColor: context === "book" ? "#f05a24" : "transparent",
+            }}
+          >
+            Book care
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={context === "triage"}
+            onClick={() => switchPawzslyContext("triage")}
+            className="cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-1 py-3.5 font-mono text-[9px] uppercase tracking-[0.05em] transition-colors"
+            style={{
+              color: context === "triage" ? "#126e68" : "#6c726b",
+              borderBottomColor: context === "triage" ? "#f05a24" : "transparent",
+            }}
+          >
+            Start triage
+          </button>
+          <Link
+            role="tab"
+            aria-selected={false}
+            href="/shop"
+            onClick={() => setDrawerOpen(false)}
+            className="flex items-center justify-center border-b-2 border-transparent px-1 py-3.5 font-mono text-[9px] uppercase tracking-[0.05em] text-[#6c726b] transition-colors hover:text-[#126e68]"
+          >
+            Shop ↗
+          </Link>
+        </div>
+
         <PawzslyThread
           messages={messages}
           loading={loading}
