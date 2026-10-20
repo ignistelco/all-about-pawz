@@ -3,6 +3,8 @@ import { DOMAIN_PROFILES } from './domain-knowledge';
 import { FEEDING_WATERING_PROFILES } from './feeding-watering-data';
 import { GROOMING_ESSENTIALS_PROFILES } from './grooming-essentials-data';
 import { PRODUCT_GUIDE_PROFILES, BUYING_GUIDE_PROFILES, NUTRITION_HEALTH_PROFILES, type BuyingGuideProfile } from './product-guides';
+import { ARTICLE_BODIES, ARTICLE_DEFAULT_AUTHOR, articleHeroImage, articleHeroAlt } from './article-bodies';
+import type { ArticleBody } from './article-bodies/types';
 
 // Full product categories matching prompt
 export const PRODUCT_CATEGORIES: CategoryNode[] = [
@@ -666,6 +668,74 @@ export const SAMPLE_PAGES: Record<string, GuidePageData> = {
 // Guides pillar (owner directive 2026-10-22: these pages previously rendered
 // the grooming-salon fallback, putting skin and coat copy on stairs, beds,
 // raincoats, carriers, and treats pages).
+// ---------------------------------------------------------------------------
+// buildArticleGuidePage — an ORIGINAL blog article (article-bodies corpus,
+// WRITING-SPEC.md contract) rendered as a Pawzsly U guide page. The owner's
+// directive: "there are no petcare guides or buyers guides — they are all
+// blog topics that happen to reinforce buying and checking out products
+// similar in our marketplace." So these pages carry the article's own
+// headline/meta/intro/sections/tables/FAQs, a blog CTA that anchors into the
+// article (never a salon booking CTA), and the editorial-team byline unless
+// the article names its own expert. These take priority over every legacy
+// profile and template in getGuideDataBySlug.
+// ---------------------------------------------------------------------------
+function buildArticleGuidePage(args: {
+  key: string;
+  body: ArticleBody;
+  slug: string;
+  path: string;
+  pillar: string;
+  title: string;
+  relatedArticles: { title: string; path: string }[];
+}): GuidePageData {
+  const { key, body, slug, path, pillar, title, relatedArticles } = args;
+  const wordCount = [body.introSummary, ...body.sections.map((section) => section.content)]
+    .join(' ')
+    .split(/\s+/)
+    .length;
+  const readTime = `${Math.max(4, Math.round(wordCount / 200))} min read`;
+  return {
+    id: slug,
+    slug,
+    path,
+    pillar,
+    archetype: 'product_category',
+    metaTitle: `${body.heroTitle} | All About Pawz`,
+    metaDescription: body.metaDescription,
+    canonicalUrl: `https://www.aapawz.com${path}`,
+    targetKeyword: title.toLowerCase(),
+    secondaryKeywords: [`${title.toLowerCase()} tips`, 'pet care blog', 'all about pawz'],
+    readTime,
+    lastUpdated: 'Updated October 2026',
+    author: body.author ?? ARTICLE_DEFAULT_AUTHOR,
+    heroTitle: body.heroTitle,
+    heroSubheadline: body.heroSubheadline,
+    heroCtaText: 'Read the article',
+    heroCtaSubtext: '',
+    heroFootnote: 'Independent editorial guidance from the All About Pawz marketplace team.',
+    heroImageUrl: articleHeroImage(key, body),
+    heroImageAlt: articleHeroAlt(key, body),
+    incentivesHeadline: `What to weigh when choosing ${title.toLowerCase()}`,
+    incentivesSubhead: `Practical checks from the article you can act on while you compare options.`,
+    incentivesLinkText: 'Read the article',
+    takeawayCards: body.takeawayCards,
+    whyHeadline: `Related reading in ${pillar}`,
+    whyFeatures: [],
+    whyCtaText: 'Browse related articles',
+    testimonials: [],
+    introSummary: body.introSummary,
+    tableOfContents: body.sections.map((section, index) => ({
+      id: section.id,
+      label: `${index + 1}. ${section.title.replace(/^\d+\.\s*/, '')}`,
+    })),
+    sections: body.sections,
+    relatedProducts: [],
+    relatedArticles,
+    faqs: body.faqs,
+    localServiceAreas: [],
+  };
+}
+
 function buildProfiledGuidePage(args: {
   profile: BuyingGuideProfile | (typeof PRODUCT_GUIDE_PROFILES)[string];
   slug: string;
@@ -816,6 +886,34 @@ export function getGuideDataBySlug(slug: string, routeSegments?: string[]): Guid
 
   if (matchedProductCategory) {
     const { root, node, segments } = matchedProductCategory;
+
+    // ORIGINAL ARTICLE FIRST (owner directive 2026-10-23: every buying-guides
+    // page is an original blog article, ≥6 sections, written to the
+    // WRITING-SPEC contract) — the article corpus supersedes the thin legacy
+    // profiles and every fallback below.
+    const articleBody = ARTICLE_BODIES[segments.join('/')];
+    if (articleBody) {
+      const parentSegments = segments.slice(0, -1);
+      const parent = parentSegments.length ? findCategoryAtPath(root, parentSegments.slice(1)) : null;
+      const relatedNodes = node.children?.length
+        ? node.children
+        : parent?.children?.filter((item) => item.slug !== node.slug) || [];
+      const relatedBaseSegments = node.children?.length ? segments : parentSegments;
+      const relatedArticles = relatedNodes.map((item) => ({
+        title: item.name,
+        path: `/${[...relatedBaseSegments, item.slug].join('/')}`,
+      }));
+      return buildArticleGuidePage({
+        key: segments.join('/'),
+        body: articleBody,
+        slug: node.slug,
+        path: `/${segments.join('/')}`,
+        pillar: root.name,
+        title: node.name,
+        relatedArticles,
+      });
+    }
+
     const productGuideProfile = PRODUCT_GUIDE_PROFILES[segments.join('/')];
 
     if (productGuideProfile) {
@@ -937,6 +1035,37 @@ export function getGuideDataBySlug(slug: string, routeSegments?: string[]): Guid
       ],
       localServiceAreas: [],
     };
+    }
+  }
+
+  // ORIGINAL ARTICLE FIRST for pillar topics too (owner directive
+  // 2026-10-23) — the article corpus supersedes the legacy pillar profiles.
+  {
+    const articleBody = ARTICLE_BODIES[slug];
+    if (articleBody) {
+      // Sibling items in the same pillar subcategory for related reading.
+      const siblingItems: { name: string; path: string }[] = [];
+      for (const pillar of GUIDES_DIRECTORY) {
+        for (const sub of pillar.subcategories) {
+          if (sub.items.some((item) => item.slug === slug)) {
+            for (const item of sub.items) {
+              if (item.slug !== slug) siblingItems.push({ name: item.name, path: item.path });
+            }
+          }
+        }
+      }
+      return buildArticleGuidePage({
+        key: slug,
+        body: articleBody,
+        slug,
+        path: pagePath,
+        pillar: foundPillar,
+        title,
+        relatedArticles: siblingItems.slice(0, 6).map((item) => ({
+          title: item.name,
+          path: item.path,
+        })),
+      });
     }
   }
 

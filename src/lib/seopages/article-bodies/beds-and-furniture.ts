@@ -234,7 +234,7 @@ export const BEDS_ARTICLES: Record<string, ArticleBody> = {
         id: 'washability',
         title: "Washability Decides the Lifespan",
         content:
-          "The best bed in the world is disposable if you cannot clean it. Look for a cover that zips fully off, fabric that survives a hot cycle, and a foam core you can spot-clean and air dry rather than machine wash, since machine-washing solid foam destroys it. Check the care details before checkout, not after the first accident. Hair, dander, and whatever your dog rolled in at the park all end up here, so weekly washing is a reasonable rhythm for the cover.",
+          "The best bed in the world is disposable if you cannot clean it. Look for a cover that zips fully off, fabric that survives a hot cycle, and a foam core you can spot-clean and air dry rather than machine wash, since machine-washing solid foam destroys it. Check the care details before checkout, not after the first accident. Hair, dander, and every scent your dog picked up at the park all end up here, so weekly washing is a reasonable rhythm for the cover.",
         tips: [
           "Confirm the cover unzips completely before you fall in love with the fabric.",
           "Spot-clean foam and air dry it; machines shred and warp solid cores.",
@@ -924,7 +924,7 @@ export const BEDS_ARTICLES: Record<string, ArticleBody> = {
         id: 'sprawlers-spread',
         title: "Sprawlers Need Room to Spread",
         content:
-          "The sprawler's blanket is a coverage problem. A dog who sleeps flat on his side with legs everywhere will shove a small blanket off in minutes, then sleep on the bare surface, so buy for full sprawl dimensions, the same measurement you would use for the bed itself. Summer sprawlers still want something, and a thin cotton weave gives the ritual object without the heat. Cats, the original sprawlers, prefer the blanket that already holds the warm spot from a window, which is worth exploiting on purpose.",
+          "The sprawler's blanket is a coverage problem. A dog stretched flat on his side with legs everywhere will shove a small blanket off in minutes, then sleep on the bare surface, so buy for full sprawl dimensions, the same measurement you would use for the bed itself. Summer sprawlers still want something, and a thin cotton weave gives the ritual object without the heat. Cats, the original sprawlers, prefer the blanket that already holds the warm spot from a window, which is worth exploiting on purpose.",
         tips: [
           "Size blankets for full sprawl, not for curled-up proportions.",
           "Thin cotton weaves keep the summer ritual without the heat.",

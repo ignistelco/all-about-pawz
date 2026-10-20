@@ -2,6 +2,8 @@ import { CategoryNode, GuidePageData } from './types';
 import { DOMAIN_PROFILES } from './domain-knowledge';
 import { FEEDING_WATERING_PROFILES } from './feeding-watering-data';
 import { GROOMING_ESSENTIALS_PROFILES } from './grooming-essentials-data';
+import { ARTICLE_BODIES, ARTICLE_DEFAULT_AUTHOR, articleHeroImage, articleHeroAlt } from '../seopages/article-bodies';
+import type { ArticleBody } from '../seopages/article-bodies/types';
 import { seoUrl } from './site-url';
 
 // Full product categories matching prompt
@@ -743,6 +745,62 @@ export function getGuideDataBySlug(slug: string, routeSegments?: string[]): Guid
 
   const profile = GROOMING_ESSENTIALS_PROFILES[slug] || FEEDING_WATERING_PROFILES[slug] || DOMAIN_PROFILES[slug] || {};
   const pagePath = foundItem ? foundItem.path : `/${slug}`;
+
+  // ORIGINAL ARTICLE FIRST (owner directive 2026-10-23) — the article-bodies
+  // corpus (148 original blog articles) supersedes every legacy profile and
+  // template below. This fork feeds the sitemap and search surfaces; the
+  // rendered pages come from src/lib/seopages/taxonomy-data.ts, which applies
+  // the same priority.
+  {
+    const key = routeSegments && routeSegments.length > 1 ? routeSegments.join('/') : slug;
+    const articleBody: ArticleBody | undefined = ARTICLE_BODIES[key];
+    if (articleBody) {
+      const wordCount = [articleBody.introSummary, ...articleBody.sections.map((section) => section.content)]
+        .join(' ')
+        .split(/\s+/)
+        .length;
+      return {
+        id: slug,
+        slug,
+        path: pagePath,
+        pillar: foundPillar,
+        archetype: 'product_category',
+        metaTitle: `${articleBody.heroTitle} | All About Pawz`,
+        metaDescription: articleBody.metaDescription,
+        canonicalUrl: seoUrl(pagePath),
+        targetKeyword: title.toLowerCase(),
+        secondaryKeywords: [`${title.toLowerCase()} tips`, 'pet care blog', 'all about pawz'],
+        readTime: `${Math.max(4, Math.round(wordCount / 200))} min read`,
+        lastUpdated: 'Updated October 2026',
+        author: articleBody.author ?? ARTICLE_DEFAULT_AUTHOR,
+        heroTitle: articleBody.heroTitle,
+        heroSubheadline: articleBody.heroSubheadline,
+        heroCtaText: 'Read the article',
+        heroCtaSubtext: '',
+        heroFootnote: 'Independent editorial guidance from the All About Pawz marketplace team.',
+        heroImageUrl: articleHeroImage(key, articleBody),
+        heroImageAlt: articleHeroAlt(key, articleBody),
+        incentivesHeadline: `What to weigh when choosing ${title.toLowerCase()}`,
+        incentivesSubhead: 'Practical checks from the article you can act on while you compare options.',
+        incentivesLinkText: 'Read the article',
+        takeawayCards: articleBody.takeawayCards,
+        whyHeadline: `Related reading in ${foundPillar}`,
+        whyFeatures: [],
+        whyCtaText: 'Browse related articles',
+        testimonials: [],
+        introSummary: articleBody.introSummary,
+        tableOfContents: articleBody.sections.map((section, index) => ({
+          id: section.id,
+          label: `${index + 1}. ${section.title.replace(/^\d+\.\s*/, '')}`,
+        })),
+        sections: articleBody.sections,
+        relatedProducts: [],
+        relatedArticles: [],
+        faqs: articleBody.faqs,
+        localServiceAreas: [],
+      };
+    }
+  }
 
   if (matchedProductCategory && ['fish-and-aquatics', 'bird', 'reptile', 'small-animal'].includes(matchedProductCategory.root.slug)) {
     const { root, node, segments } = matchedProductCategory;

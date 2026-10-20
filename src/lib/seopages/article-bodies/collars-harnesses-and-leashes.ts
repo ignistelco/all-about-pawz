@@ -373,9 +373,9 @@ export const COLLARS_ARTICLES: Record<string, ArticleBody> = {
         id: 'measure-the-girth',
         title: 'Measure the Girth Behind the Front Legs',
         content:
-          'One number decides most harness fits: the girth, measured with a soft tape around the deepest part of the ribcage, just behind the front legs, with the dog standing. Add the maker\'s stated allowance rather than guessing, because sizing charts differ between brands, and a harness that fits at the girth can still be wrong at the front strap. Once on, you should slide two flat fingers under every strap, the chest strap should sit on the breastbone rather than down near the armpit, and the dog should be able to take a full breath and a full stride without the webbing shifting.',
+          'One number decides most harness fits: the girth, taken with a soft tape where the ribcage is at its widest, just behind the front legs, with your dog standing square. Add the maker\'s stated allowance rather than guessing, because sizing charts differ between brands, and a harness that fits at the girth can still be wrong at the front strap. Once on, you should slide two flat fingers under every strap, the chest strap should sit on the breastbone rather than down near the armpit, and the dog should be able to take a full breath and a full stride without the webbing shifting.',
         tips: [
-          'Measure girth at the deepest ribcage point, just behind the front legs, dog standing.',
+          'Take the girth where the chest is widest, right behind the front legs, dog standing.',
           'Follow each maker\'s size chart separately; sizes never transfer between listings you compare.',
           'Two flat fingers under every strap: the same rule as the collar, applied everywhere.',
         ],

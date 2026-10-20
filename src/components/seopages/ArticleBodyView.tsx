@@ -158,7 +158,14 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data }) => {
                 <div className="my-6 border-2 border-[#087b72] bg-white p-6 text-sm leading-relaxed text-[#17191c]">
                   <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#087b72]">
                     <span className="inline-block h-2 w-2 bg-[#087b72]" />
-                    <span>{section.callout.type === 'pro-tip' ? 'Pro tip' : 'Veterinary consultation'}: {section.callout.title}</span>
+                    <span>
+                      {section.callout.type === 'pro-tip'
+                        ? 'Pro tip'
+                        : section.callout.type === 'warning'
+                          ? 'A quick caution'
+                          : 'Veterinary note'}
+                      : {section.callout.title}
+                    </span>
                   </div>
                   <p className="text-[#454b4f]">{section.callout.text}</p>
                 </div>

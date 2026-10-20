@@ -208,7 +208,7 @@ export const TRAVEL_ARTICLES: Record<string, ArticleBody> = {
         id: 'measuring',
         title: 'Measuring the Animal, Growth Included',
         content:
-          "Run a tape from the nose to where the tail meets the body, then add roughly a quarter of that length so the animal can stand, turn, and settle. Measure standing height to the top of the head, ears included, because erect ears bruise against hard tops on every bump. Kittens and puppies deserve their adult dimensions plus a folded towel taking up the slack, since buying twice in six months helps nobody. Weigh the animal too, because stated weight ratings exist and quietly matter.",
+          "Run a tape from the nose to where the tail meets the body, then add roughly a quarter of that length so the animal can stand, turn, and settle. Measure standing height at the crown of the head, ears included, because erect ears bruise against hard tops on every bump. Kittens and puppies deserve their adult dimensions plus a folded towel taking up the slack, since buying twice in six months helps nobody. Weigh the animal too, because stated weight ratings exist and quietly matter.",
         tips: [
           'Add a quarter of body length for standing and turning room.',
           'Include ear height, since upright ears press against hard tops.',
@@ -1330,7 +1330,7 @@ export const TRAVEL_ARTICLES: Record<string, ArticleBody> = {
           "Smaller wheels keep the trailer light and narrow for pavement and storage, while larger wheels roll over gravel, roots, and ruts with far less chatter reaching the cabin. If your routes stay paved, smaller works; once rail trails or rough tracks join the plan, step up in wheel size and consider suspension for the passenger's sake.",
       },
       {
-        question: 'How do I get my dog used to a bike trailer?',
+        question: 'How should I introduce my dog to a bike trailer?',
         answer:
           "Start with meals served inside the parked trailer, door open, for about a week, then close the door briefly during dinner. Tow the empty trailer around a quiet block so the movement becomes ordinary, and only then add your dog at walking pace. Keep early rides short and calm, and never force an unwilling dog inside, since trust rebuilds slowly.",
       },

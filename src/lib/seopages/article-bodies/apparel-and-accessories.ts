@@ -234,7 +234,7 @@ export const APPAREL_ARTICLES: Record<string, ArticleBody> = {
         tips: [
           'Dry knits flat on a towel so gravity does not stretch the shoulders.',
           'Bag and cool-wash acrylics; hot water and heat fuzz them up.',
-          'Two sweaters in rotation means one is always clean and ready.',
+          'Rotate two sweaters so a clean one is always on hand.',
         ],
       },
     ],
@@ -863,7 +863,7 @@ export const APPAREL_ARTICLES: Record<string, ArticleBody> = {
           "Yes, and early exposure is how you raise a dog who treats the jacket as normal swim gear. Choose a size for their current weight, not the adult they will become, since buoyancy depends on the match, and expect to replace it as they grow. Keep first sessions shallow, brief, and happy so both water and gear stay positive.",
       },
       {
-        question: 'How do I get my dog used to a lifejacket?',
+        question: 'How can I get my dog comfortable in a lifejacket?',
         answer:
           "Treat it like any new garment: brief indoor wearings paired with food, then fastenings, then short sessions in shallow water before the first real swim. Let them walk, sit, and run while wearing it so the straps stop feeling strange. Most dogs accept a flotation jacket quickly because the foam is light and the fit is open through the shoulders.",
       },
@@ -1356,7 +1356,7 @@ export const APPAREL_ARTICLES: Record<string, ArticleBody> = {
         callout: {
           type: 'warning',
           title: 'Bands left in breed mats',
-          text: "A band worn for days creates a root-level mat that can require a clip-out rather than a comb-out, and mats close to the skin are painful to remove. Take topknots down nightly, check under the bow at the skin, and if you find a solid knot, work it apart gently with fingers and a detangling comb rather than pulling it free.",
+          text: "A band worn for days creates a root-level mat that can require a clip-out rather than a comb-out, and a mat anchored at skin level hurts to remove. Take topknots down nightly, check under the bow at the skin, and if you find a solid knot, work it apart gently with fingers and a detangling comb rather than pulling it free.",
         },
       },
       {
