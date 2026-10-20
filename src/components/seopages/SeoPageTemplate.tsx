@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { GuidePageData } from '@/lib/seopages/types';
+import { GuidePageData, ShopProductCard, SiblingArticle } from '@/lib/seopages/types';
 import { HeroBanner } from '@/components/seopages/HeroBanner';
 import { IncentivesRow } from '@/components/seopages/IncentivesRow';
 import { WhyFeaturesCol } from '@/components/seopages/WhyFeaturesCol';
@@ -10,6 +10,14 @@ import Link from 'next/link';
 
 interface SeoPageTemplateProps {
   data: GuidePageData;
+  /** LIVE marketplace products for the "Shop this guide" rail (photos, real
+   *  prices, product-page links). Empty/undefined ⇒ the static rail renders. */
+  shopProducts?: ShopProductCard[];
+  /** Prev/next sibling articles (catalog order) for the Keep reading nav. */
+  prevArticle?: SiblingArticle | null;
+  nextArticle?: SiblingArticle | null;
+  /** Supporting photo for the static product rail when no live scope resolved. */
+  fallbackImage?: string;
 }
 
 // The education article template (Pawzsly U library). It renders INSIDE the
@@ -24,7 +32,13 @@ interface SeoPageTemplateProps {
 //     the booking CTAs route to the REAL /book wizard.
 //   - NO second search: the global header's ⌘K search panel is the one search.
 
-export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data }) => {
+export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({
+  data,
+  shopProducts,
+  prevArticle,
+  nextArticle,
+  fallbackImage,
+}) => {
   const isProductCategory = data.archetype === 'product_category';
 
   // Structured Data schemas for this specific page
@@ -126,7 +140,48 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data }) => {
         )}
 
         {/* Longform Editorial Guide: TOC, Step-by-Step, Comparison Table, Buying Guides, FAQs */}
-        <ArticleBodyView data={data} />
+        <ArticleBodyView data={data} shopProducts={shopProducts} fallbackImage={fallbackImage} />
+
+        {/* Keep reading — prev/next article navigation (catalog order, wraps
+            at the ends). The app's bordered-button pattern: hairline border,
+            ink text, orange border + text on hover; stacks full-width on mobile. */}
+        {(prevArticle || nextArticle) && (
+          <nav className="mt-4 pb-16" aria-label="More articles">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+              Keep reading
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {prevArticle ? (
+                <Link
+                  href={prevArticle.href}
+                  className="group flex min-w-0 flex-col gap-1.5 rounded border border-[#eceef0] bg-white px-5 py-4 text-left transition-colors hover:border-[#f05a24]"
+                >
+                  <span className="text-xs font-semibold text-[#6c726b] transition-colors group-hover:text-[#f05a24]">
+                    ← Previous article
+                  </span>
+                  <span className="line-clamp-2 text-sm font-semibold leading-snug text-[#17191c] transition-colors group-hover:text-[#f05a24]">
+                    {prevArticle.title}
+                  </span>
+                </Link>
+              ) : (
+                <span aria-hidden="true" className="hidden sm:block" />
+              )}
+              {nextArticle ? (
+                <Link
+                  href={nextArticle.href}
+                  className="group flex min-w-0 flex-col items-end gap-1.5 rounded border border-[#eceef0] bg-white px-5 py-4 text-right transition-colors hover:border-[#f05a24]"
+                >
+                  <span className="text-xs font-semibold text-[#6c726b] transition-colors group-hover:text-[#f05a24]">
+                    Next article →
+                  </span>
+                  <span className="line-clamp-2 text-sm font-semibold leading-snug text-[#17191c] transition-colors group-hover:text-[#f05a24]">
+                    {nextArticle.title}
+                  </span>
+                </Link>
+              ) : null}
+            </div>
+          </nav>
+        )}
 
       </main>
 

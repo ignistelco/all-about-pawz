@@ -9,17 +9,22 @@ import {
   Clock,
   UserCheck,
 } from 'lucide-react';
-import { GuidePageData } from '@/lib/seopages/types';
+import { GuidePageData, ShopProductCard } from '@/lib/seopages/types';
 
 interface ArticleBodyViewProps {
   data: GuidePageData;
+  /** LIVE marketplace products for the "Shop this guide" rail (photos, real
+   *  prices, product-page links). Present ⇒ they replace the static rail. */
+  shopProducts?: ShopProductCard[];
+  /** Supporting photo for the static (non-live) product rail. */
+  fallbackImage?: string;
 }
 
 // The longform editorial body — the site's global design language: white
 // ground, ink #17191c, muted grays, teal #087b72 accents, hairline
 // #eceef0 borders, Georgia serif display + Inter sans body. Local-area
 // links route into the Pawzsly U library's own local guides.
-export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data }) => {
+export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProducts, fallbackImage }) => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [activeTocId, setActiveTocId] = useState<string>(data.tableOfContents[0]?.id || '');
   const isProductCategory = data.archetype === 'product_category';
@@ -63,18 +68,61 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data }) => {
               ))}
             </nav>
 
-            {/* Shop this guide — the guide's products on the left rail,
-                with the links. Shop Now routes to the guide's pillar shop
-                hub until the catalog rewire gives each card its own product
-                page. */}
-            {!isProductCategory && data.relatedProducts.length > 0 && (
+            {/* Shop this guide — the article's own product rail. With a live
+                marketplace scope it renders REAL products (square feed photo,
+                name, price, product-page link — the marketplace card's shape
+                in the article template's design language); otherwise it keeps
+                the static relatedProducts (with a supporting photo). */}
+            {(shopProducts?.length || (!isProductCategory && data.relatedProducts.length > 0)) && (
               <div className="mt-6 border-t border-[#eceef0] pt-5">
                 <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
                   Shop this guide
                 </div>
                 <div className="space-y-3">
-                  {data.relatedProducts.map((product) => (
+                  {shopProducts?.length
+                    ? shopProducts.map((product) => (
+                        <Link
+                          key={product.id}
+                          href={product.url}
+                          className="group block border border-[#eceef0] bg-white p-3 transition-colors hover:border-[#087b72]"
+                        >
+                          <div className="aspect-square w-full overflow-hidden border border-[#eceef0] bg-white">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- live feed imagery (remote CDN hosts), same as the marketplace product cards */}
+                            <img
+                              src={product.image}
+                              alt={product.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-contain"
+                            />
+                          </div>
+                          <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-[#17191c]">
+                            {product.title}
+                          </p>
+                          {product.category && (
+                            <p className="mt-0.5 truncate text-[11px] text-[#6c726b]">{product.category}</p>
+                          )}
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[#17191c]">{product.price}</span>
+                            <span className="border border-[#eceef0] px-2.5 py-1 text-[11px] font-semibold text-[#17191c] transition-colors group-hover:border-[#087b72] group-hover:text-[#087b72]">
+                              View product
+                            </span>
+                          </div>
+                        </Link>
+                      ))
+                    : data.relatedProducts.map((product) => (
                     <div key={product.id} className="border border-[#eceef0] bg-white p-3">
+                      {fallbackImage && (
+                        <div className="mb-2 aspect-square w-full overflow-hidden border border-[#eceef0] bg-white">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- static local art */}
+                          <img
+                            src={fallbackImage}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-contain"
+                          />
+                        </div>
+                      )}
                       <p className="text-xs font-semibold leading-snug text-[#17191c]">{product.name}</p>
                       <p className="mt-0.5 text-[11px] text-[#6c726b]">{product.category}</p>
                       <div className="mt-2 flex items-center justify-between">

@@ -1,0 +1,147 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * All About Pawz Ad Center — scoped theme.
+ *
+ * Copied from the ad-portal source (Musicosy dark social surface + DM Sans)
+ * and SCOPED under `.adp-root` so it can coexist with the main app's
+ * globals.css: the source file declared the same CSS variables on :root,
+ * which would leak the dark dashboard theme into the whole site after any
+ * client-side navigation between / and /ads. Every selector that targeted
+ * :root/body/* now targets the route group's wrapper class instead.
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --font-display: "Questrial", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--ring-offset-background);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-foreground);
+  --color-ink-muted: var(--ink-muted);
+  --color-surface: var(--surface);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --shadow-lift: 0 18px 40px -24px oklch(0 0 0 / 0.45);
+  --shadow-glow: 0 14px 40px -12px oklch(0.68 0.2 43 / 0.45);
+}
+
+.adp-root {
+  --radius: 0.75rem;
+
+  /* Dark social app surface */
+  --background: oklch(0.16 0.008 60);
+  --foreground: oklch(0.97 0.004 90);
+
+  --card: oklch(0.21 0.009 60);
+  --card-foreground: oklch(0.97 0.004 90);
+  --popover: oklch(0.21 0.009 60);
+  --popover-foreground: oklch(0.97 0.004 90);
+
+  /* All About Pawz ad portal orange */
+  --primary: oklch(0.72 0.19 45);
+  --primary-foreground: oklch(0.16 0.01 60);
+
+  /* Inverse block */
+  --ink: oklch(0.12 0.006 60);
+  --ink-foreground: oklch(0.98 0.004 90);
+  --ink-muted: oklch(0.7 0.01 80);
+
+  --surface: oklch(0.19 0.008 60);
+
+  --secondary: oklch(0.26 0.009 60);
+  --secondary-foreground: oklch(0.97 0.004 90);
+  --muted: oklch(0.24 0.008 60);
+  --muted-foreground: oklch(0.72 0.012 80);
+  --accent: oklch(0.3 0.04 45);
+  --accent-foreground: oklch(0.97 0.01 80);
+
+  --destructive: oklch(0.6 0.22 27);
+  --destructive-foreground: oklch(0.98 0.003 248);
+
+  --border: oklch(0.29 0.008 60);
+  --input: oklch(0.33 0.008 60);
+  --ring: oklch(0.72 0.19 45);
+
+  --chart-1: oklch(0.72 0.19 45);
+  --chart-2: oklch(0.9 0.01 80);
+  --chart-3: oklch(0.75 0.13 60);
+  --chart-4: oklch(0.55 0.09 40);
+  --chart-5: oklch(0.85 0.05 70);
+
+  --sidebar: oklch(0.12 0.006 60);
+  --sidebar-foreground: oklch(0.98 0.004 90);
+  --sidebar-primary: oklch(0.72 0.19 45);
+  --sidebar-primary-foreground: oklch(0.16 0.01 60);
+  --sidebar-accent: oklch(0.26 0.01 60);
+  --sidebar-accent-foreground: oklch(0.98 0.004 90);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.72 0.19 45);
+
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.adp-root h1,
+.adp-root h2,
+.adp-root h3,
+.adp-root h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.adp-root * {
+  border-color: var(--color-border);
+}
+
+@utility text-balance-tight {
+  text-wrap: balance;
+}
+
+@utility surface-grid {
+  background-image:
+    linear-gradient(to right, oklch(0 0 0 / 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, oklch(0 0 0 / 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}

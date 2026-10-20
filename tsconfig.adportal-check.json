@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/app/(adportal)/**/*.ts",
+    "src/app/(adportal)/**/*.tsx",
+    "src/components/ads/**/*.tsx",
+    "src/components/auth/**/*.tsx",
+    "src/hooks/use-auth.ts",
+    "src/lib/adportal-supabase/**/*.ts",
+    "src/lib/adportal-pg.ts",
+    "src/app/api/auth/check-email/**/*.ts",
+    "src/app/api/auth/signup/**/*.ts",
+    "next-env.d.ts"
+  ],
+  "exclude": ["node_modules"]
+}

@@ -104,7 +104,7 @@ export function PawzslyUCatalog({
             </button>
           );
         })}
-        <label className="ml-auto flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-[13px] text-stone-600 focus-within:border-orange-500">
+        <label className="ml-auto flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-[13px] text-stone-600 focus-within:border-[#f05a24]">
           <Search className="h-4 w-4 text-stone-400" aria-hidden="true" />
           <input
             value={query}
@@ -133,15 +133,26 @@ export function PawzslyUCatalog({
             <Link
               key={entry.href}
               href={entry.href}
-              className="group flex flex-col border border-stone-200 bg-white p-4 transition-colors hover:border-orange-600"
+              className="group flex flex-col border border-stone-200 bg-white p-4 transition-colors hover:border-[#f05a24]"
             >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-orange-800">
+              {entry.image && (
+                <div className="mb-3 h-32 w-full overflow-hidden rounded-md border border-[#eceef0] bg-[#f4f5f3]">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- static local art, no remote hosts */}
+                  <img
+                    src={entry.image}
+                    alt=""
+                    loading="lazy"
+                    className="h-32 w-full object-cover"
+                  />
+                </div>
+              )}
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#f05a24]">
                 {byCategory.get(entry.href) ?? 'Blog'} · Article
               </p>
-              <h3 className="mt-2 flex-1 text-sm font-bold leading-snug text-stone-950 group-hover:text-orange-800">
+              <h3 className="mt-2 flex-1 text-sm font-bold leading-snug text-stone-950 group-hover:text-[#f05a24]">
                 {entry.title}
               </h3>
-              <span className="mt-4 text-xs font-bold text-stone-900 group-hover:text-orange-800">Read article →</span>
+              <span className="mt-4 text-xs font-bold text-stone-900 group-hover:text-[#f05a24]">Read article →</span>
             </Link>
           ))}
         </div>

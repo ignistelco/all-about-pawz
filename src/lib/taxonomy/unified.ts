@@ -21,8 +21,11 @@
 //                                   routes — owner: "Create a new category
 //                                   called Animals")
 //
-// STANDALONE / LOCAL (Local Mid-South) is DROPPED as a top-level category
-// (owner: national + city pages will exist outside this taxonomy).
+// STANDALONE / LOCAL (Local Mid-South): not a top-level category (owner:
+// national + city pages live outside the 7-category enumeration) — but its
+// 6 grooming guides are real library pages, so they nest as a SUB-LEVEL
+// under Grooming & Hygiene (2026-10-24 sidebar-completeness directive).
+// The tree total returns to 240 = the full catalog.
 //
 // Every consumer — the Pet Education blog sidebar, the education home, the
 // marketplace /shop sidebar and the /shop/<category> hub routes — derives
@@ -132,6 +135,16 @@ function pillarSubNode(pillar: string, subName: string): UnifiedTreeNode | null 
   }
 }
 
+/** The Local Mid-South guides as a sub-level row (2026-10-24: the 6 local
+ *  pages return to navigation under Grooming & Hygiene — their topic — so
+ *  the sidebar total matches the 240-entry catalog; still NOT a top-level
+ *  category). */
+function localMidSouthNode(): UnifiedTreeNode | null {
+  const node = pillarSubNode('Local Mid-South', 'Local Cities & Counties (6)')
+  if (!node) return null
+  return { ...node, name: 'Local Mid-South' }
+}
+
 /** A single guide article as a leaf node. */
 function guideNode(slug: string): UnifiedTreeNode | null {
   for (const p of GUIDES_DIRECTORY) {
@@ -161,7 +174,8 @@ function assignCounts(list: UnifiedTreeNode[]): void {
 
 /** The full blog tree: the 7 top-level categories → sub-categories →
  *  pages/articles. Every article in the library nests under exactly one
- *  category (Local Mid-South intentionally dropped from navigation). */
+ *  category (Local Mid-South nests as a sub-level under Grooming & Hygiene
+ *  so the tree totals the same 240 pages as the catalog). */
 export function getUnifiedBlogTree(): UnifiedTreeNode[] {
   const tree: UnifiedTreeNode[] = [
     {
@@ -197,6 +211,7 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
         pillarSubNode('Grooming', 'Cat Breed Grooming (10)'),
         pillarSubNode('Grooming', 'Coat-Type Guides (5)'),
         pillarSubNode('Grooming', 'Deep Grooming Articles (8)'),
+        localMidSouthNode(),
       ]),
     },
     {

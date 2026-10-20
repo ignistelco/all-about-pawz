@@ -60,7 +60,36 @@ export interface RelatedProductItem {
   reviewsCount: number;
   badge?: string;
   description: string;
+  /** Optional supporting photo for the static (non-live) product rail. */
+  imageUrl?: string;
 }
+
+/** A LIVE marketplace product on an article page's "Shop this guide" rail —
+ *  real feed imagery, real price, real product-page URL (serialized from the
+ *  server component into the client template). */
+export type ShopProductCard = {
+  id: string;
+  /** Product display name. */
+  title: string;
+  /** Product handle (slug). */
+  handle: string;
+  /** Feed image URL (may be a remote CDN host — rendered as a plain img). */
+  image: string;
+  priceCents: number | null;
+  /** Pre-formatted display price ("$30.00") — empty string when unknown. */
+  price: string;
+  rating: { avg: number; count: number };
+  /** Brand/sold-as label under the name, when known. */
+  category: string | null;
+  /** Product page URL (canonical builder, flat /products/<slug> fallback). */
+  url: string;
+};
+
+/** A prev/next sibling article (catalog order) for the Keep reading nav. */
+export type SiblingArticle = {
+  title: string;
+  href: string;
+};
 
 export interface GuidePageData {
   id: string;

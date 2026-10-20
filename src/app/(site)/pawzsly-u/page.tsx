@@ -23,13 +23,13 @@ export default async function PetEducationHomePage({
 
   return (
     <main className="py-8 lg:py-10">
-      <p className="text-xs font-bold uppercase tracking-wider text-orange-800">
+      <p className="text-xs font-bold uppercase tracking-wider text-[#f05a24]">
         Pet Education · Blog
       </p>
-      <h1 className="mt-2 text-3xl font-black leading-tight text-stone-950 sm:text-4xl">
+      <h1 className="hc-display mt-2 text-3xl leading-tight text-foreground sm:text-4xl">
         Every guide, in one place.
       </h1>
-      <p className="mt-3 max-w-2xl text-sm leading-relaxed text-stone-600 sm:text-base">
+      <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
         The blog is organized by the same 7 categories as the marketplace — nutrition and feeding,
         grooming and hygiene, wellness, gear, travel, play, and species-specific care — with Pawzsly U
         courses alongside. Pick a category or search the whole library.
