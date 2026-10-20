@@ -567,14 +567,17 @@ html:has(.pawz-market) {
   top: 12px;
 }
 
-/* Swipe position indicator — only multi-image cards render the dots. */
+/* Swipe position indicator — only multi-image cards render the dots.
+   The dots are <span>s (a <button> can never nest inside the card's
+   <button class="marketopen"> — that nesting caused the home-grid
+   hydration failure), so the selector targets the span children. */
 .pawz-market .marketcard .gallery-dots {
   display: flex;
   justify-content: center;
   gap: 5px;
   padding-top: 9px;
 }
-.pawz-market .marketcard .gallery-dots button {
+.pawz-market .marketcard .gallery-dots span {
   width: 5px;
   height: 5px;
   padding: 0;
@@ -583,7 +586,7 @@ html:has(.pawz-market) {
   background: #c8c8c8;
   cursor: pointer;
 }
-.pawz-market .marketcard .gallery-dots button.active {
+.pawz-market .marketcard .gallery-dots span.active {
   background: #17191a;
 }
 

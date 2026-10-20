@@ -6,7 +6,7 @@ import { ga4ConfigScript, gtmContainerScript } from "@/components/consent/google
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
 import { PostHogProvider } from "./providers";
-import PawzslyChat from "@/components/site/islands/pawzsly-chat";
+import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import { Clarity } from "@/components/analytics/Clarity";
 import { SITE_URL } from "@/lib/site-url";
 import { localBusinessSchema, BUSINESS } from "@/lib/business";
@@ -240,7 +240,12 @@ export default function RootLayout({
             analytics consent; autocapture + $pageview + the shared track()
             fan-out all flow through it. */}
         <PostHogProvider>{children}</PostHogProvider>
-        <PawzslyChat />
+        {/* The ONE AI drawer — the owner's reference design ("Hello from
+            Pawzsly." / ASK PAWZSLY / BOOK CARE / START TRIAGE), ported
+            exactly from shop-landing (1).html. It opens from every
+            "pawzsly:open" dispatcher (both headers' hamburgers, the mobile
+            bar, the hero/story CTAs) on every page of the site. */}
+        <PawzslyDrawer />
         <Toaster />
         {/* Cookie consent: load-time banner + Consent Management Center */}
         <CookieConsent />

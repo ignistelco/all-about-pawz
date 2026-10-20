@@ -164,14 +164,16 @@ export function MarketProductCard({
           {item.badge && <span className="badge">{item.badge}</span>}
         </div>
         {images.length > 1 && (
-          <div className="gallery-dots">
+          <div className="gallery-dots" aria-hidden="true">
             {images.map((m, i) => (
-              <button
+              <span
                 key={`${m.url}-${i}`}
-                type="button"
                 className={i === activeImage ? "active" : ""}
-                aria-label={`Show product image ${i + 1}`}
                 onClick={(e) => {
+                  // A <span>, NOT a <button>: HTML forbids interactive
+                  // descendants of <button> — the old nested buttons caused
+                  // the "In HTML, <button> cannot be a descendant of
+                  // <button>" hydration failure on the home grid.
                   e.preventDefault()
                   e.stopPropagation()
                   scrollToImage(i)
