@@ -85,6 +85,8 @@ type ShopExtras = {
   reviews: ShopReview[]
   distribution: { stars: number; pct: number }[]
   positivePct: number | null
+  reviewRatingAvg: number | null // rating derived from the review rows themselves
+  reviewRatingCount: number
 }
 
 /** Reviews + (for the house shop) the catalog fallback, in one pg visit.
@@ -94,7 +96,15 @@ async function loadShopExtras(
   sellerProducts: StorefrontProduct[],
   isHouse: boolean,
 ): Promise<ShopExtras> {
-  const empty: ShopExtras = { products: null, houseCount: null, reviews: [], distribution: [], positivePct: null }
+  const empty: ShopExtras = {
+    products: null,
+    houseCount: null,
+    reviews: [],
+    distribution: [],
+    positivePct: null,
+    reviewRatingAvg: null,
+    reviewRatingCount: 0,
+  }
   try {
     const out = await withPg(async (c) => {
       const tenant = TENANT_ID()
@@ -150,28 +160,64 @@ async function loadShopExtras(
       let reviews: ShopReview[] = []
       let distribution: { stars: number; pct: number }[] = []
       let positivePct: number | null = null
+      let reviewRatingAvg: number | null = null
+      let reviewRatingCount = 0
       if (ids.length > 0) {
-        const [revRes, distRes] = await Promise.all([
-          c.query(
-            `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
-                    rr."createdAt"::text AS created_at, rr."productId" AS product_id
-               FROM public.product_reviews rr
-              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
-              ORDER BY rr."createdAt" DESC
-              LIMIT 6`,
-            [ids],
-          ),
-          c.query(
-            `SELECT rr.rating, count(*)::int AS n
-               FROM public.product_reviews rr
-              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
-              GROUP BY rr.rating`,
-            [ids],
-          ),
-        ])
+        // A seller's reviews live on THEIR products. The house shop's
+        // reviews live on the whole house catalog (the grid shows only
+        // 24 of ~11k items), so the house reads tenant-wide across
+        // active catalog items and resolves each review's product from
+        // the catalog row itself.
+        const [revRes, distRes] = isHouse
+          ? await Promise.all([
+              c.query(
+                `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
+                        rr."createdAt"::text AS created_at,
+                        ci.name AS product_name, ci.metadata->>'slug' AS product_slug
+                   FROM public.product_reviews rr
+                   JOIN public.commerce_catalog_items ci ON ci.id::text = rr."productId"
+                  WHERE rr.visible = true AND ci.tenant_id = $1 AND ci.active = true
+                    AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+                  ORDER BY rr."createdAt" DESC
+                  LIMIT 6`,
+                [tenant],
+              ),
+              c.query(
+                `SELECT rr.rating, count(*)::int AS n
+                   FROM public.product_reviews rr
+                   JOIN public.commerce_catalog_items ci ON ci.id::text = rr."productId"
+                  WHERE rr.visible = true AND ci.tenant_id = $1 AND ci.active = true
+                    AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+                  GROUP BY rr.rating`,
+                [tenant],
+              ),
+            ])
+          : await Promise.all([
+              c.query(
+                `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
+                        rr."createdAt"::text AS created_at, rr."productId" AS product_id
+                   FROM public.product_reviews rr
+                  WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+                  ORDER BY rr."createdAt" DESC
+                  LIMIT 6`,
+                [ids],
+              ),
+              c.query(
+                `SELECT rr.rating, count(*)::int AS n
+                   FROM public.product_reviews rr
+                  WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+                  GROUP BY rr.rating`,
+                [ids],
+              ),
+            ])
         reviews = (revRes.rows as any[]).flatMap((r) => {
-          const product = byId.get(String(r.product_id))
-          if (!product) return []
+          const productName = r.product_name
+            ? String(r.product_name)
+            : byId.get(String(r.product_id))?.name
+          const productSlug = r.product_slug
+            ? String(r.product_slug)
+            : byId.get(String(r.product_id))?.slug
+          if (!productName || !productSlug) return []
           return [
             {
               author: String(r.author ?? "Verified buyer"),
@@ -181,16 +227,18 @@ async function loadShopExtras(
               verified: r.verified === true,
               dateLabel:
                 dayLabel(r.created_at ? String(r.created_at) : null) ?? "",
-              productName: product.name,
-              productSlug: product.slug,
+              productName,
+              productSlug,
             } satisfies ShopReview,
           ]
         })
         const dist = new Map<number, number>()
         let total = 0
+        let weighted = 0
         for (const r of distRes.rows as any[]) {
           dist.set(Number(r.rating), Number(r.n))
           total += Number(r.n)
+          weighted += Number(r.rating) * Number(r.n)
         }
         if (total > 0) {
           distribution = [5, 4, 3, 2, 1].map((s) => ({
@@ -199,6 +247,8 @@ async function loadShopExtras(
           }))
           const positive = (dist.get(5) ?? 0) + (dist.get(4) ?? 0)
           positivePct = Math.round((positive / total) * 100)
+          reviewRatingAvg = Math.round((weighted / total) * 10) / 10
+          reviewRatingCount = total
         }
       }
 
@@ -208,6 +258,8 @@ async function loadShopExtras(
         reviews,
         distribution,
         positivePct,
+        reviewRatingAvg,
+        reviewRatingCount,
       } satisfies ShopExtras
     })
     return out ?? empty
@@ -256,6 +308,12 @@ export default async function SellerStorefrontPage({ params }: Params) {
       }
     }
     if (ratingCount > 0) ratingAvg = Math.round((weighted / ratingCount) * 10) / 10
+  }
+  // Fallback: the review rows' own aggregate (the house grid shows 24
+  // of ~11k items — its reviewed products may sit outside the grid).
+  if (ratingAvg == null && extras.reviewRatingAvg != null) {
+    ratingAvg = extras.reviewRatingAvg
+    ratingCount = extras.reviewRatingCount
   }
 
   const since = monthYear(seller.approvedAt) ?? monthYear(seller.createdAt)
