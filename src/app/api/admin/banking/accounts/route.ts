@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     // Resolve them from real rows: the tenant's own legal entity (falling
     // back to the platform entity) and the tenant's 1010 Checking Account
     // GL account (falling back to the platform chart's 1010).
-    const PLATFORM_TENANT = "00000000-0000-0000-0000-000000000001";
+    const PLATFORM_TENANT = "b2a3b20c-9816-5518-92db-f9395c063acd";
     const ent = await c.query(
       `SELECT id FROM public.acct_entities
         WHERE is_active = true AND (tenant_id = $1 OR tenant_id = $2)

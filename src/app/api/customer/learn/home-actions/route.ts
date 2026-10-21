@@ -36,7 +36,7 @@ export const dynamic = "force-dynamic";
 // Identity is always the session's — never a client-sent id.
 // ============================================================================
 
-const LMS_TENANT = "00000000-0000-0000-0000-000000000001";
+const LMS_TENANT = "b2a3b20c-9816-5518-92db-f9395c063acd";
 
 function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   const res = NextResponse.json(body, { status });
