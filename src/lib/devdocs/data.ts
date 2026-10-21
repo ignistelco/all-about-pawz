@@ -71,11 +71,14 @@ function adapt(d: LibraryDoc, group: string): DevDocBody & { numberKey: number }
   };
 }
 
+// Step 15: Legal is NOT part of the Developer Portal corpus anymore —
+// the developers-partners legal terms live in the Legal Center at
+// /legal/developers-partners; developer docs reference them by link.
 const DEV_CORPUS = libraryDocs().filter(
   (d) =>
     d.audience === "developer" &&
-    ((d.domain === "api" && (d.sectionSlug === "developer-guide" || d.sectionSlug === "api-reference")) ||
-      (d.domain === "legal" && d.sectionSlug === "developers-partners")),
+    d.domain === "api" &&
+    (d.sectionSlug === "developer-guide" || d.sectionSlug === "api-reference"),
 );
 
 // The developer-guide splits in corpus order: the opening run is Getting
@@ -89,9 +92,7 @@ const ALL = DEV_CORPUS.map((d) =>
     d,
     d.domain === "api" && d.sectionSlug === "api-reference"
       ? API_REFERENCE
-      : d.domain === "legal" && d.sectionSlug === "developers-partners"
-        ? LEGAL
-        : guideGroupFor(d.slug),
+      : guideGroupFor(d.slug),
   ),
 ).sort((a, b) => a.numberKey - b.numberKey || a.title.localeCompare(b.title));
 
@@ -104,8 +105,9 @@ export function devdocsAll(): DevDoc[] {
   return ALL.map(light);
 }
 
-/** The four group labels in reading order. */
-export const DEV_GROUPS = [GETTING_STARTED, GUIDES, API_REFERENCE, LEGAL] as const;
+/** The group labels in reading order. (Legal left the Developer Portal
+ *  in Step 15 — it is not a group here anymore.) */
+export const DEV_GROUPS = [GETTING_STARTED, GUIDES, API_REFERENCE] as const;
 
 export function devdocsGroupArticles(group: string): DevDoc[] {
   return ALL.filter((d) => d.group === group).map(light);
@@ -143,7 +145,7 @@ export function devdocsHref(domain: string, sectionSlug: string, slug: string): 
   }
   // Section landings (and fallbacks) by section shape.
   if (sectionSlug === "api-reference") return "/developers/api-reference";
-  if (sectionSlug === "developers-partners") return "/developers/legal";
+  if (sectionSlug === "developers-partners") return "/legal/developers-partners";
   if (sectionSlug === "developer-guide") return "/developers/guides";
   return "/developers";
 }
@@ -162,7 +164,7 @@ export function devdocsStats() {
     gettingStarted: ALL.filter((d) => d.group === GETTING_STARTED).length,
     guides: ALL.filter((d) => d.group === GUIDES).length,
     apiReference: ALL.filter((d) => d.group === API_REFERENCE).length,
-    legal: ALL.filter((d) => d.group === LEGAL).length,
+    legal: 0,
     total: ALL.length,
   };
 }

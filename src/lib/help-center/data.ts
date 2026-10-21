@@ -28,7 +28,7 @@
 //   hand the client exactly one body.
 
 import { libraryDocs, type LibraryDoc } from "@/lib/library/reading";
-import { clean } from "@/components/help-center/text";
+import { clean, PARTNER_GROUPS, partnerGroupForSlug } from "@/components/help-center/text";
 import { docHref, linkReferences } from "@/lib/library/references";
 import { linkSitePages } from "@/lib/library/site-links";
 
@@ -92,7 +92,7 @@ const SECTION_TITLES: Record<string, string> = {
   "legal/everyone": "General Terms",
   "legal/buyers": "Buyer Terms",
   "legal/sellers": "Seller Terms",
-  "legal/brands-franchises": "Brand & Franchise Terms",
+  "legal/brands-franchises": "Brand & Partner Terms",
   "legal/vet-pharmacy": "Vet & Pharmacy Terms",
   "legal/groomers": "Groomer Terms",
   "legal/regulatory": "Regulatory Compliance",
@@ -352,4 +352,142 @@ export function hcViewData(mode: HCMode): HCViewData {
     sections: hcCenterSections(mode),
     articles: hcCenterArticles(mode),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Step 15 bifurcated portal slices (owner spec, 2026-10-21). Each public
+// portal is a dedicated view over the same compiled corpus:
+//   Legal     — the legal domain only; staff-scoped sections/audiences out
+//   Help      — buyer-facing help domain only (how-to lives here)
+//   Partner U — partner-audience help, grouped per portal below
+// Franchise is removed as a public category: franchise-audience docs are
+// excluded from every public slice (the corpus itself is untouched).
+// ---------------------------------------------------------------------------
+
+const PORTAL_PUBLIC_AUDIENCES = new Set([
+  "everyone", "buyer", "seller", "brand", "manufacturer", "vet", "pharmacy", "groomer",
+]);
+
+export interface PortalCenterData {
+  sections: HCSectionMeta[];
+  articles: HCArticleMeta[];
+}
+
+function sectionsOf(articles: HCArticleMeta[]): HCSectionMeta[] {
+  const seen = new Map<string, HCSectionMeta>();
+  for (const a of articles) {
+    const key = `${a.domainSlug}/${a.sectionSlug}`;
+    if (!seen.has(key)) {
+      seen.set(key, { domainSlug: a.domainSlug, slug: a.sectionSlug, title: a.sectionTitle });
+    }
+  }
+  return [...seen.values()];
+}
+
+/** Legal Center slice: legal domain, public audiences. The internal
+ *  section (employee) and admin-audience regulatory docs stay behind
+ *  their portals; the developers-partners section is legal content and
+ *  renders here (the Developer Portal links to it, per Step 15). */
+export function legalCenterData(): PortalCenterData {
+  const articles = ALL.filter((a) => {
+    if (a.domainSlug !== "legal") return false;
+    if (a.sectionSlug === "internal") return false;
+    if (a.audience === "developer") return a.sectionSlug === "developers-partners";
+    return PORTAL_PUBLIC_AUDIENCES.has(a.audience);
+  })
+    .map(meta)
+    .sort(byOrder);
+  return { sections: sectionsOf(articles), articles };
+}
+
+/** Help slice: buyer-facing help domain (public website + learning).
+ *  Partner sections live in Partner U; portal-internal sections keep
+ *  their existing homes (customer portal, admin portal). */
+export function helpCenterData(): PortalCenterData {
+  const articles = ALL.filter((a) => {
+    if (a.domainSlug !== "help") return false;
+    if (a.sectionSlug !== "public-website" && a.sectionSlug !== "learning-portal") return false;
+    return a.audience === "buyer" || a.audience === "everyone";
+  })
+    .map(meta)
+    .sort(byOrder);
+  return { sections: sectionsOf(articles), articles };
+}
+
+export interface PartnerGroupData {
+  slug: string;
+  title: string;
+  articles: HCArticleMeta[];
+  /** Articles owned by another portal (e.g. Legal terms) surface as
+   *  outbound links instead of local article pages. */
+  external?: boolean;
+}
+
+/** Partner U slice for one portal: the portal's named section tree with
+ *  the corpus articles mapped into it (see PARTNER_GROUP_BY_SLUG). */
+export function partnerPortalData(portal: string): { groups: PartnerGroupData[]; articles: HCArticleMeta[] } {
+  if (portal === "veterinary-pharmacy") {
+    // No vet/pharmacy help guides exist in the corpus yet: the groups
+    // render honestly empty, except Compliance, which surfaces the
+    // legal vet & pharmacy terms (owned by the Legal Center).
+    const terms = ALL.filter((a) => a.domainSlug === "legal" && a.sectionSlug === "vet-pharmacy")
+      .map(meta)
+      .sort(byOrder);
+    const groups = PARTNER_GROUPS["veterinary-pharmacy"].map((g) => ({
+      slug: g.slug,
+      title: g.title,
+      articles: g.slug === "compliance" ? terms : [],
+      external: g.slug === "compliance",
+    }));
+    return { groups, articles: [] };
+  }
+  const sectionByPortal: Record<string, string> = {
+    sellers: "seller-center",
+    grooming: "groomer-services",
+    "brands-manufacturers": "brand-manufacturer-franchise",
+  };
+  const sectionSlug = sectionByPortal[portal];
+  const groupDefs = PARTNER_GROUPS[portal] ?? [];
+  if (!sectionSlug) return { groups: [], articles: [] };
+  const articles = ALL.filter(
+    (a) =>
+      a.domainSlug === "help" &&
+      a.sectionSlug === sectionSlug &&
+      a.audience !== "franchise" &&
+      PORTAL_PUBLIC_AUDIENCES.has(a.audience),
+  )
+    .map(meta)
+    .sort(byOrder);
+  const groups = groupDefs.map((g) => ({
+    slug: g.slug,
+    title: g.title,
+    articles: articles.filter((a) => partnerGroupForSlug(a.slug) === g.slug),
+  }));
+  return { groups, articles };
+}
+
+/** Union slice for the Partner U mega menu (all four portals). */
+export function partnerCenterData(): PortalCenterData {
+  const articles = ALL.filter(
+    (a) =>
+      a.domainSlug === "help" &&
+      (a.sectionSlug === "seller-center" ||
+        a.sectionSlug === "groomer-services" ||
+        a.sectionSlug === "brand-manufacturer-franchise") &&
+      a.audience !== "franchise" &&
+      PORTAL_PUBLIC_AUDIENCES.has(a.audience),
+  )
+    .map(meta)
+    .sort(byOrder);
+  return { sections: sectionsOf(articles), articles };
+}
+
+/** Prev/next inside an explicit ordered list (portal-scoped reading). */
+export function hcPrevNextFrom(
+  list: HCArticleMeta[],
+  article: HCArticleMeta,
+): { prev: HCArticleMeta | null; next: HCArticleMeta | null } {
+  const i = list.findIndex((a) => a.slug === article.slug && a.domainSlug === article.domainSlug);
+  if (i === -1) return { prev: null, next: null };
+  return { prev: list[i - 1] ?? null, next: list[i + 1] ?? null };
 }

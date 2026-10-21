@@ -32,10 +32,10 @@ export default function DeveloperDocsHome() {
       desc: "Every public endpoint with request and response schemas.",
     },
     {
-      href: "/developers/legal",
+      href: "/legal/developers-partners",
       icon: Scale,
       title: "Legal",
-      desc: "The developer and partner terms that govern API access.",
+      desc: "The developer and partner terms that govern API access, in the Legal Center.",
     },
   ];
 
@@ -55,7 +55,6 @@ export default function DeveloperDocsHome() {
           ["Getting Started", `${stats.gettingStarted} pages`],
           ["Guides", `${stats.guides} pages`],
           ["API Reference", `${stats.apiReference} endpoints`],
-          ["Legal", `${stats.legal} terms`],
         ].map(([label, value]) => (
           <div key={label} className="border border-border p-4">
             <dt className="devdocs-label-mono">{label}</dt>
