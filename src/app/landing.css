@@ -2273,7 +2273,11 @@ body:has(.pawz-landing) #pawzsly-tab {
   transition: background 0.25s, border-color 0.25s;
 }
 .pawz-landing .global-headstack header.scrolled {
-  background: #fffffff9;
+  /* Solid #FFFFFF on scroll too (owner, 2026-10-21: "It's white. It
+     doesn't go white on scroll. It's white on land. And scroll.").
+     The previous #fffffff9 was translucent — page tone bled through
+     and the header read tinted. One color, every state: #ffffff. */
+  background: #ffffff;
   backdrop-filter: blur(16px);
   border-bottom: 1px solid #17191614;
 }

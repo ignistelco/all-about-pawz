@@ -74,7 +74,9 @@ html:has(.pawz-market) {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(255, 255, 255, 0.98);
+  /* Solid #FFFFFF (owner, 2026-10-21) — was rgba(255,255,255,0.98),
+     translucent enough for page tone to tint the header. */
+  background: #ffffff;
   backdrop-filter: blur(14px);
   border-bottom: 1px solid #eceef0;
 }
