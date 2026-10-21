@@ -283,53 +283,79 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
     email.split("@")[0];
   const avatarUrl = authUser?.user_metadata?.avatar_url || authUser?.user_metadata?.picture;
 
-  // 1. Platform admins (cross-tenant super admins)
-  try {
-    const { data: platformAdmins } = await admin.from("platform_admins").select("user_id").eq("user_id", authUserId).limit(1);
-    if (platformAdmins && platformAdmins.length > 0) {
-      return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin", homeTenantId: MASTER_TENANT_ID };
+  // CONCURRENCY (2026-10-21 login-timeout fix): the identity legs below are
+  // independent reads against tiny provisioning tables (platform_admins 1,
+  // portal_users 1, tenant_memberships 8, staff 19, portal_customer_accounts
+  // 3, customers 22 rows). They used to be awaited IN SEQUENCE — up to ten
+  // sequential PostgREST round trips on the sign-in path — so whenever the
+  // database was under load their latencies SUMMED past the gateway
+  // timeout and valid sign-ins died with "Gateway Timeout" while wrong
+  // passwords (which never reach this resolver) failed fast. The primary
+  // reads now fire in PARALLEL; the winner is still picked by the exact
+  // precedence 1 → 1b → 2 → 3 → 4 → 5 → metadata, and the email-fallback
+  // reads + self-heal writes still run only inside their leg, as before.
+  const safe = async (p: PromiseLike<any>): Promise<any> => {
+    try {
+      const { data } = await p;
+      return data;
+    } catch {
+      return null;
     }
-  } catch { /* table may not exist */ }
+  };
+  const [platformAdmins, portalUsersById, memberships, staffById, customerAccounts, customersById] =
+    await Promise.all([
+      safe(admin.from("platform_admins").select("user_id").eq("user_id", authUserId).limit(1)),
+      safe(
+        admin
+          .from("portal_users")
+          .select("role_type, portal, tenant_id, is_owner, display_name")
+          .eq("user_id", authUserId)
+          .eq("is_active", true)
+          .limit(1),
+      ),
+      safe(admin.from("tenant_memberships").select("role, tenant_id, status").eq("user_id", authUserId)),
+      safe(admin.from("staff").select("name, role, active").eq("userId", authUserId).limit(1)),
+      safe(
+        admin
+          .from("portal_customer_accounts")
+          .select("auth_user_id, status")
+          .eq("auth_user_id", authUserId)
+          .limit(1),
+      ),
+      safe(admin.from("customers").select("firstName, lastName").eq("userId", authUserId).limit(1)),
+    ]);
+
+  // 1. Platform admins (cross-tenant super admins)
+  if (platformAdmins && platformAdmins.length > 0) {
+    return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin", homeTenantId: MASTER_TENANT_ID };
+  }
 
   // 1b. Portal users (the admin-managed role assignments: seller, vet,
   // pharmacy, franchise_owner, etc.). This is the authoritative role source
   // from /admin/settings/users — without this check, provisioned sellers /
   // vets / pharmacists resolve as plain customers and can never reach
   // their portals.
-  try {
-    const { data: portalUsers } = await admin
-      .from("portal_users")
-      .select("role_type, portal, tenant_id, is_owner, display_name")
-      .eq("user_id", authUserId)
-      .eq("is_active", true)
-      .limit(1);
-    let pu = portalUsers && portalUsers.length > 0 ? (portalUsers[0] as any) : null;
+  {
+    let pu = portalUsersById && portalUsersById.length > 0 ? (portalUsersById[0] as any) : null;
     if (!pu && email) {
       // EMAIL IS THE ASSOCIATION KEY when the user_id link has drifted —
       // the same self-heal the staff and customer legs below already
-      // perform. portal_users.user_id is NOT NULL with an FK to
-      // auth.users, so a provisioned row always names SOME account; but
-      // when the person's auth account is recreated (or their email is
-      // re-registered), the row keeps pointing at the old account and
-      // matching strictly by user_id makes the person unresolvable —
-      // they sign in and land as an unprovisioned customer, never
-      // reaching their portal. The email on the row IS the provisioning
-      // intent (auth emails are unique in GoTrue, and the sign-in is
-      // already authenticated as that email), so claim the row by
-      // email and re-link it. Only ACTIVE rows are claimable.
-      const { data: byEmail } = await admin
-        .from("portal_users")
-        .select("id, role_type, portal, tenant_id, is_owner, display_name, user_id")
-        .ilike("email", email)
-        .eq("is_active", true)
-        .neq("user_id", authUserId)
-        .limit(1);
-      if (byEmail && byEmail.length > 0) {
-        pu = byEmail[0] as any;
-        try {
-          await admin.from("portal_users").update({ user_id: authUserId }).eq("id", pu.id);
-        } catch { /* heal is best-effort; resolution proceeds */ }
-      }
+      // perform. Only ACTIVE rows are claimable.
+      try {
+        const { data: byEmail } = await admin
+          .from("portal_users")
+          .select("id, role_type, portal, tenant_id, is_owner, display_name, user_id")
+          .ilike("email", email)
+          .eq("is_active", true)
+          .neq("user_id", authUserId)
+          .limit(1);
+        if (byEmail && byEmail.length > 0) {
+          pu = byEmail[0] as any;
+          try {
+            await admin.from("portal_users").update({ user_id: authUserId }).eq("id", pu.id);
+          } catch { /* heal is best-effort; resolution proceeds */ }
+        }
+      } catch { /* table may not exist */ }
     }
     if (pu) {
       const roleType = String(pu.role_type || "").toLowerCase();
@@ -355,19 +381,13 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       }
       // Unknown portal role → fall through to the other resolvers
     }
-  } catch { /* table may not exist */ }
+  }
 
   // 2. Tenant memberships (admin / employee scopes)
-  try {
-    const { data: memberships } = await admin
-      .from("tenant_memberships")
-      .select("role, tenant_id, status")
-      .eq("user_id", authUserId);
+  if (memberships) {
     // Deactivation must bite (employee audit 2026-10-17): a user whose
-    // memberships are ALL suspended has no membership resolution. The old
-    // `|| memberships[0]` fallback resurrected exactly the suspended row
-    // an admin had just suspended, so "suspend" never revoked sign-in.
-    const active = (memberships || []).find((m: any) => m.status !== "suspended");
+    // memberships are ALL suspended has no membership resolution.
+    const active = (memberships as any[]).find((m: any) => m.status !== "suspended");
     if (active) {
       const membershipRole = String(active.role || "").toLowerCase();
       const homeTenantId = (active.tenant_id as string | null) || MASTER_TENANT_ID;
@@ -386,33 +406,32 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       // Unknown staff role → employee/groomer portal by default
       return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId };
     }
-  } catch { /* table may not exist */ }
+  }
 
   // 3. Staff table (fallback employee signal). EMAIL IS THE ASSOCIATION KEY:
   // when a staff row exists for this email but its userId is NULL or points
-  // at a stale auth id (user re-created in auth.users, row provisioned
-  // earlier), the email match associates the sign-in with the salon record
-  // and the link self-heals — the sign-in NEVER bounces for a provisioning
-  // row that is merely out of date.
-  try {
-    const { data: staff } = await admin.from("staff").select("name, role, active").eq("userId", authUserId).limit(1);
-    let staffRow = staff && staff.length > 0 ? (staff[0] as any) : null;
+  // at a stale auth id, the email match associates the sign-in with the
+  // salon record and the link self-heals.
+  {
+    let staffRow = staffById && staffById.length > 0 ? (staffById[0] as any) : null;
     if (!staffRow && email) {
-      const { data: byEmail } = await admin
-        .from("staff")
-        .select("id, name, role, userId, active")
-        .ilike("email", email)
-        .not("email", "is", null)
-        .limit(1);
-      if (byEmail && byEmail.length > 0) {
-        staffRow = byEmail[0] as any;
-        // Self-heal: bind the row to the signing-in auth user (stale or NULL).
-        if (staffRow.userId !== authUserId) {
-          try {
-            await admin.from("staff").update({ userId: authUserId }).eq("id", staffRow.id);
-          } catch { /* heal is best-effort; resolution proceeds */ }
+      try {
+        const { data: byEmail } = await admin
+          .from("staff")
+          .select("id, name, role, userId, active")
+          .ilike("email", email)
+          .not("email", "is", null)
+          .limit(1);
+        if (byEmail && byEmail.length > 0) {
+          staffRow = byEmail[0] as any;
+          // Self-heal: bind the row to the signing-in auth user (stale or NULL).
+          if (staffRow.userId !== authUserId) {
+            try {
+              await admin.from("staff").update({ userId: authUserId }).eq("id", staffRow.id);
+            } catch { /* heal is best-effort; resolution proceeds */ }
+          }
         }
-      }
+      } catch { /* table may not exist */ }
     }
     // A deactivated staff row is not a sign-in identity (employee audit
     // 2026-10-17): suspension writes staff.active = false, and resolution
@@ -429,49 +448,43 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       }
       return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: staffRole };
     }
-  } catch { /* table may not exist */ }
+  }
 
   // 4. Customer portal accounts
-  try {
-    const { data: accounts } = await admin
-      .from("portal_customer_accounts")
-      .select("auth_user_id, status")
-      .eq("auth_user_id", authUserId)
-      .limit(1);
-    if (accounts && accounts.length > 0) {
-      return { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
-    }
-  } catch { /* table may not exist */ }
+  if (customerAccounts && customerAccounts.length > 0) {
+    return { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
+  }
 
   // 5. Customers linked by userId — with the same email-based self-heal as
   // staff: an existing customer row whose userId is NULL (created at
   // checkout/walk-in before the account existed) is associated by email and
   // the link is repaired on this sign-in.
-  try {
-    const { data: customers } = await admin.from("customers").select("firstName, lastName").eq("userId", authUserId).limit(1);
-    let customerRow = customers && customers.length > 0 ? (customers[0] as any) : null;
+  {
+    let customerRow = customersById && customersById.length > 0 ? (customersById[0] as any) : null;
     if (!customerRow && email) {
-      const { data: byEmail } = await admin
-        .from("customers")
-        .select("id, firstName, lastName, userId")
-        .ilike("email", email)
-        .not("email", "is", null)
-        .limit(1);
-      if (byEmail && byEmail.length > 0) {
-        customerRow = byEmail[0] as any;
-        if (!customerRow.userId) {
-          try {
-            await admin.from("customers").update({ userId: authUserId }).eq("id", customerRow.id);
-          } catch { /* heal is best-effort */ }
+      try {
+        const { data: byEmail } = await admin
+          .from("customers")
+          .select("id, firstName, lastName, userId")
+          .ilike("email", email)
+          .not("email", "is", null)
+          .limit(1);
+        if (byEmail && byEmail.length > 0) {
+          customerRow = byEmail[0] as any;
+          if (!customerRow.userId) {
+            try {
+              await admin.from("customers").update({ userId: authUserId }).eq("id", customerRow.id);
+            } catch { /* heal is best-effort */ }
+          }
         }
-      }
+      } catch { /* table may not exist */ }
     }
     if (customerRow) {
       const c = customerRow;
       const name = `${c.firstName || ""} ${c.lastName || ""}`.trim() || nameFromMeta;
       return { authUserId, email, name, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
     }
-  } catch { /* table may not exist */ }
+  }
 
   // 6. Metadata fallback (never grants staff access — customers only)
   const metaRole = String(authUser?.user_metadata?.role || "").toLowerCase();
