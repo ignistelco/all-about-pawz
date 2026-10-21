@@ -84,3 +84,26 @@ export async function loadSoldByForItems(
   }
   return out
 }
+
+/** The house shop's storefront slug — the approved first-party seller in
+ *  the site tenant. soldByAttribution deliberately leaves the house
+ *  line unlinked on cards and grids (the platform is the seller of
+ *  record there), but the PDP's seller door routes EVERY product to a
+ *  shop: an attributed seller's own /seller/[slug], or the house shop
+ *  for platform stock. Fail-soft: null leaves the PDP door unlinked. */
+export async function loadHouseShopSlug(): Promise<string | null> {
+  try {
+    const rows = await pgQuery<{ slug: string }>(
+      `SELECT slug FROM public.sellers
+        WHERE tenant_id = $1 AND seller_type = 'first_party'
+          AND status = 'approved' AND COALESCE(slug, '') <> ''
+        ORDER BY created_at ASC
+        LIMIT 1`,
+      [TENANT_ID()],
+    )
+    return rows[0]?.slug ? String(rows[0].slug) : null
+  } catch (err) {
+    console.error("[sold-by] loadHouseShopSlug failed:", err)
+    return null
+  }
+}

@@ -1,7 +1,10 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ArrowRight, Building2, Pill, ShieldOff, Stethoscope, Scissors } from "lucide-react"
+import { ArrowRight, Building2, Pill, ShieldOff, Stethoscope, Scissors, Store } from "lucide-react"
 import { SITE_URL } from "@/lib/site-url"
+import { pgQuery } from "@/lib/pg"
+import { TENANT_ID } from "@/lib/crm/enterprise"
+import { SELLER_TYPE_LABELS } from "@/lib/sellers/storefront"
 
 export const metadata: Metadata = {
   title: "Partner With Us | All About Pawz",
@@ -41,7 +44,32 @@ const DOORS = [
   },
 ]
 
-export default function PartnersHubPage() {
+type PublicShop = { displayName: string; slug: string; sellerType: string | null }
+
+/** The seller-shop directory: every APPROVED seller with a public
+ *  storefront slug — the same public rule /seller/[slug] enforces.
+ *  Fail-soft: a failed read renders the hub without the directory. */
+async function loadPublicShops(): Promise<PublicShop[]> {
+  try {
+    const rows = await pgQuery<{ display_name: string; slug: string; seller_type: string | null }>(
+      `SELECT display_name, slug, seller_type
+         FROM public.sellers
+        WHERE tenant_id = $1 AND status = 'approved' AND COALESCE(slug, '') <> ''
+        ORDER BY (seller_type = 'first_party') DESC, display_name ASC`,
+      [TENANT_ID()],
+    )
+    return rows.map((r) => ({
+      displayName: String(r.display_name ?? r.slug),
+      slug: String(r.slug),
+      sellerType: r.seller_type ? String(r.seller_type) : null,
+    }))
+  } catch {
+    return []
+  }
+}
+
+export default async function PartnersHubPage() {
+  const shops = await loadPublicShops()
   return (
     <main className="bg-stone-50">
       <section className="mx-auto w-full max-w-[1100px] px-5 pb-6 pt-14">
@@ -77,6 +105,39 @@ export default function PartnersHubPage() {
             </article>
           ))}
         </div>
+
+        {shops.length > 0 && (
+          <section className="mt-10">
+            <h2 className="text-2xl font-black text-stone-950">Seller shops</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
+              The partner shops live on the marketplace today. Every shop is an
+              approved seller with its own storefront — its products, its live
+              sales, and its reviews in one place.
+            </p>
+            <div className="mt-5 grid gap-5 md:grid-cols-2">
+              {shops.map((s) => (
+                <article
+                  key={s.slug}
+                  className="flex flex-col rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7"
+                >
+                  <Store className="h-8 w-8 text-emerald-800" />
+                  <h3 className="mt-4 text-xl font-extrabold text-stone-950">{s.displayName}</h3>
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-stone-700">
+                    {s.sellerType === "first_party"
+                      ? "The All About Pawz house shop — the platform catalog, sold by the Pawz team itself."
+                      : `${s.sellerType ? (SELLER_TYPE_LABELS[s.sellerType] ?? "Marketplace seller") : "Marketplace seller"} on All About Pawz.`}
+                  </p>
+                  <Link
+                    href={`/seller/${s.slug}`}
+                    className="mt-5 inline-flex items-center gap-2 font-bold text-emerald-800 hover:text-emerald-950"
+                  >
+                    Visit shop <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="mt-8 flex flex-col items-start gap-3 rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:p-7">
           <ShieldOff className="h-8 w-8 shrink-0 text-stone-500" />

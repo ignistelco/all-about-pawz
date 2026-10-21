@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData } from "@/lib/shop/pdp"
-import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
 import { SITE_URL } from "@/lib/site-url"
@@ -64,6 +64,12 @@ export default async function ProductPage({ params }: Params) {
     () => new Map<string, ReturnType<typeof soldByAttribution>>(),
   )
   const soldBy = soldByMap.get(product.id) ?? soldByAttribution([])
+  // The PDP seller door routes to a shop for EVERY product: the
+  // attributed seller's storefront, or — for platform stock — the
+  // house shop (soldByAttribution leaves the house line unlinked on
+  // cards/grids by design; the PDP door is the deliberate exception).
+  const houseSlug = soldBy.href ? null : await loadHouseShopSlug().catch(() => null)
+  const sellerHref = soldBy.href ?? (houseSlug ? `/seller/${houseSlug}` : null)
 
   // Breadcrumb chain — the loader's real taxonomy path (crumbs render Home
   // first, so a leading "Shop" entry is folded into the chain naturally).
@@ -111,7 +117,7 @@ export default async function ProductPage({ params }: Params) {
       .slice(0, 8)
       .map((o) => ({ label: o.label, priceCents: o.priceCents, inStock: o.inStock })),
     sellerName: soldBy.name,
-    sellerHref: soldBy.href,
+    sellerHref,
     related,
   }
 
