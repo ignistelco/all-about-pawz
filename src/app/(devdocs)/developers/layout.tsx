@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import { DocsShell } from "@/components/devdocs/DocsShell";
+import { DesignChrome } from "@/components/site/design-chrome";
 import { devdocsAll, devdocsGroups } from "@/lib/devdocs/data";
 
-// The Developer Portal is its own surface: Inter body, JetBrains Mono code
-// and Space Grotesk display (the devportal type system), scoped under
-// .devdocs-scope. No Help Center chrome, no Bebas/Barlow, no mega menu.
+// The Developer docs live INSIDE the site chrome (DesignChrome: design
+// header + newsletter band + global footer), per the portal ruling. The
+// docs keep their own type system — Inter body, JetBrains Mono code,
+// Space Grotesk display — scoped under .devdocs-scope, and their own
+// rail (search, tree, sign in, key CTA). No second branded header.
 
 const inter = Inter({
   variable: "--font-inter",
@@ -45,12 +48,14 @@ export default async function DevelopersLayout({
 }>) {
   const [groups, index] = await Promise.all([devdocsGroups(), devdocsAll()]);
   return (
-    <div
-      className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} devdocs-scope w-full`}
-    >
-      <DocsShell groups={groups} index={index}>
-        {children}
-      </DocsShell>
-    </div>
+    <DesignChrome>
+      <div
+        className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} devdocs-scope w-full`}
+      >
+        <DocsShell groups={groups} index={index}>
+          {children}
+        </DocsShell>
+      </div>
+    </DesignChrome>
   );
 }

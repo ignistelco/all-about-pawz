@@ -56,9 +56,18 @@ export default async function DeveloperDocsPage({ params }: { params: Promise<Pa
           </Link>
         </nav>
 
-        <h1 className="font-display mt-6 text-3xl font-semibold tracking-tight lg:text-4xl">
-          {article.title}
-        </h1>
+        <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
+          <h1 className="font-display text-3xl font-semibold tracking-tight lg:text-4xl">
+            {article.title}
+          </h1>
+          <a
+            href={`/api/devdocs/download?path=${encodeURIComponent(article.href)}`}
+            download
+            className="shrink-0 border border-border px-3.5 py-2 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+          >
+            Download JSON
+          </a>
+        </div>
 
         <div className="mt-6">
           <Markdown>{article.body.replace(/^\s*#[^\n]*\n+/, "")}</Markdown>

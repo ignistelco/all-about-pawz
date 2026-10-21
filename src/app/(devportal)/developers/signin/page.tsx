@@ -1,28 +1,22 @@
-"use client";
+import { AuthExperience } from "@/components/site/AuthExperience";
 
-import { Suspense } from "react";
-import SignInForm from "@/components/auth/SignInForm";
-import { DesignChrome } from "@/components/site/design-chrome";
+// /developers/signin — the platform door (Jaizon's auth design, the same
+// AuthExperience as /access-customer), landed in the developer portal.
+// One account for the whole platform: the server resolves roles at
+// sign-in; the redirect returns the developer to where they were headed.
 
-/**
- * Developer portal sign-in / sign-up page (mounted at /developers/signin).
- *
- * Portal-specific wiring:
- *   - redirectTo: /developers/dashboard
- *   - callbackPath: /developers/auth/callback (Supabase OAuth return URL)
- *
- * Auth flow is identical to the other portals — see
- * src/components/auth/SignInForm.tsx for the full flow doc.
- */
-export default function DeveloperSignInPage() {
-  return (
-    <DesignChrome>
-      <Suspense fallback={null}>
-        <SignInForm
-          redirectTo="/developers/dashboard"
-          callbackPath="/developers/auth/callback"
-        />
-      </Suspense>
-    </DesignChrome>
-  );
+export const metadata = { title: "Sign In — All About Pawz Developers" };
+
+export default async function DeveloperSignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const next = typeof params.next === "string" ? params.next : undefined;
+  const redirectTo =
+    next && next.startsWith("/") && !next.startsWith("//")
+      ? next
+      : "/developers/dashboard";
+  return <AuthExperience mode="login" redirectTo={redirectTo} />;
 }

@@ -70,6 +70,29 @@ export default function WebhooksPage() {
     });
   }
 
+  const [testMsg, setTestMsg] = useState<Record<string, string>>({});
+
+  async function test(hook: Webhook) {
+    setTestMsg((m) => ({ ...m, [hook.id]: "Sending test event…" }));
+    try {
+      const res = await fetch(`/api/dashboard/webhooks/${hook.id}/test`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      setTestMsg((m) => ({
+        ...m,
+        [hook.id]: res.ok
+          ? data.ok
+            ? `Test delivered — the endpoint answered HTTP ${data.status}.`
+            : `Test attempted — the endpoint answered HTTP ${data.status ?? "no response"}${data.error ? ` (${data.error})` : ""}.`
+          : `Test failed: ${data.error ?? res.status}`,
+      }));
+      if (res.ok) reload();
+    } catch {
+      setTestMsg((m) => ({ ...m, [hook.id]: "Test failed — network error." }));
+    }
+  }
+
   async function remove(hook: Webhook) {
     if (!confirm(`Delete webhook "${hook.label}"? This cannot be undone.`)) {
       return;
@@ -128,6 +151,8 @@ export default function WebhooksPage() {
               busy={busy}
               onToggle={() => toggle(h)}
               onDelete={() => remove(h)}
+              onTest={() => test(h)}
+              testMsg={testMsg[h.id]}
             />
           ))}
         </div>
@@ -159,11 +184,15 @@ function WebhookRow({
   busy,
   onToggle,
   onDelete,
+  onTest,
+  testMsg,
 }: {
   hook: Webhook;
   busy: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onTest: () => void;
+  testMsg?: string;
 }) {
   return (
     <div className="border border-border p-4">
@@ -224,8 +253,18 @@ function WebhookRow({
               )}
             </p>
           )}
+          {testMsg && (
+            <p className="mt-2 text-xs font-medium text-foreground">{testMsg}</p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={onTest}
+            disabled={busy}
+            className="mr-1 border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface disabled:opacity-50"
+          >
+            Send test
+          </button>
           <button
             onClick={onToggle}
             disabled={busy}

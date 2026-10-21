@@ -261,15 +261,13 @@ export default function AffiliateDashboardPage() {
             {data && !profile && (
               <div className="card">
                 <div className="eyebrow">Application</div>
-                <h2>No application on file</h2>
+                <h2>Apply to become an affiliate</h2>
                 <p className="muted">
-                  We don&apos;t have an affiliate application for your account yet.
-                  Apply on the program page — applications are reviewed by our team,
-                  and this dashboard unlocks when yours is approved.
+                  Signing in doesn&apos;t make you an affiliate — this application
+                  does. Tell us about your audience; applications are reviewed by
+                  our team, and this dashboard unlocks when yours is approved.
                 </p>
-                <Link className="btn primary" href="/affiliate#apply">
-                  Apply to become an affiliate ↗
-                </Link>
+                <ApplyForm onApplied={() => void load()} />
               </div>
             )}
 
@@ -663,5 +661,99 @@ export default function AffiliateDashboardPage() {
         </main>
       </div>
     </div>
+  );
+}
+
+// The application capture — the same fields the program landing page
+// collects (name, email, handle, platform, audience, kind, about),
+// posted to /api/affiliates/apply. Submitting creates the pending
+// affiliate profile + the admin CRM lead; approval happens there.
+function ApplyForm({ onApplied }: { onApplied: () => void }) {
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    handle: "",
+    platform: "TikTok",
+    audience: "",
+    kind: "",
+    about: "",
+  });
+  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (state === "sending") return;
+    setState("sending");
+    try {
+      const res = await fetch("/api/affiliates/apply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) throw new Error("apply failed");
+      setState("done");
+      onApplied();
+    } catch {
+      setState("error");
+    }
+  };
+
+  if (state === "done") {
+    return (
+      <p className="muted">
+        Application received — it&apos;s with our team now. This page will show
+        your application status, and the full dashboard unlocks on approval.
+      </p>
+    );
+  }
+
+  return (
+    <form className="formgrid" onSubmit={submit}>
+      <div className="field">
+        <label>Your name</label>
+        <input required value={form.name} onChange={set("name")} placeholder="Full name" />
+      </div>
+      <div className="field">
+        <label>Email</label>
+        <input required type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" />
+      </div>
+      <div className="field">
+        <label>Social handle</label>
+        <input required value={form.handle} onChange={set("handle")} placeholder="@yourhandle" />
+      </div>
+      <div className="field">
+        <label>Main platform</label>
+        <select value={form.platform} onChange={set("platform")}>
+          <option>TikTok</option>
+          <option>Instagram</option>
+          <option>YouTube</option>
+          <option>Facebook</option>
+          <option>Blog / Website</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div className="field">
+        <label>Audience size</label>
+        <input value={form.audience} onChange={set("audience")} placeholder="e.g. 12,000 followers" />
+      </div>
+      <div className="field">
+        <label>What kind of creator are you?</label>
+        <input value={form.kind} onChange={set("kind")} placeholder="e.g. Dog trainer, groomer, pet parent" />
+      </div>
+      <div className="field">
+        <label>About your content</label>
+        <textarea value={form.about} onChange={set("about")} placeholder="What do you post, and who watches?" rows={3} />
+      </div>
+      <div className="actions">
+        <button className="btn primary" type="submit" disabled={state === "sending"}>
+          {state === "sending" ? "Submitting…" : "Submit application"}
+        </button>
+        {state === "error" && (
+          <span className="muted">That didn&apos;t go through — check the fields and try again.</span>
+        )}
+      </div>
+    </form>
   );
 }

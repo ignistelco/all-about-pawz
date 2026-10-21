@@ -56,7 +56,6 @@ export type DevdocsIndexEntry = DevDoc;
 // ---------------------------------------------------------------------------
 
 const GETTING_STARTED = "Getting Started";
-const GUIDES = "Guides";
 const API_REFERENCE = "API Reference";
 const SDKS = "SDKs";
 const INTEGRATIONS = "Integrations";
@@ -66,7 +65,6 @@ const DEVELOPER_RESOURCES = "Developer Resources";
 
 export const DEV_GROUPS = [
   GETTING_STARTED,
-  GUIDES,
   API_REFERENCE,
   SDKS,
   INTEGRATIONS,
@@ -77,7 +75,6 @@ export const DEV_GROUPS = [
 
 const GROUP_SLUG: Record<string, string> = {
   [GETTING_STARTED]: "getting-started",
-  [GUIDES]: "guides",
   [API_REFERENCE]: "api-reference",
   [SDKS]: "sdks",
   [INTEGRATIONS]: "integrations",
@@ -93,15 +90,15 @@ const SECTION_GROUP: Record<string, string> = {
   "getting-started": GETTING_STARTED,
   "authentication-and-authorization": GETTING_STARTED,
   "core-concepts": GETTING_STARTED,
-  "catalog-integration-guide": GUIDES,
-  "inventory-integration-guide": GUIDES,
-  "orders-integration-guide": GUIDES,
-  "fulfillment-integration-guide": GUIDES,
-  "returns-integration-guide": GUIDES,
-  "payments-integration-guide": GUIDES,
-  "pricing-integration-guide": GUIDES,
-  "analytics-integration-guide": GUIDES,
-  "governance-integration-guide": GUIDES,
+  "catalog-integration-guide": GETTING_STARTED,
+  "inventory-integration-guide": GETTING_STARTED,
+  "orders-integration-guide": GETTING_STARTED,
+  "fulfillment-integration-guide": GETTING_STARTED,
+  "returns-integration-guide": GETTING_STARTED,
+  "payments-integration-guide": GETTING_STARTED,
+  "pricing-integration-guide": GETTING_STARTED,
+  "analytics-integration-guide": GETTING_STARTED,
+  "governance-integration-guide": GETTING_STARTED,
   reference: API_REFERENCE,
   "sdks-libraries-guide": SDKS,
   "integration-guides": INTEGRATIONS,
@@ -124,15 +121,15 @@ const ARTICLE_GROUP: Record<string, string> = {
   "getting-started": GETTING_STARTED,
   "authentication-and-authorization": GETTING_STARTED,
   "core-concepts": GETTING_STARTED,
-  catalog: GUIDES,
-  inventory: GUIDES,
-  orders: GUIDES,
-  fulfillment: GUIDES,
-  returns: GUIDES,
-  payments: GUIDES,
-  pricing: GUIDES,
-  analytics: GUIDES,
-  governance: GUIDES,
+  catalog: GETTING_STARTED,
+  inventory: GETTING_STARTED,
+  orders: GETTING_STARTED,
+  fulfillment: GETTING_STARTED,
+  returns: GETTING_STARTED,
+  payments: GETTING_STARTED,
+  pricing: GETTING_STARTED,
+  analytics: GETTING_STARTED,
+  governance: GETTING_STARTED,
   "sdks-and-libraries": SDKS,
   "systems-integrations": INTEGRATIONS,
   "veterinary-and-pharmacy-integrations": INTEGRATIONS,

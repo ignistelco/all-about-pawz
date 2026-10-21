@@ -1,11 +1,14 @@
 "use client";
 
-// Developer Portal chrome — port of the Musicosy devportal reference:
-//   - sticky h-14 header: logo, four nav links, ⌘K search, mobile menu
-//   - sticky 296px docs rail with the collapsible sidebar tree
-//   - full-bleed main with a centered max-w-[1100px] reading column
-// The Developer Portal is its own surface: no Help Center chrome, no
-// Bebas/Barlow, no mega menu. Inter + Space Grotesk + JetBrains Mono only.
+// Developer docs shell — lives INSIDE the site chrome (DesignChrome
+// supplies the global header + footer). The docs keep their own rail:
+//   - a large search at the top of the rail (⌘K dialog over the corpus)
+//   - the collapsible sidebar tree, with the Docs home at its top
+//   - Sign in + the API keys CTA
+// There is no second branded header and no Legal section — legal terms
+// live in the Legal Center; the integration guides are part of
+// Getting Started. Inter + Space Grotesk + JetBrains Mono via
+// .devdocs-scope from the layout.
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -14,13 +17,6 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, KeyRound, Menu, Search, X } from "lucide-react";
 import type { DevDoc } from "@/lib/devdocs/data";
 import { cn } from "@/lib/utils";
-
-const NAV_LINKS = [
-  { href: "/developers", label: "Docs" },
-  { href: "/developers/getting-started", label: "Getting Started" },
-  { href: "/developers/api-reference", label: "API Reference" },
-  { href: "/legal/developers-partners", label: "Legal" },
-] as const;
 
 // ---------------------------------------------------------------------------
 // Sidebar tree
@@ -151,9 +147,9 @@ function SearchDialog({ index }: { index: DevDoc[] }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-2 rounded-sm border border-border bg-card px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:border-foreground/40 sm:w-64"
+        className="flex w-full items-center gap-2.5 border border-border bg-card px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:border-foreground/40"
       >
-        <Search className="size-3.5" />
+        <Search className="size-4 shrink-0" />
         <span className="flex-1">Search the developer docs…</span>
         <kbd className="font-mono text-[10px] text-muted-foreground">⌘K</kbd>
       </button>
@@ -216,7 +212,7 @@ function SearchDialog({ index }: { index: DevDoc[] }) {
                 )
               ) : (
                 <p className="px-4 py-5 text-sm text-muted-foreground">
-                  Search the guides, the API reference and the legal terms.
+                  Search the getting-started guides and the API reference.
                 </p>
               )}
             </div>
@@ -244,67 +240,75 @@ export function DocsShell({
   const pathname = usePathname() ?? "";
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-background">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-        <div className="flex h-14 w-full items-center gap-4 px-4 sm:px-6 lg:px-10">
-          <Link href="/developers" className="flex items-center gap-2">
-            <span className="flex size-6 items-center justify-center border border-foreground font-mono text-[11px] font-bold">
-              P
-            </span>
-            <span className="font-display text-sm font-semibold tracking-tight">
-              All About Pawz <span className="text-muted-foreground">Developers</span>
-            </span>
-          </Link>
-          <nav className="ml-6 hidden items-center gap-5 md:flex" aria-label="Developer Portal">
-            {NAV_LINKS.map((link) => {
-              const active =
-                link.href === "/developers"
-                  ? pathname === "/developers"
-                  : pathname.startsWith(link.href);
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={cn(
-                    "text-[13px] font-medium transition-colors",
-                    active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto hidden sm:block">
-            <SearchDialog index={index} />
-          </div>
-          <button
-            className="ml-auto rounded-sm border border-border p-1.5 lg:hidden"
-            onClick={() => setMobileOpen((o) => !o)}
-            aria-label="Toggle navigation"
-            aria-expanded={mobileOpen}
-          >
-            {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-          </button>
+    <div className="flex w-full flex-col bg-background">
+      {/* Mobile utility bar — functional only (menu, search, sign in).
+          Desktop has no top rail: the site chrome is the header, and the
+          docs rail carries search + sign in. */}
+      <div className="flex items-center gap-3 border-b border-border px-4 py-3 lg:hidden">
+        <button
+          className="rounded-sm border border-border p-2"
+          onClick={() => setMobileOpen((o) => !o)}
+          aria-label="Toggle navigation"
+          aria-expanded={mobileOpen}
+        >
+          {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <SearchDialog index={index} />
         </div>
-      </header>
+        <Link
+          href="/developers/signin"
+          className="shrink-0 border border-foreground px-3.5 py-2 text-[13px] font-medium text-foreground transition-opacity hover:opacity-70"
+        >
+          Sign in
+        </Link>
+      </div>
 
       {/*
-        Body: full-bleed flex layout. The docs rail is sticky and pinned to
-        the header height with no visible scrollbar; the main column is
-        full-bleed with a centered reading column — the Stripe / Linear /
-        Vercel docs pattern.
+        Body: full-bleed flex layout. The docs rail is sticky below the
+        fixed global headstack with no visible scrollbar; the main column
+        is full-bleed with a centered reading column — the Stripe /
+        Linear / Vercel docs pattern.
       */}
       <div className="flex w-full flex-1">
-        <aside className="no-scrollbar sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[296px] shrink-0 overflow-y-auto border-r border-border px-5 py-8 lg:block">
+        <aside className="no-scrollbar sticky top-28 hidden h-[calc(100vh-7rem)] w-[296px] shrink-0 overflow-y-auto border-r border-border px-5 py-8 lg:block">
+          <div className="mb-7 space-y-3">
+            <SearchDialog index={index} />
+            <div className="flex items-center justify-between px-0.5">
+              <Link
+                href="/developers"
+                className={cn(
+                  "text-sm font-medium transition-colors",
+                  pathname === "/developers"
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Docs
+              </Link>
+              <Link
+                href="/developers/signin"
+                className="border border-foreground px-3.5 py-1.5 text-[13px] font-medium text-foreground transition-opacity hover:opacity-70"
+              >
+                Sign in
+              </Link>
+            </div>
+          </div>
           <SidebarTree groups={groups} />
           <GetKeyCta />
         </aside>
 
         {mobileOpen && (
-          <div className="no-scrollbar fixed inset-x-0 bottom-0 top-14 z-30 overflow-y-auto border-t border-border bg-background p-4 lg:hidden">
-            <div className="mb-4">
-              <SearchDialog index={index} />
+          <div className="no-scrollbar fixed inset-0 z-40 overflow-y-auto bg-background p-4 lg:hidden">
+            <div className="mb-4 flex items-center justify-between">
+              <p className="devdocs-label-mono">Developer Docs</p>
+              <button
+                className="rounded-sm border border-border p-2"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation"
+              >
+                <X className="size-4" />
+              </button>
             </div>
             <SidebarTree groups={groups} onNavigate={() => setMobileOpen(false)} />
             <GetKeyCta />

@@ -8,7 +8,6 @@ import {
   Compass,
   LifeBuoy,
   Plug,
-  Scale,
   ShieldCheck,
   Webhook,
 } from "lucide-react";
@@ -17,7 +16,7 @@ import { devdocsStats } from "@/lib/devdocs/data";
 export const metadata: Metadata = {
   title: "Developer Platform",
   description:
-    "Public APIs, integration guides and legal terms for third parties building on Pawz Shop.",
+    "Public APIs and integration guides for third parties building on Pawz Shop.",
 };
 
 const SECTION_CARDS: Record<
@@ -26,11 +25,7 @@ const SECTION_CARDS: Record<
 > = {
   "getting-started": {
     icon: Compass,
-    desc: "The first run of the developer guide: accounts, keys and your first request.",
-  },
-  guides: {
-    icon: BookOpen,
-    desc: "The integration guides by area: catalog, orders, fulfillment, payments and the rest of the sale.",
+    desc: "Accounts, keys and your first request — plus the integration guides by area: catalog, orders, fulfillment, payments and the rest of the sale.",
   },
   "api-reference": {
     icon: Code2,
@@ -69,20 +64,10 @@ export default async function DeveloperDocsHome() {
         Developer Documentation
       </h1>
       <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-        Everything third parties need to build on Pawz Shop: public
-        endpoints, integration guides and the legal terms for API access.
+        Everything third parties need to build on Pawz Shop: the
+        getting-started guides, the public endpoints, and the API
+        reference.
       </p>
-
-      <dl className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {shown.map(({ label, count }) => (
-          <div key={label} className="border border-border p-4">
-            <dt className="devdocs-label-mono">{label}</dt>
-            <dd className="font-display mt-1 text-2xl font-semibold">
-              {count} {label === "API Reference" ? "endpoints" : "pages"}
-            </dd>
-          </div>
-        ))}
-      </dl>
 
       <div className="mt-10 grid gap-6 sm:grid-cols-2">
         {shown.map(({ label, slug, count }) => {
@@ -105,20 +90,6 @@ export default async function DeveloperDocsHome() {
             </Link>
           );
         })}
-
-        <Link
-          href="/legal/developers-partners"
-          className="group block border border-border p-6 transition-colors hover:bg-surface"
-        >
-          <Scale className="size-5 text-muted-foreground" strokeWidth={1.6} />
-          <h2 className="font-display mt-3 text-lg font-semibold">Legal</h2>
-          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            The developer and partner terms that govern API access, in the Legal Center.
-          </p>
-          <span className="mt-4 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground transition-transform group-hover:translate-x-1">
-            Open <ArrowRight className="size-3" />
-          </span>
-        </Link>
       </div>
     </div>
   );
