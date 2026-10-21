@@ -161,9 +161,7 @@ export function SiteFooter() {
                 { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
               ]} />
               <Link href="/learn" className={linkCls}>Pawzsly U</Link>
-              <Expandable label="Pet Education Center" href="/pet-education" subItems={[
-                { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
-              ]} />
+              <Link href="/pet-education" className={linkCls}>Pet Education Center</Link>
             </div>
           </div>
 

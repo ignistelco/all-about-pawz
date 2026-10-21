@@ -1,28 +1,28 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { PageHeader } from "@/components/site/site-chrome"
-import { Divider } from "@/components/site/brand"
 import { SITE_URL } from "@/lib/site-url"
 import { listPublicOffers, type PublicOffer } from "@/lib/shop/offers"
 import { OfferApplyButton } from "@/components/site/islands/offer-apply-button"
+import "./offers.css"
 
 // ---------------------------------------------------------------------------
-// /offers — the public Coupons & Promos surface (the footer's "Coupons
-// and Promos" link lands here, not on /pricing). The list is read live
-// from the coupon/promotion stores on every request and only ever shows
-// offers a shopper can actually redeem: coded deals carry their claim
-// coupon (one click attaches it to the bag — no code to remember), and
-// automatic deals are labeled as applying on their own at checkout.
-// Nothing is listed that the machinery can't honor, and when nothing is
-// running the page says so plainly.
+// /offers — the public Promos surface (the footer's "Promo" link lands
+// here). Face = exact conversion of promo.html (owner-supplied,
+// 2026-10-21): mockup chrome replaced by the repo DesignChrome; sections,
+// copy and classes carried over. The offers grid stays live: it renders
+// the promotions listPublicOffers actually returns (coded deals keep
+// their one-click claim via OfferApplyButton; automatic deals are
+// labeled as applying at checkout). The mockup's four wayfinding cards
+// show only when no promotion is running — they promise no discount,
+// they route: memberships, shop, services, member perks.
 // ---------------------------------------------------------------------------
 
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Offers & Promos | All About Pawz",
+  title: "Promos | All About Pawz",
   description:
-    "Current coupons, promos, and deals at All About Pawz — apply one to your bag in a click, no code to remember.",
+    "Discover current offers across the All About Pawz experience — from shopping and services to membership perks and seasonal savings.",
   alternates: { canonical: `${SITE_URL}/offers` },
 }
 
@@ -33,78 +33,145 @@ function endsLabel(iso: string | null): string | null {
   return `Ends ${d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`
 }
 
-function OfferCard({ offer }: { offer: PublicOffer }) {
+function LiveOfferCard({ offer, index }: { offer: PublicOffer; index: number }) {
   const ends = endsLabel(offer.endsAt)
   return (
-    <article className="flex flex-col border border-gold/30 bg-card p-6">
-      <p className="font-display text-[30px] leading-none text-gold-deep">{offer.terms}</p>
-      <h2 className="mt-3 text-[15px] font-bold text-ink">{offer.name}</h2>
-      {offer.detail && <p className="mt-1 text-[12px] leading-[1.6] text-ink-soft">{offer.detail}</p>}
-      {ends && <p className="mt-1 text-[11px] text-ink-soft">{ends}</p>}
-      <div className="mt-5 flex-1" />
-      {offer.kind === "code" && offer.code ? (
-        <>
+    <article className={`promo${index === 0 ? " featured" : ""}`}>
+      <div>
+        <span className="promo-num">{String(index + 1).padStart(2, "0")} / {offer.kind === "code" ? "CODED OFFER" : "AUTOMATIC"}</span>
+        <h3>{offer.name}</h3>
+        <p>{offer.terms}{offer.detail ? ` ${offer.detail}` : ""}{ends ? ` ${ends}.` : ""}</p>
+      </div>
+      <div className="promo-bottom">
+        {offer.kind === "code" && offer.code ? (
           <OfferApplyButton code={offer.code} label={offer.name} />
-          <p className="mt-2.5 text-[10.5px] text-ink-soft">
-            Prefer to type it? Your code is <span className="font-bold tracking-[0.08em] text-ink">{offer.code}</span> — add it in your bag.
-          </p>
-        </>
-      ) : (
-        <p className="inline-flex items-center gap-1.5 self-start border border-gold/40 bg-cream-deep px-3 py-2 text-[10.5px] font-bold tracking-[0.1em] text-gold-deep">
-          APPLIES AUTOMATICALLY AT CHECKOUT — NO CODE NEEDED
-        </p>
-      )}
+        ) : (
+          <span className="code">APPLIES AT CHECKOUT</span>
+        )}
+        <span className="arrow">↗</span>
+      </div>
     </article>
   )
 }
+
+const WAYFINDING = [
+  { num: "01 / FEATURED", featured: true, h: "Make every visit a little more PAWfection.", p: "Explore membership and service offers designed to make routine pet care easier.", chip: "VIEW MEMBERSHIPS", href: "/subscriptions" },
+  { num: "02 / SHOP", featured: false, h: "Find something your pawz will love.", p: "Browse current shopping promotions and discover offers across participating products and categories.", chip: "SHOP OFFERS", href: "/shop" },
+  { num: "03 / SERVICES", featured: false, h: "Care that feels better.", p: "Look for promotions connected to grooming, veterinary care, and other participating services.", chip: "SEE SERVICES", href: "/services" },
+  { num: "04 / MEMBERS", featured: false, h: "More perks for the ones who stay.", p: "Members can find subscription-related perks, special offers, and other benefits in one place.", chip: "MEMBER PERKS", href: "/subscriptions" },
+]
 
 export default async function OffersPage() {
   const offers = await listPublicOffers().catch(() => [] as PublicOffer[])
 
   return (
-    <>
-      <PageHeader n="06" label="SHOP / OFFERS & PROMOS" />
-      <section className="bg-white px-6 py-16 sm:px-12 lg:px-16 lg:py-20">
-        <div className="mx-auto max-w-4xl">
-          <h1 className="font-display text-[42px] leading-[1.08] text-ink lg:text-[54px]">
-            Offers &amp; Promos
-          </h1>
-          <div className="mt-4">
-            <Divider />
-          </div>
-          <p className="mt-6 max-w-[560px] text-base leading-[1.85] text-ink-soft">
-            Every deal currently running in the shop. Apply one and it attaches to your
-            bag — checkout honors it automatically, no code to remember or type.
-          </p>
-
-          {offers.length > 0 ? (
-            <div className="mt-10 grid gap-4 sm:grid-cols-2">
-              {offers.map((o) => (
-                <OfferCard key={`${o.kind}:${o.promotionId}:${o.code ?? "auto"}`} offer={o} />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-10 border border-gold/30 bg-card px-6 py-10 text-center">
-              <h2 className="font-display text-[24px] text-ink">No offers are running right now</h2>
-              <p className="mx-auto mt-2 max-w-sm text-[12.5px] leading-[1.7] text-ink-soft">
-                When a new coupon or promo lands, it shows up here first. In the meantime,
-                the collection is open — and standard shipping is always complimentary.
-              </p>
-              <Link href="/shop" className="btn-gold mt-5 inline-flex">
-                BROWSE THE COLLECTION
-              </Link>
-            </div>
-          )}
-
-          <p className="mt-10 text-[12px] leading-[1.7] text-ink-soft">
-            Already have a code from an email or a visit?{" "}
-            <Link href="/shop/bag" className="font-bold text-ink underline decoration-neutral-300 underline-offset-2 hover:decoration-black">
-              Add it in your bag
-            </Link>{" "}
-            — one offer applies per order.
-          </p>
+    <div className="offers-scope">
+      <section className="hero">
+        <div className="container">
+          <p className="eyebrow">Promos / Offers</p>
+          <h1>A little more <em>paw.</em> A little less spend.</h1>
+          <p>Discover current offers across the All About Pawz experience — from shopping and services to membership perks and seasonal savings.</p>
         </div>
       </section>
-    </>
+
+      <section className="section" id="promos">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">Current offers</p>
+              <h2>Good things,<br />right this way.</h2>
+            </div>
+            <p>Promotions change over time. Check each offer for eligibility, expiration dates, and any purchase or service requirements.</p>
+          </div>
+
+          <div className="promo-grid">
+            {offers.length > 0
+              ? offers.map((o, i) => <LiveOfferCard key={`${o.kind}:${o.promotionId}:${o.code ?? "auto"}`} offer={o} index={i} />)
+              : WAYFINDING.map((c) => (
+                  <article key={c.num} className={`promo${c.featured ? " featured" : ""}`}>
+                    <div>
+                      <span className="promo-num">{c.num}</span>
+                      <h3>{c.h}</h3>
+                      <p>{c.p}</p>
+                    </div>
+                    <div className="promo-bottom">
+                      <Link className="code" href={c.href}>{c.chip}</Link><span className="arrow">↗</span>
+                    </div>
+                  </article>
+                ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="categories" id="categories">
+        <div className="container section">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">Browse by category</p>
+              <h2>What are you<br />shopping for?</h2>
+            </div>
+            <p>Jump directly into the kind of offer you&apos;re looking for.</p>
+          </div>
+
+          <div className="category-grid">
+            <Link className="category" href="/shop"><span>01</span><h3>Shop</h3><p>Product promotions and seasonal offers.</p></Link>
+            <Link className="category" href="/book/appointment"><span>02</span><h3>Grooming</h3><p>Grooming services and PAWfection offers.</p></Link>
+            <Link className="category" href="/book/vet"><span>03</span><h3>Veterinary</h3><p>Participating veterinary care promotions.</p></Link>
+            <Link className="category" href="/subscriptions"><span>04</span><h3>Memberships</h3><p>Subscription perks and member offers.</p></Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="dark" id="details">
+        <div className="container dark-grid">
+          <div>
+            <p className="eyebrow">Before you use an offer</p>
+            <h2>Read the <em>fine print.</em></h2>
+            <p>Every promotion can have its own eligibility rules and expiration date. The offer&apos;s terms should be checked before purchase or booking.</p>
+          </div>
+          <ul>
+            <li>Offers may be limited to qualifying products or services.</li>
+            <li>Promotions may have expiration dates.</li>
+            <li>Some offers may require membership or account eligibility.</li>
+            <li>Additional terms may apply to individual promotions.</li>
+            <li>Offers may not be combined unless specifically stated.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="faq" id="faq">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">Promo help</p>
+              <h2>Questions before<br />you save?</h2>
+            </div>
+          </div>
+          <div className="faq-list">
+            <div className="faq-row">
+              <span>01</span><div><h3>Where can I find active promotions?</h3><p>Active offers are displayed on this page and through the relevant shopping or service experience.</p></div><span className="faq-arrow">↗</span>
+            </div>
+            <div className="faq-row">
+              <span>02</span><div><h3>Can I combine promotions?</h3><p>Only when the individual promotion says that offers may be combined.</p></div><span className="faq-arrow">↗</span>
+            </div>
+            <div className="faq-row">
+              <span>03</span><div><h3>How do I know if an offer has expired?</h3><p>Check the promotion&apos;s displayed expiration date and terms before using it.</p></div><span className="faq-arrow">↗</span>
+            </div>
+            <div className="faq-row">
+              <span>04</span><div><h3>Need help with a promotion?</h3><p>Visit Find Help or open a support case for assistance.</p></div><span className="faq-arrow">↗</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="cta">
+        <div className="container">
+          <p className="eyebrow">Keep your eyes open</p>
+          <h2>The next great <em>pawz deal</em> could be here.</h2>
+          <p>Come back for new promotions, seasonal offers, and member perks.</p>
+          <a className="btn" href="#promos">Explore Promotions</a>
+        </div>
+      </section>
+    </div>
   )
 }

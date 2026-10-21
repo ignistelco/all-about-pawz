@@ -1,0 +1,68 @@
+/* Subscription Perks / PAWfection Bath Club — exact conversion of
+   subscription_perks.html (2026-10-21). Mockup chrome replaced by the
+   repo DesignChrome; content CSS scoped under .subs-scope. Plan prices,
+   includes and excludes render from subscription_plans (live). */
+.subs-scope{
+  --paper:#fff;--surface:#f7f6f1;--surface2:#efeee8;--ink:#171916;--muted:#656a63;
+  --line:#dedfd7;--orange:#f05a24;--orange-soft:#fff0e9;
+  --serif:Georgia,"Times New Roman",serif;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.55;
+}
+.subs-scope *{box-sizing:border-box}
+.subs-scope a{color:inherit;text-decoration:none}
+.subs-scope .container{width:min(1200px,calc(100% - 48px));margin:auto}
+.subs-scope .hero{background:var(--surface);padding:105px 0 90px;border-bottom:1px solid var(--line)}
+.subs-scope .eyebrow{margin:0 0 20px;font:11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--orange)}
+.subs-scope .hero h1{max-width:920px;margin:0;font:clamp(58px,8vw,112px)/.88 var(--serif);font-weight:400;letter-spacing:-.065em}
+.subs-scope .hero h1 em{font-style:italic;color:var(--orange)}
+.subs-scope .hero-copy{max-width:640px;margin:30px 0 35px;color:var(--muted);font-size:19px}
+.subs-scope .btn{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:15px 23px;background:var(--orange);color:#fff;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.subs-scope .btn.secondary{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.subs-scope .section{padding:90px 0}
+.subs-scope .section-head{display:flex;justify-content:space-between;gap:40px;align-items:end;margin-bottom:42px}
+.subs-scope .section-head h2{margin:0;font:clamp(42px,5vw,68px)/.95 var(--serif);font-weight:400;letter-spacing:-.055em}
+.subs-scope .section-head p{max-width:450px;color:var(--muted);margin:0}
+.subs-scope .pricing{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.subs-scope .price-card{border:1px solid var(--line);border-radius:22px;padding:32px;background:#fff;display:flex;flex-direction:column;min-height:430px}
+.subs-scope .price-card.featured{background:var(--orange-soft);border-color:var(--orange)}
+.subs-scope .price-label{font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--orange)}
+.subs-scope .price-card h3{font:34px var(--serif);font-weight:400;margin:18px 0 5px}
+.subs-scope .price{font:58px var(--serif);letter-spacing:-.05em}
+.subs-scope .price small{font:14px var(--sans);color:var(--muted)}
+.subs-scope .price-rule{font:12px var(--mono);text-transform:uppercase;letter-spacing:.06em;margin:8px 0 25px}
+.subs-scope .price-card ul{padding:0;margin:0;list-style:none;color:var(--muted);font-size:14px}
+.subs-scope .price-card li{padding:10px 0;border-top:1px solid var(--line)}
+.subs-scope .price-card li::before{content:"✓";color:var(--orange);margin-right:9px}
+.subs-scope .price-card .btn{margin-top:auto}
+.subs-scope .custom{margin-top:14px;padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surface);display:flex;justify-content:space-between;align-items:center;gap:30px}
+.subs-scope .custom h3{font:30px var(--serif);font-weight:400;margin:0 0 5px}
+.subs-scope .custom p{margin:0;color:var(--muted);font-size:13px}
+.subs-scope .included{background:var(--ink);color:#fff;padding:90px 0}
+.subs-scope .included-grid{display:grid;grid-template-columns:1fr 1fr;gap:70px}
+.subs-scope .included h2{margin:0;font:clamp(45px,6vw,78px)/.93 var(--serif);font-weight:400;letter-spacing:-.055em}
+.subs-scope .included p{color:#c7cbc3}
+.subs-scope .included-list{margin-top:5px;border-top:1px solid #393c36}
+.subs-scope .item{padding:22px 0;border-bottom:1px solid #393c36;display:flex;gap:20px}
+.subs-scope .item b{font:11px var(--mono);color:#ff8a61}
+.subs-scope .item span{font-size:16px}
+.subs-scope .notincluded{background:var(--surface)}
+.subs-scope .note-grid{display:grid;grid-template-columns:1fr 1fr;gap:70px}
+.subs-scope .note-grid h2{margin:0;font:55px var(--serif);font-weight:400;letter-spacing:-.05em}
+.subs-scope .note-grid p{color:var(--muted)}
+.subs-scope .not-list{border-top:1px solid var(--line)}
+.subs-scope .not-item{padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
+.subs-scope .not-item::before{content:"—";color:var(--orange);margin-right:12px}
+.subs-scope .rules{padding:80px 0}
+.subs-scope .rulegrid{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.subs-scope .rule{padding:25px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:170px}
+.subs-scope .rule span{font:11px var(--mono);color:var(--orange)}
+.subs-scope .rule h3{font:25px var(--serif);font-weight:400;margin:28px 0 5px}
+.subs-scope .rule p{font-size:12px;color:var(--muted);margin:0}
+.subs-scope .cta{text-align:center;padding:100px 0}
+.subs-scope .cta h2{max-width:850px;margin:0 auto 20px;font:clamp(48px,7vw,86px)/.93 var(--serif);font-weight:400;letter-spacing:-.06em}
+.subs-scope .cta h2 em{color:var(--orange)}
+.subs-scope .cta p{max-width:560px;margin:0 auto 30px;color:var(--muted)}
+@media(max-width:900px){.subs-scope .pricing{grid-template-columns:1fr}.subs-scope .included-grid,.subs-scope .note-grid{grid-template-columns:1fr;gap:35px}.subs-scope .rulegrid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:620px){.subs-scope .container{width:calc(100% - 30px)}.subs-scope .hero{padding:70px 0}.subs-scope .hero h1{font-size:62px}.subs-scope .section{padding:65px 0}.subs-scope .section-head{display:block}.subs-scope .section-head p{margin-top:18px}.subs-scope .custom{display:block}.subs-scope .custom .btn{margin-top:20px}.subs-scope .rulegrid{grid-template-columns:1fr}}
