@@ -461,7 +461,7 @@ export function MarketFooter({
             <Link href="/docs/legal/everyone/returns-and-refunds-policy">Start a Return</Link>
             <Link href="/feedback">Leave Feedback</Link>
             <Link href="/docs">Find Help</Link>
-            <Link href="/partners">Partner Directory</Link>
+            <Link href="/partners/directory">Partner Directory</Link>
             <Link href="/seller/docs">Seller-U</Link>
           </div>
 
@@ -485,10 +485,7 @@ export function MarketFooter({
 
           <div className="footcol">
             <h3>Partners</h3>
-            <Link href="/partners/directory">Partner Directory</Link>
             <Link href="/partners">Partner Hub</Link>
-            <Link href="/affiliate">Become an Affiliate</Link>
-            <Link href="/go-live">Go Live</Link>
             <Link href="/seller">Become a Seller</Link>
             <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
             <Link href="/partners/grooming">Become a Grooming Partner</Link>
@@ -510,6 +507,7 @@ export function MarketFooter({
             <Link href="/advertise">Advertise With Us</Link>
             <Link href="/docs/legal">Legal</Link>
             <Link href="/developers">Developers</Link>
+            <Link href="/affiliate">Become an Affiliate</Link>
           </div>
         </div>
 
