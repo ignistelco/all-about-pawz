@@ -58,11 +58,14 @@ export default async function ProductPage({ params }: Params) {
   const { slug } = await params
   let result = await loadPdpDataResult(slug)
   // A transient load failure must NEVER become a cached 404 (the Oops-page
-  // regression). Retry once inside the request — brief DB blips resolve
-  // in well under a second — and only then throw: an errored render is
-  // never cached as the page, and the next visit retries clean.
-  if (result.status === "error") {
-    await new Promise((r) => setTimeout(r, 700))
+  // regression). Retry inside the request with growing backoff — brief
+  // DB blips resolve in well under a second, and the longer slow spells
+  // (owner report 2026-10-21: product pages landing on Oops) usually
+  // clear within one or two retries — and only then throw: an errored
+  // render is never cached as the page, and the next visit retries clean.
+  for (const delay of [700, 2000, 4000]) {
+    if (result.status !== "error") break
+    await new Promise((r) => setTimeout(r, delay))
     result = await loadPdpDataResult(slug)
   }
   if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)

@@ -144,7 +144,9 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             </div>
           )}
         </Link>
-        {/* Hover quick-add — appears on hover; always visible on touch devices.
+        {/* Hover quick-add — appears on hover ONLY (owner directive
+            2026-10-21, restated: hover-reveal, black, centered; touch
+            devices never see it, so it cannot shift the mobile layout).
             A product KNOWN to be sold out says so instead of offering
             a Quick Add that cannot be fulfilled. */}
         {product.inStock === false ? (
@@ -158,7 +160,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
         <button
           onClick={handleQuickAdd}
           aria-label={`Quick checkout ${product.name}`}
-          className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 whitespace-nowrap bg-black px-6 py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 whitespace-nowrap bg-black px-6 py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden"
           style={{ backgroundColor: "#000" }}
         >
           <ShoppingBag className="h-4 w-4" /> QUICK ADD

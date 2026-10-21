@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant";
+import { sendAffiliateEvent } from "@/lib/affiliate-hooks";
 
 export const dynamic = "force-dynamic";
 
@@ -43,10 +44,10 @@ export async function POST(req: Request) {
       [email],
     );
     if (!existing.length) {
-      await pgQueryStrict(
+      const created = await pgQueryStrict<{ id: string }>(
         `INSERT INTO public.affiliate_profiles
            (tenant_id, email, display_name, status, niche, audience_size, bio)
-         VALUES ($1, $2, $3, 'pending', $4, $5, $6)`,
+         VALUES ($1, $2, $3, 'pending', $4, $5, $6) RETURNING id`,
         [MASTER_TENANT_ID, email, name, niche || null, audience || null, about || null],
       );
       await pgQueryStrict(
@@ -69,6 +70,17 @@ export async function POST(req: Request) {
             .join("\n"),
         ],
       );
+      // Webhook emission — fire-and-forget; a brand-new applicant has no
+      // subscriptions yet, but the pipeline fires correctly regardless.
+      if (created[0]?.id) {
+        void sendAffiliateEvent(created[0].id, "application.submitted", {
+          email,
+          name,
+          status: "pending",
+          niche: niche || null,
+          audience_size: audience || null,
+        });
+      }
     }
     return NextResponse.json({ ok: true, status: "pending" });
   } catch {
