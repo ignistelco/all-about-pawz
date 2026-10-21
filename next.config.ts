@@ -112,8 +112,10 @@ const nextConfig: NextConfig = {
       { source: "/shop/collections/valentines-day/my-human-valentines-day", destination: "/shop/collections/valentines-day", permanent: true },
       { source: "/shop/collections/winter/winter-toys-treats", destination: "/shop/collections/winter", permanent: true },
       { source: "/shop/collections/winter/winter-weather-essentials", destination: "/shop/collections/winter", permanent: true },
-      // (No "/policies" redirect: policies live on their OWN index at
-      // /policies — they are not cataloged in the Help Center.)
+      // (No "/policies" redirect needed here: the /policies route stubs
+      // 308 every legacy policy URL to its Help Center article —
+      // owner ruling 2026-10-20: Legal lives in the Help Center at
+      // /docs/legal, the standalone /policies pages are retired.)
       // Pawzsly U unification — the article library lives in ONE place:
       // /pawzsly-u (catalog) + /pawzsly-u/<slug|category path> (articles).
       // The old /pawzsly-u/memphis/* canonicals and every /guides/* URL

@@ -118,8 +118,8 @@ export function SiteFooter() {
           <div className="px-6 border-r border-orange-600/15">
             <h3 className={headingCls}>CUSTOMER CARE</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/policies/refunds-returns" className={linkCls}>Returns</Link>
-              <Link href="/policies/shipping-delivery" className={linkCls}>Shipping Info</Link>
+              <Link href="/docs/legal/everyone/returns-and-refunds-policy" className={linkCls}>Returns</Link>
+              <Link href="/docs/legal/everyone/shipping-and-delivery-policy" className={linkCls}>Shipping Info</Link>
               <Link href="/account" className={linkCls}>Order Lookup</Link>
               <Link href="/faq" className={linkCls}>Recalls</Link>
               <Link href="/docs/help/contact/contact-us" className={linkCls}>Store Locator</Link>
@@ -195,11 +195,11 @@ export function SiteFooter() {
               <Link href="/gift-cards" className={linkCls}>Gift Cards</Link>
               <Link href="/offers" className={linkCls}>Coupons and Promos</Link>
               <Link href="/docs/help/contact/contact-us" className={linkCls}>Investors</Link>
-              <Link href="/policies/sustainability" className={linkCls}>Sustainability</Link>
+              <Link href="/docs/legal" className={linkCls}>Sustainability</Link>
               <Link href="/docs" className={linkCls}>Help Center</Link>
               <Link href="/feedback" className={linkCls}>Feedback</Link>
               <Link href="/advertise" className={linkCls}>Advertise with Us</Link>
-              <Link href="/policies" className={linkCls}>Policies</Link>
+              <Link href="/docs/legal" className={linkCls}>Policies</Link>
             </div>
           </div>
         </div>
@@ -243,17 +243,17 @@ export function SiteFooter() {
           {/* Group 4: Policies — tall vertical line on left, expands DOWN */}
           <div className="xl:border-l xl:border-orange-600/30 xl:pl-6">
             <DropdownBar icon={ShieldCheck} label="Policies" items={[
-              { label: "All Policies", href: "/policies" },
-              { label: "Cancellations", href: "/policies/cancellations" },
-              { label: "Late Arrivals", href: "/policies/late-arrivals" },
-              { label: "Matted Coats", href: "/policies/matted-coats" },
-              { label: "Privacy Policy", href: "/policies/privacy-policy" },
-              { label: "Refunds & Returns", href: "/policies/refunds-returns" },
-              { label: "Shipping & Delivery", href: "/policies/shipping-delivery" },
-              { label: "Telemedicine Terms of Service", href: "/policies/telemedicine-terms-of-service" },
-              { label: "Terms of Use", href: "/policies/terms-of-use" },
-              { label: "Your Privacy Choices", href: "/policies/privacy-policy#choices" },
-              { label: "Vaccinations", href: "/policies/vaccinations" },
+              { label: "All Policies", href: "/docs/legal" },
+              { label: "Cancellations", href: "/docs/legal/groomers/booking-cancellation-and-no-show" },
+              { label: "Late Arrivals", href: "/docs/legal/groomers/booking-cancellation-and-no-show" },
+              { label: "Matted Coats", href: "/docs/legal/groomers/pet-safety-and-handling" },
+              { label: "Privacy Policy", href: "/docs/legal/everyone/privacy-policy" },
+              { label: "Refunds & Returns", href: "/docs/legal/everyone/returns-and-refunds-policy" },
+              { label: "Shipping & Delivery", href: "/docs/legal/everyone/shipping-and-delivery-policy" },
+              { label: "Telemedicine Terms of Service", href: "/docs/legal/everyone/telemedicine-terms-of-service" },
+              { label: "Terms of Use", href: "/docs/legal/everyone/terms-of-use" },
+              { label: "Your Privacy Choices", href: "/docs/legal/everyone/privacy-policy" },
+              { label: "Vaccinations", href: "/docs/legal/groomers/vaccination-requirements" },
             ]} />
           </div>
         </div>

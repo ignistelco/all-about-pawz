@@ -78,7 +78,7 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/developers/guides", label: "Developer Guides", pageType: "static", changeFrequency: "monthly", priority: 0.5 },
   { path: "/developers/legal", label: "Developer Legal", pageType: "static", changeFrequency: "monthly", priority: 0.4 },
   { path: "/docs/staff", label: "Staff Operations",   pageType: "static",        changeFrequency: "monthly", priority: 0.4 },
-  { path: "/policies",   label: "Policies",           pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
+  { path: "/docs/legal",   label: "Policies",           pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
   { path: "/faq",        label: "FAQ & Policies",     pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
   { path: "/shop",       label: "Shop Home",          pageType: "shop-landing",  changeFrequency: "weekly",  priority: 0.8 },
   { path: "/book",       label: "Booking Overview",   pageType: "static",        changeFrequency: "monthly", priority: 0.9 },
@@ -429,14 +429,14 @@ async function policyEntries(): Promise<SitemapEntry[]> {
   // the compiled library bundle, plus the salon house-rule pages that
   // live only in the code registry — never the CMS resource.
   const extras: [string, string][] = [
-    ["Cancellations", "/policies/cancellations"],
-    ["Late Arrivals", "/policies/late-arrivals"],
-    ["Vaccinations", "/policies/vaccinations"],
-    ["Matted Coats", "/policies/matted-coats"],
-    ["Refunds & Returns", "/policies/refunds-returns"],
-    ["Shipping & Delivery", "/policies/shipping-delivery"],
-    ["Your Privacy Choices", "/policies/privacy-choices"],
-    ["Sustainability", "/policies/sustainability"],
+    ["Cancellations", "/docs/legal/groomers/booking-cancellation-and-no-show"],
+    ["Late Arrivals", "/docs/legal/groomers/booking-cancellation-and-no-show"],
+    ["Vaccinations", "/docs/legal/groomers/vaccination-requirements"],
+    ["Matted Coats", "/docs/legal/groomers/pet-safety-and-handling"],
+    ["Refunds & Returns", "/docs/legal/everyone/returns-and-refunds-policy"],
+    ["Shipping & Delivery", "/docs/legal/everyone/shipping-and-delivery-policy"],
+    ["Your Privacy Choices", "/docs/legal/everyone/privacy-policy"],
+    ["Sustainability", "/docs/legal"],
   ]
   const seen = new Set<string>()
   const resolved: SitemapEntry[] = []
@@ -453,7 +453,9 @@ async function policyEntries(): Promise<SitemapEntry[]> {
       label,
     })
   }
-  for (const p of libraryPolicies()) push(p.title, `/policies/${p.slug}`)
+  // Policies live in the Help Center now (owner ruling 2026-10-20): the
+  // sitemap advertises each policy at its canonical /docs/legal URL.
+  for (const p of libraryPolicies()) push(p.title, `/docs/legal/${p.sectionSlug}/${p.slug}`)
   for (const [label, path] of extras) push(label, path)
   return resolved
 }
@@ -633,7 +635,7 @@ export async function buildSitemapSections() {
       !e.path.startsWith("/book") &&
       !e.path.startsWith("/shop") &&
       !e.path.startsWith("/grooming") &&
-      !e.path.startsWith("/policies") &&
+      !e.path.startsWith("/docs/legal") &&
       !e.path.startsWith("/guides") &&
       !e.path.startsWith("/learn") &&
       !e.path.startsWith("/seller")

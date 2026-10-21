@@ -458,7 +458,7 @@ export function MarketFooter({
           <div className="footcol">
             <h3>Support</h3>
             <Link href="/feedback">Open a Ticket</Link>
-            <Link href="/policies/refunds-returns">Start a Return</Link>
+            <Link href="/docs/legal/everyone/returns-and-refunds-policy">Start a Return</Link>
             <Link href="/feedback">Leave Feedback</Link>
             <Link href="/docs">Find Help</Link>
             <Link href="/partners">Partner Directory</Link>
@@ -502,9 +502,9 @@ export function MarketFooter({
             <h3>Corporate</h3>
             <Link href="/about">About Us</Link>
             <Link href="/about">Investors</Link>
-            <Link href="/policies/sustainability">Sustainability</Link>
+            <Link href="/docs/legal">Sustainability</Link>
             <Link href="/advertise">Advertise With Us</Link>
-            <Link href="/policies">Legal</Link>
+            <Link href="/docs/legal">Legal</Link>
             <Link href="/developers">Developers</Link>
           </div>
         </div>
@@ -534,7 +534,7 @@ export function MarketFooter({
               p
             </a>
           </div>
-          <Link href="/policies">Privacy · Accessibility · Legal</Link>
+          <Link href="/docs/legal">Privacy · Accessibility · Legal</Link>
         </div>
       </div>
       </footer>

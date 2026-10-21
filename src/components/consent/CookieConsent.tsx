@@ -233,7 +233,7 @@ function ConsentBanner({
           <p className="mt-4 text-center text-[11px] leading-[1.6] text-stone-500">
             You can change your mind anytime from &ldquo;Cookie Preferences&rdquo;
             in the footer. Read our{" "}
-            <Link href="/policies/privacy-policy" className="font-semibold text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600">
+            <Link href="/docs/legal/everyone/privacy-policy" className="font-semibold text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600">
               Privacy Policy
             </Link>
             .
@@ -330,7 +330,7 @@ function ConsentCenter({
               JURISDICTION: GLOBAL / EU / US-CA
             </span>
             <Link
-              href="/policies/privacy-policy"
+              href="/docs/legal/everyone/privacy-policy"
               className="text-[9.5px] font-bold tracking-[0.14em] text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600"
             >
               READ FULL PRIVACY POLICY →

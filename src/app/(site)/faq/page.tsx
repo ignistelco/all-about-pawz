@@ -73,7 +73,7 @@ export default async function FaqPage() {
             <p className="eyebrow">POLICIES</p>
             <p className="mt-2 max-w-xl text-[12.5px] leading-relaxed text-ink-soft">Need a policy, term, or privacy information? Browse our policies — each one lives on its own page. For guides and how-to help, visit the Help Center.</p>
           </div>
-          <Link href="/policies" className="btn-ghost shrink-0">VIEW POLICIES</Link>
+          <Link href="/docs/legal" className="btn-ghost shrink-0">VIEW POLICIES</Link>
         </div>
       </section>
 
