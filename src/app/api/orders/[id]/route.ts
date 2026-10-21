@@ -1,8 +1,18 @@
 // GET /api/orders/{id} — one order with its lines, inside the key's scope.
-import { apiError, requireApiKey } from "@/lib/partner-api";
-import { pgQueryStrict } from "@/lib/pg";
+// Service-role REST reads (see the list route for why).
+import { apiError, requireApiKey, sbSelect } from "@/lib/partner-api";
 
 export const dynamic = "force-dynamic";
+
+type OrderRow = {
+  id: string;
+  total_amount: string | null;
+  status: string | null;
+  fulfillment_status: string | null;
+  tracking_number: string | null;
+  shipping_address: unknown;
+  created_at: string;
+};
 
 export async function GET(
   req: Request,
@@ -14,47 +24,39 @@ export async function GET(
   const { id } = await params;
 
   try {
-    const rows = await pgQueryStrict<{
-      id: string;
-      total_amount: string | null;
-      status: string | null;
-      fulfillment_status: string | null;
-      tracking_number: string | null;
-      shipping_address: unknown;
-      created_at: string;
-    }>(
-      `SELECT o.id,
-              o.total_amount,
-              o.status,
-              o.fulfillment_status,
-              o.tracking_number,
-              o.shipping_address,
-              o.created_at
-         FROM public.commerce_orders o
-        WHERE o.id::text = $1
-          AND o.tenant_id = $2
-          AND ($3::uuid IS NULL OR EXISTS (
-                SELECT 1 FROM public.seller_orders so
-                 WHERE so.order_id::text = o.id AND so.seller_id = $3))
-        LIMIT 1`,
-      [id, scope.tenantId, scope.sellerId],
-    );
+    const rows = await sbSelect<OrderRow>("commerce_orders", {
+      select:
+        "id,total_amount,status,fulfillment_status,tracking_number,shipping_address,created_at",
+      id: `eq.${id}`,
+      tenant_id: `eq.${scope.tenantId}`,
+      limit: "1",
+    });
     const o = rows[0];
     if (!o) return apiError(404, "not_found", "No order with that id exists on this account.");
 
-    const items = await pgQueryStrict<{
+    if (scope.sellerId) {
+      const attributed = await sbSelect<{ order_id: string }>("seller_orders", {
+        select: "order_id",
+        order_id: `eq.${o.id}`,
+        seller_id: `eq.${scope.sellerId}`,
+        limit: "1",
+      });
+      if (!attributed.length)
+        return apiError(404, "not_found", "No order with that id exists on this account.");
+    }
+
+    const items = await sbSelect<{
       id: string;
       product_id: string | null;
       name: string | null;
       quantity: number;
       unit_price: string | null;
-    }>(
-      `SELECT id, product_id, name, quantity, unit_price
-         FROM public.commerce_order_items
-        WHERE order_id = $1
-        ORDER BY created_at`,
-      [o.id],
-    );
+    }>("commerce_order_items", {
+      select: "id,product_id,name,quantity,unit_price",
+      order_id: `eq.${o.id}`,
+      order: "created_at.asc",
+      limit: "500",
+    });
 
     return Response.json({
       id: o.id,

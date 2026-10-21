@@ -44,7 +44,17 @@ export interface DevDocBody extends DevDoc {
   body: string;
 }
 
+/** Shape consumed by components/devdocs/DocsSidebar.tsx (the standalone
+ *  sidebar component). */
 export type DevdocsSidebarGroup = {
+  slug: string;
+  href: string;
+  label: string;
+  items: { title: string; href: string }[];
+};
+
+/** Shape devdocsGroups() returns — the tree DocsShell renders. */
+export type DevdocsShellGroup = {
   label: string;
   items: { label: string; href: string }[];
 };
@@ -268,7 +278,7 @@ export async function devdocsGroupArticles(group: string): Promise<DevDoc[]> {
 }
 
 /** Sidebar tree: the eight portal sections with their article links. */
-export async function devdocsGroups(): Promise<DevdocsSidebarGroup[]> {
+export async function devdocsGroups(): Promise<DevdocsShellGroup[]> {
   const all = await loadAll();
   return DEV_GROUPS.map((label) => ({
     label,

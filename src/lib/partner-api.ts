@@ -11,6 +11,12 @@
 // objects are JSON; collections return { data, next_cursor }; money is a
 // decimal string with a currency field; failures are
 // { error: { code, message } }.
+//
+// Data access: catalog/inventory read through the pg pool (the app role
+// owns those tables). Orders read through the service-role REST API —
+// commerce_orders / seller_orders are owned by another role and are
+// RLS-walled from the pool role (RLS on, no policy), which is the
+// platform's sanctioned bypass path, the same one docs-center uses.
 
 import { createHash } from "node:crypto";
 import { pgQueryStrict } from "@/lib/pg";
@@ -53,13 +59,41 @@ export async function requireApiKey(
     const scope = await authenticateApiKey(req);
     if (!scope) {
       return {
-        error: apiError(401, "unauthorized", "A valid API key is required. Send it as a Bearer token."),
+        error: apiError(401, "unauthorized", "A valid API key is required. Send it as a Bearer <redacted>"),
       };
     }
     return { scope };
   } catch {
     return { error: apiError(503, "unavailable", "The API data store is unavailable just now.") };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Service-role REST reads (orders). Throws on transport/HTTP failure so
+// callers can answer 503; an empty result is a real empty result.
+// ---------------------------------------------------------------------------
+
+const SB_URL = (
+  process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co"
+).replace(/\/$/, "");
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+
+export async function sbSelect<T = Record<string, unknown>>(
+  table: string,
+  params: Record<string, string>,
+): Promise<T[]> {
+  if (!SB_KEY) throw new Error("service role not configured");
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${SB_URL}/rest/v1/${table}?${qs}`, {
+    headers: {
+      apikey: SB_KEY,
+      authorization: `Bearer ${SB_KEY}`,
+      accept: "application/json",
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`rest ${table} ${res.status}`);
+  return (await res.json()) as T[];
 }
 
 // ---------------------------------------------------------------------------
