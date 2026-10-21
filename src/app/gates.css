@@ -6,7 +6,7 @@
 
 .pawz-gate {
   --paper: #fff;
-  --surface: #f7f6f1;
+  --surface: #eef2ed;
   --ink: #171916;
   --muted: #656a63;
   --line: #dedfd7;
@@ -14,7 +14,7 @@
   --orange-soft: #fff0e9;
   --teal: #0e6d69;
   --sage: #aeb9ae;
-  --serif: Georgia, "Times New Roman", serif;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "SFMono-Regular", Consolas, monospace;
   background: var(--paper);
@@ -35,7 +35,7 @@
 .pawz-gate .eyebrow { margin: 0 0 20px; font: 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
 .pawz-gate .hero-grid { display: grid; grid-template-columns: 1.25fr .75fr; gap: 70px; align-items: end; }
 .pawz-gate .hero h1 { margin: 0; font: clamp(58px, 8vw, 110px)/.9 var(--serif); letter-spacing: -.065em; font-weight: 400; }
-.pawz-gate .hero h1 em { font-style: italic; color: var(--orange); }
+.pawz-gate .hero h1 em { font-style: normal; color: var(--orange); }
 .pawz-gate .hero-copy { max-width: 640px; margin: 28px 0 0; font-size: 19px; color: var(--muted); }
 .pawz-gate .hero-note { border-left: 3px solid var(--orange); padding-left: 20px; color: var(--muted); font-size: 14px; }
 .pawz-gate .hero-note strong { display: block; color: var(--ink); margin-bottom: 5px; }

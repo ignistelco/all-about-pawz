@@ -30,16 +30,17 @@
 //   – search submit → /shop?q=… (the live catalog search destination).
 //   – mega links route via MEGA_HREF (real department + booking routes).
 //
-// PUBLIC INTERFACE — the same slot contract the old SiteChrome exposed:
-//   <DesignChrome subNav={…}>{children}</DesignChrome>
-// The subNav slot renders DIRECTLY UNDER the header (where SiteChrome
-// rendered the Help Center band inside its sticky block); the children
-// render in <main> below it. Page content stays byte-identical.
+// PUBLIC INTERFACE:
+//   <DesignChrome>{children}</DesignChrome>
+// The children render in <main> directly below the header. There is NO
+// sub-navigation slot: secondary navigation strips under the header are
+// abolished globally (owner directive 2026-10-21) — those destinations
+// live in the header's hamburger site-navigation drawer.
 //
 // CSS scoping follows the market.css precedent: the chrome's own markup
 // carries the design classes and renders inside .pawz-landing.pawz-site-chrome
 // subtrees (announcement+header at the top, newsletter+footer+overlays at
-// the bottom) — while {children} and {subNav} render OUTSIDE those subtrees,
+// the bottom) — while {children} render OUTSIDE those subtrees,
 // so ZERO design styles bleed into page content (pages keep their own
 // Tailwind / seo-pages / hc-scope styling).
 // ---------------------------------------------------------------------------
@@ -79,6 +80,7 @@ import {
 } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
 import { MarketFooter } from "@/components/site/market/chrome"
+import { QuickAddModal } from "@/components/site/quick-add-modal"
 import { GlobalSiteHeader } from "@/components/site/global-header"
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
 
@@ -136,18 +138,7 @@ const ACCOUNT_LINKS: {
 
 export type DesignSessionUser = PortalSessionUser | null
 
-export function DesignChrome({
-  children,
-  subNav,
-}: {
-  children: ReactNode
-  /** Surface sub-navigation rendered DIRECTLY UNDER the header — the same
-   *  slot the old SiteChrome filled (the Help Center passes its mega-menu
-   *  band here). Renders OUTSIDE the .pawz-landing scope so the band keeps
-   *  its own styles; the header's mega panel overlays it exactly like the
-   *  landing's mega overlays the hero. */
-  subNav?: ReactNode
-}) {
+export function DesignChrome({ children }: { children: ReactNode }) {
   const router = useRouter()
 
   // ---- REAL bag (the shared cart store — hydration-gated so SSR markup
@@ -255,11 +246,11 @@ export function DesignChrome({
           header + search + nav + zip strip + mobile bar) ============ */}
       <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
 
-      {/* ============ SUBNAV — renders DIRECTLY UNDER the header, the same
-          slot SiteChrome filled (the Help Center band rides here). Kept
-          OUTSIDE the .pawz-landing scope so the band keeps its own
-          hc-scope/Tailwind styles — zero bleed either way. ============ */}
-      {subNav ? subNav : null}
+      {/* ============ NO SUBNAV SLOT (owner directive 2026-10-21):
+          secondary navigation strips under the header are abolished
+          globally — those destinations live in the header's hamburger
+          site-navigation drawer. Nothing renders between the header
+          and the page content. ============ */}
 
       {/* ============ PAGE CONTENT — byte-identical below the chrome ============ */}
       <main className="pawz-site-main flex-1">{children}</main>
@@ -409,6 +400,11 @@ export function DesignChrome({
           {toastMessage}
         </div>
       </div>
+
+      {/* QUICK ADD / QUICK CHECKOUT MODAL — mounted ONCE here so every
+          surface under this chrome gets it; any product card opens it
+          through the useQuickAdd store (lib/shop/quick-add-store). */}
+      <QuickAddModal />
     </div>
   )
 }

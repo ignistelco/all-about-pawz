@@ -5,7 +5,7 @@
   --paper:#fff;--surface:#f3f5f2;--surface-2:#e9eeea;--ink:#171b19;
   --muted:#69736d;--line:#dce3de;--orange:#f05a24;--orange-soft:#fff0e9;
   --teal:#087f83;--teal-soft:#e8f4f3;--sage:#a8b5aa;
-  --serif:Georgia,"Times New Roman",serif;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,monospace;
   --ease:cubic-bezier(.2,.75,.2,1)
@@ -189,7 +189,7 @@
 }
 /* Additions for the see-all row, modules page, and enroll card. */
 .course-page .seeall{display:flex;justify-content:flex-end;padding:18px 2px 0}
-.course-page .seeall a{font:11px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--teal);text-decoration:none;border-bottom:2px solid var(--orange);padding-bottom:3px}
+.course-page .seeall a{font:9px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
 .course-page .modrow{display:flex;gap:18px;padding:15px 2px;border-bottom:1px solid var(--line);align-items:baseline}
 .course-page .modrow .code{font:11px var(--mono);color:var(--orange);min-width:86px}
 .course-page .modrow h4{font:20px var(--serif);font-weight:400;margin:0 0 3px}

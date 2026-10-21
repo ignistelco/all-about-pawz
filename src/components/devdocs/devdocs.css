@@ -4,7 +4,7 @@
  * The .devdocs-scope token block lives in globals.css (lead agent). This file
  * adds the two font-variable overrides the ported reference design relies on:
  *   - the `font-mono` utility must resolve to JetBrains Mono inside the scope;
- *   - the site's Playfair Display `--font-display` must re-point at Space
+ *   - the site's Inter `--font-display` must re-point at Space
  *     Grotesk for the portal's headings (the base layer styles h1–h4 with
  *     var(--font-display)).
  * The --font-inter / --font-jetbrains-mono / --font-space-grotesk variables

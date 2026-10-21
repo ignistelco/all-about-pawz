@@ -3,7 +3,7 @@
 // Help Center document renderer: the site's doc-content treatment applied
 // to the library Charter's Markdown.
 //   - 16px Inter body on leading-relaxed (the site's reading size)
-//   - Georgia serif display headings: H2 24px / H3 20px,
+//   - Inter display headings: H2 24px / H3 20px,
 //     section separation mt-12 / mt-8
 //   - teal dot bullets + filled ink circle number badges + hairline
 //     nested rails (driven by the .hc-prose CSS in globals.css)

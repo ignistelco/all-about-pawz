@@ -42,12 +42,6 @@ export type BagRating = { avg: number; count: number }
 // the authority — the client never decides who it is).
 type SessionUser = { name: string; email: string } | null
 
-// The customer door URL for the checkout gate. The door round-trips
-// ?redirect= (validated server-side in /api/auth/login), and the bag lives in
-// localStorage — so the customer lands back on their bag, exactly as they
-// left it, now signed in.
-const CHECKOUT_LOGIN_URL = "/access-customer?redirect=/shop/bag"
-
 const MAX_PER_ITEM = 10
 const stepWrapCls = "border border-[#e5e8ea] bg-white p-7 lg:p-10"
 const labelCls = "text-[9px] font-bold tracking-[0.16em] text-[#087b72]"
@@ -106,20 +100,13 @@ export function BagClient({
     loadSession()
   }, [loadSession])
 
-  // CHECKOUT IS GATED (browsing /shop stays public): a signed-out visitor is
-  // presented with the login page instead of an anonymous checkout — the bag
-  // persists in localStorage and is exactly as they left it when they return
-  // through /shop/bag. Signed in → straight into the checkout wizard, which
-  // prefills the contact step from the session. An UNANSWERED check (network
-  // hiccup) is never treated as signed-out here: the wizard re-checks
-  // independently and the checkout route's 401 is the final backstop.
-  const proceedToCheckout = async () => {
-    const { user, failed } = await loadSession()
-    if (!user && !failed) {
-      router.push(CHECKOUT_LOGIN_URL)
-      return
-    }
-    router.push("/shop?checkout=1")
+  // CHECKOUT (owner directive 2026-10-21): the bag's checkout button goes
+  // to the CUSTOM on-site /checkout page — no hosted Stripe page, and no
+  // sign-in gate: /checkout accepts guests with an email (the intent
+  // route is the authority; a session, when present, drives attribution).
+  // The bag persists in the shared cart store either way.
+  const proceedToCheckout = () => {
+    router.push("/checkout")
   }
 
   const byId = useMemo(() => {

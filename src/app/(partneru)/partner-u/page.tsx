@@ -29,13 +29,6 @@ export default function PartnerUGatePage() {
         copy="A dedicated education and operating guide for the businesses and partners who run on the All About Pawz marketplace."
         noteTitle="Part of the All About Pawz platform."
         note="Tools, education, and resources for Pawz partners."
-        subNav={[
-          { label: "Find Help", href: "/help" },
-          { label: "Shop", href: "/shop" },
-          { label: "Services", href: "/services" },
-          { label: "Documentation", href: "/support" },
-        ]}
-        subNavRight={{ label: "Partner University", href: "/partner-u" }}
         topNav={PARTNER_PORTALS.map((p) => ({
           label: p.label,
           href: `/partner-u/${p.slug}`,

@@ -23,7 +23,7 @@
       repo applied it to every scroll container globally).
    4. FORCED BY THE MERGE (not in his CSS because his repo had no competing
       base styles): src/app/globals.css sets global base typography —
-      body { font: Lato 14px/1.65 }, h1-h4 { Playfair Display, 400 } and an
+      body { font: Lato 14px/1.65 }, h1-h4 { Inter, 400 } and an
       unlayered `input/textarea/select { font-family: Lato }`. His repo ran
       on Tailwind preflight defaults (system sans, 16px/1.5, headings inherit
       weight/family, form controls inherit font). These scoped resets

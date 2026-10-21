@@ -38,7 +38,7 @@
 // content renders OUTSIDE this subtree, so zero design styles bleed.
 // ---------------------------------------------------------------------------
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
@@ -93,6 +93,70 @@ const MEGA_DATA = {
   },
 }
 
+// THE SITE NAVIGATION — the hamburger drawer's map of the whole site.
+// Secondary destinations (support pages, help, legal) live HERE as
+// sub-level groups, never as strips under the header (owner directive
+// 2026-10-21: secondary navigation is removed from the top level and
+// folded into the hamburger menu, globally).
+const SITE_NAV: { group: string; links: { label: string; href: string }[] }[] = [
+  {
+    group: "Shop",
+    links: [
+      { label: "Shop all products", href: "/shop" },
+      { label: "Dog", href: "/shop/dog" },
+      { label: "Cat", href: "/shop/cat" },
+      { label: "Bird", href: "/shop/bird" },
+      { label: "Reptiles", href: "/shop/reptile" },
+      { label: "Small Animal", href: "/shop/small-pet" },
+      { label: "Shop by Animal", href: "/shop-by-animal" },
+      { label: "Gift Cards", href: "/gift-cards" },
+    ],
+  },
+  {
+    group: "Book Care",
+    links: [
+      { label: "Grooming", href: "/book/appointment" },
+      { label: "Veterinary care", href: "/book/vet" },
+      { label: "Virtual consultation", href: "/book/consultation" },
+      { label: "Find a partner", href: "/partners" },
+    ],
+  },
+  {
+    group: "Learn",
+    links: [
+      { label: "Pawzsly U courses", href: "/learn" },
+      { label: "Pet Education", href: "/pet-education" },
+      { label: "Partner University", href: "/partner-u" },
+    ],
+  },
+  {
+    group: "Partners",
+    links: [
+      { label: "Partner Directory", href: "/partners" },
+      { label: "Become a Grooming Partner", href: "/become-a-grooming-partner" },
+      { label: "Advertise with us", href: "/advertise" },
+      { label: "Developers", href: "/developers" },
+    ],
+  },
+  {
+    group: "Support",
+    links: [
+      { label: "Find Help", href: "/help" },
+      { label: "How-To Guides", href: "/help/how-to" },
+      { label: "Open a Ticket", href: "/open-a-ticket" },
+      { label: "Start a Return", href: "/start-a-return" },
+      { label: "Leave Feedback", href: "/leave-feedback" },
+    ],
+  },
+  {
+    group: "Legal & Policies",
+    links: [
+      { label: "Legal home", href: "/legal" },
+      { label: "Terms & policies", href: "/docs/legal" },
+    ],
+  },
+]
+
 export type GlobalSessionUser = { name: string; email?: string } | null
 
 export function GlobalSiteHeader({
@@ -138,10 +202,38 @@ export function GlobalSiteHeader({
     return () => window.removeEventListener("resize", measure)
   }, [])
 
-  // The hamburger IS the AI entry (owner ruling) — the REAL left drawer.
+  // Pawzsly AI — the REAL left drawer (bottom rail + desktop nav entry).
   const openPawzsly = () => {
     window.dispatchEvent(new Event("pawzsly:open"))
   }
+
+  // ---- SITE NAVIGATION DRAWER (owner directive 2026-10-21): the top
+  // hamburger is the SITE NAVIGATION — the full map of the site with the
+  // support / help / legal destinations folded in as sub-level groups.
+  // Page-level subnav strips are abolished globally; this drawer is the
+  // one place secondary navigation lives. Pawzsly / Shop / Search /
+  // Account live ONLY on the mobile bottom rail — never duplicated in
+  // the top header. ----
+  const [navOpen, setNavOpen] = useState(false)
+  const openNav = () => {
+    setNavOpen(true)
+    document.body.classList.add("lock")
+  }
+  const closeNav = useCallback(() => {
+    setNavOpen(false)
+    document.body.classList.remove("lock")
+  }, [])
+  useEffect(() => () => {
+    document.body.classList.remove("lock")
+  }, [])
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeNav()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [navOpen, closeNav])
 
   // The bag icon opens the REAL bag page — the shared cart's destination.
   const handleCartClick = () => {
@@ -188,8 +280,8 @@ export function GlobalSiteHeader({
             <button
               className="icon"
               id="menuOpen"
-              aria-label="Ask Pawzsly AI"
-              onClick={openPawzsly}
+              aria-label="Open site navigation"
+              onClick={openNav}
             >
               <svg viewBox="0 0 24 24">
                 <path d="M4 6h16M4 12h16M4 18h16" />
@@ -386,6 +478,62 @@ export function GlobalSiteHeader({
           </button>
         )}
       </nav>
+
+      {/* 5. SITE NAVIGATION DRAWER — the hamburger's menu: the whole
+          site map, with Support / Help / Legal folded in as sub-level
+          groups. Slides from the left (the .drawer base). */}
+      <div
+        className={`backdrop ${navOpen ? "open" : ""}`}
+        onClick={closeNav}
+      />
+      <aside
+        className={`drawer sitenav-drawer ${navOpen ? "open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Site navigation"
+        aria-hidden={!navOpen}
+      >
+        <div className="drawerhead">
+          <div className="drawertitle">
+            all about <span>pawz.</span>
+          </div>
+          <button
+            type="button"
+            className="sitenav-close"
+            aria-label="Close navigation"
+            onClick={closeNav}
+          >
+            ×
+          </button>
+        </div>
+        <nav className="sitenav" aria-label="Site">
+          {SITE_NAV.map((g) => (
+            <div className="sitenav-group" key={g.group}>
+              <div className="sitenav-label">{g.group}</div>
+              {g.links.map((l) => (
+                <Link
+                  key={l.label}
+                  href={l.href}
+                  className="sitenav-link"
+                  onClick={closeNav}
+                >
+                  {l.label}
+                </Link>
+              ))}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="sitenav-ai"
+            onClick={() => {
+              closeNav()
+              openPawzsly()
+            }}
+          >
+            Ask Pawzsly AI ↗
+          </button>
+        </nav>
+      </aside>
     </div>
   )
 }

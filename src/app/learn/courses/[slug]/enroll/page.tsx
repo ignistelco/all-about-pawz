@@ -80,9 +80,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
             <div className="section-head" style={{ marginTop: 26 }}>
               <div>
                 <div className="eyebrow">{program.code} / Enrollment</div>
-                <h2>
-                  Enroll in <em>{program.title}.</em>
-                </h2>
+                <h2>Enroll in {program.title}.</h2>
               </div>
               <p>
                 {program.totalModules} modules · {program.totalClockHours} clock hours ·{" "}

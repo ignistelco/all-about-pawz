@@ -1,6 +1,6 @@
 /* ---------------------------------------------------------------------------
  * not-found.css — the 404 page, converted from the uploaded 404.html.
- * White canvas, ink/teal/orange tokens, Georgia headline — the new
+ * White canvas, ink/teal/orange tokens, Inter headline — the new
  * design system, NOT the old cream/gold theme (btn-gold is gone).
  * Scoped under .pawz-404; the page renders inside the global site
  * chrome, so the reference's standalone body borders/frame are the
@@ -15,7 +15,7 @@
   --orange: #f15a29;
   --teal: #087f78;
   --line: #d9ddd6;
-  --serif: Georgia, "Times New Roman", serif;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --sans: Arial, Helvetica, sans-serif;
   --mono: "Courier New", Courier, monospace;
 
@@ -44,7 +44,7 @@
   font-weight: 400;
   letter-spacing: -.055em;
 }
-.pawz-404 h1 em { color: var(--teal); font-style: italic; }
+.pawz-404 h1 em { color: var(--teal); font-style: normal; }
 .pawz-404 .intro {
   max-width: 650px;
   margin: 26px 0 0;
