@@ -21,6 +21,7 @@ import "server-only"
 // ---------------------------------------------------------------------------
 
 import { getTaxonomyTree, resolveTaxPath, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
+import { unstable_cache } from "next/cache"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
@@ -392,7 +393,21 @@ export async function loadMediaForItems(
   return out
 }
 
+/** The /shop product pool — SHARED Next data cache (owner directive
+ *  2026-10-21): the pool is identical for every visitor, so the whole
+ *  assembly (per-department grid picks + sold-by + media) executes once
+ *  per 5 minutes for the entire fleet instead of per render. */
 export async function getMarketPool(): Promise<MarketProduct[]> {
+  return getMarketPoolShared()
+}
+
+const getMarketPoolShared = unstable_cache(
+  async (): Promise<MarketProduct[]> => getMarketPoolFresh(),
+  ["market-pool-v1"],
+  { revalidate: 300, tags: ["catalog", "market-pool"] },
+)
+
+async function getMarketPoolFresh(): Promise<MarketProduct[]> {
   try {
     // Warm the shared tree cache (resolveTaxPath reads it too).
     const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
@@ -1048,7 +1063,20 @@ async function mappedLiveNodes(subSlug: string): Promise<{
 }
 
 /** The unified 7-category market tree (LIVE data, cached by the tree layer). */
+/** The unified market tree assembly — SHARED Next data cache, same
+ *  reasoning as the pool: visitor-independent, assembled once per
+ *  5 minutes for the fleet. */
 export async function getUnifiedMarketTree(): Promise<MarketUnifiedNode[]> {
+  return getUnifiedMarketTreeShared()
+}
+
+const getUnifiedMarketTreeShared = unstable_cache(
+  async (): Promise<MarketUnifiedNode[]> => getUnifiedMarketTreeFresh(),
+  ["market-tree-v1"],
+  { revalidate: 300, tags: ["catalog", "market-tree"] },
+)
+
+async function getUnifiedMarketTreeFresh(): Promise<MarketUnifiedNode[]> {
   const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
   const out: MarketUnifiedNode[] = []
 
