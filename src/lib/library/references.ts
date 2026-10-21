@@ -20,6 +20,22 @@
 // doc numbers and pass through untouched.
 
 import { LIBRARY_MANIFEST, type LibraryManifestEntry } from "@/lib/library/generated-manifest";
+import { hcArticleHref } from "@/components/help-center/text";
+
+/** Canonical URL under the Step 15 bifurcated portals (shared builder). */
+function canonicalDocHref(e: {
+  domain: string;
+  sectionSlug: string;
+  slug: string;
+  audience: string;
+}): string {
+  return hcArticleHref({
+    domainSlug: e.domain,
+    sectionSlug: e.sectionSlug,
+    slug: e.slug,
+    audience: e.audience,
+  });
+}
 
 interface RefTarget {
   title: string;
@@ -70,10 +86,12 @@ export function docHref(e: {
   slug: string;
   audience: string;
 }): string {
-  // Developer corpus lives in the Developer Portal.
+  // Developer corpus lives in the Developer Portal. Legal content is the
+  // one exception (Step 15): the Legal Center lives at /legal even for
+  // developer-audience terms; the Developer Portal links there.
   if (e.audience === "developer") {
     if (e.domain === "legal" || e.sectionSlug === "developers-partners") {
-      return `/developers/legal/${e.slug}`;
+      return `/legal/developers-partners/${e.slug}`;
     }
     if (e.sectionSlug === "api-reference") return `/developers/api-reference/${e.slug}`;
     return isGettingStarted(e.slug)
@@ -91,8 +109,15 @@ export function docHref(e: {
   ) {
     return `/admin/docs/guides/${e.slug}`;
   }
-  // Everything else keeps its canonical Help Center address.
-  return `/docs/${e.domain}/${e.sectionSlug}/${e.slug}`;
+  // Staff-scoped docs have no public reading URL (Step 15: staff
+  // operations live behind /admin and /employee).
+  if (e.audience === "employee" || e.audience === "internal") {
+    return "/employee";
+  }
+  // Step 15 bifurcation: legal lives in the Legal Center, buyer help in
+  // Help, partner help in Partner U (canonical builder is shared with
+  // the Help Center surfaces).
+  return canonicalDocHref(e);
 }
 
 const DOCS_BY_NUMBER = new Map<string, RefTarget>();
@@ -111,7 +136,7 @@ for (const e of LIBRARY_MANIFEST) {
         : e.audience === "developer" && e.sectionSlug === "developer-guide"
           ? "/developers/guides"
           : e.audience === "developer" && e.sectionSlug === "developers-partners"
-            ? "/developers/legal"
+            ? "/legal/developers-partners"
             : `/docs/${e.domain}/${e.sectionSlug}`;
     SECTIONS_BY_NUMBER.set(e.sectionNumber, { title: e.sectionTitle, href });
   }
