@@ -68,7 +68,7 @@
   --font-display: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-script: "Great Vibes", cursive;
   --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --background: #fafaf9;
+  --background: #ffffff;
   --foreground: #171916;
   --card: #ffffff;
   --card-foreground: #171916;
@@ -76,11 +76,11 @@
   --popover-foreground: #171916;
   --primary: #f05a24;
   --primary-foreground: #ffffff;
-  --secondary: #f7f6f1;
+  --secondary: #eef2ed;
   --secondary-foreground: #171916;
-  --muted: #f7f6f1;
+  --muted: #eef2ed;
   --muted-foreground: #666b64;
-  --accent: #f7f6f1;
+  --accent: #eef2ed;
   --accent-foreground: #171916;
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.984 0.003 247.858);
@@ -108,7 +108,7 @@
   --sidebar-foreground: #171916;
   --sidebar-primary: #f05a24;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f7f6f1;
+  --sidebar-accent: #eef2ed;
   --sidebar-accent-foreground: #171916;
   --sidebar-border: #dedfd7;
   --sidebar-ring: #f05a24;

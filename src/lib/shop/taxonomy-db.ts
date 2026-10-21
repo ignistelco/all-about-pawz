@@ -1179,9 +1179,12 @@ async function queryFeedTaxProducts(opts: {
   const countWhereSql = buildWhere(opts.filters ?? {}, countParams, WHERE_COLS_DEFAULT)
   const countSql = `${SCOPE_COUNT_SQL} ${countWhereSql}`
 
+  // STRICT (2026-10-21): with pgQuery, a DB wave resolved this grid as
+  // {items: [], total: 0} and the ISR category page CACHED that empty
+  // shelf for 24h. Strict throws on failure — nothing empty gets cached.
   const [rows, countRows] = await Promise.all([
-    pgQuery<Record<string, unknown>>(rowsSql, params),
-    pgQuery<{ n: number }>(countSql, countParams),
+    pgQueryStrict<Record<string, unknown>>(rowsSql, params),
+    pgQueryStrict<{ n: number }>(countSql, countParams),
   ])
 
   const total = Number(countRows[0]?.n) || rows.length

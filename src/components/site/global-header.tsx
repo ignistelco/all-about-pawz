@@ -207,12 +207,15 @@ export function GlobalSiteHeader({
     window.dispatchEvent(new Event("pawzsly:open"))
   }
 
-  // ---- TOP HAMBURGER = PAWZSLY (owner directive 2026-10-21, evening —
-  // restores the original wiring): the top hamburger opens Pawzsly AI;
-  // site navigation already lives in the header nav row and the footer.
-  // The sitenav drawer built earlier today stays mounted but is no
-  // longer opened by the hamburger (cleanup pending). ----
+  // ---- MOBILE HAMBURGERS (owner ruling 2026-10-21, evening): the TOP
+  // hamburger opens Pawzsly AI (its original wiring, restored); the
+  // BOTTOM-rail hamburger is the PAGE NAVIGATION — it opens the sitenav
+  // drawer below. Two hamburgers, two distinct jobs. ----
   const [navOpen, setNavOpen] = useState(false)
+  const openNav = () => {
+    setNavOpen(true)
+    document.body.classList.add("lock")
+  }
   const closeNav = useCallback(() => {
     setNavOpen(false)
     document.body.classList.remove("lock")
@@ -426,11 +429,11 @@ export function GlobalSiteHeader({
       {/* 4. MOBILE BOTTOM BAR — Pawzsly (the AI drawer), Shop (the real
           marketplace), Search (the real search field), Account. */}
       <nav className="mobilebar" aria-label="Quick navigation">
-        <button type="button" id="mobileMenu" onClick={openPawzsly}>
+        <button type="button" id="mobileMenu" aria-label="Open site navigation" onClick={openNav}>
           <svg viewBox="0 0 24 24">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
-          Pawzsly
+          Menu
         </button>
         <button type="button" onClick={() => router.push("/shop")}>
           <svg viewBox="0 0 24 24">
