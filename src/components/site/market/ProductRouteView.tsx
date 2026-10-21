@@ -114,7 +114,7 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const [commentText, setCommentText] = useState("")
   const [commentStatus, setCommentStatus] = useState("")
   const communityRef = useRef<HTMLElement | null>(null)
-  const sellerShopRef = useRef<HTMLElement | null>(null)
+
   const shippingAccordRef = useRef<HTMLDetailsElement | null>(null)
 
   const emptySubscribe = () => () => {}
@@ -185,12 +185,17 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   }
 
   const handleViewShop = () => {
+    // The shop door ROUTES — never a scroll, never a preview (owner
+    // directive 2026-10-20). sellerHref resolves from real attribution
+    // (lib/sellers/sold-by): an attributed seller's /seller/[slug], or
+    // the house shop — the catalog now carries the house seller's id,
+    // so every real product resolves. Null only when no public shop
+    // exists for the record at all.
     if (record.sellerHref) {
       router.push(record.sellerHref)
       return
     }
-    scrollTo(sellerShopRef.current)
-    toast("Seller shop profile preview")
+    toast("This seller's shop isn't public yet")
   }
 
   const toggleComposer = () => {
@@ -564,20 +569,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
         </section>
       )}
 
-      {/* SELLER PROFILE PREVIEW band */}
-      <section className="section" id="seller-shop" ref={sellerShopRef}>
-        <div className="pawsly">
-          <div>
-            <div className="eyebrow">Seller profile preview</div>
-            <h2>Shop {record.sellerName}</h2>
-            <p>
-              A dedicated seller page can show the full catalogue, shop story, fulfilment and return policies, seller
-              ratings, and community questions in one place.
-            </p>
-          </div>
-          <button type="button" onClick={handleViewShop}>View shop profile ↗</button>
-        </div>
-      </section>
     </main>
   )
 }

@@ -243,17 +243,34 @@ export function MarketProductCard({
           <div className="productbottom">
             <strong>{hasPrice(item) ? money(item.priceCents!) : "—"}</strong>
           </div>
-          {/* 5 — Seller shop name */}
-          <div className="seller-line">
-            <span className="seller-avatar" aria-hidden="true">
-              {sellerInitial}
-            </span>
-            <span>
-              Shop <strong>{item.sellerName || "ALL About Pawz"}</strong>
-            </span>
-          </div>
         </div>
       </Link>
+      {/* 5 — Seller shop name — the shop's DOOR on the card (owner
+          directive 2026-10-20: the shop is accessed primarily from the
+          product card and the product page). Its own link, OUTSIDE the
+          card's PDP link — a link may not contain another link. The
+          href is the real attribution (lib/sellers/sold-by): house items
+          resolve to the house shop now that the catalog carries the
+          seller's id; unlinked only when no shop exists. */}
+      {item.sellerHref ? (
+        <Link className="seller-line" href={item.sellerHref}>
+          <span className="seller-avatar" aria-hidden="true">
+            {sellerInitial}
+          </span>
+          <span>
+            Shop <strong>{item.sellerName || "ALL About Pawz"}</strong>
+          </span>
+        </Link>
+      ) : (
+        <div className="seller-line">
+          <span className="seller-avatar" aria-hidden="true">
+            {sellerInitial}
+          </span>
+          <span>
+            Shop <strong>{item.sellerName || "ALL About Pawz"}</strong>
+          </span>
+        </div>
+      )}
       {/* 6 + 7 — Like / Discuss (outside the card link — a link may not
           contain other interactive elements) */}
       <div className="social-line">
