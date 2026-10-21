@@ -17,6 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pgQuery } from "@/lib/pg"
+import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { CARD_SQL, toProduct, type StorefrontProduct } from "./storefront"
 
@@ -57,6 +58,16 @@ export async function resolveShopSeller(
 ): Promise<{ isPublic: boolean; seller: ShopSeller | null; brands: { id: string; name: string; slug: string | null }[] }> {
   const slug = rawSlug.trim().toLowerCase()
   if (!slug) return { isPublic: false, seller: null, brands: [] }
+  // SWR-cached (owner performance directive 2026-10-21): a shop view must
+  // never wait on the database for the seller's identity — first render per
+  // instance pays the two small queries, every later view is served from
+  // memory and refreshed in the background.
+  return cached(`shop:seller:${slug}`, 300_000, () => resolveShopSellerFresh(slug))
+}
+
+async function resolveShopSellerFresh(
+  slug: string,
+): Promise<{ isPublic: boolean; seller: ShopSeller | null; brands: { id: string; name: string; slug: string | null }[] }> {
   const tenant = TENANT_ID()
   const out = await withPg(async (c) => {
     const sRes = await c.query(
@@ -189,6 +200,20 @@ function shape(p: StorefrontProduct, kinds: Map<string, { kindLabel: string; cat
 /** One page of the shop grid. Fetches limit+1 rows so hasMore is
  *  exact, and returns the shaped, kind-labeled products. */
 export async function loadShopGridPage(
+  seller: ShopSeller,
+  isHouse: boolean,
+  offset: number,
+  limit: number,
+): Promise<{ products: ShopGridProduct[]; hasMore: boolean }> {
+  // SWR-cached per (seller, page) — the catalog CTEs behind the grid are
+  // the heaviest queries on the box (pg_stat_statements, Oct 2026); a shop
+  // view serves them from memory, refreshed in the background.
+  return cached(`shop:grid:${seller.id}:${offset}:${limit}`, 300_000, () =>
+    loadShopGridPageFresh(seller, isHouse, offset, limit),
+  )
+}
+
+async function loadShopGridPageFresh(
   seller: ShopSeller,
   isHouse: boolean,
   offset: number,

@@ -14,6 +14,7 @@
 
 import "server-only"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { cached } from "@/lib/cache"
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { eyebrowKind, loadMediaForItems } from "@/lib/shop/market-data"
 import { whiteImageFor } from "@/lib/shop/white-images"
@@ -64,6 +65,12 @@ function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean 
 }
 
 export async function getLandingProducts(): Promise<LandingProduct[]> {
+  // SWR-cached 10 min (owner performance directive 2026-10-21): the
+  // landing grid's catalog picks must not re-query the database per view.
+  return cached("landing:products", 600_000, () => getLandingProductsFresh())
+}
+
+async function getLandingProductsFresh(): Promise<LandingProduct[]> {
   try {
     // Warm the tree first (resolveTaxPath needs it; both share one cache).
     await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
