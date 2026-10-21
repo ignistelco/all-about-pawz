@@ -1121,7 +1121,7 @@ body.lock {
 }
 .pawz-landing .footgrid {
   display: grid;
-  grid-template-columns: 1.25fr repeat(6, minmax(0, 1fr));
+  grid-template-columns: 1.25fr repeat(7, minmax(0, 1fr));
   gap: 22px;
   padding-bottom: 42px;
   border-bottom: 1px solid var(--line);
@@ -2197,19 +2197,30 @@ body:has(.pawz-landing) #pawzsly-tab {
   background: #ffffff;
 }
 .pawz-landing .footgrid {
-  grid-template-columns: 1.25fr repeat(6, minmax(0, 1fr));
+  grid-template-columns: 1.25fr repeat(7, minmax(0, 1fr));
   gap: 22px;
 }
-.pawz-landing .footmark {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  padding: 26px 0 8px;
+.pawz-landing .footbrand .footlogo {
+  display: inline-block;
 }
-.pawz-landing .footmarkimg {
-  width: 160px;
+/* The logo PNG (512x512) carries transparent padding inside the file:
+   the artwork occupies y 24.4%-76.8% of the canvas. At the 215px render
+   width that is ~52px of dead space above the bird and ~50px below the
+   baked-in lettering. Shift the logo UP by the top dead space so the
+   bird starts on the same line as the footer column headings (owner:
+   "the logo needs to shift up to start with Support"), and pull the
+   tagline up over the bottom dead space so it sits ~12px under the
+   "all about pawz" lettering instead of a full box-height below it. */
+.pawz-landing .footbrand .footlogo img {
+  width: 215px;
+  max-width: 70vw;
   height: auto;
+  display: block;
   object-fit: contain;
+  margin-top: -52px;
+}
+.pawz-landing .footbrand p {
+  margin-top: -38px;
 }
 @media(max-width: 1200px) {
   .pawz-landing .footgrid {
@@ -2235,13 +2246,6 @@ body:has(.pawz-landing) #pawzsly-tab {
   .pawz-landing .footbottom {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .pawz-landing .footmark {
-    justify-content: center;
-    padding: 18px 0 4px;
-  }
-  .pawz-landing .footmarkimg {
-    width: 140px;
   }
 }
 

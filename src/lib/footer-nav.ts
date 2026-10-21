@@ -65,9 +65,9 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Veterinary Technology", href: "/learn/courses/veterinary-technology" },
         { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
       ]},
-      { label: "Pawzsly U", href: "/pawzsly-u" },
-      { label: "Pet Education Center", href: "/pawzsly-u", children: [
-        { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
+      { label: "Pawzsly U", href: "/learn" },
+      { label: "Pet Education Center", href: "/pet-education", children: [
+        { label: "Pet Care Library (167+ Guides)", href: "/pet-education" },
       ]},
     ],
   },
@@ -75,7 +75,7 @@ export const FOOTER_NAV: FooterColumn[] = [
     heading: "Partners",
     links: [
       { label: "Veterinary Partners", href: "/veterinary-partners" },
-      { label: "Grooming Partners & Franchises", href: "/partners/grooming" },
+      { label: "Grooming Partners", href: "/partners/grooming" },
       { label: "Pharmacy Partners", href: "/partners/pharmacy" },
       { label: "Partner With Us", href: "/partners" },
       { label: "Pet Insurance", href: "/pet-insurance" },

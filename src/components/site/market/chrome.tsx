@@ -426,12 +426,15 @@ function MarketNewsletter() {
 }
 
 // ===========================================================================
-// MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20):
-// the teal newsletter band above, then brand + tagline, six fixed columns
-// (Support / Seller-U · Services · Shop · Partners · Education · Corporate),
-// trademark logo hanging right, and the bottom line. Rendered by the shared
-// chrome AND the landing — a single change updates every route. Do not
-// modify without explicit authorization.
+// MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20;
+// Step 15 amendment, 2026-10-21): the teal newsletter band above, then
+// brand + tagline, seven fixed columns (Support · Services · Shop ·
+// Partners · Education · Corporate · Legal — Legal is its own column and
+// Find Help / Partner U point at the bifurcated portals), the animal logo elevated in the
+// brand position (owner directive 2026-10-21: the transparent animal
+// logo replaces the footer text logo), and the bottom line. Rendered by the shared chrome AND
+// the landing — a single change updates every route. Do not modify
+// without explicit authorization.
 // ===========================================================================
 
 export function MarketFooter({
@@ -446,11 +449,8 @@ export function MarketFooter({
       <div className="container">
         <div className="footgrid">
           <div className="footbrand">
-            <Link className="brand" href="/">
-              <b>p</b>
-              <span>
-                all about <span>pawz.</span>
-              </span>
+            <Link className="footlogo" href="/" aria-label="All About Pawz home">
+              <img src="/AaPAWZFOOGTERLOGOTRANAPARENT.png" alt="All About Pawz" />
             </Link>
             <p>A global marketplace for the animals who make life better.</p>
           </div>
@@ -460,9 +460,9 @@ export function MarketFooter({
             <Link href="/open-a-ticket">Open a Ticket</Link>
             <Link href="/start-a-return">Start a Return</Link>
             <Link href="/leave-feedback">Leave Feedback</Link>
-            <Link href="/docs">Find Help</Link>
+            <Link href="/help">Find Help</Link>
             <Link href="/partners/directory">Partner Directory</Link>
-            <Link href="/seller/docs">Seller-U</Link>
+            <Link href="/partner-u">Partner U</Link>
           </div>
 
           <div className="footcol">
@@ -488,36 +488,33 @@ export function MarketFooter({
             <Link href="/partners">Partner Hub</Link>
             <Link href="/seller">Become a Seller</Link>
             <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
-            <Link href="/partners/grooming">Become a Grooming Partner</Link>
+            <Link href="/become-a-grooming-partner">Become a Grooming Partner</Link>
             <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
           </div>
 
           <div className="footcol">
             <h3>Education</h3>
             <Link href="/learn">Enroll in Pawzsly U</Link>
-            <Link href="/pawzsly-u">Pet Education Center</Link>
-            <Link href="/pawzsly-u">Pet – Care Blog</Link>
+            <Link href="/pet-education">Pet Education Center</Link>
           </div>
 
           <div className="footcol">
             <h3>Corporate</h3>
             <Link href="/about">About Us</Link>
             <Link href="/about">Investors</Link>
-            <Link href="/docs/legal">Sustainability</Link>
             <Link href="/advertise">Advertise With Us</Link>
-            <Link href="/docs/legal">Legal</Link>
             <Link href="/developers">Developers</Link>
             <Link href="/affiliate">Become an Affiliate</Link>
           </div>
-        </div>
 
-        {/* Trademark logo — hanging right at the restrained size */}
-        <div className="footmark">
-          <img
-            src="/AaPAWZFOOGTERLOGOTRANAPARENT.png"
-            alt="All About Pawz"
-            className="footmarkimg"
-          />
+          <div className="footcol">
+            <h3>Legal</h3>
+            <Link href="/legal">Legal Center</Link>
+            <Link href="/legal/everyone/terms-of-use">Terms of Service</Link>
+            <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
+            <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
+            <Link href="/legal">Sustainability</Link>
+          </div>
         </div>
 
         <div className="footbottom">
@@ -536,7 +533,7 @@ export function MarketFooter({
               p
             </a>
           </div>
-          <Link href="/docs/legal">Privacy · Accessibility · Legal</Link>
+          <Link href="/legal">Privacy · Accessibility · Legal</Link>
         </div>
       </div>
       </footer>

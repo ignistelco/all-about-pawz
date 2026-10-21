@@ -160,8 +160,8 @@ export function SiteFooter() {
                 { label: "Veterinary Technology", href: "/learn/courses/veterinary-technology" },
                 { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
               ]} />
-              <Link href="/pawzsly-u" className={linkCls}>Pawzsly U</Link>
-              <Expandable label="Pet Education Center" href="/pawzsly-u" subItems={[
+              <Link href="/learn" className={linkCls}>Pawzsly U</Link>
+              <Expandable label="Pet Education Center" href="/pet-education" subItems={[
                 { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
               ]} />
             </div>
@@ -172,7 +172,7 @@ export function SiteFooter() {
             <h3 className={headingCls}>PARTNERS</h3>
             <div className="mt-4 space-y-3">
               <Link href="/veterinary-partners" className={linkCls}>Veterinary Partners</Link>
-              <Link href="/partners/grooming" className={linkCls}>Grooming Partners &amp; Franchises</Link>
+              <Link href="/partners/grooming" className={linkCls}>Grooming Partners</Link>
               <Link href="/partners/pharmacy" className={linkCls}>Pharmacy Partners</Link>
               <Link href="/partners" className={linkCls}>Partner With Us</Link>
               <Link href="/pet-insurance" className={linkCls}>Pet Insurance</Link>

@@ -34,7 +34,7 @@ export function NotFoundContent() {
           <Link className="button primary" href="/">
             Home
           </Link>
-          <Link className="button teal" href="/pawzsly-u">
+          <Link className="button teal" href="/learn">
             Pawzly U
           </Link>
           <Link className="button" href="/shop">

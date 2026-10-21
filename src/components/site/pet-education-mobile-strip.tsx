@@ -43,7 +43,7 @@ function PetEducationMobileStripView({
       aria-label="Pet Education sections"
     >
       <Link
-        href="/pawzsly-u"
+        href="/pet-education"
         className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold ${
           activeCategory ? 'bg-secondary text-secondary-foreground' : 'bg-accent/10 text-accent'
         }`}

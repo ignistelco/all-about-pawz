@@ -112,6 +112,16 @@ export async function POST(req: NextRequest) {
     // The one email the door sends: the resume link.
     const resume = await sendApplicationResumeEmail(caseId, session.email).catch(() => ({ sent: false }))
 
+    // Leashed software signups also get the welcome + getting-started
+    // email (owner directive 2026-10-21). Only on creation — a resumed
+    // case returns above and never re-welcomes.
+    let welcomeSent: boolean | undefined
+    if (type === "franchise") {
+      const { sendLeashedWelcomeEmail } = await import("@/app/api/onboarding/_lib")
+      const w = await sendLeashedWelcomeEmail(caseId, session.email).catch(() => ({ sent: false }))
+      welcomeSent = w.sent
+    }
+
     const after = await getCase(caseId).catch(() => null)
     return NextResponse.json({
       ok: true,
@@ -119,7 +129,7 @@ export async function POST(req: NextRequest) {
       type,
       state: after?.kase.state ?? "CLASSIFIED",
       resumed: false,
-      emailDelivery: { resumeSent: resume.sent },
+      emailDelivery: { resumeSent: resume.sent, ...(welcomeSent !== undefined ? { welcomeSent } : {}) },
     })
   } catch (e) {
     if (e instanceof EngineUnavailable) return NextResponse.json({ error: e.message }, { status: 503 })

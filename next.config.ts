@@ -2,6 +2,13 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Oct 21: three consecutive production builds died because DB-reading
+  // pages exceeded the 60s static-generation default while pooler
+  // connections were taking 15s+ to authenticate — the pages are slow,
+  // not broken (the failing page differed per build: /pet-insurance,
+  // then /book). 300s lets a slow prerender finish instead of failing
+  // the entire deploy.
+  staticPageGenerationTimeout: 300,
   experimental: {
     // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
     // server mid-session (hard crash, every route 404s until the keeper
@@ -51,8 +58,8 @@ const nextConfig: NextConfig = {
       // (No bare "/sign-in" redirect: the learn subdomain's door lives at
       // learn.aapawz.com/sign-in and the proxy rewrites it to
       // /learn/sign-in — config redirects run first and would break it.)
-      { source: "/signup", destination: "/access-customer", permanent: true },
-      { source: "/register", destination: "/access-customer", permanent: true },
+      { source: "/signup", destination: "/create-account", permanent: true },
+      { source: "/register", destination: "/create-account", permanent: true },
       { source: "/my-account", destination: "/account", permanent: true },
       // Retired /portal/* scheme — no pages exist under it anymore (the
       // proxy's role guard could only bounce or 404). Send each legacy
@@ -116,22 +123,25 @@ const nextConfig: NextConfig = {
       // 308 every legacy policy URL to its Help Center article —
       // owner ruling 2026-10-20: Legal lives in the Help Center at
       // /docs/legal, the standalone /policies pages are retired.)
-      // Pawzsly U unification — the article library lives in ONE place:
-      // /pawzsly-u (catalog) + /pawzsly-u/<slug|category path> (articles).
-      // The old /pawzsly-u/memphis/* canonicals and every /guides/* URL
-      // 308 to the same article in the unified library. The five two-segment
-      // /guides/<section>/<slug> rules must precede the generic :path* rule
-      // (their slugs are bare guide slugs, not category paths).
-      { source: "/pawzsly-u/memphis", destination: "/pawzsly-u", permanent: true },
-      { source: "/pawzsly-u/memphis/:path*", destination: "/pawzsly-u/:path*", permanent: true },
-      { source: "/dog-breeds", destination: "/pawzsly-u", permanent: true },
-      { source: "/guides", destination: "/pawzsly-u", permanent: true },
-      { source: "/guides/grooming/:slug", destination: "/pawzsly-u/:slug", permanent: true },
-      { source: "/guides/nutrition/:slug", destination: "/pawzsly-u/:slug", permanent: true },
-      { source: "/guides/health/:slug", destination: "/pawzsly-u/:slug", permanent: true },
-      { source: "/guides/buying-guides/:slug", destination: "/pawzsly-u/:slug", permanent: true },
-      { source: "/guides/local/:slug", destination: "/pawzsly-u/:slug", permanent: true },
-      { source: "/guides/:path*", destination: "/pawzsly-u/:path*", permanent: true },
+      // Pet Education restructure (owner directive 2026-10-21): the two
+      // sides are separated. Pawzsly U is course learning/teaching and
+      // lives at Learn — /pawzsly-u routes there. The article library
+      // (Pet Education) has its own home at /pet-education; nothing
+      // renders from the seopages copy. Every legacy library URL —
+      // /pawzsly-u/* articles, the old memphis canonicals, /guides/*,
+      // /dog-breeds — 308s to the same article at /pet-education.
+      { source: "/pawzsly-u/memphis", destination: "/pet-education", permanent: true },
+      { source: "/pawzsly-u/memphis/:path*", destination: "/pet-education/:path*", permanent: true },
+      { source: "/pawzsly-u", destination: "/learn", permanent: true },
+      { source: "/pawzsly-u/:path*", destination: "/pet-education/:path*", permanent: true },
+      { source: "/dog-breeds", destination: "/pet-education", permanent: true },
+      { source: "/guides", destination: "/pet-education", permanent: true },
+      { source: "/guides/grooming/:slug", destination: "/pet-education/:slug", permanent: true },
+      { source: "/guides/nutrition/:slug", destination: "/pet-education/:slug", permanent: true },
+      { source: "/guides/health/:slug", destination: "/pet-education/:slug", permanent: true },
+      { source: "/guides/buying-guides/:slug", destination: "/pet-education/:slug", permanent: true },
+      { source: "/guides/local/:slug", destination: "/pet-education/:slug", permanent: true },
+      { source: "/guides/:path*", destination: "/pet-education/:path*", permanent: true },
       // Pre-rename shop taxonomy branches (link/404 census 2026-10-15 §C):
       // these slugs have no taxonomy node and rendered the soft-404 page;
       // each lands on its verified live equivalent under the current slug.

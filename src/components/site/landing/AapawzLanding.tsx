@@ -1081,7 +1081,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                   Structured lessons designed to make animal care easier to
                   understand.
                 </p>
-                <Link className="textlink" href="/pawzsly-u">
+                <Link className="textlink" href="/learn">
                   Explore Pawzsly U <span>↗</span>
                 </Link>
               </article>

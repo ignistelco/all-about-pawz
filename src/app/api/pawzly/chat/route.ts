@@ -1021,7 +1021,7 @@ export async function POST(req: NextRequest) {
     }
     links = matched.length
       ? matched.map((e) => ({ label: e.title, href: e.href }))
-      : [{ label: "Browse Pawzsly U", href: "/pawzsly-u" }]
+      : [{ label: "Browse Pet Education", href: "/pet-education" }]
     if (programLinks) {
       links = [...programLinks, ...links].slice(0, 4)
     } else if (

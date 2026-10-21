@@ -2,7 +2,7 @@ import {
   GUIDES_DIRECTORY,
   PRODUCT_CATEGORIES,
   getProductCategoryPaths,
-} from './taxonomy-data';
+} from '@/lib/pawzsly-u/taxonomy-data';
 import { WRITTEN_GUIDE_SLUGS } from './written-guide-slugs';
 import { ARTICLE_BODIES, articleHeroImage } from './article-bodies';
 import speciesCategoryImages from '@/lib/shop/category-images.json';
@@ -25,7 +25,7 @@ import type { CategoryNode } from './types';
 // taxonomy-data.ts are untouched — the mapping lives here only.
 // ---------------------------------------------------------------------------
 
-export const PAWZSLY_U_ROOT = '/pawzsly-u';
+export const PAWZSLY_U_ROOT = '/pet-education';
 
 export interface CatalogEntry {
   title: string;

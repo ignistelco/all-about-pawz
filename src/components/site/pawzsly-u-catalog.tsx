@@ -77,7 +77,7 @@ export function PawzslyUCatalog({
 
   const pick = (slug: string | null) => {
     setActiveSlug(slug);
-    const url = slug ? `/pawzsly-u?category=${slug}` : '/pawzsly-u';
+    const url = slug ? `/pet-education?category=${slug}` : '/pet-education';
     router.replace(url, { scroll: false });
   };
 
@@ -92,7 +92,7 @@ export function PawzslyUCatalog({
     <div>
       {/* Category switcher — the 7 unified categories + All, in the HC's
           rectangular bordered chip language (not pills). */}
-      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Blog categories">
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Pet Education categories">
         <button role="tab" aria-selected={activeSlug === null} onClick={() => pick(null)} className={chipCls(activeSlug === null)}>
           All <span className={activeSlug === null ? 'text-accent-foreground/75' : 'text-muted-foreground'}>{entries.length}</span>
         </button>
@@ -126,7 +126,7 @@ export function PawzslyUCatalog({
 
       <p className="mt-5 text-xs uppercase tracking-widest text-muted-foreground" aria-live="polite">
         {visible.length} {visible.length === 1 ? 'article' : 'articles'}
-        {activeName ? ` in ${activeName}` : ' in the blog'}
+        {activeName ? ` in ${activeName}` : ' in Pet Education'}
         {query.trim() ? ` matching “${query.trim()}”` : ''}
       </p>
 

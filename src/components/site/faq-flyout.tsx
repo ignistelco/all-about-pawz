@@ -55,7 +55,7 @@ const SEO_CARDS: {
   href: string
   icon: React.ElementType
 }[] = [
-  { name: "Guide Library", meta: "Every guide & article", href: "/pawzsly-u", icon: BookOpen },
+  { name: "Guide Library", meta: "Every guide & article", href: "/pet-education", icon: BookOpen },
   { name: "Grooming", meta: "Breed & how-to guides", href: "/pawzsly-u?topic=Grooming", icon: Scissors },
   { name: "Nutrition", meta: "Feeding & diet guides", href: "/pawzsly-u?topic=Nutrition", icon: Utensils },
   { name: "Health & Wellness", meta: "Vet-reviewed care", href: "/guides#health", icon: HeartPulse },
@@ -175,7 +175,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">Guides &amp; Articles</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">The full SEO page library — care guides, breed grooming, buying advice, and category hubs, written for Mid-South pet parents.</p>
               </div>
-              <Link href="/pawzsly-u" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
+              <Link href="/pet-education" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                 Browse the library
               </Link>
             </div>

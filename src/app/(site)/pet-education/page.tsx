@@ -6,10 +6,10 @@ import { getUnifiedBlogTree } from '@/lib/taxonomy/unified';
 import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
-  title: 'Pet Education — Blog & Courses | All About Pawz',
+  title: 'Pet Education | All About Pawz',
   description:
-    'The All About Pawz Pet Education center: the blog organized by the same 7 categories as the marketplace — nutrition, grooming, wellness, gear, travel, play and species-specific care — plus Pawzsly U courses.',
-  alternates: { canonical: `${SITE_URL}/pawzsly-u` },
+    'The All About Pawz Pet Education library: guides and articles organized by the same 7 categories as the marketplace — nutrition and feeding, grooming and hygiene, wellness, gear, travel, play, and species-specific care.',
+  alternates: { canonical: `${SITE_URL}/pet-education` },
 };
 
 export default async function PetEducationHomePage({
@@ -39,9 +39,9 @@ export default async function PetEducationHomePage({
       <div className="mt-6 max-w-3xl">
         <h1 className="text-5xl leading-[0.95] text-foreground sm:text-6xl">Pet Education</h1>
         <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-          The blog is organized by the same 7 categories as the marketplace — nutrition and feeding,
-          grooming and hygiene, wellness, gear, travel, play, and species-specific care — with Pawzsly U
-          courses alongside. Browse the sidebar, pick a category, or search the whole library.
+          Guides and articles organized by the same 7 categories as the marketplace — nutrition and
+          feeding, grooming and hygiene, wellness, gear, travel, play, and species-specific care.
+          Browse the sidebar, pick a category, or search the whole library.
         </p>
         <p className="mt-2 text-xs uppercase tracking-widest text-muted-foreground">
           {total} guides and articles

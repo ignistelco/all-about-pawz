@@ -38,16 +38,17 @@ export const metadata: Metadata = {
   alternates: { canonical: "/developers" },
 };
 
-export default function DevelopersLayout({
+export default async function DevelopersLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const [groups, index] = await Promise.all([devdocsGroups(), devdocsAll()]);
   return (
     <div
       className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} devdocs-scope w-full`}
     >
-      <DocsShell groups={devdocsGroups()} index={devdocsAll()}>
+      <DocsShell groups={groups} index={index}>
         {children}
       </DocsShell>
     </div>

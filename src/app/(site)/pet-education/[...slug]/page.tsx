@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { notFound, permanentRedirect } from "next/navigation"
 import { SeoPageTemplate } from "@/components/seopages/SeoPageTemplate"
-import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/seopages/taxonomy-data"
+import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/pawzsly-u/taxonomy-data"
 import { applyWrittenGuideBody } from "@/lib/seopages/written-guides"
 import { getCatalogEntries } from "@/lib/seopages/catalog"
 import type { GuidePageData, ShopProductCard, SiblingArticle } from "@/lib/seopages/types"
@@ -26,7 +26,7 @@ function isKnownPath(slug: string[]) {
 async function sourceData(params: PageProps["params"]) {
   const { slug } = await params
   if (slug.length === 1 && (slug[0] === "guides" || slug[0] === "dog-breeds")) {
-    permanentRedirect("/pawzsly-u")
+    permanentRedirect("/pet-education")
   }
   if (!slug.length || !isKnownPath(slug)) notFound()
   const resolved = getGuideDataBySlug(slug[slug.length - 1], slug)
@@ -34,15 +34,20 @@ async function sourceData(params: PageProps["params"]) {
   // Guide topics with a written SEO body render that body as the article;
   // everything else (the other guides, all category pages) is unchanged.
   const data = slug.length === 1 ? applyWrittenGuideBody(resolved, slug[0]) : resolved
-  const path = `/pawzsly-u${data.path}`
+  const path = `/pet-education${data.path}`
   return { ...data, path, canonicalUrl: `${SITE_URL}${path}` } satisfies GuidePageData
 }
 
+// No build-time prerendering (Redesign branch, Oct 21): this route's
+// static params walked the entire taxonomy tree (~1,700 static pages
+// per build across the app), and any slow-DB build died on export
+// timeouts. Pages render on first visit and cache via ISR — the
+// products/[slug] pattern.
+export const dynamicParams = true
+export const revalidate = 86400
+
 export async function generateStaticParams() {
-  return [
-    ...getAllSlugs().map((slug) => ({ slug: [slug] })),
-    ...getProductCategoryPaths().map((path) => ({ slug: path.split("/").filter(Boolean) })),
-  ]
+  return []
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -103,8 +108,8 @@ function marketSubForArticle(tree: UnifiedTreeNode[], articleHref: string): stri
     if (found !== null) return
     for (const node of nodes) {
       const next = [...subs]
-      if (node.href && !node.href.startsWith("/pawzsly-u?category=")) {
-        const slug = node.href.slice("/pawzsly-u/".length)
+      if (node.href && !node.href.startsWith("/pet-education?category=")) {
+        const slug = node.href.slice("/pet-education/".length)
         if (MARKET_NODE_MAP[slug]) next.push(slug)
       }
       if (node.href === articleHref) {
@@ -139,10 +144,10 @@ async function scopeNodeIdsFor(slug: string[], data: GuidePageData): Promise<str
 
   // 2. The article's own category (category pages + the distributed
   //    buying-guide articles that nest under their true sub-category).
-  //    Legacy alias routes (e.g. /pawzsly-u/bowls-dishes) resolve their true
+  //    Legacy alias routes (e.g. /pet-education/bowls-dishes) resolve their true
   //    category path from data.path, so the tree-walk finds that too.
-  const articleHref = `/pawzsly-u/${slug.join("/")}`
-  const resolvedHref = data.path.startsWith("/pawzsly-u/") ? data.path : articleHref
+  const articleHref = `/pet-education/${slug.join("/")}`
+  const resolvedHref = data.path.startsWith("/pet-education/") ? data.path : articleHref
   const sub =
     marketSubForArticle(getUnifiedBlogTree(), articleHref) ??
     (resolvedHref !== articleHref ? marketSubForArticle(getUnifiedBlogTree(), resolvedHref) : null) ??
@@ -212,9 +217,9 @@ function siblingArticles(routePath: string, dataPath: string): {
   const wanted = routePath.toLowerCase()
   let idx = entries.findIndex((e) => e.href.toLowerCase() === wanted)
   if (idx === -1) {
-    // Legacy alias (e.g. /pawzsly-u/bowls-dishes) → match by the resolved
-    // category path (dataPath carries the /pawzsly-u prefix by now).
-    const alt = `/pawzsly-u${dataPath.replace(/^\/pawzsly-u(?=\/)/, "")}`.toLowerCase()
+    // Legacy alias (e.g. /pet-education/bowls-dishes) → match by the resolved
+    // category path (dataPath carries the /pet-education prefix by now).
+    const alt = `/pet-education${dataPath.replace(/^\/pet-education(?=\/)/, "")}`.toLowerCase()
     idx = entries.findIndex((e) => e.href.toLowerCase() === alt)
   }
   if (idx === -1) return { prev: null, next: null }
@@ -227,10 +232,10 @@ function siblingArticles(routePath: string, dataPath: string): {
   }
 }
 
-export default async function PawzslyUArticlePage({ params }: PageProps) {
+export default async function PetEducationArticlePage({ params }: PageProps) {
   const { slug } = await params
   const data = await sourceData(params)
-  const routePath = `/pawzsly-u/${slug.join("/")}`
+  const routePath = `/pet-education/${slug.join("/")}`
 
   const [shopProducts, siblings] = await Promise.all([
     scopeNodeIdsFor(slug, data).then(fetchShopProducts).catch(() => [] as ShopProductCard[]),

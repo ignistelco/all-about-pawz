@@ -919,6 +919,29 @@ export async function markEmailVerifiedFromSession(caseId: string): Promise<void
  * application page, which asks for the same sign-in and lands the person
  * back inside their application. Sent once, at creation.
  */
+/** Leashed welcome — sent ONCE when a Leashed software application is
+ * created (the SaaS signup through /onboarding?type=franchise). Welcome +
+ * how to get started. Mirrors sendApplicationResumeEmail's send shape so
+ * the send is recorded in email_messages the same way. */
+export async function sendLeashedWelcomeEmail(caseId: string, email: string): Promise<{ sent: boolean; error?: string }> {
+  const url = `${SITE_URL}/onboarding/${encodeURIComponent(caseId)}`
+  const r = await sendEmail({
+    to: email,
+    template: "leashed_welcome",
+    subject: "Welcome to Leashed — here's how to get started",
+    html: `<p>Welcome to Leashed — the operating system for your grooming business.</p>`
+      + `<p>You just started your Leashed Software application ($69/month). Here's how getting started works:</p>`
+      + `<p><strong>1. Finish your application.</strong> Business details, verification, and agreements — every answer saves as you go, and you can pick up any time here: <a href="${url}">${url}</a></p>`
+      + `<p><strong>2. We review.</strong> Our partnerships team reviews applications in the order they arrive.</p>`
+      + `<p><strong>3. Your tenant is provisioned.</strong> On approval, Leashed sets up your business automatically: your own tenant, your team console with staff sign-ins and module access, and your customer booking side — so your clients can book you under your own business.</p>`
+      + `<p><strong>4. Go live.</strong> Sign in, add your services and staff, set your availability, and start taking bookings and leads.</p>`
+      + `<p>Questions at any step: partners@allaboutpawz.com.</p>`,
+    variables: toResendVariables({ resumeUrl: url }),
+    tenantId: tenantId(),
+  }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
+  return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }
+}
+
 export async function sendApplicationResumeEmail(caseId: string, email: string): Promise<{ sent: boolean; error?: string }> {
   const url = `${SITE_URL}/onboarding/${encodeURIComponent(caseId)}`
   const r = await sendEmail({

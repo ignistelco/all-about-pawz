@@ -21,7 +21,7 @@ export const APPLICANT_TYPES: { value: ApplicantType; label: string; blurb: stri
   { value: "pharmacy", label: "Pharmacy", blurb: "Partner pharmacy — fulfillment and prescription services." },
   { value: "veterinarian", label: "Veterinarian", blurb: "Telemedicine and referral partner, licensed per state." },
   { value: "manufacturer", label: "Manufacturer / supplier", blurb: "Supply products to the marketplace with verified compliance." },
-  { value: "franchise", label: "Franchise", blurb: "Open one or more All About Pawz locations." },
+  { value: "franchise", label: "Leashed software partner", blurb: "Run your grooming business on Leashed — the software platform, with your own tenant, team, and customers." },
 ]
 
 export type AnswerType =
@@ -175,7 +175,7 @@ export function portalLinkFor(type: ApplicantType): { href: string; label: strin
     case "pharmacy":
       return { href: "/seller", label: "Open your partner portal" }
     case "franchise":
-      return { href: "/seller", label: "Open your franchise portal" }
+      return { href: "/seller", label: "Open your Leashed console" }
     default:
       return { href: "/seller", label: "Open your seller portal" }
   }

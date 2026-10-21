@@ -123,21 +123,31 @@ let treeCache: TaxAnimal[] | null = null
 // the link table without re-proving both speed AND pair equality.
 // ---------------------------------------------------------------------------
 async function enterpriseNodeCounts(): Promise<Map<string, number>> {
-  return cached("ent:node-counts", FACET_TTL_MS, async () => {
-    const rows = await pgQueryStrict<{ node_id: string; n: number }>(
-      `SELECT node_id, COUNT(DISTINCT ci.id)::int AS n
-         FROM commerce_catalog_items ci,
-              jsonb_array_elements_text(COALESCE(ci.metadata->'taxonomy_node_ids', '[]'::jsonb)) AS node_id
-        WHERE ci.tenant_id = $1::uuid
-          AND ci.active = true AND ci.sellable = true AND ci.ecommerce_enabled = true
-          AND COALESCE(ci.metadata->>'slug', '') <> ''
-        GROUP BY node_id`,
-      [DEFAULT_TENANT()],
-    )
-    const m = new Map<string, number>()
-    for (const r of rows) m.set(r.node_id, Number(r.n) || 0)
-    return m
-  })
+  try {
+    return await cached("ent:node-counts", FACET_TTL_MS, async () => {
+      const rows = await pgQueryStrict<{ node_id: string; n: number }>(
+        `SELECT node_id, COUNT(DISTINCT ci.id)::int AS n
+           FROM commerce_catalog_items ci,
+                jsonb_array_elements_text(COALESCE(ci.metadata->'taxonomy_node_ids', '[]'::jsonb)) AS node_id
+          WHERE ci.tenant_id = $1::uuid
+            AND ci.active = true AND ci.sellable = true AND ci.ecommerce_enabled = true
+            AND COALESCE(ci.metadata->>'slug', '') <> ''
+          GROUP BY node_id`,
+        [DEFAULT_TENANT()],
+      )
+      const m = new Map<string, number>()
+      for (const r of rows) m.set(r.node_id, Number(r.n) || 0)
+      return m
+    })
+  } catch {
+    // DB unreachable: degrade THIS render to no counts instead of letting
+    // the strict throw kill the page (or, at build time, the whole static
+    // build — Oct 21). cached() never caches rejections, so nothing is
+    // poisoned: the next render retries the real query. The strict read
+    // itself stays — a failed fetch is still never mistaken for "all
+    // counts are zero" in the cache.
+    return new Map<string, number>()
+  }
 }
 
 // Count for ONE node (directly attached items), enterprise source, cached.

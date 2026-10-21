@@ -89,7 +89,7 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/shop/brands", label: "Shop by Brand", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
   { path: "/seller",     label: "Seller Program",     pageType: "seller",        changeFrequency: "monthly", priority: 0.5 },
   // Pawzsly U — the unified article library home (articles follow as guide entries).
-  { path: "/pawzsly-u",  label: "Pet Education — Blog & Courses", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/pet-education",  label: "Pet Education", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
   // The unified 7-category marketplace hubs (owner directive 2026-10-21 —
   // the same taxonomy as the Pet Education blog; every route is live).
   { path: "/shop/nutrition-and-feeding",   label: "Nutrition & Feeding",   pageType: "static", changeFrequency: "weekly", priority: 0.7 },
@@ -576,7 +576,7 @@ export async function buildSitemap(
       return { slug: segments[segments.length - 1], segments }
     }),
   ].map(({ slug, segments }) => {
-    const path = `/pawzsly-u/${segments.join("/")}`
+    const path = `/pet-education/${segments.join("/")}`
     return {
       loc: `${BASE}${path}`,
       path,

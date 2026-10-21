@@ -115,3 +115,7 @@ nohup.out
 # PNG images stay local (screenshots, reference images, etc.)
 /*.png
 /*.jpeg
+
+# Bun is retired in this repo (npm is the package manager)
+bun.lock
+bun.lockb

@@ -32,7 +32,7 @@
 // from THIS module so the names can never compete.
 // ---------------------------------------------------------------------------
 
-import { GUIDES_DIRECTORY, PRODUCT_CATEGORIES } from '@/lib/seopages/taxonomy-data'
+import { GUIDES_DIRECTORY, PRODUCT_CATEGORIES } from '@/lib/pawzsly-u/taxonomy-data'
 import type { CategoryNode } from '@/lib/seopages/types'
 
 // ------------------------------ types --------------------------------------
@@ -98,12 +98,12 @@ function categoryNode(slug: string, extraChildren: UnifiedTreeNode[] = []): Unif
   if (!root) return null
   const buildChild = (leaf: CategoryNode): UnifiedTreeNode => ({
     name: leaf.name,
-    href: `/pawzsly-u/${root.slug}/${leaf.slug}`,
+    href: `/pet-education/${root.slug}/${leaf.slug}`,
     count: 1,
     children: (leaf.children ?? []).length
       ? (leaf.children ?? []).map((grandchild) => ({
           name: grandchild.name,
-          href: `/pawzsly-u/${root.slug}/${leaf.slug}/${grandchild.slug}`,
+          href: `/pet-education/${root.slug}/${leaf.slug}/${grandchild.slug}`,
           count: 1,
         }))
       : undefined,
@@ -112,7 +112,7 @@ function categoryNode(slug: string, extraChildren: UnifiedTreeNode[] = []): Unif
   children.push(...extraChildren)
   return {
     name: root.name,
-    href: `/pawzsly-u/${root.slug}`,
+    href: `/pet-education/${root.slug}`,
     count: 0, // computed bottom-up below
     children,
   }
@@ -129,7 +129,7 @@ function pillarSubNode(pillar: string, subName: string): UnifiedTreeNode | null 
     count: sub.items.length,
     children: sub.items.map((item) => ({
       name: item.name,
-      href: `/pawzsly-u/${item.slug}`,
+      href: `/pet-education/${item.slug}`,
       count: 1,
     })),
   }
@@ -150,7 +150,7 @@ function guideNode(slug: string): UnifiedTreeNode | null {
   for (const p of GUIDES_DIRECTORY) {
     for (const s of p.subcategories) {
       const item = s.items.find((i) => i.slug === slug)
-      if (item) return { name: item.name, href: `/pawzsly-u/${item.slug}`, count: 1 }
+      if (item) return { name: item.name, href: `/pet-education/${item.slug}`, count: 1 }
     }
   }
   return null
@@ -167,7 +167,7 @@ function nodes(list: (UnifiedTreeNode | null)[]): UnifiedTreeNode[] {
 function assignCounts(list: UnifiedTreeNode[]): void {
   for (const n of list) {
     if (n.children?.length) assignCounts(n.children)
-    const self = n.href && !n.href.startsWith('/pawzsly-u?category=') ? 1 : 0
+    const self = n.href && !n.href.startsWith('/pet-education?category=') ? 1 : 0
     n.count = self + (n.children ?? []).reduce((sum, c) => sum + c.count, 0)
   }
 }
@@ -180,7 +180,7 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
   const tree: UnifiedTreeNode[] = [
     {
       name: 'Nutrition & Feeding',
-      href: '/pawzsly-u?category=nutrition-and-feeding',
+      href: '/pet-education?category=nutrition-and-feeding',
       count: 0,
       children: nodes([
         categoryNode('feeding-and-watering', nodes([
@@ -197,7 +197,7 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
     },
     {
       name: 'Grooming & Hygiene',
-      href: '/pawzsly-u?category=grooming-and-hygiene',
+      href: '/pet-education?category=grooming-and-hygiene',
       count: 0,
       children: nodes([
         categoryNode('grooming-essentials', nodes([
@@ -216,7 +216,7 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
     },
     {
       name: 'Wellness & Health',
-      href: '/pawzsly-u?category=wellness-and-health',
+      href: '/pet-education?category=wellness-and-health',
       count: 0,
       children: nodes([
         categoryNode('wellness'),
@@ -226,7 +226,7 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
     },
     {
       name: 'Gear, Apparel & Furniture',
-      href: '/pawzsly-u?category=gear-apparel-and-furniture',
+      href: '/pet-education?category=gear-apparel-and-furniture',
       count: 0,
       children: nodes([
         categoryNode('beds-and-furniture', nodes([
@@ -243,19 +243,19 @@ export function getUnifiedBlogTree(): UnifiedTreeNode[] {
     },
     {
       name: 'Travel & Outdoor',
-      href: '/pawzsly-u?category=travel-and-outdoor',
+      href: '/pet-education?category=travel-and-outdoor',
       count: 0,
       children: nodes([categoryNode('travel-and-outdoor')]),
     },
     {
       name: 'Enrichment & Play',
-      href: '/pawzsly-u?category=enrichment-and-play',
+      href: '/pet-education?category=enrichment-and-play',
       count: 0,
       children: nodes([categoryNode('chew-toys')]),
     },
     {
       name: 'Animals',
-      href: '/pawzsly-u?category=animals',
+      href: '/pet-education?category=animals',
       count: 0,
       children: nodes([
         categoryNode('fish-and-aquatics'),

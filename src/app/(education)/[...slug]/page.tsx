@@ -1,5 +1,5 @@
 import { notFound, permanentRedirect } from 'next/navigation';
-import { getAllSlugs, getProductCategoryPaths } from '@/lib/seopages/taxonomy-data';
+import { getAllSlugs, getProductCategoryPaths } from '@/lib/pawzsly-u/taxonomy-data';
 
 // ---------------------------------------------------------------------------
 // Legacy root-level learning URLs — REDIRECTOR ONLY (Pawzsly U unification).
@@ -17,13 +17,16 @@ const KNOWN_CATEGORY_PATHS = new Set(getProductCategoryPaths());
 // Legacy alias getGuideDataBySlug maps onto bowls-and-dishes.
 const BOWLS_DISHES_ALIAS = 'bowls-dishes';
 
+// No build-time prerendering (Redesign branch, Oct 21): this route's
+// static params walked the entire taxonomy tree (~1,700 static pages
+// per build across the app), and any slow-DB build died on export
+// timeouts. Pages render on first visit and cache via ISR — the
+// products/[slug] pattern.
+export const dynamicParams = true
+export const revalidate = 86400
+
 export async function generateStaticParams() {
-  const guideParams = getAllSlugs().map((slug) => ({ slug: [slug] }));
-  const categoryParams = getProductCategoryPaths()
-    .map((path) => path.split('/').filter(Boolean))
-    .filter((segments) => segments.length > 1)
-    .map((segments) => ({ slug: segments }));
-  return [...guideParams, ...categoryParams];
+  return []
 }
 
 export default async function LegacyEducationRedirect({
@@ -37,14 +40,14 @@ export default async function LegacyEducationRedirect({
   if (slug.length === 1) {
     const single = slug[0] === BOWLS_DISHES_ALIAS ? 'bowls-and-dishes' : slug[0];
     if (KNOWN_SINGLE_SLUGS.has(single)) {
-      permanentRedirect(`/pawzsly-u/${single}`);
+      permanentRedirect(`/pet-education/${single}`);
     }
     notFound();
   }
 
   const path = `/${slug.join('/')}`;
   if (KNOWN_CATEGORY_PATHS.has(path)) {
-    permanentRedirect(`/pawzsly-u${path}`);
+    permanentRedirect(`/pet-education${path}`);
   }
   notFound();
 }

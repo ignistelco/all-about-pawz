@@ -10,7 +10,7 @@ import { SITE_URL } from "@/lib/site-url"
 export const metadata: Metadata = {
   title: "Apply to Partner | All About Pawz",
   description:
-    "Partner with All About Pawz — sellers, groomers, pharmacies, veterinarians, manufacturers, and franchises. Sign in to start your application; answers save as you go.",
+    "Partner with All About Pawz — sellers, groomers, pharmacies, veterinarians, manufacturers, and Leashed software partners. Sign in to start your application; answers save as you go.",
   alternates: { canonical: `${SITE_URL}/onboarding` },
 }
 

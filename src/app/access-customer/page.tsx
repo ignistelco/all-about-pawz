@@ -1,51 +1,33 @@
-import { AuthShell, DoorDivider, DoorHint } from '@/components/pawz/auth/AuthShell';
-import { GoogleButton } from '@/components/pawz/auth/GoogleButton';
-import { EmailPasswordForm } from '@/components/pawz/auth/EmailPasswordForm';
+import { AuthExperience } from "@/components/site/AuthExperience"
 
-// ============================================================================
-// /access-customer — THE CUSTOMER DOOR. Its own identity: CUSTOMER PORTAL.
-// Clients are created at checkout, booking, or walk-in — there is no public
-// registration. Google sign-in links to the existing customer record by
-// exact email; unknown emails are rejected by the salon gate.
-// ============================================================================
+// ===========================================================================
+// /access-customer — THE CUSTOMER DOOR, in Jaizon's auth design
+// (aapawz-login.html). Marketplace model (owner directive 2026-10-21):
+// one door for everyone — customers, sellers, groomers, employees,
+// affiliates, admins. The server resolves each person's roles from
+// their records; a person with no records yet is a customer, never a
+// rejection. Provisioning gates exist only on the STAFF doors
+// (admin/groomer/seller), whose bounces land on their own doors.
+// ===========================================================================
 
-export const metadata = { title: 'Customer Portal — All About Pawz' };
+export const metadata = { title: "Sign In — All About Pawz" }
 
 export default async function AccessCustomerPage({
   searchParams,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const params = await searchParams;
-  const err = typeof params.error === 'string' ? params.error : undefined;
-  const email = typeof params.email === 'string' ? params.email : undefined;
-  const redirect = typeof params.redirect === 'string' ? params.redirect : undefined;
+  const params = await searchParams
+  const err = typeof params.error === "string" ? params.error : undefined
+  const email = typeof params.email === "string" ? params.email : undefined
+  const redirect = typeof params.redirect === "string" ? params.redirect : undefined
 
   const initialError =
-    err === 'not_authorized'
+    err === "not_authorized"
       ? email
-        ? `${email} is not registered as a client. Customer accounts are created at checkout, booking, or walk-in — please contact the salon to be set up.`
-        : 'Not registered as a client. Customer accounts are created at checkout, booking, or walk-in.'
-      : undefined;
+        ? `${email} doesn't have an account yet. Create your account — it takes a moment — or sign in with the email you used before.`
+        : "That email doesn't have an account yet. Create your account — it takes a moment."
+      : undefined
 
-  return (
-    <AuthShell
-      title="Customer Portal"
-      subtitle="Sign in to manage your pets, appointments, orders & billing."
-    >
-      {initialError ? null : <GoogleButton portal="customer" next={redirect} />}
-      <DoorHint>
-        Sign in with Google — your portal is determined by your salon record.
-        <br />
-        <span className="font-medium">No public registration</span> — clients are created at checkout, booking, or walk-in.
-      </DoorHint>
-      <DoorDivider />
-      <EmailPasswordForm
-        portal="customer"
-        submitLabel="LOG IN"
-        redirectTo={redirect}
-        initialError={initialError}
-      />
-    </AuthShell>
-  );
+  return <AuthExperience mode="login" initialError={initialError} redirectTo={redirect} />
 }

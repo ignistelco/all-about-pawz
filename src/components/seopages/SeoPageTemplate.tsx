@@ -123,7 +123,7 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({
       {/* Main article container */}
       <main className="flex-1 px-4 sm:px-8 w-full">
         <nav className="flex items-center gap-2 border-b border-[#eceef0] py-3 text-xs text-[#6c726b]" aria-label="Breadcrumb">
-          <Link href="/pawzsly-u" className="font-semibold text-[#17191c] hover:text-[#087b72]">Pawzsly U</Link>
+          <Link href="/pet-education" className="font-semibold text-[#17191c] hover:text-[#087b72]">Pet Education</Link>
           <span aria-hidden="true">/</span>
           <span className="truncate text-[#17191c]">{data.heroTitle}</span>
         </nav>

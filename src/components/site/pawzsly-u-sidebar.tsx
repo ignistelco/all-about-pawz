@@ -25,13 +25,6 @@ import type { UnifiedTreeNode } from "@/lib/taxonomy/unified";
 import { NavLink } from "@/components/help-center/nav-link";
 import { cn } from "@/lib/utils";
 
-// The learning pages — Pawzsly U courses (kept as their own COURSES group;
-// the Blog carries every article).
-const COURSE_LINKS = [
-  { label: "Course catalog", href: "/learn" },
-  { label: "Enroll in a course", href: "/learn/enroll" },
-] as const;
-
 function Row({ node, depth }: { node: UnifiedTreeNode; depth: number }) {
   const pathname = usePathname() ?? "";
   const isExact = !!node.href && pathname === node.href;
@@ -153,9 +146,6 @@ function PawzslyUSidebarView({
         {/* BLOG — the unified taxonomy: 7 top-level categories →
             sub-categories → the pages/articles. */}
         <div className="mb-1">
-          <p className="px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Blog
-          </p>
           <div className="space-y-0.5">
             {tree.map((node) => {
               const isFilteredHome = activeCategory === slugOf(node);
@@ -164,7 +154,7 @@ function PawzslyUSidebarView({
               return (
                 <div key={node.href ?? node.name}>
                   <NavLink
-                    href={node.href ?? "/pawzsly-u"}
+                    href={node.href ?? "/pet-education"}
                     className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-sm bg-accent/10 px-3 py-1.5 text-sm font-semibold text-accent"
                   >
                     <span className="truncate">{node.name}</span>
@@ -174,29 +164,6 @@ function PawzslyUSidebarView({
                 </div>
               );
             })}
-          </div>
-        </div>
-
-        {/* COURSES — the Pawzsly U learning product. */}
-        <div className="mb-1">
-          <p className="px-3 py-2 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Courses
-          </p>
-          <div className="space-y-0.5">
-            {COURSE_LINKS.map((link) => (
-              <NavLink
-                key={link.href}
-                href={link.href}
-                className={cn(
-                  "flex items-center gap-2 rounded-sm px-3 py-1.5 text-sm transition-colors",
-                  pathname === link.href
-                    ? "bg-accent/10 font-semibold text-accent"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-                )}
-              >
-                <span className="truncate">{link.label}</span>
-              </NavLink>
-            ))}
           </div>
         </div>
       </nav>

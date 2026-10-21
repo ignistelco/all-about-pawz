@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation';
 import { getProgramBySlug, COURSES_PROGRAMS } from '@/lib/courses-data';
-import { ProgramDetailView } from '@/components/ProgramDetailView';
+import { CoursePageBody } from '@/components/site/CoursePageBody';
 import { DesignChrome } from '@/components/site/design-chrome';
+import '../course.css';
 
 export function generateStaticParams() {
   return COURSES_PROGRAMS.map((p) => ({ slug: p.slug }));
@@ -18,7 +19,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   if (!program) notFound();
   return (
     <DesignChrome>
-      <ProgramDetailView program={program} />
+      <CoursePageBody program={program} />
     </DesignChrome>
   );
 }
