@@ -8,7 +8,7 @@
 // Supabase substitutes them when the email is sent.
 // ---------------------------------------------------------------------------
 
-import { BRAND, button, detailsCard, eyebrow, h1, linkFallback, noteBox, otpCode, p, frame, esc } from "../design"
+import { BRAND, button, detailsCard, eyebrow, h1, linkFallback, noteBox, otpCode, p, taglineFlourish, frame, esc } from "../design"
 
 const EXPIRY_NOTE = `This link is personal to you and expires soon. If you didn't request it, you can safely ignore this email — nothing changes until you act.`
 
@@ -38,7 +38,7 @@ export function confirmSignupHtml(): string {
 }
 
 function tagline(): string {
-  return `<p style="margin:2px 0 18px;font-family:Georgia,serif;font-style:italic;font-size:18px;color:#9a7b3c">${esc(BRAND.tagline)}</p>`
+  return taglineFlourish()
 }
 
 export function inviteUserHtml(): string {
@@ -62,7 +62,7 @@ export function magicLinkHtml(): string {
       h1(`Here's your one-time code`),
       p(`Enter this code in the All About Pawz portal to sign in. It expires in 10 minutes and can only be used once.`),
       otpCode(`{{ .Token }}`, `Only you and All About Pawz can see this code — we'll never ask for it by phone.`),
-      `<div style="text-align:center;font-family:Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:0.18em;color:#8d857a;margin:24px 0 0;">— OR —</div>`,
+      `<div style="text-align:center;font-family:Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:0.18em;color:#78716c;margin:24px 0 0;">— OR —</div>`,
       button(`{{ .ConfirmationURL }}`, `Sign in with one click`),
       linkFallback(`{{ .ConfirmationURL }}`, `Or paste this sign-in link into your browser:`),
       noteBox(`Didn't try to sign in? Ignore this email — the code expires on its own.`),

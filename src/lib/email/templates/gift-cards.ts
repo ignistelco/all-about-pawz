@@ -10,10 +10,10 @@ const GIFT_CARDS_PORTAL = `${BRAND.portalUrl}?redirect=${encodeURIComponent("/cu
 
 const cardBlock = (cardNumber: string, amount: string, designUrl?: string | null) => `
   ${designUrl ? `<img src="${esc(designUrl)}" width="512" alt="All About Pawz gift card" style="display:block;width:100%;max-width:512px;height:auto;margin:0 auto 18px;border-radius:14px;"/>` : ""}
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;background:#ffffff;border:1px solid #e5dcc9;border-radius:12px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;background:#ffffff;border:1px solid #e7e5e4;border-radius:12px;">
     <tr><td align="center" style="padding:22px 16px;">
-      <div style="font-family:Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.28em;color:#9a7b3c;text-transform:uppercase;">Gift card value</div>
-      <div style="margin:6px 0 12px;font-family:Georgia,serif;font-size:38px;color:#1a1a1a;">${esc(amount)}</div>
+      <div style="font-family:Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.28em;color:#ea580c;text-transform:uppercase;">Gift card value</div>
+      <div style="margin:6px 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:38px;font-weight:800;color:#0c0a09;">${esc(amount)}</div>
       <div style="font-family:'Courier New',monospace;font-size:20px;letter-spacing:0.12em;font-weight:700;color:#1a1a1a;">${esc(cardNumber)}</div>
     </td></tr>
   </table>`

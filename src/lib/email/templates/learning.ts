@@ -59,14 +59,14 @@ export function classReminderHtml(d: ClassReminderData): string {
       eyebrow("Pick up where you left off"),
       h1(`${esc(d.firstName)}, your class is waiting`),
       p(`You're closer to the finish line than you think — <strong style="color:#1a1a1a">${esc(d.moduleName)}</strong>${d.programName ? ` in ${esc(d.programName)}` : ""} is nearly done.`),
-      `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#ffffff;border:1px solid #e5dcc9;">
-        <tr><td style="padding:18px 22px 8px;font-family:Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#9a7b3c;">Your progress</td></tr>
+      `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#ffffff;border:1px solid #e7e5e4;">
+        <tr><td style="padding:18px 22px 8px;font-family:Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#ea580c;">Your progress</td></tr>
         <tr><td style="padding:0 22px;">
-          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#f1ebe0;border-radius:3px;">
-            <tr><td width="${barInner}%" bgcolor="#7d6229" height="8" style="font-size:0;line-height:0;border-radius:3px;">&nbsp;</td>${barInner < 100 ? `<td width="${100 - barInner}%}" style="font-size:0;line-height:0;">&nbsp;</td>` : ""}</tr>
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#f5f5f4;border-radius:3px;">
+            <tr><td width="${barInner}%" bgcolor="#ea580c" height="8" style="font-size:0;line-height:0;border-radius:3px;">&nbsp;</td>${barInner < 100 ? `<td width="${100 - barInner}%}" style="font-size:0;line-height:0;">&nbsp;</td>` : ""}</tr>
           </table>
         </td></tr>
-        <tr><td style="padding:8px 22px 18px;font-family:Georgia,serif;font-size:26px;color:#1a1a1a;">${d.percentComplete}% complete${d.minutesLeft ? `<span style="font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#8d857a;"> · about ${d.minutesLeft} minutes left</span>` : ""}</td></tr>
+        <tr><td style="padding:8px 22px 18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:26px;font-weight:800;color:#0c0a09;">${d.percentComplete}% complete${d.minutesLeft ? `<span style="font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#78716c;"> · about ${d.minutesLeft} minutes left</span>` : ""}</td></tr>
       </table>`,
       button(CLASSROOM_URL, "Finish my lesson"),
       p(`Your spot in the module is saved exactly where you stopped — no scrolling, no hunting.`, { muted: true, small: true }),

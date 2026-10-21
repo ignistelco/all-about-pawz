@@ -90,13 +90,13 @@
   --ring: oklch(0.64 0.088 66);
 
   /* Brand tokens — exact from the source site */
-  --cream: oklch(0.972 0.011 88);
-  --cream-deep: oklch(0.949 0.016 87);
+  --cream: #fafaf9;
+  --cream-deep: #f5f5f4;
   --ink: oklch(0.17 0.006 60);
   --ink-soft: oklch(0.223 0.008 62);
-  --gold: oklch(0.68 0.098 68);
-  --gold-deep: oklch(0.6 0.093 62);
-  --gold-light: oklch(0.79 0.075 76);
+  --gold: #f05a24;
+  --gold-deep: #17191c;
+  --gold-light: #eef2ed;
   --on-dark: oklch(0.955 0.012 88);
   --on-dark-muted: oklch(0.8 0.014 84);
 

@@ -430,7 +430,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={isGoogleLoading}
-                  className="w-full py-3 px-4 rounded-xl border border-[#d6ccb9] hover:border-ink/40 bg-cream hover:bg-[#faf7f2] text-ink font-semibold text-sm transition-all duration-150 flex items-center justify-center gap-3 shadow-xs disabled:opacity-60 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-xl border border-[#e7e5e4] hover:border-ink/40 bg-cream hover:bg-[#f5f5f4] text-ink font-semibold text-sm transition-all duration-150 flex items-center justify-center gap-3 shadow-xs disabled:opacity-60 cursor-pointer"
                 >
                   {isGoogleLoading ? (
                     <span className="text-xs text-[#5a6b5f]">Connecting to Google…</span>
@@ -488,7 +488,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Jane Doe"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
                   />
                 </div>
 
@@ -502,7 +502,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
                   />
                 </div>
 
@@ -517,7 +517,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Create a strong password"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink pr-10 focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink pr-10 focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink"
                     />
                     <button
                       type="button"
@@ -674,7 +674,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                       className={`w-full p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
                         isChecked
                           ? 'border-ink bg-cream'
-                          : 'border-[#dfd6c8] bg-cream hover:bg-[#faf7f2]'
+                          : 'border-[#e7e5e4] bg-cream hover:bg-[#f5f5f4]'
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -737,7 +737,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                         type="date"
                         value={dateOfBirth}
                         onChange={(e) => setDateOfBirth(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
                       />
                       <Calendar className="w-4 h-4 text-[#788a7d] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
@@ -753,7 +753,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="(555) 123-4567"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
                       />
                       <Phone className="w-4 h-4 text-[#788a7d] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
@@ -767,7 +767,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                   <select
                     value={educationLevel}
                     onChange={(e) => setEducationLevel(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
                   >
                     <option>High School / GED</option>
                     <option>Some College</option>
@@ -785,7 +785,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                   <select
                     value={hearAboutUs}
                     onChange={(e) => setHearAboutUs(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#d6ccb9] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e7e5e4] bg-cream text-sm text-ink focus:outline-none focus:border-ink"
                   >
                     <option>Shelter / Vet Referral</option>
                     <option>Search Engine / Online Search</option>
@@ -800,7 +800,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                   <button
                     type="button"
                     onClick={prevStep}
-                    className="py-3.5 px-5 rounded-xl border border-[#d6ccb9] bg-cream hover:bg-[#faf7f2] text-ink font-bold text-sm transition-colors"
+                    className="py-3.5 px-5 rounded-xl border border-[#e7e5e4] bg-cream hover:bg-[#f5f5f4] text-ink font-bold text-sm transition-colors"
                   >
                     Back
                   </button>
@@ -968,7 +968,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="py-3.5 px-5 rounded-xl border border-[#d6ccb9] bg-cream hover:bg-[#faf7f2] text-ink font-bold text-sm transition-colors"
+                  className="py-3.5 px-5 rounded-xl border border-[#e7e5e4] bg-cream hover:bg-[#f5f5f4] text-ink font-bold text-sm transition-colors"
                 >
                   Back
                 </button>

@@ -279,7 +279,7 @@ export function frame(opts: FrameOpts): string {
   </table>`
   const subMark = opts.academy
     ? `<div style="font-family:${SANS};font-size:10px;font-weight:800;letter-spacing:0.28em;color:${C.primary};margin-top:6px;">THE LEASHED LEARNING CENTER</div>`
-    : `<div style="font-family:${SANS};font-size:10px;font-weight:800;letter-spacing:0.28em;color:${C.primary};margin-top:6px;">FROM PAWZ TO PAWFECTION</div>`
+    : ``
   const reason =
     opts.reason ||
     `You're receiving this email because you have an All About Pawz account or booked with us.`
@@ -319,7 +319,7 @@ ${preheader}
         <!-- Header -->
         <tr>
           <td bgcolor="${C.surface}" align="center" style="padding:24px 20px 18px;border-bottom:1px solid ${C.border};">
-            <img src="${BRAND.pawImg}" width="36" height="36" alt="All About Pawz" style="display:block;margin:0 auto 8px;"/>
+            <img src="${BRAND.logoImg}" width="150" height="84" alt="All About Pawz" style="display:block;margin:0 auto 10px;"/>
             <div style="font-family:${SANS};font-size:15px;font-weight:800;letter-spacing:0.18em;color:${C.ink};">ALL ABOUT PAWZ</div>
             ${subMark}
           </td>

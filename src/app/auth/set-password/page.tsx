@@ -91,17 +91,17 @@ function SetPasswordContent() {
     <div className="min-h-screen flex flex-col items-center justify-center text-slate-800 antialiased bg-[#f8f9fc] px-4 py-10">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center text-center space-y-3 mb-8">
-          <div className="w-14 h-14 rounded-2xl bg-gold-deep flex items-center justify-center text-white shadow-lg shadow-gold/40">
+          <div className="w-14 h-14 rounded-2xl bg-[#17191c] flex items-center justify-center text-white shadow-lg shadow-black/10">
             <svg className="w-8 h-8 fill-white" viewBox="0 0 24 24">
               <path d="M12 2C11.17 2 10.5 2.67 10.5 3.5C10.5 4.33 11.17 5 12 5C12.83 5 13.5 4.33 13.5 3.5C13.5 2.67 12.83 2 12 2ZM8 4.5C7.17 4.5 6.5 5.17 6.5 6C6.5 6.83 7.17 7.5 8 7.5C8.83 7.5 9.5 6.83 9.5 6C9.5 5.17 8.83 4.5 8 4.5ZM16 4.5C15.17 4.5 14.5 5.17 14.5 6C14.5 6.83 15.17 7.5 16 7.5C16.83 7.5 17.5 6.83 17.5 6C17.5 5.17 16.83 4.5 16 4.5ZM5.5 8.5C4.67 8.5 4 9.17 4 10C4 10.83 4.67 11.5 5.5 11.5C6.33 11.5 7 10.83 7 10C7 9.17 6.33 8.5 5.5 8.5ZM18.5 8.5C17.67 8.5 17 9.17 17 10C17 10.83 17.67 11.5 18.5 11.5C19.33 11.5 20 10.83 20 10C20 9.17 19.33 8.5 18.5 8.5ZM12 7C9.5 7 7 9.5 7 12.5C7 15 8.5 17.5 10 19C10.5 19.5 11.2 20 12 20C12.8 20 13.5 19.5 14 19C15.5 17.5 17 15 17 12.5C17 9.5 14.5 7 12 7Z" />
             </svg>
           </div>
           <div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-none">
-              All About <span className="text-gold-deep">Pawz</span>
+              All About <span className="text-[#f05a24]">Pawz</span>
             </h1>
-            <span className="inline-block mt-1.5 text-xs font-extrabold text-gold-deep tracking-widest uppercase">
-              Salon &amp; Pet Parent Platform
+            <span className="inline-block mt-1.5 text-xs font-extrabold text-slate-500 tracking-widest uppercase">
+              One Account
             </span>
           </div>
         </div>
@@ -118,7 +118,7 @@ function SetPasswordContent() {
               </p>
               <Link
                 href="/access-customer"
-                className="inline-block px-5 py-2.5 bg-gold-deep hover:bg-ink text-white rounded-xl text-sm font-semibold transition"
+                className="inline-block px-5 py-2.5 bg-[#17191c] hover:bg-black text-white rounded-xl text-sm font-semibold transition"
               >
                 Back to sign-in
               </Link>

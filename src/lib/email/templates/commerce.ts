@@ -139,7 +139,7 @@ export function membershipActiveHtml(d: MembershipData): string {
       h1(`Welcome to ${esc(d.planName)}`),
       taglineFlourish(),
       p(`Your membership is live starting today. Here's what being part of the family gets you:`),
-      `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#ffffff;border:1px solid #e5dcc9;">
+      `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#ffffff;border:1px solid #e7e5e4;">
         ${d.perks
           .map(
             (perk) => `<tr>
