@@ -195,7 +195,11 @@ export function AuthExperience({
       const { error: err } = await supabase.auth.verifyOtp({
         email: email.trim().toLowerCase(),
         token: code.trim(),
-        type: "recovery",
+        // PROVEN 2026-10-21 against the live auth service: this project's
+        // recovery codes verify under type "email" — type "recovery"
+        // returns otp_expired for even a brand-new code, which stranded
+        // every user at "Token has expired or is invalid."
+        type: "email",
       })
       if (err) {
         setError(err.message || "That code didn't work. Please try again.")
@@ -264,6 +268,11 @@ export function AuthExperience({
                   {error && <p className="form-error" role="alert">{error}</p>}
                   <button className="primary-btn" type="submit" disabled={busy}>{busy ? "One moment…" : "Verify & set password"}</button>
                 </form>
+                <p className="switch">
+                  Didn&apos;t get it, or it expired?{" "}
+                  <a href="#" onClick={(e) => { e.preventDefault(); setCode(""); void sendCode() }}>Resend code</a>
+                  {" "}— only the newest code works; earlier ones are invalidated.
+                </p>
                 <p className="switch">
                   <a href="#" onClick={(e) => { e.preventDefault(); setView("signin"); setError(null) }}>← Back to sign in</a>
                 </p>
