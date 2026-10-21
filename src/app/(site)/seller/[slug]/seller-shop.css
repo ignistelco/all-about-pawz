@@ -20,3 +20,24 @@
 @media(max-width:700px){.ss-page .container{width:min(calc(100% - 32px),1400px)}.ss-page .head{grid-template-columns:1fr auto;min-height:67px}.ss-page .brand{grid-column:1;grid-row:1}.ss-page .nav{display:none}.ss-page .head-actions{grid-column:2;grid-row:1}.ss-page .head-actions .desktop-action{display:none}.ss-page .shop-hero{padding-top:18px}.ss-page .cover{height:190px}.ss-page .cover-label{left:14px;bottom:13px}.ss-page .shop-profile{grid-template-columns:72px 1fr;gap:13px;padding:0 5px;margin-top:-31px;align-items:end}.ss-page .avatar{width:72px;height:72px;border-width:4px}.ss-page .name-line h1{font-size:31px}.ss-page .verified{font-size:8px}.ss-page .profile-main{padding-bottom:0}.ss-page .profile-desc{font-size:12px;margin:8px 0}.ss-page .profile-meta{gap:8px;font-size:10px}.ss-page .profile-actions{grid-column:1/-1;padding:0;justify-content:stretch}.ss-page .profile-actions .btn{flex:1}.ss-page .stats{grid-template-columns:repeat(3,1fr);margin-top:20px}.ss-page .stat{padding:14px 11px;border-bottom:1px solid var(--line)}.ss-page .stat:nth-child(3){border-right:0}.ss-page .stat:nth-child(4),.ss-page .stat:nth-child(5){border-bottom:0}.ss-page .stat strong{font-size:25px}.ss-page .stat span{font-size:8px}.ss-page .live-section,.ss-page .light-section,.ss-page .reviews-section,.ss-page .community{padding:52px 0}.ss-page .section-head{align-items:flex-start;flex-direction:column;margin-bottom:22px;gap:12px}.ss-page .section-head h2{font-size:43px}.ss-page .section-head p{max-width:480px}.ss-page .live-feature{min-height:340px}.ss-page .live-side{grid-template-columns:1fr;grid-template-rows:auto}.ss-page .stream-card{grid-template-columns:110px 1fr;min-height:150px}.ss-page .stream-thumb img{min-height:150px}.ss-page .stream-info{padding:13px}.ss-page .stream-info h3{font-size:21px}.ss-page .toolbar{align-items:flex-start}.ss-page .filters{width:100%}.ss-page .product-count{margin-left:0}.ss-page .sort-control{margin-left:auto}.ss-page .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 9px}.ss-page .product-info{padding:10px}.ss-page .product-info h3{font-size:17px;min-height:38px}.ss-page .product-bottom{font-size:10px}.ss-page .product-actions{padding:0 10px 10px}.ss-page .review-layout{grid-template-columns:1fr;gap:30px}.ss-page .review-summary{position:static}.ss-page .review-summary h2{font-size:43px}.ss-page .community-grid{grid-template-columns:1fr}.ss-page .community-card{min-height:215px;padding:22px}.ss-page .footer-top,.ss-page .footer-bottom{align-items:flex-start;flex-direction:column}.ss-page .footer-links{gap:12px 16px}.ss-page .form-grid{grid-template-columns:1fr}.ss-page .form-field.wide{grid-column:auto}
 }
 @media(prefers-reduced-motion:reduce){.ss-page *,.ss-page *:before,.ss-page *:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* --- Chrome-era additions (2026-10-21, in the design's own tokens):
+   the secondary nav under the global header, the ads/promotions
+   banner under the hero, Load More, and the solo live layout. --- */
+.ss-page .subnav{background:#ffffff;border-bottom:1px solid var(--line)}
+.ss-page .subnav-in{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.ss-page .promo-slot{padding:26px 0 4px}
+.ss-page .promo{display:flex;align-items:center;gap:26px;border:1px solid var(--line);background:#ffffff;padding:22px 26px}
+.ss-page .promo-media{width:190px;flex:none;aspect-ratio:16/10;overflow:hidden;background:#e8ebe4}
+.ss-page .promo-media img{height:100%}
+.ss-page .promo-body{flex:1;min-width:0}
+.ss-page .promo-body h3{font:clamp(24px,3vw,34px)/1.05 var(--serif);font-weight:400;letter-spacing:-.04em;margin:8px 0 6px}
+.ss-page .promo-body p{font-size:12.5px;color:var(--muted);max-width:560px;margin:0;line-height:1.6}
+.ss-page .promo .btn{flex:none}
+@media(max-width:760px){.ss-page .promo{flex-direction:column;align-items:flex-start}.ss-page .promo-media{width:100%}}
+.ss-page .load-more{display:flex;justify-content:center;margin-top:32px}
+.ss-page .load-more .btn{min-width:250px;min-height:50px;font-size:10px;background:var(--ink);color:#fff;border-color:var(--ink)}
+.ss-page .load-more .btn:hover{background:var(--teal);border-color:var(--teal)}
+.ss-page .load-more .btn:disabled{opacity:.6;cursor:wait}
+.ss-page .grid-end{text-align:center;color:var(--muted);font-size:11px;margin-top:26px}
+.ss-page .live-layout.solo{grid-template-columns:1fr}

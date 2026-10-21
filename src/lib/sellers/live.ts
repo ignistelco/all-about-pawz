@@ -578,11 +578,32 @@ async function promotedProducts(
   return (res.rows as any[]).map(toProduct)
 }
 
+/** How long a finished live's replay stays visible on the seller's
+ *  shop page after the stream ends (owner directive 2026-10-21: the
+ *  videos and sessions stay visible for days after the live — a
+ *  production rule, not a design choice). One constant, one place:
+ *  change the number here and every shop page follows. */
+export const REPLAY_VISIBILITY_DAYS = 30
+
+export interface SellerLiveFace {
+  active: PublicLive | null
+  /** The seller's next prepared stream (status 'idle' — created and
+   *  provisioned, not yet live). The streams table carries no
+   *  scheduled-start column, so this is title-only. */
+  next: { id: string; title: string } | null
+  /** Ended streams with a ready recording, newest first, INSIDE the
+   *  visibility window — older replays roll off the page on their
+   *  own. Capped at 2 for the shop layout (feature + side cards). */
+  replays: PublicLive[]
+  /** Back-compat: the newest in-window replay (replays[0]). */
+  replay: PublicLive | null
+}
+
 export async function loadSellerLiveFace(
   c: any,
   tenant: string,
   sellerId: string,
-): Promise<{ active: PublicLive | null; replay: PublicLive | null }> {
+): Promise<SellerLiveFace> {
   const activeRes = await c.query(
     `SELECT id::text AS id, title, mux_playback_id, started_at::text AS started_at
        FROM public.seller_live_streams
@@ -604,6 +625,19 @@ export async function loadSellerLiveFace(
       products: await promotedProducts(c, tenant, String(a.id)),
     }
   }
+
+  const nextRes = await c.query(
+    `SELECT id::text AS id, title
+       FROM public.seller_live_streams
+      WHERE tenant_id = $1 AND seller_id = $2::uuid
+        AND status = 'idle'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [tenant, sellerId],
+  )
+  const nx = nextRes.rows[0] as any
+  const next = nx ? { id: String(nx.id), title: String(nx.title) } : null
+
   const replayRes = await c.query(
     `SELECT id::text AS id, title, recording_playback_id,
             started_at::text AS started_at, ended_at::text AS ended_at
@@ -611,21 +645,21 @@ export async function loadSellerLiveFace(
       WHERE tenant_id = $1 AND seller_id = $2::uuid
         AND status = 'ended' AND recording_playback_id IS NOT NULL
         AND ($3::uuid IS NULL OR id <> $3::uuid)
+        AND COALESCE(ended_at, created_at) >= now() - make_interval(days => $4::int)
       ORDER BY ended_at DESC NULLS LAST, created_at DESC
-      LIMIT 1`,
-    [tenant, sellerId, active?.id ?? null],
+      LIMIT 2`,
+    [tenant, sellerId, active?.id ?? null, REPLAY_VISIBILITY_DAYS],
   )
-  let replay: PublicLive | null = null
-  const r = replayRes.rows[0] as any
-  if (r) {
-    replay = {
+  const replays: PublicLive[] = []
+  for (const r of replayRes.rows as any[]) {
+    replays.push({
       id: String(r.id),
       title: String(r.title),
       playbackId: String(r.recording_playback_id),
       startedAt: r.started_at ? String(r.started_at) : null,
       endedAt: r.ended_at ? String(r.ended_at) : null,
       products: await promotedProducts(c, tenant, String(r.id)),
-    }
+    })
   }
-  return { active, replay }
+  return { active, next, replays, replay: replays[0] ?? null }
 }
