@@ -235,6 +235,7 @@ async function loadShopVideos(sellerId: string): Promise<{ title: string; playba
 function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {
   if (!live) return null
   return {
+    id: live.id,
     title: live.title,
     videoUrl: muxPlaybackUrl(live.playbackId),
     posterUrl: muxThumbnailUrl(live.playbackId),

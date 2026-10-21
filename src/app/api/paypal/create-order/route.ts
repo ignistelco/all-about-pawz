@@ -56,6 +56,23 @@ export async function POST(req: NextRequest) {
       referenceId: commerceOrderId,
     })
 
+    // Record the PayPal order id on the commerce order (metadata) so the
+    // PayPal WEBHOOK can reconcile a completed capture back to this
+    // order if the buyer's browser never returns to call /capture
+    // (owner wiring 2026-10-21). Failure-isolated: the checkout must
+    // never fail because the back-reference write did.
+    try {
+      const { pgQuery } = await import("@/lib/pg")
+      await pgQuery(
+        `UPDATE public.commerce_orders
+            SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb
+          WHERE id = $2::uuid`,
+        [JSON.stringify({ paypal_order_id: paypalOrder.id }), commerceOrderId],
+      )
+    } catch (e: any) {
+      console.error("[paypal/create-order] metadata link failed:", e?.message)
+    }
+
     return NextResponse.json({ paypalOrderId: paypalOrder.id, commerceOrderId })
   } catch (e: any) {
     if (e instanceof QuickOrderError) {
