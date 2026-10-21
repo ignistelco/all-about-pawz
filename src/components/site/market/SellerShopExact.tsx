@@ -43,6 +43,7 @@ export type ExactReview = {
 }
 
 export type ExactLive = {
+  id: string | null
   title: string
   videoUrl: string | null
   posterUrl: string | null
@@ -477,9 +478,11 @@ export function SellerShopExact(props: Props) {
                 {props.liveActive?.videoUrl || featureReplay?.videoUrl ? (
                   <a
                     className="btn"
-                    href={(props.liveActive ?? featureReplay)!.videoUrl!}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={
+                      props.liveActive
+                        ? `/seller/${props.slug}/live`
+                        : `/seller/${props.slug}/live?v=${featureReplay!.id ?? ""}`
+                    }
                   >
                     Watch {props.liveActive ? "live" : "replay"} <span>↗</span>
                   </a>
@@ -561,7 +564,7 @@ export function SellerShopExact(props: Props) {
                     <h3>{r.title}</h3>
                     <p>Catch up on what the shop showed live.</p>
                     {r.videoUrl ? (
-                      <a className="textlink" href={r.videoUrl} target="_blank" rel="noreferrer">
+                      <a className="textlink" href={`/seller/${props.slug}/live?v=${r.id ?? ""}`}>
                         Watch replay ↗
                       </a>
                     ) : (
@@ -589,9 +592,7 @@ export function SellerShopExact(props: Props) {
                     <p>Uploaded by the shop.</p>
                     <a
                       className="textlink"
-                      href={`https://stream.mux.com/${v.playbackId}.m3u8`}
-                      target="_blank"
-                      rel="noreferrer"
+                      href={`/seller/${props.slug}/live?pv=${v.playbackId}`}
                     >
                       Watch video ↗
                     </a>
