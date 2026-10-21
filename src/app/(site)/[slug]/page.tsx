@@ -11,8 +11,15 @@ import { resolveTenantTemplatePage } from "@/lib/site-templates-db"
 
 type PageProps = { params: Promise<{ slug: string }> }
 
+// No build-time prerendering: these destination pages read the database
+// (tenant + template resolution), and a database timeout during static
+// generation fails the ENTIRE build (Oct 21: /pet-insurance export error
+// killed three deploys). Pages render on first visit and cache via ISR,
+// the same pattern as products/[slug].
+export const dynamicParams = true
+
 export async function generateStaticParams() {
-  return Object.keys((await import("@/lib/footer-destinations")).FOOTER_DESTINATIONS).map((slug) => ({ slug }))
+  return []
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
