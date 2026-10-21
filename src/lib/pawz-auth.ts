@@ -204,6 +204,21 @@ export interface ResolvedPortalUser {
    * customer legs) — callers fall back to prior behavior.
    */
   homeTenantId?: string;
+  /** Every portal grant adjoined to this ONE identity (identity_grants).
+   *  The primary identity above is grants[0] by precedence; doors and the
+   *  account switcher work off the full set — one identity, many portals. */
+  grants?: IdentityGrant[];
+}
+
+/** One adjoined portal grant on an identity (public.identity_grants). */
+export interface IdentityGrant {
+  scope: ResolvedPortalUser["scope"];
+  role: PortalRole;
+  membershipRole?: string;
+  tenantId?: string | null;
+  displayName?: string | null;
+  stationName?: string | null;
+  source?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,12 +277,105 @@ export async function isSupabaseAdmin(authUserId: string): Promise<boolean> {
   }
 }
 
+const GRANT_SOURCE_RANK: Record<string, number> = {
+  platform_admins: 0,
+  portal_users: 1,
+  tenant_memberships: 2,
+  staff: 3,
+  portal_customer_accounts: 4,
+  customers: 5,
+  legacy_cascade: 6,
+};
+
 /**
- * Resolves the portal identity of an authenticated Supabase auth user:
- * platform_admins → tenant_memberships → staff → portal_customer_accounts →
- * customers.userId → user metadata fallback.
+ * Grants-first resolver (owner ruling 2026-10-21: ONE identity, customer by
+ * default, every other portal an adjoined grant). Reads
+ * public.identity_grants — ONE indexed query. Users with no grants yet run
+ * the legacy cascade once; its verdict is written back as grants, so every
+ * identity self-populates and the cascade retires itself user by user.
  */
 export async function resolvePortalUser(authUserId: string): Promise<ResolvedPortalUser | null> {
+  const admin = getSupabaseAdmin();
+  if (admin) {
+    try {
+      const { data } = await (admin as any)
+        .from("identity_grants")
+        .select("scope, role, membership_role, tenant_id, display_name, station_name, source")
+        .eq("user_id", authUserId)
+        .eq("status", "active");
+      const rows = (data ?? []) as Array<Record<string, unknown>>;
+      if (rows.length > 0) {
+        const grants: IdentityGrant[] = rows
+          .map((g) => ({
+            scope: g.scope as IdentityGrant["scope"],
+            role: g.role as PortalRole,
+            membershipRole: (g.membership_role as string) || undefined,
+            tenantId: (g.tenant_id as string) || undefined,
+            displayName: (g.display_name as string) || undefined,
+            stationName: (g.station_name as string) || undefined,
+            source: (g.source as string) || undefined,
+          }))
+          .sort(
+            (a, b) =>
+              (GRANT_SOURCE_RANK[a.source ?? "legacy_cascade"] ?? 6) -
+              (GRANT_SOURCE_RANK[b.source ?? "legacy_cascade"] ?? 6),
+          );
+        const primary = grants[0];
+        return {
+          authUserId,
+          scope: primary.scope,
+          role: primary.role,
+          membershipRole: primary.membershipRole,
+          tenantId: primary.tenantId ?? null,
+          displayName: primary.displayName ?? null,
+          stationName: primary.stationName ?? null,
+          homeTenantId: primary.scope === "admin" ? undefined : (primary.tenantId ?? undefined),
+          grants,
+        };
+      }
+    } catch {
+      // grants read failed — fall through to the legacy cascade
+    }
+  }
+  const legacy = await resolvePortalUserLegacy(authUserId);
+  if (legacy && admin) {
+    try {
+      await (admin as any).from("identity_grants").insert({
+        user_id: authUserId,
+        scope: legacy.scope,
+        role: legacy.role,
+        membership_role: legacy.membershipRole ?? null,
+        tenant_id: legacy.tenantId ?? legacy.homeTenantId ?? null,
+        display_name: legacy.displayName ?? null,
+        station_name: legacy.stationName ?? null,
+        status: "active",
+        source: "legacy_cascade",
+      });
+      legacy.grants = [
+        {
+          scope: legacy.scope,
+          role: legacy.role,
+          membershipRole: legacy.membershipRole,
+          tenantId: legacy.tenantId ?? legacy.homeTenantId ?? null,
+          displayName: legacy.displayName,
+          stationName: legacy.stationName,
+          source: "legacy_cascade",
+        },
+      ];
+    } catch {
+      // self-population is best-effort; the resolution itself stands
+    }
+  }
+  return legacy;
+}
+
+/**
+ * The legacy cascade — resolves the portal identity of an authenticated
+ * Supabase auth user: platform_admins → tenant_memberships → staff →
+ * portal_customer_accounts → customers.userId → user metadata fallback.
+ * Kept as the one-time fallback that seeds identity_grants.
+ */
+export async function resolvePortalUserLegacy(authUserId: string): Promise<ResolvedPortalUser | null> {
   const admin = getSupabaseAdmin();
   if (!admin) return null;
 
@@ -631,6 +739,9 @@ export interface SessionPayload {
    *  can trust it as the caller's default tenant. Sessions minted
    *  before this claim existed simply lack it and fall back as before. */
   homeTenantId?: string;
+  /** The identity's full grant set, signed with the session so portal
+   *  doors + the account switcher never re-resolve against the database. */
+  grants?: IdentityGrant[];
   exp: number; // epoch seconds
 }
 
@@ -645,6 +756,7 @@ export function signSession(user: ResolvedPortalUser): string {
     scope: user.scope,
     membershipRole: user.membershipRole,
     homeTenantId: user.homeTenantId,
+    grants: user.grants,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
   const body = b64url(JSON.stringify(payload));
@@ -686,6 +798,7 @@ export function sessionFromPayload(p: SessionPayload): ResolvedPortalUser {
     scope: (p.scope as any) || "customer",
     membershipRole: p.membershipRole,
     homeTenantId: p.homeTenantId,
+    grants: p.grants,
   };
 }
 

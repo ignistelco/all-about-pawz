@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
           avatarUrl: user.avatarUrl,
           membershipRole: user.membershipRole,
           scope: user.scope,
+          grants: (user.grants ?? []).map((g) => ({ scope: g.scope, role: g.role })),
           // The slide-out's switcher slot, during an application: the
           // in-flight application's live status (additive — null when
           // the person has no open application; on approval the earned
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest) {
               avatarUrl: resolved.avatarUrl,
               membershipRole: resolved.membershipRole,
               scope: resolved.scope,
+              grants: (resolved.grants ?? []).map((g) => ({ scope: g.scope, role: g.role })),
               application: await inFlightApplicationForUser(resolved.authUserId).catch(() => null),
             },
           });
