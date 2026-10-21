@@ -6,7 +6,7 @@ import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { SITE_URL } from "@/lib/site-url"
-import { cached } from "@/lib/cache"
+import { unstable_cache } from "next/cache"
 import {
   SellerShopExact,
   type ExactLive,
@@ -45,6 +45,13 @@ import "./seller-shop.css"
 
 export const revalidate = 600
 export const dynamicParams = true
+
+const loadLiveFaceShared = unstable_cache(
+  async (sellerId: string) =>
+    withPg((c) => loadSellerLiveFace(c, TENANT_ID(), sellerId)),
+  ["shop-liveface-v1"],
+  { revalidate: 60, tags: ["shop", "live"] },
+)
 
 type Params = { params: Promise<{ slug: string }> }
 
@@ -183,8 +190,14 @@ async function loadExtras(
  *  seller shops (or site-wide), inside its schedule window. Null →
  *  the view renders the house promo. Fail-soft. */
 async function loadShopPromo(): Promise<ShopPromo | null> {
-  return cached("shop:promo", 300_000, () => loadShopPromoFresh())
+  return loadShopPromoShared()
 }
+
+const loadShopPromoShared = unstable_cache(
+  async () => loadShopPromoFresh(),
+  ["shop-promo-v1"],
+  { revalidate: 300, tags: ["shop", "promo"] },
+)
 
 async function loadShopPromoFresh(): Promise<ShopPromo | null> {
   try {
@@ -223,8 +236,14 @@ async function loadShopPromoFresh(): Promise<ShopPromo | null> {
 /** The seller's uploaded shop videos (Seller Center → Shop page),
  *  ready and playable only. Fail-soft. */
 async function loadShopVideos(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
-  return cached(`shop:videos:${sellerId}`, 300_000, () => loadShopVideosFresh(sellerId))
+  return loadShopVideosShared(sellerId)
 }
+
+const loadShopVideosShared = unstable_cache(
+  async (sellerId: string) => loadShopVideosFresh(sellerId),
+  ["shop-videos-v1"],
+  { revalidate: 300, tags: ["shop", "videos"] },
+)
 
 async function loadShopVideosFresh(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
   try {
@@ -266,9 +285,7 @@ export default async function SellerShopPage({ params }: Params) {
   const isHouse = seller.sellerType === "first_party"
 
   const grid = await loadShopGridPage(seller, isHouse, 0, 24)
-  const liveFace = await cached(`shop:liveface:${seller.id}`, 60_000, () =>
-    withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id)),
-  )
+  const liveFace = await loadLiveFaceShared(seller.id)
   const extras = await loadExtras(grid.products, isHouse)
   const promo = await loadShopPromo()
   const shopVideos = await loadShopVideos(seller.id)

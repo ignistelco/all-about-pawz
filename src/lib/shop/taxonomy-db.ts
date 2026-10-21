@@ -20,6 +20,7 @@
 import { canonicalGroups } from "./nav-groups"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { cached, invalidate } from "@/lib/cache"
+import { unstable_cache } from "next/cache"
 import { SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
 import {
   queryEnterpriseTaxProducts,
@@ -107,45 +108,44 @@ let treeCacheAt = 0
 let treeCache: TaxAnimal[] | null = null
 
 // ---------------------------------------------------------------------------
-// ENTERPRISE per-node product counts — ONE grouped scan of the sellable
-// catalog, fanned out across each item's taxonomy_node_ids, cached 5 min.
-// The bare `products` table no longer exists in Supabase (catalog lives in
-// commerce_catalog_items); counts MUST fan out from metadata.taxonomy_node_ids
-// or every nav/category count silently reads as zero.
-//
-// The fan-out was re-measured 2026-10-16 (DB Reports follow-up, EXPLAIN
-// ANALYZE on the live DB) against both indexed alternatives and WON:
-// unnest 68 ms vs GIN `?` join 145 ms (436 bitmap probes re-fetch heap
-// rows per node) vs product_taxonomy_nodes join 217 ms. The link table
-// also DIVERGES from the metadata sets on the sellable catalog (11,398 vs
-// 15,238 item-node pairs; 160 vs 196 nodes with counts), so swapping the
-// source would silently change every nav count. Do not "fix" this into
-// the link table without re-proving both speed AND pair equality.
+// ENTERPRISE per-node product counts — served from the MATERIALIZED
+// membership table commerce_catalog_item_taxonomy (owner directive
+// 2026-10-21: materialize the taxonomy membership into a real indexed
+// table). The table is TRIGGER-MAINTAINED from
+// commerce_catalog_items.metadata.taxonomy_node_ids for exactly the
+// qualifying set this count has always used (active + sellable +
+// ecommerce_enabled + slug present), so it cannot diverge the way the
+// pipeline-written product_taxonomy_nodes link table did. The Oct 16
+// warning against swapping sources stood until both proofs were run —
+// they now have been (2026-10-21, live DB): pair equality 15,236 table
+// pairs = 15,236 metadata pairs across 196 nodes; EXPLAIN ANALYZE
+// 22 ms vs 259 ms warm for the fan-out, which degraded to ~14 s means
+// under load per pg_stat_statements. Cached in the SHARED Next data
+// cache so one execution serves every instance.
 // ---------------------------------------------------------------------------
+const fetchNodeCountsShared = unstable_cache(
+  async (tenant: string): Promise<[string, number][]> => {
+    const rows = await pgQueryStrict<{ node_id: string; n: number }>(
+      `SELECT node_id, COUNT(*)::int AS n
+         FROM public.commerce_catalog_item_taxonomy
+        WHERE tenant_id = $1::uuid
+        GROUP BY node_id`,
+      [tenant],
+    )
+    return rows.map((r) => [r.node_id, Number(r.n) || 0] as [string, number])
+  },
+  ["ent-node-counts-v2"],
+  { revalidate: 300, tags: ["catalog", "node-counts"] },
+)
+
 async function enterpriseNodeCounts(): Promise<Map<string, number>> {
   try {
-    return await cached("ent:node-counts", FACET_TTL_MS, async () => {
-      const rows = await pgQueryStrict<{ node_id: string; n: number }>(
-        `SELECT node_id, COUNT(DISTINCT ci.id)::int AS n
-           FROM commerce_catalog_items ci,
-                jsonb_array_elements_text(COALESCE(ci.metadata->'taxonomy_node_ids', '[]'::jsonb)) AS node_id
-          WHERE ci.tenant_id = $1::uuid
-            AND ci.active = true AND ci.sellable = true AND ci.ecommerce_enabled = true
-            AND COALESCE(ci.metadata->>'slug', '') <> ''
-          GROUP BY node_id`,
-        [DEFAULT_TENANT()],
-      )
-      const m = new Map<string, number>()
-      for (const r of rows) m.set(r.node_id, Number(r.n) || 0)
-      return m
-    })
+    return new Map(await fetchNodeCountsShared(DEFAULT_TENANT()))
   } catch {
     // DB unreachable: degrade THIS render to no counts instead of letting
     // the strict throw kill the page (or, at build time, the whole static
-    // build — Oct 21). cached() never caches rejections, so nothing is
-    // poisoned: the next render retries the real query. The strict read
-    // itself stays — a failed fetch is still never mistaken for "all
-    // counts are zero" in the cache.
+    // build — Oct 21). Rejections are never cached, so nothing is
+    // poisoned: the next render retries the real query.
     return new Map<string, number>()
   }
 }
@@ -321,12 +321,19 @@ export function canonicalDeptSlug(animalSlug: string, groupSlug: string): string
   return ANIMAL_GROUP_ALIASES[`${animalSlug}/${groupSlug}`] || GROUP_ALIASES[groupSlug] || groupSlug
 }
 
-/** Cached live taxonomy tree (TTL + per-process). */
+const fetchTreeShared = unstable_cache(
+  async (): Promise<TaxAnimal[]> => fetchTree(),
+  ["taxonomy-tree-v1"],
+  { revalidate: 300, tags: ["catalog", "taxonomy-tree"] },
+)
+
+/** Live taxonomy tree, SHARED Next data cache (one execution serves
+ *  every instance); the per-process copy remains only as a last-good
+ *  fallback for DB blips. */
 export async function getTaxonomyTree(): Promise<TaxAnimal[]> {
-  if (treeCache && Date.now() - treeCacheAt < TREE_TTL_MS) return treeCache
   let tree: TaxAnimal[]
   try {
-    tree = await fetchTree()
+    tree = await fetchTreeShared()
   } catch (e) {
     // Serve the last good tree on a DB blip; with none, fail loudly.
     if (treeCache) return treeCache

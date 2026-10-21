@@ -14,7 +14,7 @@
 
 import "server-only"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
-import { cached } from "@/lib/cache"
+import { unstable_cache } from "next/cache"
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { eyebrowKind, loadMediaForItems } from "@/lib/shop/market-data"
 import { whiteImageFor } from "@/lib/shop/white-images"
@@ -65,10 +65,16 @@ function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean 
 }
 
 export async function getLandingProducts(): Promise<LandingProduct[]> {
-  // SWR-cached 10 min (owner performance directive 2026-10-21): the
-  // landing grid's catalog picks must not re-query the database per view.
-  return cached("landing:products", 600_000, () => getLandingProductsFresh())
+  // SHARED Next data cache, 10 min (owner directive 2026-10-21): the
+  // landing grid's catalog picks are computed once for the whole fleet.
+  return getLandingProductsShared()
 }
+
+const getLandingProductsShared = unstable_cache(
+  async () => getLandingProductsFresh(),
+  ["landing-products-v1"],
+  { revalidate: 600, tags: ["catalog", "landing"] },
+)
 
 async function getLandingProductsFresh(): Promise<LandingProduct[]> {
   try {

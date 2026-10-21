@@ -1,6 +1,6 @@
 import "server-only"
 import pg from "pg"
-import { revalidatePath } from "next/cache"
+import { revalidatePath, unstable_cache } from "next/cache"
 import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { enqueueCatalogItemSync } from "@/lib/sync/handlers"
@@ -673,7 +673,14 @@ export async function queryEnterpriseTaxProducts(opts: {
     opts.perPage ?? 48,
     opts.filters ?? {},
   ])}`
-  return cached(key, TAX_GRID_TTL_MS, () => queryEnterpriseTaxProductsUncached(opts))
+  // SHARED Next data cache (owner directive 2026-10-21): one execution
+  // serves every instance; the closure captures opts, so the full key
+  // string rides as the keyPart.
+  return unstable_cache(
+    () => queryEnterpriseTaxProductsUncached(opts),
+    [key],
+    { revalidate: TAX_GRID_TTL_MS / 1000, tags: ["catalog", "taxgrid"] },
+  )()
 }
 
 async function queryEnterpriseTaxProductsUncached(opts: {

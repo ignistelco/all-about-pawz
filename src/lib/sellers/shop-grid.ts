@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pgQuery } from "@/lib/pg"
-import { cached } from "@/lib/cache"
+import { unstable_cache } from "next/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { CARD_SQL, toProduct, type StorefrontProduct } from "./storefront"
 
@@ -58,12 +58,17 @@ export async function resolveShopSeller(
 ): Promise<{ isPublic: boolean; seller: ShopSeller | null; brands: { id: string; name: string; slug: string | null }[] }> {
   const slug = rawSlug.trim().toLowerCase()
   if (!slug) return { isPublic: false, seller: null, brands: [] }
-  // SWR-cached (owner performance directive 2026-10-21): a shop view must
-  // never wait on the database for the seller's identity — first render per
-  // instance pays the two small queries, every later view is served from
-  // memory and refreshed in the background.
-  return cached(`shop:seller:${slug}`, 300_000, () => resolveShopSellerFresh(slug))
+  // SHARED Next data cache (owner directive 2026-10-21): one execution
+  // serves every instance — a shop view must never wait on the database
+  // for the seller's identity.
+  return resolveShopSellerShared(slug)
 }
+
+const resolveShopSellerShared = unstable_cache(
+  async (slug: string) => resolveShopSellerFresh(slug),
+  ["shop-seller-v2"],
+  { revalidate: 300, tags: ["shop", "seller"] },
+)
 
 async function resolveShopSellerFresh(
   slug: string,
@@ -205,13 +210,18 @@ export async function loadShopGridPage(
   offset: number,
   limit: number,
 ): Promise<{ products: ShopGridProduct[]; hasMore: boolean }> {
-  // SWR-cached per (seller, page) — the catalog CTEs behind the grid are
-  // the heaviest queries on the box (pg_stat_statements, Oct 2026); a shop
-  // view serves them from memory, refreshed in the background.
-  return cached(`shop:grid:${seller.id}:${offset}:${limit}`, 300_000, () =>
-    loadShopGridPageFresh(seller, isHouse, offset, limit),
-  )
+  // SHARED Next data cache per (seller, page) — the catalog CTEs behind
+  // the grid are the heaviest queries on the box (pg_stat_statements,
+  // Oct 2026); one execution now serves every instance.
+  return loadShopGridPageShared(seller, isHouse, offset, limit)
 }
+
+const loadShopGridPageShared = unstable_cache(
+  async (seller: ShopSeller, isHouse: boolean, offset: number, limit: number) =>
+    loadShopGridPageFresh(seller, isHouse, offset, limit),
+  ["shop-grid-v2"],
+  { revalidate: 300, tags: ["shop", "grid"] },
+)
 
 async function loadShopGridPageFresh(
   seller: ShopSeller,
