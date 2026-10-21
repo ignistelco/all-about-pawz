@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { pgExec, pgQuery } from "@/lib/pg"
 import { getCustomerByEmail } from "@/lib/enterprise/customer"
+import { ADMIN_TENANT_ID } from "@/lib/admin-api"
+import { withPg } from "@/lib/crm/enterprise"
+import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
 
 // Public Start a Return (Jaizon's support templates, 2026-10-21).
 // The customer-portal returns API (api/customer/returns) is session-
@@ -194,5 +197,55 @@ export async function POST(req: NextRequest) {
     [id, crm.tenantId, orderId, crm.id, rmaNumber, reason.code, notes || null],
   )
 
-  return NextResponse.json({ ok: true, id, rmaNumber, status: "requested" }, { status: 201 })
+  // File into the Support Desk as well (Jaizon 2026-10-21: Open a
+  // Ticket, Start a Return, and Leave Feedback all hit the support
+  // module in the global admin). The authorization above is the
+  // operational record; this ticket is the case the support team works,
+  // in the master desk (house tenant). Fail-soft by the desk intake
+  // contract — a filing failure never loses the return.
+  let ticketRef: string | null = null
+  try {
+    const filed = await withPg(async (client) => {
+      const t = await createTicket(client, ADMIN_TENANT_ID(), {
+        requesterType: "external",
+        requesterName: null,
+        requesterEmail: email,
+        subject: `Return started — ${rmaNumber}`,
+        category: "general",
+        priority: "normal",
+        channel: "chat",
+        metadata: {
+          source: "start-a-return-page",
+          returnId: id,
+          rmaNumber,
+          orderId,
+          resolution: resolutionKey,
+          reason: reasonKey,
+        },
+      })
+      await appendTicketMessage(client, ADMIN_TENANT_ID(), t, {
+        channel: "web_form",
+        direction: "inbound",
+        status: "received",
+        body: [
+          `Return ${rmaNumber} started from the Start a Return page.`,
+          `Order: ${orderId}`,
+          itemName ? `Item: ${itemName}` : null,
+          `Reason: ${reason.label}`,
+          `Preferred resolution: ${resolution}`,
+          notesIn ? `Customer notes: ${notesIn}` : null,
+        ].filter(Boolean).join("\n"),
+        fromAddress: email,
+      })
+      return t
+    })
+    ticketRef = filed?.ticketRef ?? null
+  } catch (e) {
+    console.error("[support/returns] desk filing failed (return stands):", (e as Error).message)
+  }
+
+  return NextResponse.json(
+    { ok: true, id, rmaNumber, status: "requested", ticketRef },
+    { status: 201 },
+  )
 }

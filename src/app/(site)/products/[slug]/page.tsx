@@ -55,9 +55,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function ProductPage({ params }: Params) {
   const { slug } = await params
-  const result = await loadPdpDataResult(slug)
+  let result = await loadPdpDataResult(slug)
   // A transient load failure must NEVER become a cached 404 (the Oops-page
-  // regression): throw so the request errors and the next visit retries.
+  // regression). Retry once inside the request — brief DB blips resolve
+  // in well under a second — and only then throw: an errored render is
+  // never cached as the page, and the next visit retries clean.
+  if (result.status === "error") {
+    await new Promise((r) => setTimeout(r, 700))
+    result = await loadPdpDataResult(slug)
+  }
   if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)
   if (result.status === "missing") notFound()
   const product = result.data

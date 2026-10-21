@@ -15,15 +15,30 @@ export const dynamic = "force-dynamic"
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
-// The form's topics → Support Desk categories.
+// The form's topics → Support Desk categories. The desk vocabulary is
+// the support_categories master table (verified live 2026-10-21:
+// billing, chargeback, dmca, feedback, general, law_enforcement, legal,
+// payments, privacy_request, seller_support, technical, trust_safety) —
+// codes outside it do not exist in the global admin's queue. The form's
+// own topic rides in the ticket metadata and the subject line.
 const TOPIC_CATEGORY: Record<string, string> = {
-  orders: "orders",
-  returns: "returns",
-  account: "account",
-  services: "services",
-  partners: "partners",
-  privacy: "privacy",
+  orders: "general",
+  returns: "general",
+  account: "billing",
+  services: "general",
+  partners: "seller_support",
+  privacy: "privacy_request",
   other: "general",
+}
+
+const TOPIC_LABEL: Record<string, string> = {
+  orders: "Orders & delivery",
+  returns: "Returns & refunds",
+  account: "Account & payments",
+  services: "Veterinary & grooming services",
+  partners: "Partners & sellers",
+  privacy: "Privacy, legal & accessibility",
+  other: "Something else",
 }
 
 export async function POST(req: NextRequest) {
@@ -50,7 +65,7 @@ export async function POST(req: NextRequest) {
         requesterType: "external",
         requesterName: name,
         requesterEmail: email.toLowerCase(),
-        subject,
+        subject: `[${TOPIC_LABEL[topicRaw] || "Support"}] ${subject}`,
         category,
         priority: "normal",
         channel: "chat",
