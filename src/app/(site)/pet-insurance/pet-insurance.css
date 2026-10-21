@@ -14,7 +14,7 @@
   --teal-dark:#0f5e5b;
   --sage:#7b8b7d;
   --sage-dark:#4f5e52;
-  --serif:Georgia,"Times New Roman",serif;
+  --serif:Inter,system-ui,sans-serif;
   --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.55;

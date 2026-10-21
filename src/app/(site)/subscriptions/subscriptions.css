@@ -5,7 +5,7 @@
 .subs-scope{
   --paper:#fff;--surface:#f7f6f1;--surface2:#efeee8;--ink:#171916;--muted:#656a63;
   --line:#dedfd7;--orange:#f05a24;--orange-soft:#fff0e9;
-  --serif:Georgia,"Times New Roman",serif;
+  --serif:Inter,system-ui,sans-serif;
   --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.55;
