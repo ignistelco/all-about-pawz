@@ -22,6 +22,8 @@ const STEPS = [
   { Icon: CheckCircle2, title: "SEE YOU AGAIN", body: ["We look forward to", "your next visit!"] },
 ]
 
+export const revalidate = 600
+
 export const metadata = {
   title: "All About Pawz — The connected pet-care experience",
   description:

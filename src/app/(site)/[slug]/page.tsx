@@ -17,6 +17,7 @@ type PageProps = { params: Promise<{ slug: string }> }
 // killed three deploys). Pages render on first visit and cache via ISR,
 // the same pattern as products/[slug].
 export const dynamicParams = true
+export const revalidate = 3600
 
 export async function generateStaticParams() {
   return []

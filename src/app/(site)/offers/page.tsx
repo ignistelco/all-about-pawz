@@ -17,7 +17,7 @@ import "./offers.css"
 // they route: memberships, shop, services, member perks.
 // ---------------------------------------------------------------------------
 
-export const dynamic = "force-dynamic"
+export const revalidate = 3600
 
 export const metadata: Metadata = {
   title: "Promos | All About Pawz",

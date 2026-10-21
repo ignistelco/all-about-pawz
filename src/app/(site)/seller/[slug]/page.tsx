@@ -42,7 +42,8 @@ import "./seller-shop.css"
 // the seller portal.
 // ---------------------------------------------------------------------------
 
-export const dynamic = "force-dynamic"
+export const revalidate = 600
+export const dynamicParams = true
 
 type Params = { params: Promise<{ slug: string }> }
 
