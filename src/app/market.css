@@ -817,6 +817,15 @@ html:has(.pawz-market) {
    Tokens (standalone :root): --ink #17191c · --muted #667078 · --line
    #e5e8ea · --teal #087b72 · --soft #f5f7f7 · --pale #edf7f5 · Inter sans.
    ========================================================================== */
+.pawz-market {
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ink: #17191c;
+  --muted: #667078;
+  --line: #e5e8ea;
+  --teal: #087b72;
+  --soft: #f5f7f7;
+  --pale: #edf7f5;
+}
 .pawz-market .pdp.open {
   position: fixed;
   inset: 0;

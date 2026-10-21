@@ -36,8 +36,8 @@ const QA_CSS = `
 .qa-thumb{width:48px;height:48px;border:1px solid #fff;background:rgba(255,255,255,.6);display:grid;place-items:center;overflow:hidden;padding:0}
 .qa-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .qa-thumb-on{outline:1px solid #f05a24}
-.qa-content{padding:46px 42px 32px;overflow:auto;color:#111;font-family:Arial,Helvetica,sans-serif}
-.qa-eyebrow{font:700 10px 'Courier New',monospace;text-transform:uppercase;letter-spacing:.15em;color:#087f80;margin-bottom:12px}
+.qa-content{padding:46px 42px 32px;overflow:auto;color:#111;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.qa-eyebrow{font:700 10px 'SFMono-Regular',Consolas,monospace;text-transform:uppercase;letter-spacing:.15em;color:#087f80;margin-bottom:12px}
 .qa-content h1{font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;font-weight:400;letter-spacing:-.045em;margin:0;font-size:clamp(40px,4vw,58px);line-height:.9;max-width:420px;padding-right:22px}
 .qa-rating{font-size:11px;color:#68716d;margin:16px 0 24px}
 .qa-stars{color:#f05a24;letter-spacing:1px}
@@ -45,17 +45,17 @@ const QA_CSS = `
 .qa-price{font-size:20px;font-weight:800;margin-bottom:18px}
 .qa-price small{font-size:10px;font-weight:400;color:#68716d}
 .qa-description{font-size:13px;line-height:1.8;color:#68716d;margin:0 0 22px}
-.qa-label{font:700 10px 'Courier New',monospace;text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+.qa-label{font:700 10px 'SFMono-Regular',Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
 .qa-sizes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
 .qa-size{padding:11px 13px;border:1px solid #d7dfda;background:#fff;font-size:11px;cursor:pointer;color:#111}
 .qa-size.active{border:1px solid #087f80;background:#eff7f4}
 .qa-actions{display:grid;grid-template-columns:90px 1fr;gap:10px}
 .qa-quantity{display:flex;align-items:center;justify-content:space-around;border:1px solid #dfe5e1;min-height:46px}
 .qa-quantity button{border:0;background:none;font-size:18px;cursor:pointer;color:#111}
-.qa-add-btn{background:#111;color:#fff;border:0;font:700 10px 'Courier New',monospace;text-transform:uppercase;letter-spacing:.08em;cursor:pointer;min-height:46px;padding:0 14px}
+.qa-add-btn{background:#111;color:#fff;border:0;font:700 10px 'SFMono-Regular',Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;cursor:pointer;min-height:46px;padding:0 14px}
 .qa-add-btn:disabled{opacity:.55;cursor:wait}
 .qa-assurance{font-size:10px;color:#68716d;margin:13px 0 23px}
-.qa-tabs{display:flex;gap:20px;border-bottom:1px solid #dfe5e1;padding-bottom:13px;font:10px 'Courier New',monospace;text-transform:uppercase;color:#68716d}
+.qa-tabs{display:flex;gap:20px;border-bottom:1px solid #dfe5e1;padding-bottom:13px;font:10px 'SFMono-Regular',Consolas,monospace;text-transform:uppercase;color:#68716d}
 .qa-tabs span:first-child{color:#087f80}
 .qa-detail-copy{font-size:12px;line-height:1.7;color:#68716d;margin-top:14px}
 .qa-back-link{border:0;background:none;color:#087f80;padding:0;margin:0 0 20px;cursor:pointer;font-size:12px;font-weight:700}
@@ -68,7 +68,7 @@ const QA_CSS = `
 .qa-pay-icon{font-size:17px;font-weight:800}
 .qa-gpay .qa-pay-icon{color:#4285f4}
 .qa-paypal .qa-pay-icon{color:#0877bc}
-.qa-field{width:100%;border:1px solid #d8dfdb;border-radius:8px;padding:12px;font:13px Arial;color:#111;margin-bottom:11px;background:#fff}
+.qa-field{width:100%;border:1px solid #d8dfdb;border-radius:8px;padding:12px;font:13px Inter,system-ui,sans-serif;color:#111;margin-bottom:11px;background:#fff}
 .qa-field:focus{outline:2px solid #b8d9d2;border-color:#087f80}
 .qa-pay-now{width:100%;padding:15px;border:0;border-radius:5px;background:#f05a24;color:#fff;font-weight:800;cursor:pointer;font-size:14px}
 .qa-pay-now:disabled{opacity:.65;cursor:wait}
