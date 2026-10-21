@@ -1,0 +1,92 @@
+/* Converted verbatim from e-triage-marketing.html <style> (owner mockup, 2026-10-20).
+   Selectors scoped under .etriage-mkt so the mockup declarations apply exactly
+   to this page only; declarations are character-identical to the mockup. */
+.etriage-mkt{--paper:#fff;--surface:#f7f6f1;--ink:#171916;--muted:#656a63;--line:#dedfd7;
+--orange:#f05a24;--orange-soft:#fff0e9;
+--serif:Georgia,"Times New Roman",serif;
+--sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+--mono:"SFMono-Regular",Consolas,monospace}
+.etriage-mkt *{box-sizing:border-box}
+.etriage-mkt{scroll-behavior:smooth}
+.etriage-mkt{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.55}
+.etriage-mkt a{text-decoration:none;color:inherit}
+.etriage-mkt .container{width:min(1200px,calc(100% - 48px));margin:auto}
+.etriage-mkt .announcement{background:var(--ink);color:#fff;text-align:center;padding:10px 20px;font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.etriage-mkt header{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
+.etriage-mkt .nav{height:76px;display:flex;align-items:center;justify-content:space-between;gap:28px}
+.etriage-mkt .brand{display:inline-flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.03em}
+.etriage-mkt .brand b{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--orange);color:#fff;font:bold 25px var(--serif);font-style:italic}
+.etriage-mkt .brand span{font-size:17px}
+.etriage-mkt .brand span span{font-weight:400}
+.etriage-mkt .navlinks{display:flex;gap:28px}
+.etriage-mkt .navlinks a,.etriage-mkt .nav-right{font:11px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.etriage-mkt .hero{background:var(--surface);padding:105px 0 95px;border-bottom:1px solid var(--line)}
+.etriage-mkt .eyebrow{margin:0 0 20px;color:var(--orange);font:11px var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.etriage-mkt .hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:70px;align-items:end}
+.etriage-mkt .hero h1{margin:0;font:clamp(60px,8vw,112px)/.87 var(--serif);font-weight:400;letter-spacing:-.065em}
+.etriage-mkt .hero h1 em{font-style:italic;color:var(--orange)}
+.etriage-mkt .hero-copy{max-width:570px;margin:30px 0 32px;color:var(--muted);font-size:19px}
+.etriage-mkt .btn{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:15px 23px;background:var(--orange);color:#fff;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.etriage-mkt .btn.secondary{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.etriage-mkt .hero-card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:30px}
+.etriage-mkt .hero-card .big{font:64px var(--serif);letter-spacing:-.05em}
+.etriage-mkt .hero-card h3{margin:8px 0;font:29px var(--serif);font-weight:400}
+.etriage-mkt .hero-card p{margin:0;color:var(--muted);font-size:13px}
+.etriage-mkt .section{padding:90px 0}
+.etriage-mkt .section-head{display:flex;justify-content:space-between;align-items:end;gap:40px;margin-bottom:42px}
+.etriage-mkt .section-head h2{margin:0;font:clamp(42px,5vw,68px)/.95 var(--serif);font-weight:400;letter-spacing:-.055em}
+.etriage-mkt .section-head p{max-width:450px;color:var(--muted);margin:0}
+.etriage-mkt .steps{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.etriage-mkt .step{padding:30px;min-height:310px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.etriage-mkt .step-num{font:11px var(--mono);color:var(--orange);letter-spacing:.12em}
+.etriage-mkt .step h3{margin:55px 0 10px;font:34px var(--serif);font-weight:400;letter-spacing:-.03em}
+.etriage-mkt .step p{margin:0;color:var(--muted);font-size:14px}
+.etriage-mkt .dark{background:var(--ink);color:#fff;padding:95px 0}
+.etriage-mkt .dark-grid{display:grid;grid-template-columns:1fr 1fr;gap:80px}
+.etriage-mkt .dark h2{margin:0;font:clamp(48px,6vw,78px)/.92 var(--serif);font-weight:400;letter-spacing:-.055em}
+.etriage-mkt .dark h2 em{color:#ff8a61}
+.etriage-mkt .dark p{color:#c6cbc2}
+.etriage-mkt .benefits{border-top:1px solid #393c36}
+.etriage-mkt .benefit{padding:19px 0;border-bottom:1px solid #393c36;display:flex;gap:18px;font-size:14px}
+.etriage-mkt .benefit b{font:11px var(--mono);color:#ff8a61}
+.etriage-mkt .boundary{background:var(--surface)}
+.etriage-mkt .boundary-grid{display:grid;grid-template-columns:1fr 1fr;gap:70px}
+.etriage-mkt .boundary h2{margin:0;font:55px var(--serif);font-weight:400;letter-spacing:-.05em}
+.etriage-mkt .boundary p{color:var(--muted)}
+.etriage-mkt .list{border-top:1px solid var(--line)}
+.etriage-mkt .list div{padding:17px 0;border-bottom:1px solid var(--line);font-size:14px}
+.etriage-mkt .list div::before{content:"—";color:var(--orange);margin-right:12px}
+.etriage-mkt .audience{padding:90px 0}
+.etriage-mkt .audience-grid{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.etriage-mkt .audience-card{padding:28px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:190px}
+.etriage-mkt .audience-card span{font:11px var(--mono);color:var(--orange)}
+.etriage-mkt .audience-card h3{font:27px var(--serif);font-weight:400;margin:30px 0 7px}
+.etriage-mkt .audience-card p{font-size:12px;color:var(--muted);margin:0}
+.etriage-mkt .cta{text-align:center;padding:100px 0}
+.etriage-mkt .cta h2{max-width:850px;margin:0 auto 20px;font:clamp(48px,7vw,86px)/.93 var(--serif);font-weight:400;letter-spacing:-.06em}
+.etriage-mkt .cta h2 em{color:var(--orange)}
+.etriage-mkt .cta p{max-width:570px;margin:0 auto 30px;color:var(--muted)}
+.etriage-mkt footer{background:#11130f;color:#fff;padding:70px 0 28px}
+.etriage-mkt .footgrid{display:grid;grid-template-columns:1.5fr repeat(5,1fr);gap:35px}
+.etriage-mkt .footbrand .brand{margin-bottom:20px}
+.etriage-mkt .footbrand p{max-width:230px;color:#aeb2aa;font-size:13px}
+.etriage-mkt .footcol h4{margin:0 0 17px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.etriage-mkt .footcol a{display:block;color:#aeb2aa;font-size:12px;margin:9px 0}
+.etriage-mkt .footcol a:hover{color:#fff}
+.etriage-mkt .footbottom{display:flex;justify-content:space-between;gap:20px;border-top:1px solid #33362f;margin-top:55px;padding-top:22px;color:#858a82;font:10px var(--mono)}
+@media(max-width:900px){.etriage-mkt .navlinks{display:none}
+.etriage-mkt .hero-grid,.etriage-mkt .dark-grid,.etriage-mkt .boundary-grid{grid-template-columns:1fr}
+.etriage-mkt .steps{grid-template-columns:1fr}
+.etriage-mkt .audience-grid{grid-template-columns:repeat(2,1fr)}
+.etriage-mkt .footgrid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:620px){.etriage-mkt .container{width:calc(100% - 30px)}
+.etriage-mkt .hero{padding:70px 0}
+.etriage-mkt .hero h1{font-size:62px}
+.etriage-mkt .section,.etriage-mkt .audience{padding:65px 0}
+.etriage-mkt .section-head{display:block}
+.etriage-mkt .section-head p{margin-top:18px}
+.etriage-mkt .audience-grid{grid-template-columns:1fr}
+.etriage-mkt .footgrid{grid-template-columns:1fr 1fr}
+.etriage-mkt .footbrand{grid-column:1/-1}
+.etriage-mkt .footbottom{display:block}
+.etriage-mkt .footbottom a{display:block;margin-top:10px}}

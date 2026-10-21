@@ -475,9 +475,7 @@ export function MarketFooter({
             <h3>Services</h3>
             <Link href="/book/appointment">Book Grooming</Link>
             <Link href="/book/vet">Book Veterinary Care</Link>
-            <button type="button" className="footlink" onClick={onOpenPawzsly}>
-              AI teletriage
-            </button>
+            <Link href="/e-triage">AI teletriage</Link>
           </div>
 
           <div className="footcol">

@@ -1,27 +1,30 @@
-import { PageHeader } from "@/components/site/site-chrome"
-import { VetConsultForm } from "@/components/site/islands/vet-consult-form"
+import type { Metadata } from "next"
 import { SITE_URL } from "@/lib/site-url"
+import { VetBookStepper } from "./vet-book-stepper"
+import "./vetbook.css"
 
-export const metadata = {
-  title: "Talk to a Vet | All About Pawz",
+// Direct conversion of book-veterinary-care.html (owner mockup,
+// 2026-10-20) at the public vet booking face: the mockup's markup,
+// classes and CSS (vetbook.css, scoped .cv-vetbook) and its intake
+// stepper logic (vet-book-stepper.tsx) carried over as-is. Mockup
+// header/footer are replaced by the repo DesignChrome.
+export const metadata: Metadata = {
+  title: "Book Veterinary Care — All About Pawz",
   description: "Describe what's going on and a licensed partner veterinarian will follow up. Tele-vet consults from All About Pawz.",
   alternates: { canonical: `${SITE_URL}/book/vet` },
 }
 
 export default function BookVetPage() {
   return (
-    <>
-      <PageHeader n="09" label="TALK TO A VET" />
-      <section className="mx-auto max-w-[820px] px-6 py-14">
-        <h1 className="font-display text-[38px] leading-[1.1] text-ink">Talk to a vet</h1>
-        <p className="mt-4 max-w-[560px] text-[13px] leading-[1.85] text-ink-soft">
-          Tell us what&apos;s happening and a licensed partner veterinarian will follow up. If it looks like an
-          emergency, call your nearest emergency clinic now.
-        </p>
-        <div className="mt-8">
-          <VetConsultForm />
-        </div>
-      </section>
-    </>
+    <div className="cv-vetbook">
+      {/* The mockup's sans stack names Inter first; it is not loaded
+          anywhere on the public site, so the page loads the exact font
+          it names (400/700 — the weights the mockup CSS uses). */}
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap"
+      />
+      <VetBookStepper />
+    </div>
   )
 }
