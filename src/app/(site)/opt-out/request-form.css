@@ -1,0 +1,103 @@
+/* /opt-out/<form> — Jaizon's request-center form design (the seven
+   all-about-pawz-*.html files share one stylesheet), scoped under
+   .optout-form-page. His announcement/header/footer do not render
+   (the site chrome provides them). Fonts normalized per the global
+   purge: Georgia/Arial → the Inter stack, display italics none;
+   the warm --soft ground → sage. */
+.optout-form-page{
+  --orange:#f05a24;
+  --teal:#087f83;
+  --ink:#171717;
+  --white:#fff;
+  --soft:#eef1eb;
+  --line:#e5e5e2;
+  --muted:#666965;
+  --black:#181818;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  background:#fff; color:var(--ink); font-family:var(--sans); line-height:1.5;
+  overflow:hidden;
+}
+.optout-form-page *{box-sizing:border-box}
+.optout-form-page a{color:inherit;text-decoration:none}
+.optout-form-page button,.optout-form-page input,.optout-form-page textarea,.optout-form-page select{font:inherit}
+.optout-form-page .eyebrow,.optout-form-page .kicker,.optout-form-page .step-label{font:700 10px var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.optout-form-page .eyebrow{color:var(--orange);margin-bottom:22px}
+.optout-form-page h1,.optout-form-page h2,.optout-form-page h3,.optout-form-page p{margin-top:0}
+.optout-form-page h1,.optout-form-page h2,.optout-form-page h3{font-family:var(--serif);font-weight:400;letter-spacing:-.04em}
+.optout-form-page h1{font-size:clamp(48px,6vw,76px);line-height:.94;max-width:800px;margin-bottom:22px}
+.optout-form-page h2{font-size:clamp(36px,4vw,52px);line-height:.98;margin-bottom:16px}
+.optout-form-page h3{font-size:25px;line-height:1.05;margin-bottom:10px}
+.optout-form-page .hero{max-width:1240px;margin:auto;padding:70px 28px 48px;display:grid;grid-template-columns:1.05fr .65fr;gap:70px;align-items:end}
+.optout-form-page .hero-copy p{font-size:18px;color:#555955;max-width:650px}
+.optout-form-page .hero-aside{border-left:1px solid var(--line);padding:8px 0 8px 28px}
+.optout-form-page .hero-aside .kicker{color:var(--teal);margin-bottom:14px}
+.optout-form-page .hero-aside p{font-size:14px;color:var(--muted);margin-bottom:0}
+.optout-form-page .wizard-shell{background:var(--soft);padding:48px 28px 76px}
+.optout-form-page .wizard{max-width:1184px;margin:auto}
+.optout-form-page .progress{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff}
+.optout-form-page .progress-step{padding:18px 16px;display:flex;gap:12px;align-items:center;border-right:1px solid var(--line)}
+.optout-form-page .progress-step:last-child{border-right:0}
+.optout-form-page .progress-step .num{font:700 10px var(--mono);color:var(--orange)}
+.optout-form-page .progress-step strong{font-size:12px}
+.optout-form-page .progress-step.active{box-shadow:inset 0 -3px 0 var(--teal)}
+.optout-form-page .progress-step.active .num{color:var(--teal)}
+.optout-form-page .form-card{background:#fff;border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:34px}
+.optout-form-page .form-head{display:flex;justify-content:space-between;gap:30px;align-items:flex-start;margin-bottom:30px}
+.optout-form-page .form-head p{color:var(--muted);max-width:580px;font-size:14px}
+.optout-form-page .required{font:700 10px var(--mono);color:var(--muted);white-space:nowrap}
+.optout-form-page .choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.optout-form-page .choice{position:relative}
+.optout-form-page .choice input{position:absolute;opacity:0;pointer-events:none}
+.optout-form-page .choice label{display:block;border:1px solid var(--line);border-radius:14px;padding:20px 20px 18px;cursor:pointer;transition:.18s ease}
+.optout-form-page .choice label:hover{border-color:#bcbcb8;transform:translateY(-1px)}
+.optout-form-page .choice input:checked+label{border-color:var(--teal);box-shadow:0 0 0 2px rgba(8,127,131,.10)}
+.optout-form-page .choice input:focus-visible+label{border-color:var(--teal);box-shadow:0 0 0 3px rgba(8,127,131,.18)}
+.optout-form-page .choice .choice-kicker{font:700 10px var(--mono);color:var(--orange);letter-spacing:.12em;text-transform:uppercase;margin-bottom:9px}
+.optout-form-page .choice h3{font-family:var(--sans);font-size:16px;font-weight:700;letter-spacing:0;margin-bottom:5px}
+.optout-form-page .choice p{font-size:13px;color:var(--muted);margin:0}
+.optout-form-page .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.optout-form-page .field{margin-bottom:20px}
+.optout-form-page .field.full{grid-column:1/-1}
+.optout-form-page label.field-label{display:block;font-size:12px;font-weight:700;margin-bottom:8px}
+.optout-form-page input[type=text],.optout-form-page input[type=email],.optout-form-page input[type=url],.optout-form-page select,.optout-form-page textarea{
+  width:100%;border:1px solid #d7d7d3;border-radius:10px;background:#fff;padding:13px 14px;color:var(--ink);outline:none;
+}
+.optout-form-page textarea{min-height:120px;resize:vertical}
+.optout-form-page input:focus,.optout-form-page select:focus,.optout-form-page textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(8,127,131,.10)}
+.optout-form-page .help{font-size:11px;color:var(--muted);margin-top:6px}
+.optout-form-page .section-rule{border:0;border-top:1px solid var(--line);margin:30px 0}
+.optout-form-page .note{background:#f8fbfb;border-left:3px solid var(--teal);padding:15px 17px;font-size:13px;color:#4e5351;margin-bottom:24px}
+.optout-form-page .review{background:#fafafa;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:24px}
+.optout-form-page .review-row{display:grid;grid-template-columns:180px 1fr;gap:18px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.optout-form-page .review-row:last-child{border-bottom:0}
+.optout-form-page .review-row strong{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.optout-form-page .review-row .ticket-ref{color:var(--ink);font-weight:700}
+.optout-form-page .actions{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:28px}
+.optout-form-page .btn{border:0;border-radius:999px;padding:13px 20px;font-size:12px;font-weight:700;cursor:pointer}
+.optout-form-page .btn-primary{background:var(--ink);color:#fff}
+.optout-form-page .btn-primary:hover{background:var(--teal)}
+.optout-form-page .btn-primary:disabled{opacity:.6;cursor:default}
+.optout-form-page .btn-secondary{background:#fff;border:1px solid var(--line)}
+.optout-form-page .btn-secondary:hover{border-color:#aaa}
+.optout-form-page .form-error{margin-top:18px;padding:14px 16px;background:#fff1eb;border-left:3px solid var(--orange);color:var(--ink);font-size:13px}
+@media(max-width:900px){
+  .optout-form-page .hero{grid-template-columns:1fr;gap:35px;padding-top:55px}
+  .optout-form-page .progress{grid-template-columns:1fr 1fr}
+  .optout-form-page .progress-step:nth-child(2){border-right:0}
+  .optout-form-page .choice-grid,.optout-form-page .field-grid{grid-template-columns:1fr}
+  .optout-form-page .field.full{grid-column:auto}
+}
+@media(max-width:600px){
+  .optout-form-page .hero{padding:48px 20px 35px}
+  .optout-form-page .wizard-shell{padding:35px 20px 55px}
+  .optout-form-page .form-card{padding:24px}
+  .optout-form-page .progress{grid-template-columns:1fr}
+  .optout-form-page .progress-step{border-right:0;border-bottom:1px solid var(--line)}
+  .optout-form-page .progress-step:last-child{border-bottom:0}
+  .optout-form-page .form-head{display:block}
+  .optout-form-page .required{display:block;margin-top:12px}
+  .optout-form-page .actions{align-items:stretch;flex-direction:column-reverse}
+  .optout-form-page .btn{width:100%}
+}
