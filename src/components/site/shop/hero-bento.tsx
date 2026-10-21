@@ -1,3 +1,5 @@
+"use client";
+
 // ---------------------------------------------------------------------------
 // ShopHeroBento — the single category-navigation surface on shop landing /
 // department pages. Replaces the old duplicate pattern (3 flat "+" cards in
@@ -7,8 +9,14 @@
 // Layout reference: Chewy's department landing — clean open header (eyebrow,
 // H1, one-liner), then an asymmetric image grid where one feature tile
 // anchors the composition and smaller tiles fill the field. Sharp corners,
-// navy #0A0A0A + gold #F2C500, full-bleed imagery, labels on a neutral
+// ink #171916 + orange #F05A24, full-bleed imagery, labels on a neutral
 // black scrim (owner ruling: NO blue tint over the tile photos).
+//
+// NAV FEEDBACK (owner ruling 2026-10-20): cold dev-server compiles made
+// tile navigations sit in dead air for seconds — "when I click dog I should
+// automatically route". Every tile now carries a useLinkStatus pending
+// veil (instant spinner overlay the moment its navigation is in flight), so
+// the click always answers immediately.
 //
 // Tile spans (grid-flow-dense packs holes automatically):
 //   N=1        → one full-width banner
@@ -20,7 +28,9 @@
 // ---------------------------------------------------------------------------
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { ArrowRight } from "lucide-react"
+import { useTransition } from "react"
 
 export type BentoTile = {
   name: string
@@ -41,6 +51,11 @@ function tileSpan(index: number, total: number): string {
   return k % 3 === 2 ? "col-span-2" : "col-span-1"
 }
 
+/** BentoCard — every tile answers its click INSTANTLY: onClick routes through
+ *  startTransition(router.push), and while the transition is in flight the
+ *  tile wears a spinner veil. Cold dev-server compiles can never look like
+ *  a dead click again. Plain-left-click only — modifiers and middle-click
+ *  keep their native behavior (new tab, etc.). */
 function BentoCard({
   tile,
   index,
@@ -53,6 +68,8 @@ function BentoCard({
   /** Force eager loading (homepage shop band renders fully on first paint). */
   eager?: boolean
 }) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
   const span = tileSpan(index, total)
   const isFeature = index === 0 || total <= 2
   const isWide = isFeature || span.includes("col-span-2")
@@ -61,9 +78,24 @@ function BentoCard({
   return (
     <Link
       href={tile.href}
+      onClick={(e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        startTransition(() => {
+          router.push(tile.href)
+        })
+      }}
       className={`group relative overflow-hidden bg-neutral-100 ${span}`}
       aria-label={tile.name}
     >
+      {isPending && (
+        <span
+          className="absolute inset-0 z-20 flex items-center justify-center bg-black/55"
+          aria-hidden="true"
+        >
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-white/25 border-t-[#F05A24]" />
+        </span>
+      )}
       {tile.image && !tile.accent ? (
         <img
           src={tile.image}
@@ -95,14 +127,14 @@ function BentoCard({
           )}
         </div>
         {isWide && (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F2C500] text-[#0A0A0A] transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F05A24] text-white transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </span>
         )}
       </div>
-      {/* Gold sweep on hover */}
+      {/* Orange sweep on hover */}
       <span
-        className="absolute bottom-0 left-0 h-[3px] w-0 bg-[#F2C500] transition-all duration-300 group-hover:w-full"
+        className="absolute bottom-0 left-0 h-[3px] w-0 bg-[#F05A24] transition-all duration-300 group-hover:w-full"
         aria-hidden="true"
       />
     </Link>
@@ -141,7 +173,7 @@ export function ShopHeroBento({
           {cta && tiles.length > 0 && (
             <Link
               href={cta.href}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] underline-offset-4 transition-colors hover:text-[#C79A00] hover:underline lg:text-[14px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] underline-offset-4 transition-colors hover:text-[#F05A24] hover:underline lg:text-[14px]"
             >
               {cta.label}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />

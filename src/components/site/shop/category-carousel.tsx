@@ -98,7 +98,7 @@ export function CategoryCarousel({
               type="button"
               onClick={() => scrollByCards(-1)}
               aria-label="Scroll left"
-              className="absolute left-0 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-md transition-all hover:border-[#F2C500] hover:bg-[#FFF9D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C500]"
+              className="absolute left-0 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-md transition-all hover:border-[#F05A24] hover:bg-[#FDE6DE] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F05A24]"
             >
               <ChevronLeft className="h-5 w-5 text-ink" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -110,7 +110,7 @@ export function CategoryCarousel({
               type="button"
               onClick={() => scrollByCards(1)}
               aria-label="Scroll right"
-              className="absolute right-0 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-md transition-all hover:border-[#F2C500] hover:bg-[#FFF9D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C500]"
+              className="absolute right-0 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-md transition-all hover:border-[#F05A24] hover:bg-[#FDE6DE] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F05A24]"
             >
               <ChevronRight className="h-5 w-5 text-ink" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -130,7 +130,7 @@ export function CategoryCarousel({
                 key={c.href}
                 href={c.href}
                 role="listitem"
-                className="group w-[240px] shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white transition-all hover:border-[#F2C500] hover:shadow-md sm:w-[260px] lg:w-[280px]"
+                className="group w-[240px] shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white transition-all hover:border-[#F05A24] hover:shadow-md sm:w-[260px] lg:w-[280px]"
               >
                 <div className="relative aspect-[4/3] overflow-hidden bg-white">
                   {c.image ? (
@@ -147,7 +147,7 @@ export function CategoryCarousel({
                   )}
                 </div>
                 <div className="border-t border-neutral-100 p-4">
-                  <h3 className="text-[16px] font-semibold leading-snug text-ink underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{c.name}</h3>
+                  <h3 className="text-[16px] font-semibold leading-snug text-ink underline-offset-4 decoration-[#F05A24] decoration-2 group-hover:underline">{c.name}</h3>
                   {c.description ? (
                     <p className="mt-1.5 text-[13.5px] leading-snug text-ink-soft line-clamp-2">{c.description}</p>
                   ) : c.count ? (

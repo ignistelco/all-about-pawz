@@ -57,7 +57,7 @@ export function HomePawzsly() {
         <div className="mt-10 grid gap-5 sm:grid-cols-3">
           {PAWZLY_POINTS.map(({ Icon, title, body }) => (
             <div key={title} className="border border-white/10 bg-white/[0.04] p-6">
-              <Icon className="h-6 w-6 text-[#F2C500]" strokeWidth={1.4} aria-hidden="true" />
+              <Icon className="h-6 w-6 text-[#F05A24]" strokeWidth={1.4} aria-hidden="true" />
               <h3 className="mt-4 text-[10px] font-bold tracking-[0.14em] text-on-dark">{title}</h3>
               <p className="mt-2 text-[12px] leading-[1.7] text-on-dark-muted">{body}</p>
             </div>

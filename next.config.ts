@@ -2,11 +2,22 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
+    // server mid-session (hard crash, every route 404s until the keeper
+    // respawns). With this limit the dev server GRACEFULLY restarts at
+    // 2800MB with its compile cache saved instead — brief reload, no
+    // dead window, no stale-chunk 404s in open tabs. (Bytes: 2800 * 1024 * 1024.)
+    turbopackMemoryLimit: 2936012800,
+  },
   // The sandbox preview gateway forwards requests with the browser's real
   // origin (https://preview-chat-*.space-z.ai) while rewriting Host to
   // localhost:3000 — Next dev flags those /_next requests as cross-origin.
-  // Allow the preview origin pattern so HMR/styles always load clean there.
-  allowedDevOrigins: ["https://*.space-z.ai"],
+  // NOTE (Next 16.1.3): the dev-origin check compares the BARE hostname
+  // against each entry, so protocol-prefixed patterns never match — and
+  // merely defining allowedDevOrigins switches the check from warn to
+  // BLOCK. The protocol-less wildcard is the form that actually matches.
+  allowedDevOrigins: ["*.space-z.ai", "space-z.ai", "https://*.space-z.ai"],
   typescript: {
     ignoreBuildErrors: true,
   },

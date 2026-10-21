@@ -462,6 +462,12 @@ export async function POST(req: NextRequest) {
     let emailSent = false;
     if (body?.sendInvite !== false && ownerEmail) {
       try {
+        // The invite hands the owner their franchise's own front door: the
+        // vanity URL created for the tenant (its custom domain, provisioned
+        // with the franchise code). It must never link the corporate /admin
+        // login door — advertising the platform's login page invites
+        // attacks, and the franchisee's entry is their vanity URL.
+        const vanityUrl = domain ? `https://${domain}` : null;
         const r = await sendEmail({
           to: ownerEmail,
           template: "franchise-invite",
@@ -472,11 +478,16 @@ export async function POST(req: NextRequest) {
             heading: `Welcome, ${ownerName}!`,
             paragraphs: [
               `Your <strong>${esc(businessName)}</strong> franchise shop is set up on the All About Pawz platform.`,
-              "Your shop admin portal uses the same tools as our corporate stores — CRM, appointments, accounting, and inventory — scoped to your business.",
+              "Your franchise portal is the same admin portal our corporate stores use — CRM, appointments, accounting, and inventory — with your view fenced to your business: your franchise is its own workspace under the All About Pawz master, and everything you see is filtered to your shop.",
               "<strong>Next steps:</strong>",
-              `1. Sign in to your shop admin portal and complete your business profile.<br/>2. Add your locations, staff, and services.<br/>3. Connect your storefront website${body?.wordpress_url ? ` (${esc(body.wordpress_url)})` : ""} to your shop.`,
+              `1. Sign in to your franchise portal and complete your business profile.<br/>2. Add your locations, staff, and services.<br/>3. Connect your storefront website${body?.wordpress_url ? ` (${esc(body.wordpress_url)})` : ""} to your shop.`,
+              ...(vanityUrl
+                ? []
+                : ["Your portal's vanity URL is being finalized for your franchise code — the All About Pawz team will send it to this email address."]),
             ],
-            cta: { href: "https://www.aapawz.com/admin", label: "Open your admin portal" },
+            cta: vanityUrl
+              ? { href: vanityUrl, label: "Open your franchise portal" }
+              : undefined,
             note: "— The All About Pawz team",
           }),
         });

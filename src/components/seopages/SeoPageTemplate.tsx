@@ -1,30 +1,45 @@
 'use client';
 
-import React, { useState } from 'react';
-import { GuidePageData } from '@/lib/seopages/types';
-import { TopNav } from '@/components/seopages/TopNav';
+import React from 'react';
+import { GuidePageData, ShopProductCard, SiblingArticle } from '@/lib/seopages/types';
 import { HeroBanner } from '@/components/seopages/HeroBanner';
 import { IncentivesRow } from '@/components/seopages/IncentivesRow';
 import { WhyFeaturesCol } from '@/components/seopages/WhyFeaturesCol';
 import { ArticleBodyView } from '@/components/seopages/ArticleBodyView';
-import { BookingModal } from '@/components/seopages/BookingModal';
-import { Footer } from '@/components/seopages/Footer';
 import Link from 'next/link';
 
 interface SeoPageTemplateProps {
   data: GuidePageData;
-  useSiteChrome?: boolean;
+  /** LIVE marketplace products for the "Shop this guide" rail (photos, real
+   *  prices, product-page links). Empty/undefined ⇒ the static rail renders. */
+  shopProducts?: ShopProductCard[];
+  /** Prev/next sibling articles (catalog order) for the Keep reading nav. */
+  prevArticle?: SiblingArticle | null;
+  nextArticle?: SiblingArticle | null;
+  /** Supporting photo for the static product rail when no live scope resolved. */
+  fallbackImage?: string;
 }
 
-export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteChrome = false }) => {
-  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
-  const [selectedCity, setSelectedCity] = useState(data.serviceCity || 'Memphis, TN');
-  const isProductCategory = data.archetype === 'product_category';
+// The education article template (Pawzsly U library). It renders INSIDE the
+// global DesignChrome (the (site) layout wraps every /pawzsly-u route in the
+// design header + the ONE global footer) and speaks the site's global design
+// language: white ground, ink #17191c, muted grays, teal #087b72 accents,
+// Georgia serif display + Inter sans body.
+//
+// Owner rulings honored here (2026-10-20):
+//   - NO private chrome: the old UnifiedTopNav + its own footer + the local
+//     booking modal are gone — the global header/footer are the chrome and
+//     the booking CTAs route to the REAL /book wizard.
+//   - NO second search: the global header's ⌘K search panel is the one search.
 
-  const handleBookCity = (city: string) => {
-    setSelectedCity(city);
-    setIsBookingModalOpen(true);
-  };
+export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({
+  data,
+  shopProducts,
+  prevArticle,
+  nextArticle,
+  fallbackImage,
+}) => {
+  const isProductCategory = data.archetype === 'product_category';
 
   // Structured Data schemas for this specific page
   const articleSchema = {
@@ -57,17 +72,18 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteC
     '@type': 'BreadcrumbList',
     'itemListElement': [
       { '@type': 'ListItem', 'position': 1, 'name': 'Home', 'item': 'https://www.aapawz.com' },
+      { '@type': 'ListItem', 'position': 2, 'name': 'Pawzsly U', 'item': 'https://www.aapawz.com/pawzsly-u' },
       ...(data.archetype === 'product_category'
         ? categorySegments.slice(0, -1).map((segment, index) => ({
-            '@type': 'ListItem',
-            'position': index + 2,
-            'name': index === 0 ? data.pillar : segment.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
-            'item': `https://www.aapawz.com/${categorySegments.slice(0, index + 1).join('/')}`,
-          }))
+              '@type': 'ListItem',
+              'position': index + 3,
+              'name': segment.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
+              'item': `https://www.aapawz.com/pawzsly-u/${categorySegments.slice(0, index + 1).join('/')}`,
+            }))
         : []),
       {
         '@type': 'ListItem',
-        'position': data.archetype === 'product_category' ? categorySegments.length + 1 : 2,
+        'position': data.archetype === 'product_category' ? categorySegments.length + 3 : 3,
         'name': data.heroTitle,
         'item': data.canonicalUrl,
       },
@@ -88,8 +104,8 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteC
   };
 
   return (
-    <div className="min-h-screen bg-white text-stone-900 flex flex-col font-sans selection:bg-orange-500 selection:text-white" id="top">
-      
+    <div className="flex min-h-screen w-full flex-col bg-white text-[#17191c]" id="top">
+
       {/* Schema.org Structured Data */}
       <script
         type="application/ld+json"
@@ -104,64 +120,70 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteC
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
 
-      {/* Top Navigation */}
-      {!useSiteChrome && <TopNav onBookClick={() => setIsBookingModalOpen(true)} />}
-
-      {/* Main Website Container */}
+      {/* Main article container */}
       <main className="flex-1 px-4 sm:px-8 w-full">
-        <nav className="flex items-center gap-2 border-b border-stone-200 py-3 text-xs text-stone-500" aria-label="Breadcrumb">
-          <Link href="/pawzsly-u" className="font-semibold text-stone-700 hover:text-orange-700">Pawzsly U</Link>
+        <nav className="flex items-center gap-2 border-b border-[#eceef0] py-3 text-xs text-[#6c726b]" aria-label="Breadcrumb">
+          <Link href="/pawzsly-u" className="font-semibold text-[#17191c] hover:text-[#087b72]">Pawzsly U</Link>
           <span aria-hidden="true">/</span>
-          <span className="truncate text-stone-900">{data.heroTitle}</span>
+          <span className="truncate text-[#17191c]">{data.heroTitle}</span>
         </nav>
-        
-        {/* Amazon-styled Hero Section (Screenshot 3) */}
-        <HeroBanner
-          data={data}
-          onBookClick={() => {
-            if (isProductCategory) {
-              document.getElementById('guide-content')?.scrollIntoView({ behavior: 'smooth' });
-            } else {
-              setIsBookingModalOpen(true);
-            }
-          }}
-        />
 
-        {/* Amazon-styled 3-Card Incentives / Care Standards Row (Screenshot 1) */}
-        <IncentivesRow
-          data={data}
-          onExploreClick={() => {
-            const el = document.getElementById('guide-content');
-            el?.scrollIntoView({ behavior: 'smooth' });
-          }}
-        />
+        {/* Hero */}
+        <HeroBanner data={data} />
 
-        {/* Amazon-styled "Why Choose All About Pawz" 2-Column Section (Screenshot 2) */}
+        {/* 3-Card Incentives / Care Standards Row */}
+        <IncentivesRow data={data} />
+
+        {/* "Why care standards matter" 2-Column Section */}
         {!isProductCategory && (
-          <WhyFeaturesCol
-            data={data}
-            onLearnMore={() => setIsBookingModalOpen(true)}
-          />
+          <WhyFeaturesCol data={data} />
         )}
 
-        {/* Longform Editorial Guide: TOC, Step-by-Step, Comparison Table, Supplies, FAQs */}
-        <ArticleBodyView
-          data={data}
-          onBookCity={handleBookCity}
-        />
+        {/* Longform Editorial Guide: TOC, Step-by-Step, Comparison Table, Buying Guides, FAQs */}
+        <ArticleBodyView data={data} shopProducts={shopProducts} fallbackImage={fallbackImage} />
+
+        {/* Keep reading — prev/next article navigation (catalog order, wraps
+            at the ends). The app's bordered-button pattern: hairline border,
+            ink text, orange border + text on hover; stacks full-width on mobile. */}
+        {(prevArticle || nextArticle) && (
+          <nav className="mt-4 pb-16" aria-label="More articles">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+              Keep reading
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {prevArticle ? (
+                <Link
+                  href={prevArticle.href}
+                  className="group flex min-w-0 flex-col gap-1.5 rounded border border-[#eceef0] bg-white px-5 py-4 text-left transition-colors hover:border-[#f05a24]"
+                >
+                  <span className="text-xs font-semibold text-[#6c726b] transition-colors group-hover:text-[#f05a24]">
+                    ← Previous article
+                  </span>
+                  <span className="line-clamp-2 text-sm font-semibold leading-snug text-[#17191c] transition-colors group-hover:text-[#f05a24]">
+                    {prevArticle.title}
+                  </span>
+                </Link>
+              ) : (
+                <span aria-hidden="true" className="hidden sm:block" />
+              )}
+              {nextArticle ? (
+                <Link
+                  href={nextArticle.href}
+                  className="group flex min-w-0 flex-col items-end gap-1.5 rounded border border-[#eceef0] bg-white px-5 py-4 text-right transition-colors hover:border-[#f05a24]"
+                >
+                  <span className="text-xs font-semibold text-[#6c726b] transition-colors group-hover:text-[#f05a24]">
+                    Next article →
+                  </span>
+                  <span className="line-clamp-2 text-sm font-semibold leading-snug text-[#17191c] transition-colors group-hover:text-[#f05a24]">
+                    {nextArticle.title}
+                  </span>
+                </Link>
+              ) : null}
+            </div>
+          </nav>
+        )}
 
       </main>
-
-      {/* Booking Modal */}
-      <BookingModal
-        isOpen={isBookingModalOpen}
-        onClose={() => setIsBookingModalOpen(false)}
-        defaultCity={selectedCity}
-        guideTitle={data.heroTitle}
-      />
-
-      {/* Footer */}
-      {!useSiteChrome && <Footer />}
 
     </div>
   );

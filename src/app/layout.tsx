@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { CONSENT_BOOT_SCRIPT } from "@/components/consent/consent-boot";
-import { ga4ConfigScript, gtmContainerScript } from "@/components/consent/google-tags";
+import { ga4ConfigScript } from "@/components/consent/google-tags";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
+import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
-import PawzslyChat from "@/components/site/islands/pawzsly-chat";
+import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import { Clarity } from "@/components/analytics/Clarity";
 import { SITE_URL } from "@/lib/site-url";
 import { localBusinessSchema, BUSINESS } from "@/lib/business";
@@ -24,8 +25,9 @@ import { localBusinessSchema, BUSINESS } from "@/lib/business";
 // environment configuration. Env vars still override if the owner ever
 // re-points them.
 // ---------------------------------------------------------------------------
+// GTM_ID lives in the consent-gated <GtmContainer /> (client-side) — the
+// container must not load before the visitor grants Analytics.
 const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID || "G-7EVNS33CKD";
-const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-WT35373V";
 
 // Organization + WebSite + LocalBusiness structured data (server-rendered
 // JSON-LD on every page). The LocalBusiness blob carries the full NAP
@@ -42,7 +44,7 @@ const SITE_JSON_LD = {
       name: BUSINESS.name,
       legalName: BUSINESS.legalName,
       url: SITE_URL,
-      logo: `${SITE_URL}/assets/paw.png`,
+      logo: `${SITE_URL}/AaPAWZFOOGTERLOGOTRANAPARENT.png`,
       slogan: BUSINESS.tagline,
       sameAs: BUSINESS.sameAs,
     },
@@ -57,44 +59,51 @@ const SITE_JSON_LD = {
   ],
 };
 
+// The marketplace voice (owner directive: the single-store salon identity —
+// "Luxury Dog Grooming & Spa", Memphis store framing — is dead everywhere).
 const SITE_DESCRIPTION =
-  "Spa-level dog grooming where every detail is designed for your pup's comfort, style, and happiness. From Pawz to PAWfection.";
+  "A global marketplace for the animals who make life better. Shop every kind of pet, book grooming and veterinary care, and learn from the All About Pawz education network.";
 
 const BASE_METADATA: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "All About Pawz | Luxury Dog Grooming & Spa",
+  title: "All About Pawz — A global marketplace for the animals who make life better.",
   description: SITE_DESCRIPTION,
   applicationName: "All About Pawz",
   manifest: "/manifest.webmanifest",
   icons: {
+    // OWNER DIRECTIVE (2026-10-21): "the favicon is to be set at 512x" —
+    // the largest of the owner's artwork set (the exact uploaded
+    // android-chrome-512x512.png, byte-identical to /icons/icon-512.png) is
+    // THE tab icon at its full 512×512 size; browsers scale it down, never
+    // the tiny 16/32 renders. The root /favicon.ico was regenerated from the
+    // SAME 512 artwork (16/32/48/256 multires) so the browser default
+    // convention request can never resurrect the old paw icon. Cache-buster
+    // d forces the swap past every cached variant.
     icon: [
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/android-chrome-512x512.png?v=2026-10-21d", sizes: "512x512", type: "image/png" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    shortcut: "/favicon.ico",
+    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-21d", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.ico?v=2026-10-21d",
   },
   openGraph: {
     type: "website",
     siteName: "All About Pawz",
     locale: "en_US",
     url: "/",
-    title: "All About Pawz | Luxury Dog Grooming & Spa",
+    title: "All About Pawz — A global marketplace for the animals who make life better.",
     description: SITE_DESCRIPTION,
     images: [
       {
         url: "/assets/og-image.png",
         width: 1344,
         height: 768,
-        alt: "All About Pawz — Luxury Dog Grooming & Spa",
+        alt: "All About Pawz — A global marketplace for the animals who make life better.",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "All About Pawz | Luxury Dog Grooming & Spa",
+    title: "All About Pawz — A global marketplace for the animals who make life better.",
     description: SITE_DESCRIPTION,
     images: ["/assets/og-image.png"],
   },
@@ -209,11 +218,12 @@ export default function RootLayout({
             <script dangerouslySetInnerHTML={{ __html: ga4ConfigScript(GA4_ID) }} />
           </>
         ) : null}
-        {/* 3. Google Tag Manager container (official snippet, verbatim —
-            GTM-WT35373V). The container reads the Consent Mode v2 state
-            already queued on the dataLayer, so every Google-built tag inside
-            respects the visitor's choice natively. */}
-        {GTM_ID ? <script dangerouslySetInnerHTML={{ __html: gtmContainerScript(GTM_ID) }} /> : null}
+        {/* 3. Google Tag Manager container — CONSENT-GATED (client-side
+            <GtmContainer />): the container fires every tag inside it,
+            including non-Google pixels (Clarity) that ignore Consent Mode,
+            so it must not exist until the visitor grants Analytics through
+            the blocking consent gate. gtag.js above stays in <head> per
+            Google's install contract (consent-denied = cookie-less). */}
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_MODE_PHONE_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -238,12 +248,20 @@ export default function RootLayout({
             analytics consent; autocapture + $pageview + the shared track()
             fan-out all flow through it. */}
         <PostHogProvider>{children}</PostHogProvider>
-        <PawzslyChat />
+        {/* The ONE AI drawer — the owner's reference design ("Hello from
+            Pawzsly." / ASK PAWZSLY / BOOK CARE / START TRIAGE), ported
+            exactly from shop-landing (1).html. It opens from every
+            "pawzsly:open" dispatcher (both headers' hamburgers, the mobile
+            bar, the hero/story CTAs) on every page of the site. */}
+        <PawzslyDrawer />
         <Toaster />
         {/* Cookie consent: load-time banner + Consent Management Center */}
         <CookieConsent />
         {/* Consent Mode v2 forwarder, cookie collector + GA4 page_view hits */}
         <GoogleAnalytics />
+        {/* GTM container — injected only after Analytics consent (legal:
+            no tracking scripts before the choice) */}
+        <GtmContainer />
         {/* Microsoft Clarity (session recordings + heatmaps) — consent-gated */}
         <Clarity />
         {/* Organization + WebSite structured data */}

@@ -447,7 +447,7 @@ const ANIMAL_GROUP_ALIASES: Record<string, string> = {
  * grid for every member. Routing itself stays on the requested slug —
  * both twins resolve, same content, no redirect ping-pong.
  */
-const DEPT_TWINS: Record<string, string[]> = {
+export const DEPT_TWINS: Record<string, string[]> = {
   // ---- dog ----
   "dog/food": ["dog-dog-food"],
   "dog/dog-dog-food": ["food"],
@@ -1020,18 +1020,23 @@ function buildWhere(
   cols: WhereCols = WHERE_COLS_DEFAULT,
 ): string {
   const clauses: string[] = []
-  const cents = (v: unknown) => {
-    const n = Number(v)
-    return Number.isFinite(n) ? Math.round(n * 100) : null
-  }
+  // PRICE UNITS: the feed `price` column (product_variants.price) is DOLLARS
+  // (mapProduct/toCents multiplies it by 100 for display). Callers hand
+  // minPrice/maxPrice/priceBucket bounds in DOLLARS (queryTaxProducts
+  // converts parseSearchParams' CENT bounds once). Push them UNCONVERTED —
+  // the old cents() multiply made every price filter 100× too large.
   if (filters.priceBucket) {
-    // Canonical bucket bounds — must mirror parseSearchParams() in catalog.ts.
+    // Dollar bounds, mirroring parseSearchParams' canonical bucket bounds
+    // (inclusive max, 5001/10001-style mins): max uses `<` so 25 ⇒ ≤ $24.99.
     const map: Record<string, [number | null, number | null]> = {
-      "under-10": [null, 999],
-      "10-25": [1000, 2499],
-      "25-50": [2500, 5000],
-      "50-100": [5001, 10000],
-      "over-100": [10001, null],
+      "under-10": [null, 10],
+      "10-25": [10, 25],
+      "25-50": [25, 50.01],
+      "50-100": [50.01, 100.01],
+      "over-100": [100.01, null],
+      // legacy buckets — keep working (older URLs)
+      "under-25": [null, 25],
+      "over-50": [50.01, null],
     }
     const b = map[filters.priceBucket]
     if (b) {
@@ -1040,12 +1045,10 @@ function buildWhere(
     }
   }
   if (filters.minPrice != null) {
-    const c = cents(filters.minPrice)
-    if (c != null) clauses.push(`${cols.price} >= $${params.push(c)}`)
+    clauses.push(`${cols.price} >= $${params.push(filters.minPrice)}`)
   }
   if (filters.maxPrice != null) {
-    const c = cents(filters.maxPrice)
-    if (c != null) clauses.push(`${cols.price} <= $${params.push(c)}`)
+    clauses.push(`${cols.price} <= $${params.push(filters.maxPrice)}`)
   }
   if (filters.rating != null && Number.isFinite(Number(filters.rating))) {
     clauses.push(`${cols.ratingAvg} >= $${params.push(Number(filters.rating))}`)
@@ -1172,8 +1175,24 @@ export async function queryTaxProducts(opts: {
   const page = Math.max(1, opts.page ?? 1)
   const sort = SORT_SQL[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
 
-  const cacheKey = `tax:grid:${[...opts.nodeIds].sort().join(",")}|${sort}|${page}|${perPage}|${JSON.stringify(opts.filters ?? {})}`
-  const { facets: _dropped, ...entFilters } = opts.filters ?? {}
+  // v2 — price-bounds units fix (cents → dollars for the SQL WHERE builders):
+  // bumped so entries parked by the pre-fix code can never shadow the
+  // corrected query on a long-running process.
+  const cacheKey = `tax:grid:v2:${[...opts.nodeIds].sort().join(",")}|${sort}|${page}|${perPage}|${JSON.stringify(opts.filters ?? {})}`
+  // PRICE UNITS: parseSearchParams (the URL filter system) hands
+  // minPrice/maxPrice in CENTS (bucket bounds + ?minPrice=10 → 1000), while
+  // BOTH SQL paths (enterprise grid + feed fallback) compare against DOLLAR
+  // price columns and expect DOLLAR bounds (gridFilterWhere / buildWhere push
+  // them through unconverted). Convert once, here, and feed the SAME
+  // dollar-bounds filters to both paths. Attribute facets pass through to
+  // BOTH paths (the enterprise grid matches them by listing name + variant
+  // option columns; the feed path matches its attribute tables).
+  const { minPrice, maxPrice, ...facetFilters } = opts.filters ?? {}
+  const sqlFilters = {
+    ...facetFilters,
+    minPrice: minPrice != null ? minPrice / 100 : undefined,
+    maxPrice: maxPrice != null ? maxPrice / 100 : undefined,
+  }
 
   return cached(cacheKey, GRID_TTL_MS, async () => {
     try {
@@ -1182,7 +1201,7 @@ export async function queryTaxProducts(opts: {
         sort,
         page,
         perPage,
-        filters: entFilters,
+        filters: sqlFilters,
       })
       if (res.total > 0) {
         const items: TaxProduct[] = res.items.map((it) => ({
@@ -1213,7 +1232,8 @@ export async function queryTaxProducts(opts: {
       console.error("[queryTaxProducts] Enterprise query fallback to feed products:", e)
     }
 
-    return queryFeedTaxProducts(opts)
+    // Feed fallback — SAME dollar-bounds filters (buildWhere expects dollars).
+    return queryFeedTaxProducts({ ...opts, filters: sqlFilters })
   })
 }
 

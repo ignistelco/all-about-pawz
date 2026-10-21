@@ -1,0 +1,19 @@
+/*
+ * Developer Portal scoped font wiring.
+ *
+ * The .devdocs-scope token block lives in globals.css (lead agent). This file
+ * adds the two font-variable overrides the ported reference design relies on:
+ *   - the `font-mono` utility must resolve to JetBrains Mono inside the scope;
+ *   - the site's Playfair Display `--font-display` must re-point at Space
+ *     Grotesk for the portal's headings (the base layer styles h1–h4 with
+ *     var(--font-display)).
+ * The --font-inter / --font-jetbrains-mono / --font-space-grotesk variables
+ * arrive from next/font on the scope wrapper in the (devdocs) layout.
+ */
+
+.devdocs-scope {
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif,
+    system-ui, sans-serif;
+}

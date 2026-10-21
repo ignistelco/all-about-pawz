@@ -117,7 +117,7 @@ function TaxonomyHero({
             <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#0A0A0A]/70">{eyebrow}</p>
             <h1 className="mt-2 font-display text-[34px] font-bold leading-tight text-[#0A0A0A] sm:text-[44px]">{title}</h1>
             <p className="mt-3 max-w-lg text-[16px] leading-relaxed text-neutral-700">{description}</p>
-            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 bg-[#0A0A0A] px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-white transition-colors hover:bg-[#F2C500] hover:text-[#0A0A0A]">
+            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 bg-[#0A0A0A] px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-white transition-colors hover:bg-[#F05A24]">
               Browse categories <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
@@ -132,7 +132,7 @@ function TaxonomyHero({
         {quickLinks.length > 0 && (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {quickLinks.slice(0, 3).map((item) => (
-              <Link key={item.href} href={item.href} className="group grid grid-cols-[96px_1fr_auto] items-center gap-3 border border-neutral-200 bg-white p-2 transition-colors hover:border-[#F2C500]">
+              <Link key={item.href} href={item.href} className="group grid grid-cols-[96px_1fr_auto] items-center gap-3 border border-neutral-200 bg-white p-2 transition-colors hover:border-[#F05A24]">
                 {item.image ? (
                   <img src={item.image} alt={item.imageAlt} className="aspect-[4/3] h-full w-full object-cover" />
                 ) : (
@@ -140,7 +140,7 @@ function TaxonomyHero({
                     <PawPrint className="h-6 w-6" strokeWidth={1.2} aria-hidden="true" />
                   </div>
                 )}
-                <span className="text-[15px] font-semibold leading-snug text-[#0A0A0A] underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{item.name}</span>
+                <span className="text-[15px] font-semibold leading-snug text-[#0A0A0A] underline-offset-4 decoration-[#F05A24] decoration-2 group-hover:underline">{item.name}</span>
                 <Plus className="mr-1 h-4 w-4 text-[#0A0A0A] transition-transform group-hover:rotate-90" aria-hidden="true" />
               </Link>
             ))}

@@ -1,96 +1,48 @@
-import Link from 'next/link';
-import { BookOpen } from 'lucide-react';
-import type { CatalogCategory, CatalogTopic } from '@/lib/seopages/catalog';
+import type { UnifiedTreeNode } from '@/lib/taxonomy/unified';
+import { PawzslyUSidebar } from './pawzsly-u-sidebar';
+import { PetEducationMobileStrip } from './pet-education-mobile-strip';
 
 // ---------------------------------------------------------------------------
-// Pawzsly U shell — white canvas, left sidebar with the library's topics and
-// supply categories (with real counts from the catalog model). Wraps the
-// library home and every article page under /pawzsly-u.
+// Pet Education shell (owner directive 2026-10-22: "the blog center needs to
+// mirror exactly what the help center is — same mega menu, same card design,
+// same fonts") — the Help Center's white-canvas + tree-sidebar treatment,
+// SAME metrics: the BROWSE ALL TOPICS micro-label sidebar header (no hero
+// block), the 20rem tree rail, the gap-10 grid. The whole shell carries
+// .hc-scope so every surface under it resolves to the SITE's global tokens:
+// white ground, ink, muted grays, teal accents, Inter body + Georgia display.
 // ---------------------------------------------------------------------------
 
 export function PawzslyUShell({
-  topics,
-  categories,
+  tree,
   total,
   children,
 }: {
-  topics: CatalogTopic[];
-  categories: CatalogCategory[];
+  /** The unified 7-category blog tree (getUnifiedBlogTree). */
+  tree: UnifiedTreeNode[];
   total: number;
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-white text-stone-900">
-      <div className="mx-auto flex w-full max-w-[1440px] items-start gap-8 px-4 sm:px-6 lg:px-8">
-        {/* Sidebar — desktop */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 overflow-y-auto border-r border-stone-200 py-8 pr-6 lg:block">
-          <Link href="/pawzsly-u" className="flex items-center gap-2 text-stone-950 hover:text-orange-800">
-            <BookOpen className="h-5 w-5 text-orange-700" aria-hidden="true" />
-            <span className="text-lg font-black tracking-tight">Pawzsly U</span>
-          </Link>
-          <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-            The All About Pawz pet care library — {total} articles in one place.
+    <div className="hc-scope w-full bg-background text-foreground">
+      <div className="flex w-full items-start gap-10">
+        {/* Sidebar — desktop. The tree rail keeps the Help Center sidebar's
+            exact treatment: the BROWSE ALL TOPICS micro label, uppercase micro
+            section labels, chevron expanders, hairline border-l nesting,
+            accent on the active leaf. */}
+        <div className="hidden w-80 shrink-0 py-10 lg:block">
+          <p className="mb-4 px-3 text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+            Browse all topics
           </p>
-
-          <p className="mt-8 border-b border-stone-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            Topics
+          <PawzslyUSidebar tree={tree} />
+          <p className="mt-6 border-t border-border px-3 pt-4 text-xs leading-relaxed text-muted-foreground">
+            {total} guides in the library, organized by the same 7 categories as the shop.
           </p>
-          <nav className="mt-2 space-y-0.5" aria-label="Pawzsly U topics">
-            <Link
-              href="/pawzsly-u"
-              className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-            >
-              All articles <span className="text-xs font-medium text-stone-400">{total}</span>
-            </Link>
-            {topics.map((topic) => (
-              <Link
-                key={topic.name}
-                href={`/pawzsly-u?topic=${encodeURIComponent(topic.name)}`}
-                className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-              >
-                {topic.name} <span className="text-xs font-medium text-stone-400">{topic.count}</span>
-              </Link>
-            ))}
-          </nav>
+        </div>
 
-          <p className="mt-8 border-b border-stone-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            Supply categories
-          </p>
-          <nav className="mt-2 space-y-0.5" aria-label="Pawzsly U supply categories">
-            {categories.map((cat) => (
-              <Link
-                key={cat.slug}
-                href={cat.href}
-                className="flex items-center justify-between px-2 py-1.5 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 hover:text-orange-800"
-              >
-                {cat.name} <span className="text-xs font-medium text-stone-400">{cat.count}</span>
-              </Link>
-            ))}
-          </nav>
-        </aside>
-
-        {/* Sidebar — mobile strip (topics only; full catalog filters live in the page) */}
+        {/* Sidebar — mobile strip: the 7 categories as pills (the full tree
+            lives in the desktop rail). */}
         <div className="min-w-0 flex-1">
-          <nav
-            className="flex gap-2 overflow-x-auto border-b border-stone-200 py-3 lg:hidden"
-            aria-label="Pawzsly U topics"
-          >
-            <Link
-              href="/pawzsly-u"
-              className="shrink-0 rounded-full bg-stone-100 px-3.5 py-1.5 text-[12.5px] font-semibold text-stone-700"
-            >
-              Pawzsly U · All
-            </Link>
-            {topics.map((topic) => (
-              <Link
-                key={topic.name}
-                href={`/pawzsly-u?topic=${encodeURIComponent(topic.name)}`}
-                className="shrink-0 rounded-full bg-stone-100 px-3.5 py-1.5 text-[12.5px] font-semibold text-stone-700"
-              >
-                {topic.name}
-              </Link>
-            ))}
-          </nav>
+          <PetEducationMobileStrip tree={tree} />
           {children}
         </div>
       </div>

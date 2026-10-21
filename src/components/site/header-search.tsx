@@ -200,10 +200,13 @@ function buildResults(query: string): SearchResults {
 function SearchField({
   inputId,
   autoFocus,
+  focusTick,
   onClose,
 }: {
   inputId: string
   autoFocus?: boolean
+  /** Bump to programmatically focus the field (⌘K / mobilebar Search). */
+  focusTick?: number
   onClose?: () => void
 }) {
   const router = useRouter()
@@ -225,6 +228,12 @@ function SearchField({
     const t = setTimeout(() => setDebouncedQuery(query), 150)
     return () => clearTimeout(t)
   }, [query])
+
+  // Programmatic focus — the global header routes ⌘K (desktop) and the
+  // mobilebar's Search entry here.
+  useEffect(() => {
+    if (focusTick) inputRef.current?.focus()
+  }, [focusTick])
 
   // Product type-ahead — same debounced term, fetched from /api/shop/search
   // (server-side enterprise search RPC). Abortable: each new term cancels the
@@ -419,7 +428,7 @@ function SearchField({
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <div className="flex items-center gap-2.5 rounded-full border border-ink/15 bg-white px-4 py-2.5 shadow-sm focus-within:border-gold-deep focus-within:ring-2 focus-within:ring-gold-deep/30 transition-colors">
+      <div className="flex items-center gap-2.5 rounded-full border border-[#e5e8ea] bg-white px-4 py-2.5 shadow-sm focus-within:border-[#087b72] focus-within:ring-2 focus-within:ring-[#087b72]/25 transition-colors">
         <Search className="h-4 w-4 shrink-0 text-ink-soft" strokeWidth={1.7} aria-hidden="true" />
         <input
           ref={inputRef}
@@ -460,7 +469,7 @@ function SearchField({
               setActiveIndex(-1)
               inputRef.current?.focus()
             }}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-cream hover:text-black"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-[#f5f7f7] hover:text-black"
           >
             <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
@@ -471,7 +480,7 @@ function SearchField({
         <div
           id={`${inputId}-listbox`}
           role="listbox"
-          className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto rounded-none border border-gold/35 bg-white shadow-lg"
+          className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto rounded-none border border-[#e5e8ea] bg-white shadow-lg"
         >
           {!results.hasAny && productsLoading && (
             <div className="px-3 py-3 text-[11px] leading-relaxed text-ink-soft" role="status">
@@ -509,7 +518,7 @@ function SearchField({
                         className="h-14 w-14 shrink-0 rounded-sm border border-ink/10 object-cover"
                       />
                     ) : (
-                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-sm border border-ink/10 bg-cream">
+                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-sm border border-[#e5e8ea] bg-[#f5f7f7]">
                         <PawPrint className="h-6 w-6 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
                       </span>
                     )}
@@ -643,7 +652,7 @@ function SearchField({
 
 function SearchSection({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="border-b border-gold/20 last:border-0">
+    <div className="border-b border-[#e5e8ea] last:border-0">
       <div className="px-3 pt-2.5 pb-1 text-[9.5px] font-bold uppercase tracking-[0.16em] text-ink-soft">
         {label}
       </div>
@@ -672,8 +681,8 @@ function SearchRow({
       aria-selected={active}
       onMouseEnter={onMouseEnter}
       onClick={onClick}
-      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-3 py-2.5 text-[12px] text-ink hover:bg-cream ${
-        active ? "bg-cream" : ""
+      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-3 py-2.5 text-[12px] text-ink hover:bg-[#f5f7f7] ${
+        active ? "bg-[#f5f7f7]" : ""
       }`}
     >
       {children}
@@ -689,6 +698,7 @@ function SearchRow({
 
 export function HeaderSearch() {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [desktopFocusTick, setDesktopFocusTick] = useState(0)
   const pathname = usePathname()
 
   // Close the mobile overlay on route change — "adjust during render"
@@ -699,11 +709,37 @@ export function HeaderSearch() {
     setMobileOpen(false)
   }
 
+  // ⌘K / Ctrl+K focuses the desktop field; the "aapawz:open-search" window
+  // event (the mobilebar's Search entry) opens the mobile overlay on small
+  // screens and focuses the field on large ones.
+  useEffect(() => {
+    const openSearch = () => {
+      if (window.matchMedia("(min-width: 1024px)").matches) {
+        setDesktopFocusTick((t) => t + 1)
+      } else {
+        setMobileOpen(true)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        openSearch()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    window.addEventListener("aapawz:open-search", openSearch)
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      window.removeEventListener("aapawz:open-search", openSearch)
+    }
+  }, [])
+
   return (
     <>
-      {/* Desktop: persistent input — Petco-scale, 60% of viewport width, centered */}
-      <div className="hidden flex-1 max-w-[75vw] mx-auto lg:block">
-        <SearchField inputId="header-search-desktop" />
+      {/* Desktop: the persistent header search field (the global header's
+          middle column — the /shop page's "big search bar" layout). */}
+      <div className="hidden w-full min-w-0 max-w-none lg:block">
+        <SearchField inputId="header-search-desktop" focusTick={desktopFocusTick} />
       </div>
 
       {/* Mobile: trigger button */}
@@ -720,7 +756,7 @@ export function HeaderSearch() {
           The sticky header is the positioning context (sticky acts as
           relative for absolutely-positioned descendants). */}
       {mobileOpen && (
-        <div className="absolute inset-0 z-40 flex items-center gap-2 bg-cream px-3 lg:hidden">
+        <div className="absolute inset-0 z-40 flex items-center gap-2 bg-white px-3 lg:hidden">
           <div className="flex-1">
             <SearchField
               inputId="header-search-mobile"

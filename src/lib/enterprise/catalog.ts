@@ -370,6 +370,10 @@ export type EntGridFilters = {
   availability?: string[]
   q?: string | null
   brands?: string[]
+  /** Attribute facets (Size, Flavor, Material, …) — attribute_value slugs
+   *  keyed by attribute slug, exactly as the URL-param filter system passes
+   *  them (?size=large,medium&flavor=bacon). */
+  facets?: Record<string, string[]>
 }
 
 export type EntGridItem = {
@@ -489,6 +493,8 @@ function gridCoreSql(expandedScope: boolean): string {
       COALESCE(cp.price, es.unit_price) AS price,
       cp.compare_at_price AS compare_at,
       COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
+      ev.attributes->>'option_size' AS option_size,
+      ev.attributes->>'option_color' AS option_color,
       COALESCE((ep.metadata->>'is_new')::bool, (ci.metadata->>'is_new')::bool, false) AS is_new,
       COALESCE((ep.metadata->>'is_best_seller')::bool, (ci.metadata->>'is_best_seller')::bool, false) AS is_best_seller,
       COALESCE((ep.metadata->>'is_salon_favorite')::bool, (ci.metadata->>'is_salon_favorite')::bool, false) AS is_salon_favorite,
@@ -565,17 +571,21 @@ const GRID_SORT: Record<string, string> = {
 
 function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: number): string {
   const clauses: string[] = []
-  const cents = (v: unknown) => {
-    const n = Number(v)
-    return Number.isFinite(n) ? Math.round(n * 100) : null
-  }
+  // PRICE UNITS: the grid's `price` column is DOLLARS (COALESCE(cp.price,
+  // es.unit_price) — e.g. 17.49). Callers hand minPrice/maxPrice/priceBucket
+  // bounds in DOLLARS (parseSearchParams' CENT bounds are converted once in
+  // queryTaxProducts). Push them through UNCONVERTED — the old cents()
+  // multiply made every price filter 100× too large (a $10–$25 bucket
+  // queried price >= $1000).
   if (filters.priceBucket) {
+    // Dollar bounds, mirroring parseSearchParams' canonical bucket bounds
+    // (inclusive max, 5001/10001-style mins): max uses `<` so 25 ⇒ ≤ $24.99.
     const map: Record<string, [number | null, number | null]> = {
-      "under-10": [null, 999],
-      "10-25": [1000, 2499],
-      "25-50": [2500, 5000],
-      "50-100": [5001, 10000],
-      "over-100": [10001, null],
+      "under-10": [null, 10],
+      "10-25": [10, 25],
+      "25-50": [25, 50.01],
+      "50-100": [50.01, 100.01],
+      "over-100": [100.01, null],
     }
     const b = map[filters.priceBucket]
     if (b) {
@@ -584,12 +594,10 @@ function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: n
     }
   }
   if (filters.minPrice != null) {
-    const c = cents(filters.minPrice)
-    if (c != null) clauses.push(`price >= $${params.push(c) + startIdx}`)
+    clauses.push(`price >= $${params.push(filters.minPrice) + startIdx}`)
   }
   if (filters.maxPrice != null) {
-    const c = cents(filters.maxPrice)
-    if (c != null) clauses.push(`price <= $${params.push(c) + startIdx}`)
+    clauses.push(`price <= $${params.push(filters.maxPrice) + startIdx}`)
   }
   if (filters.availability && filters.availability.length > 0 && filters.availability.length < 2) {
     clauses.push(filters.availability[0] === "in-stock" ? `in_stock = true` : `in_stock = false`)
@@ -603,6 +611,35 @@ function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: n
   if (filters.brands && filters.brands.length > 0) {
     const list = filters.brands.map((b) => b.toLowerCase())
     clauses.push(`LOWER(COALESCE(brand, '')) = ANY($${params.push(list) + startIdx}::text[])`)
+  }
+  // ---- Attribute facets (Size, Flavor, Material, …) ----
+  // Values arrive as attribute_value slugs (from the owner's node_filter
+  // values). The enterprise catalog carries no product_attribute_values rows
+  // today, so matching uses the same honest-fallback semantics the feed path
+  // defined: listing-name text match per selected value ("extra-large" →
+  // "extra%large"), plus option_size/option_color for those two keys.
+  // Different facets AND together; values within one facet OR.
+  if (filters.facets) {
+    for (const [key, values] of Object.entries(filters.facets)) {
+      if (!Array.isArray(values) || values.length === 0) continue
+      const clean = values.map((v) => String(v).toLowerCase().slice(0, 80)).filter(Boolean)
+      if (clean.length === 0) continue
+      const perValue: string[] = []
+      for (const v of clean) {
+        if (v.replace(/[^a-z0-9]/g, "").length < 3) continue
+        const like = `%${v.replace(/-/g, "%")}%`
+        perValue.push(`name ILIKE $${params.push(like) + startIdx}`)
+      }
+      if (key === "size" || key === "color") {
+        // Identifier is from the fixed pair above — never user input.
+        const colName = key === "size" ? "option_size" : "option_color"
+        const norm = clean.map((v) => v.replace(/[^a-z0-9]/g, ""))
+        perValue.push(
+          `lower(regexp_replace(COALESCE(${colName}, ''), '[^a-z0-9]', '', 'g')) = ANY($${params.push(norm) + startIdx}::text[])`,
+        )
+      }
+      if (perValue.length > 0) clauses.push(`(${perValue.join(" OR ")})`)
+    }
   }
   return clauses.length > 0 ? ` AND ${clauses.join(" AND ")}` : ""
 }
@@ -626,7 +663,10 @@ export async function queryEnterpriseTaxProducts(opts: {
   perPage?: number
   filters?: EntGridFilters
 }): Promise<EntGridResult> {
-  const key = `ent:taxgrid:${JSON.stringify([
+  // v2 — price-bounds units fix (gridFilterWhere now compares DOLLAR bounds
+  // against the dollar price column): bumped so entries parked by the
+  // pre-fix code can never shadow the corrected query.
+  const key = `ent:taxgrid:v2:${JSON.stringify([
     opts.nodeIds,
     opts.sort || "best-selling",
     opts.page ?? 1,

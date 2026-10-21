@@ -18,9 +18,11 @@ export type Rating = { avg: number; count: number }
 // so card components can import them.
 // ---------------------------------------------------------------------------
 
-/** The house shop's customer-facing name (the codebase's own spelling —
- *  "Pawz Shop Business", "building on Pawz Shop"). */
-export const HOUSE_SHOP_NAME = "Pawz Shop"
+/** The house shop's customer-facing name. Every product in the database is
+ *  currently sold by ALL About Pawz (owner directive 2026-10-20); when
+ *  sellers onboard, soldByAttribution resolves each item to the seller's
+ *  own designation — this default is not a hardcode of the seller line. */
+export const HOUSE_SHOP_NAME = "ALL About Pawz"
 
 export type SoldByAttribution = {
   /** Shop name the customer sees after "Sold by". */

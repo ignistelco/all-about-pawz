@@ -112,7 +112,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
               onMouseEnter={() => setView(item.key)}
               onClick={() => setView(item.key)}
               aria-expanded={view === item.key}
-              className={`flex w-full items-center justify-between gap-2 py-2.5 text-left text-[16px] leading-snug underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline ${
+              className={`flex w-full items-center justify-between gap-2 py-2.5 text-left text-[16px] leading-snug underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline ${
                 view === item.key
                   ? "font-semibold text-[#0A0A0A] underline"
                   : "text-neutral-900"
@@ -129,9 +129,9 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
         <div className="my-4 border-t border-neutral-200" />
 
         <div>
-          <Link href="/faq" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">All FAQs</Link>
-          <Link href="/book/appointment" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">Book appointment</Link>
-          <Link href="/docs/help/contact/contact-us" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">Contact us</Link>
+          <Link href="/faq" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">All FAQs</Link>
+          <Link href="/book/appointment" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">Book appointment</Link>
+          <Link href="/docs/help/contact/contact-us" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">Contact us</Link>
         </div>
       </div>
 
@@ -144,7 +144,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">Classroom</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">The Learning Academy — career programs and courses for the animal-care professionals of tomorrow.</p>
               </div>
-              <Link href="/learn" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/learn" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                 Visit the academy
               </Link>
             </div>
@@ -157,7 +157,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                     <Link href={card.href} onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
                       <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                     </Link>
-                    <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
+                    <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">
                       {card.name}
                     </Link>
                     <p className="px-3 pb-3 text-[13px] text-neutral-600">{card.meta}</p>
@@ -175,7 +175,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">Guides &amp; Articles</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">The full SEO page library — care guides, breed grooming, buying advice, and category hubs, written for Mid-South pet parents.</p>
               </div>
-              <Link href="/pawzsly-u" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/pawzsly-u" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                 Browse the library
               </Link>
             </div>
@@ -188,7 +188,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                     <Link href={card.href} onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
                       <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                     </Link>
-                    <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
+                    <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">
                       {card.name}
                     </Link>
                     <p className="px-3 pb-3 text-[13px] text-neutral-600">{card.meta}</p>
@@ -206,7 +206,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">FAQs &amp; Legal</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">Answers to the questions pet parents ask most, plus the policies that keep every pup safe.</p>
               </div>
-              <Link href="/faq" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/faq" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                 All FAQs
               </Link>
             </div>
@@ -221,7 +221,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                   <div className="px-4 py-4">
                     <h3 className="text-[16px] font-semibold leading-snug text-neutral-900">Frequently Asked Questions</h3>
                     <p className="mt-1 text-[14px] leading-relaxed text-neutral-700">Appointments, vaccinations, matted coats, and everything else pet parents ask before their first visit.</p>
-                    <Link href="/faq" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+                    <Link href="/faq" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                       Open the FAQ
                     </Link>
                   </div>
@@ -233,7 +233,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                   <div className="px-4 py-4">
                     <h3 className="text-[16px] font-semibold leading-snug text-neutral-900">Still need help?</h3>
                     <p className="mt-1 text-[14px] leading-relaxed text-neutral-700">Reach the salon directly — we answer fast during business hours.</p>
-                    <Link href="/docs/help/contact/contact-us" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+                    <Link href="/docs/help/contact/contact-us" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                       Contact us
                     </Link>
                   </div>
@@ -246,7 +246,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <ul className="mt-2">
                   {policies.map(p => (
                     <li key={p.href}>
-                      <Link href={p.href} onClick={onClose} className="block py-2 text-[15px] leading-snug text-neutral-800 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
+                      <Link href={p.href} onClick={onClose} className="block py-2 text-[15px] leading-snug text-neutral-800 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">
                         {p.label}
                       </Link>
                     </li>

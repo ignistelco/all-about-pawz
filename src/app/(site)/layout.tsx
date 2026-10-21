@@ -1,9 +1,9 @@
-import { SiteChrome } from "@/components/site/site-chrome"
+import { DesignChrome } from "@/components/site/design-chrome"
 
-// Fully static shell — SiteChrome (client) fetches salon settings itself
-// after paint. No database in the render path of any public page.
-// Pawzsly (AI triage) is mounted once in the root layout so it persists
-// across the public site and the customer portal.
+// Fully static shell — the DESIGN chrome (aapawz-landing repo) with the
+// real session/cart/search/AI wiring. No database in the render path of
+// any public page. Pawzsly (AI) stays mounted once in the root layout so
+// it persists across the public site and the customer portal.
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
-  return <SiteChrome>{children}</SiteChrome>
+  return <DesignChrome>{children}</DesignChrome>
 }

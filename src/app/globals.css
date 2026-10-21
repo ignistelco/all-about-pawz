@@ -1,5 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* aapawz-landing design system (2026-10-20 import) — fully scoped under
+ * .pawz-landing; see the file header there for the isolation contract. */
+@import "./landing.css";
+/* marketplace layer for /shop (Task 2, 2026-10-20) — deltas + new
+ * components layered ON TOP of the landing system (the /shop root wrapper
+ * carries both .pawz-landing and .pawz-market). Must stay AFTER
+ * landing.css so equal-specificity collisions resolve to this layer. */
+@import "./market.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -740,19 +748,599 @@ input, textarea, select { font-family: var(--font-body); }
 
 /* ---------------------------------------------------------------------------
    Pawzsly drawer push — Pawzsly is a drawer, not a tab/modal: when a
-   Pawzsly shell is open (pawzsly-chat.tsx toggles this class on <body>),
-   the page makes room for it — body margin-right equals the drawer width
-   (400px), so content reflows/shifts left instead of being covered. The
-   margin transition lives on body so the shift animates in step with the
-   drawer's own slide. Below md there is nothing to shift: the class has
-   no effect and the drawer overlays full-width.
+   Pawzsly shell is open (pawzsly-chat.tsx toggles a class on <body>),
+   the page makes room for it — the body margin on the drawer's side
+   equals the drawer width, so content reflows/shifts instead of being
+   covered. The margin transition lives on body so the shift animates in
+   step with the drawer's own slide.
+
+   The site-wide shell opens to the LEFT edge (the owner's design:
+   .drawer{inset:0 auto 0 0; width:min(470px,100%)}), so its push class
+   shifts the page with a LEFT margin. The PDP shell keeps its own
+   right-edge drawer (400px) with the right-margin class. Below md there
+   is nothing to shift: both classes have no effect and the drawers
+   overlay full-width.
    --------------------------------------------------------------------------- */
 body {
-  transition: margin-right 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: margin-left 350ms cubic-bezier(0.2, 0.75, 0.2, 1),
+    margin-right 350ms cubic-bezier(0.2, 0.75, 0.2, 1);
 }
 @media (min-width: 768px) {
   body.pawzsly-drawer-push {
+    margin-left: 470px;
+    overflow-x: clip;
+  }
+  body.pawzsly-drawer-push-right {
     margin-right: 400px;
     overflow-x: clip;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Help Center scoped design system (owner ruling 2026-10-20: "Exact means
+   exact"). The Help Center / Education Center / Pawzsly U surfaces speak the
+   SAME design language as the global chrome (landing.css / market.css):
+   white ground, ink #17191c, muted grays, teal #087b72 accents, Georgia
+   serif display + Inter sans body. Everything lives under .hc-scope so the
+   token classes (bg-background, text-accent, …) resolve to the global
+   palette on these surfaces; no Bebas/Barlow, no burnt orange.
+   --------------------------------------------------------------------------- */
+.hc-scope {
+  --radius: 0.25rem;
+  /* The global marketplace palette: pure white ground, ink foreground,
+     hairline gray borders, teal accent. */
+  --background: #ffffff;
+  --foreground: #17191c;
+  --card: #ffffff;
+  --card-foreground: #17191c;
+  --popover: #ffffff;
+  --popover-foreground: #17191c;
+  --primary: #17191c;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f5f3;
+  --secondary-foreground: #17191c;
+  --muted: #eceef0;
+  --muted-foreground: #6c726b;
+  --accent: #087b72;
+  --accent-foreground: #ffffff;
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: #ffffff;
+  --border: #eceef0;
+  --input: #eceef0;
+  --ring: #087b72;
+  --ink: #17191c;
+  --on-dark: #ffffff;
+  --on-dark-muted: #b9c0bc;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #17191c;
+  --sidebar-accent: #f4f5f3;
+  --sidebar-border: #eceef0;
+
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display type — the site's serif voice (Georgia), exactly like the front
+   page's headings. No condensed faces, no all-caps display families. */
+.hc-scope h1,
+.hc-scope h2,
+.hc-scope h3,
+.hc-display {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
+  font-weight: 400;
+}
+
+/* Document prose headings speak the same serif display voice as the rest of
+   the site (the old Bebas treatment is gone with the fonts). */
+
+/* Document prose lists — the site's doc-content treatment: teal dot
+   bullets with hanging indents, filled ink circle number badges, and
+   hairline rails on nested lists. Markers are CSS so every Markdown list
+   in the corpus gets the reference icons without per-item components. */
+.hc-prose ul,
+.hc-prose ol {
+  list-style: none;
+  margin: 1rem 0;
+  padding-left: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  row-gap: 0.625rem;
+  color: color-mix(in oklab, var(--foreground) 90%, transparent);
+}
+.hc-prose ul > li,
+.hc-prose ol > li {
+  position: relative;
+  line-height: 1.625;
+}
+.hc-prose ul > li {
+  padding-left: 1.5rem;
+}
+.hc-prose ul > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+.hc-prose ol {
+  counter-reset: hc-ol;
+}
+.hc-prose ol > li {
+  padding-left: 2.25rem;
+}
+.hc-prose ol > li::before {
+  counter-increment: hc-ol;
+  content: counter(hc-ol);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Nested lists: hairline rail + smaller muted dots (reference children). */
+.hc-prose ul ul,
+.hc-prose ol ul,
+.hc-prose ul ol,
+.hc-prose ol ol {
+  margin: 0.375rem 0 0;
+  margin-left: 1.75rem;
+  row-gap: 0.375rem;
+  border-left: 1px solid var(--border);
+  padding-left: 1rem;
+}
+.hc-prose ul ul > li,
+.hc-prose ol ul > li {
+  padding-left: 0.875rem;
+}
+.hc-prose ul ul > li::before,
+.hc-prose ol ul > li::before {
+  top: 0.6em;
+  width: 0.25rem;
+  height: 0.25rem;
+  background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+}
+/* Loose Markdown lists wrap items in <p>: keep them flush like the
+   reference's single-span items. Same for blockquote paragraphs. */
+.hc-prose li > p,
+.hc-prose blockquote > p {
+  margin: 0;
+}
+/* Reference tables weight the first column (the term column). */
+.hc-prose td:first-child {
+  font-weight: 500;
+  color: var(--foreground);
+}
+/* Callout prose (the nested render): one size down from the body text,
+   matching the reference's text-sm callout boxes. */
+.hc-prose.hc-nested {
+  font-size: 0.875rem;
+  line-height: 1.625;
+}
+.hc-prose.hc-nested p {
+  margin-top: 0.5rem;
+}
+.hc-prose.hc-nested p:first-child {
+  margin-top: 0;
+}
+.hc-prose.hc-nested ul,
+.hc-prose.hc-nested ol {
+  margin: 0.5rem 0;
+  row-gap: 0.375rem;
+}
+
+/* Thin scrollbar for the sidebar rail (long legal trees). */
+.hc-scope .hc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.hc-scope .hc-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.hc-scope .hc-scroll::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+.hc-scope .hc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Developer Portal scoped design system — port of the Musicosy devportal
+   reference repo (Inter body, JetBrains Mono code, Space Grotesk display,
+   near-white ground, monochrome ink, hairline borders). Everything lives
+   under .devdocs-scope so neither the main site (Playfair/Lato) nor the
+   Help Center (Bebas/Barlow) bleed in: the Developer Portal is its own
+   surface with its own type system. Fonts arrive as --font-inter,
+   --font-jetbrains-mono, --font-space-grotesk from next/font in the
+   (devdocs)/developers layout.
+   --------------------------------------------------------------------------- */
+.devdocs-scope {
+  --radius: 0.3rem;
+  --background: oklch(0.995 0 0);
+  --foreground: oklch(0.17 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.17 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --primary: oklch(0.17 0 0);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0 0);
+  --secondary-foreground: oklch(0.25 0 0);
+  --muted: oklch(0.93 0 0);
+  --muted-foreground: oklch(0.53 0 0);
+  --accent: oklch(0.93 0 0);
+  --accent-foreground: oklch(0.17 0 0);
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.9 0 0);
+  --ring: oklch(0.53 0 0);
+  --surface: oklch(0.975 0 0);
+  --surface-foreground: oklch(0.3 0 0);
+  --code: oklch(0.96 0 0);
+
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display headings — Space Grotesk, slightly tight. */
+.devdocs-scope .font-display {
+  font-family: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Mono micro labels — the devportal's signature eyebrow. */
+@utility devdocs-label-mono {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* Hide scrollbars on the sticky docs rail. */
+.devdocs-scope .no-scrollbar {
+  scrollbar-width: none;
+}
+.devdocs-scope .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   PAWZSLY DRAWER — the AI drawer ported EXACTLY from the owner's reference
+   HTML (upload/all_about_pawz_marketplace_shop-landing (1).html): the
+   <aside class="drawer"> markup and its stylesheet block. Class names carry
+   a `pawzsly-` prefix only because the drawer mounts in the ROOT layout,
+   outside the .pawz-landing scope where the landing tokens live — every
+   value below is the reference's own, with its :root tokens resolved:
+   --paper #ffffff, --ink #171916, --muted #6c726b, --line #dedfd7,
+   --teal #126e68, --tealLight #dcebe6, --orange #f05a24,
+   --serif Georgia, --mono SFMono/Consolas, --ease cubic-bezier(.2,.75,.2,1).
+   ========================================================================== */
+
+body.pawzsly-lock {
+  overflow: hidden;
+}
+
+.pawzsly-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #111a18a8;
+  z-index: 60;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+.pawzsly-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pawzsly-drawer {
+  position: fixed;
+  z-index: 61;
+  inset: 0 auto 0 0;
+  width: min(470px, 100%);
+  background: #ffffff;
+  transform: translateX(-102%);
+  transition: transform 0.35s cubic-bezier(0.2, 0.75, 0.2, 1);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 20px 0 60px #0002;
+}
+.pawzsly-drawer.open {
+  transform: translateX(0);
+}
+
+.pawzsly-drawerhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  border-bottom: 1px solid #dedfd7;
+}
+.pawzsly-drawertitle {
+  font: 24px Georgia, "Times New Roman", serif;
+  letter-spacing: -0.04em;
+  color: #171916;
+}
+.pawzsly-drawertitle span {
+  color: #126e68;
+}
+.pawzsly-micro {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  color: #126e68;
+}
+.pawzsly-close {
+  width: 39px;
+  height: 39px;
+  border: 1px solid #dedfd7;
+  border-radius: 50%;
+  background: white;
+  font-size: 22px;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+  flex: none;
+}
+.pawzsly-close:hover {
+  background: #dcebe6;
+}
+
+.pawzsly-tabs {
+  display: grid;
+  /* 4 entries (owner directive 2026-10-22: "add shop to the nav — that's
+     where the shop suggestions show up, the same as before"): ASK /
+     BOOK / TRIAGE / SHOP. */
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0 24px;
+  border-bottom: 1px solid #dedfd7;
+}
+.pawzsly-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 16px 2px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #6c726b;
+  cursor: pointer;
+}
+.pawzsly-tab[aria-selected="true"] {
+  color: #126e68;
+  border-bottom-color: #f05a24;
+}
+
+/* SHOP PANEL — the suggestion cards (restored 2026-10-22, styled with the
+   drawer's own tokens: white, hairlines #dedfd7, ink #171916, teal accents). */
+.pawzsly-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pawzsly-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid #dedfd7;
+}
+.pawzsly-pick img {
+  width: 54px;
+  height: 54px;
+  object-fit: cover;
+  background: #f5f5f5;
+  flex: 0 0 54px;
+}
+.pawzsly-pickinfo {
+  min-width: 0;
+  flex: 1;
+}
+.pawzsly-pickinfo strong {
+  display: block;
+  font-size: 12px;
+  color: #171916;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pawzsly-pickinfo span {
+  display: block;
+  font-size: 10px;
+  color: #6c726b;
+  margin-top: 3px;
+}
+.pawzsly-pickinfo em {
+  display: block;
+  font-style: normal;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #126e68;
+  margin-top: 4px;
+}
+.pawzsly-pickadd {
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  border: 0;
+  background: #171916;
+  color: #ffffff;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.pawzsly-pickadd:hover:not(:disabled) {
+  background: #126e68;
+}
+.pawzsly-pickadd:disabled {
+  background: #f5f5f5;
+  color: #6c726b;
+  cursor: default;
+}
+.pawzsly-shopall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-decoration: none;
+  color: #ffffff;
+}
+
+.pawzsly-drawerbody {
+  padding: 24px;
+  overflow: auto;
+  flex: 1;
+}
+.pawzsly-panel[hidden] {
+  display: none;
+}
+.pawzsly-drawerbody h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(33px, 7vw, 44px);
+  line-height: 0.98;
+  font-weight: 400;
+  letter-spacing: -0.05em;
+  margin: 8px 0 14px;
+  color: #171916;
+}
+.pawzsly-drawerbody p {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #6c726b;
+}
+.pawzsly-eyebrow {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  color: #126e68;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+}
+.pawzsly-label {
+  display: block;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 19px 0 7px;
+  color: #171916;
+}
+.pawzsly-field {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid #dedfd7;
+  background: white;
+  border-radius: 0;
+  color: #171916;
+  font-size: 13px;
+}
+.pawzsly-field:focus {
+  outline: 2px solid #126e68;
+  outline-offset: -1px;
+}
+textarea.pawzsly-field {
+  min-height: 95px;
+  resize: vertical;
+}
+.pawzsly-submit {
+  width: 100%;
+  margin-top: 17px;
+  min-height: 51px;
+  border: 1px solid #171916;
+  background: #171916;
+  color: white;
+  padding: 14px 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  cursor: pointer;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.75, 0.2, 1),
+    background 0.2s,
+    color 0.2s;
+}
+.pawzsly-submit:hover {
+  transform: translateY(-2px);
+}
+.pawzsly-response {
+  display: none;
+  margin-top: 14px;
+  padding: 14px;
+  background: #dcebe6;
+  border-left: 3px solid #126e68;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #171916;
+}
+.pawzsly-response.show {
+  display: block;
+  animation: pawzsly-drop 0.2s cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+.pawzsly-note {
+  font-size: 10px !important;
+  color: #6c726b;
+  line-height: 1.6;
+  margin-top: 14px;
+}
+.pawzsly-note strong {
+  color: #171916;
+}
+
+@keyframes pawzsly-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* The reference's mobile drawer overrides (@media max-width:720px). */
+@media (max-width: 720px) {
+  .pawzsly-drawer {
+    width: 100%;
+  }
+  .pawzsly-drawerhead {
+    padding: 16px 18px;
+  }
+  .pawzsly-tabs {
+    padding: 0 18px;
+  }
+  .pawzsly-drawerbody {
+    padding: 21px 18px;
   }
 }

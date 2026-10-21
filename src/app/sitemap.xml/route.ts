@@ -1,4 +1,5 @@
 import { buildSitemap } from "@/lib/shop/sitemap-source"
+import { cached } from "@/lib/cache"
 
 // ---------------------------------------------------------------------------
 // /sitemap.xml — served by an explicit route handler (instead of the
@@ -42,22 +43,30 @@ function esc(s: string): string {
 }
 
 export async function GET() {
-  const entries = await buildSitemap()
-  const xml =
-    '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-    entries
-      .map(
-        (e) =>
-          `  <url>\n` +
-          `    <loc>${esc(e.loc)}</loc>\n` +
-          `    <lastmod>${e.lastModified.toISOString()}</lastmod>\n` +
-          `    <changefreq>${e.changeFrequency}</changefreq>\n` +
-          `    <priority>${e.priority.toFixed(1)}</priority>\n` +
-          `  </url>`,
-      )
-      .join("\n") +
-    "\n</urlset>\n"
+  // In-process cache (6h): the full build walks the live taxonomy + the
+  // product catalog (the 18k-URL sweep) and can take a minute on a cold
+  // pooler — the first hit pays it, every hit after is instant. The XML
+  // body is byte-stable for the cache window, so the string itself is
+  // cached rather than the entry list.
+  const xml = await cached(
+    "sitemap:xml:v2",
+    6 * 3600_000,
+    async () =>
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      (await buildSitemap())
+        .map(
+          (e) =>
+            `  <url>\n` +
+            `    <loc>${esc(e.loc)}</loc>\n` +
+            `    <lastmod>${e.lastModified.toISOString()}</lastmod>\n` +
+            `    <changefreq>${e.changeFrequency}</changefreq>\n` +
+            `    <priority>${e.priority.toFixed(1)}</priority>\n` +
+            `  </url>`,
+        )
+        .join("\n") +
+      "\n</urlset>\n",
+  )
 
   return new Response(xml, {
     headers: {

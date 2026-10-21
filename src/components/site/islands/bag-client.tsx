@@ -49,8 +49,8 @@ type SessionUser = { name: string; email: string } | null
 const CHECKOUT_LOGIN_URL = "/access-customer?redirect=/shop/bag"
 
 const MAX_PER_ITEM = 10
-const stepWrapCls = "border border-gold/30 bg-card p-7 lg:p-10"
-const labelCls = "text-[9px] font-bold tracking-[0.16em] text-gold-deep"
+const stepWrapCls = "border border-[#e5e8ea] bg-white p-7 lg:p-10"
+const labelCls = "text-[9px] font-bold tracking-[0.16em] text-[#087b72]"
 
 // Client-hydration gate without a setState-in-effect: false on the server
 // snapshot, true once read on the client.
@@ -157,9 +157,9 @@ export function BagClient({
   if (!hydrated) {
     return (
       <div className="min-h-[320px] animate-pulse">
-        <div className="h-8 w-56 rounded bg-cream-deep" />
+        <div className="h-8 w-56 rounded bg-[#f5f7f7]" />
         <div className="mt-6 space-y-3">
-          {[0, 1].map((i) => <div key={i} className="h-24 w-full rounded bg-cream-deep" />)}
+          {[0, 1].map((i) => <div key={i} className="h-24 w-full rounded bg-[#f5f7f7]" />)}
         </div>
       </div>
     )
@@ -169,12 +169,12 @@ export function BagClient({
   if (s.items.length === 0) {
     return (
       <div className={`${stepWrapCls} flex flex-col items-center gap-4 py-14 text-center`}>
-        <ShoppingBag size={40} className="text-gold/50" />
+        <ShoppingBag size={40} className="text-[#087b72]/60" />
         <h2 className="font-display text-[26px] text-ink">Your bag is empty</h2>
         <p className="max-w-sm text-[12px] leading-[1.7] text-ink-soft">
           Fill it with groomer-approved favorites — coats, noses, and paws will thank you.
         </p>
-        <Link href="/shop" className="btn-gold mt-2">BROWSE THE COLLECTION</Link>
+        <Link href="/shop" className="mt-2 inline-flex items-center justify-center bg-[#171916] px-8 py-4 text-[11px] font-bold tracking-[0.16em] text-white uppercase transition-colors hover:bg-[#087b72]">BROWSE THE COLLECTION</Link>
       </div>
     )
   }
@@ -202,21 +202,21 @@ export function BagClient({
             </h2>
           </div>
           <p className="flex items-center gap-1.5 text-[10.5px] text-ink-soft">
-            <PawPrint size={11} weight="fill" className="text-gold-deep" />
+            <PawPrint size={11} weight="fill" className="text-[#087b72]" />
             Your bag is saved on this device — shop now, check out whenever you&apos;re ready.
           </p>
         </div>
 
         {removedNote && (
-          <p className="mt-4 border border-gold/30 bg-cream-deep px-4 py-2 text-[11.5px] text-gold-deep">
+          <p className="mt-4 border border-[#e5e8ea] bg-[#f5f7f7] px-4 py-2 text-[11.5px] text-[#087b72]">
             {removedNote}
           </p>
         )}
 
-        <ul className="mt-6 divide-y divide-gold/20 border-y border-gold/20">
+        <ul className="mt-6 divide-y divide-[#e5e8ea] border-y border-[#e5e8ea]">
           {distinct.map(({ item, product }) => (
             <li key={item.productId} className="flex items-center gap-4 py-5">
-              <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden border border-gold/25 bg-cream-deep">
+              <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden border border-[#e5e8ea] bg-[#f5f7f7]">
                 {item.image ? (
                   <img
                     src={item.image}
@@ -226,22 +226,22 @@ export function BagClient({
                     className="h-full w-full object-contain p-1"
                   />
                 ) : (
-                  <PawPrint size={20} className="text-gold/40" />
+                  <PawPrint size={20} className="text-ink-soft/60" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 {product?.slug ? (
                   <Link
                     href={`/products/${product.slug}`}
-                    className="truncate text-[13px] font-bold text-ink transition-colors hover:text-gold-deep"
+                    className="truncate text-[13px] font-bold text-ink transition-colors hover:text-[#087b72]"
                   >
                     {item.name}
                   </Link>
                 ) : (
                   <p className="truncate text-[13px] font-bold text-ink">{item.name}</p>
                 )}
-                <p className="mt-0.5 text-[12px] text-gold-deep">{item.price} each</p>
-                <div className="mt-2 inline-flex items-center border border-gold/35 bg-cream">
+                <p className="mt-0.5 text-[12px] text-[#087b72]">{item.price} each</p>
+                <div className="mt-2 inline-flex items-center border border-[#e5e8ea] bg-[#f5f7f7]">
                   <QtyBtn
                     onClick={() => s.setQty(item.productId, item.quantity - 1)}
                     label="Decrease quantity"
@@ -265,7 +265,7 @@ export function BagClient({
                 </p>
                 <button
                   onClick={() => removeProduct(item.productId, item.name)}
-                  className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.12em] text-ink-soft transition-colors hover:text-gold-deep"
+                  className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.12em] text-ink-soft transition-colors hover:text-[#087b72]"
                   aria-label={`Remove ${item.name} from bag`}
                 >
                   <Trash size={11} /> REMOVE
@@ -276,15 +276,15 @@ export function BagClient({
         </ul>
 
         {/* Offers — attach a deal from /offers or type a code */}
-        <div className="mt-6 border-t border-gold/20 pt-4">
+        <div className="mt-6 border-t border-[#e5e8ea] pt-4">
           <PromoField />
         </div>
 
         {/* Subtotal */}
-        <div className="mt-6 space-y-1.5 border-t border-gold/20 pt-4 text-[12px]">
+        <div className="mt-6 space-y-1.5 border-t border-[#e5e8ea] pt-4 text-[12px]">
           {session && (
             <p className="flex items-center gap-1.5 pb-1 text-[10.5px] text-ink-soft">
-              <Check size={11} weight="bold" className="shrink-0 text-gold-deep" />
+              <Check size={11} weight="bold" className="shrink-0 text-[#087b72]" />
               Signed in as <span className="font-bold text-ink">{session.name || session.email}</span> — your details carry through checkout.
             </p>
           )}
@@ -295,21 +295,21 @@ export function BagClient({
           {discountCents > 0 && (
             <div className="flex justify-between text-ink-soft">
               <span>Offer savings{s.appliedOffer ? ` (${s.appliedOffer.code})` : ""}</span>
-              <span className="font-bold text-gold-deep">−{formatCents(discountCents)}</span>
+              <span className="font-bold text-[#087b72]">−{formatCents(discountCents)}</span>
             </div>
           )}
           <div className="flex justify-between text-ink-soft">
             <span>Standard shipping</span>
-            <span className="font-bold text-gold-deep">COMPLIMENTARY</span>
+            <span className="font-bold text-[#087b72]">COMPLIMENTARY</span>
           </div>
           {/* Estimated tax, up front — the tax portion already inside
               the prices (never added on top; the total is unchanged).
               Estimated on the salon's ZIP until checkout has a delivery
               ZIP; hides if the estimate doesn't answer. */}
           <EstimatedTaxRow amountCents={totalCents} />
-          <div className="flex justify-between border-t border-gold/20 pt-2 text-[14px] font-bold text-ink">
+          <div className="flex justify-between border-t border-[#e5e8ea] pt-2 text-[14px] font-bold text-ink">
             <span>Total</span>
-            <span className="text-gold-deep">{formatCents(totalCents)}</span>
+            <span className="text-[#087b72]">{formatCents(totalCents)}</span>
           </div>
           <p className="pt-1 text-[10.5px] text-ink-soft">
             Sales tax is already included in our prices. Pickup in salon is also available at checkout.
@@ -335,14 +335,14 @@ export function BagClient({
               }}
             >
               {/* Header row — product identity */}
-              <div className="border-b border-gold/20 py-4 pr-3">
+              <div className="border-b border-[#e5e8ea] py-4 pr-3">
                 <span className={labelCls}>PRODUCT</span>
               </div>
               {distinct.map(({ item, product }) => {
                 const rating = product ? ratings[product.id] : undefined
                 return (
-                  <div key={item.productId} className="border-b border-gold/20 border-l border-gold/15 px-4 py-4">
-                    <div className="flex h-24 items-center justify-center overflow-hidden border border-gold/25 bg-cream-deep">
+                  <div key={item.productId} className="border-b border-[#e5e8ea] border-l border-[#eceef0] px-4 py-4">
+                    <div className="flex h-24 items-center justify-center overflow-hidden border border-[#e5e8ea] bg-[#f5f7f7]">
                       {item.image ? (
                         <img
                           src={item.image}
@@ -352,13 +352,13 @@ export function BagClient({
                           className="h-full w-full object-contain p-1"
                         />
                       ) : (
-                        <PawPrint size={22} className="text-gold/40" />
+                        <PawPrint size={22} className="text-ink-soft/60" />
                       )}
                     </div>
                     {product?.slug ? (
                       <Link
                         href={`/products/${product.slug}`}
-                        className="mt-3 block text-[12px] font-bold leading-[1.4] text-ink transition-colors hover:text-gold-deep"
+                        className="mt-3 block text-[12px] font-bold leading-[1.4] text-ink transition-colors hover:text-[#087b72]"
                       >
                         {item.name}
                       </Link>
@@ -367,7 +367,7 @@ export function BagClient({
                     )}
                     {rating && rating.count > 0 && (
                       <p className="mt-1.5 flex items-baseline gap-1.5">
-                        <span className="font-display text-[13px] leading-none text-gold-deep">{rating.avg.toFixed(1)}</span>
+                        <span className="font-display text-[13px] leading-none text-[#087b72]">{rating.avg.toFixed(1)}</span>
                         <span className="text-[10px] text-ink-soft">({rating.count} {rating.count === 1 ? "review" : "reviews"})</span>
                       </p>
                     )}
@@ -378,7 +378,7 @@ export function BagClient({
               {/* Data rows */}
               {(
                 [
-                  ["PRICE", (p: BagProduct) => <span className="text-[12.5px] font-bold text-gold-deep">{p.price}</span>],
+                  ["PRICE", (p: BagProduct) => <span className="text-[12.5px] font-bold text-[#087b72]">{p.price}</span>],
                   ["MATERIALS", (p: BagProduct) => excerpt(p.materials)],
                   ["INGREDIENTS", (p: BagProduct) => excerpt(p.ingredients)],
                   ["WARRANTY", (p: BagProduct) => excerpt(p.warranty, 100)],
@@ -386,11 +386,11 @@ export function BagClient({
                 ] as const
               ).map(([rowLabel, render]) => (
                 <Fragment key={rowLabel}>
-                  <div className="border-b border-gold/15 py-3.5 pr-3">
+                  <div className="border-b border-[#eceef0] py-3.5 pr-3">
                     <span className={labelCls}>{rowLabel}</span>
                   </div>
                   {distinct.map(({ item, product }) => (
-                    <div key={rowLabel + item.productId} className="border-b border-gold/15 border-l border-gold/15 px-4 py-3.5 text-[11.5px] leading-[1.6] text-ink-soft">
+                    <div key={rowLabel + item.productId} className="border-b border-[#eceef0] border-l border-[#eceef0] px-4 py-3.5 text-[11.5px] leading-[1.6] text-ink-soft">
                       {product ? render(product) : "—"}
                     </div>
                   ))}
@@ -400,10 +400,10 @@ export function BagClient({
               {/* Footer row — remove */}
               <div className="py-4 pr-3" />
               {distinct.map(({ item, product }) => (
-                <div key={item.productId} className="border-l border-gold/15 px-4 py-4">
+                <div key={item.productId} className="border-l border-[#eceef0] px-4 py-4">
                   <button
                     onClick={() => removeProduct(item.productId, item.name)}
-                    className="inline-flex items-center gap-1 text-[9.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:text-gold-deep"
+                    className="inline-flex items-center gap-1 text-[9.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:text-[#087b72]"
                     aria-label={`Remove ${item.name} from bag`}
                   >
                     <Trash size={10} /> REMOVE
@@ -418,13 +418,13 @@ export function BagClient({
       {/* Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
         <Link href="/shop" className="btn-ghost">CONTINUE SHOPPING</Link>
-        <button type="button" onClick={proceedToCheckout} className="btn-gold">
+        <button type="button" onClick={proceedToCheckout} className="inline-flex w-full items-center justify-center gap-2 bg-[#171916] px-8 py-4 text-[11px] font-bold tracking-[0.16em] text-white uppercase transition-colors hover:bg-[#087b72]">
           PROCEED TO CHECKOUT <ArrowRight size={13} weight="bold" />
         </button>
       </div>
 
       <p className="flex items-center justify-center gap-1.5 pb-1 text-center text-[10.5px] text-ink-soft">
-        <Check size={11} weight="bold" className="text-gold-deep" />
+        <Check size={11} weight="bold" className="text-[#087b72]" />
         Complimentary standard shipping on every order · secure payment by Stripe
       </p>
     </div>
@@ -440,7 +440,7 @@ function QtyBtn({
       onClick={onClick}
       aria-label={label}
       disabled={disabled}
-      className="flex h-8 w-8 items-center justify-center text-ink transition-colors hover:text-gold-deep disabled:cursor-not-allowed disabled:opacity-30"
+      className="flex h-8 w-8 items-center justify-center text-ink transition-colors hover:text-[#087b72] disabled:cursor-not-allowed disabled:opacity-30"
     >
       {children}
     </button>

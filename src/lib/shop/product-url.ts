@@ -21,14 +21,27 @@ import { DEFAULT_TENANT } from "@/lib/enterprise/catalog"
 function pathMap() {
   return cached("prod:canonical-paths", 300_000, async () => {
   const rows = await pgQuery<{ slug: string; cat_path: string }>(
-    `WITH items AS (
+    // BUG FIX 2026-10-20: this query NEVER succeeded — two defects:
+    //  1) `ci.metadata->'taxonomy_node_ids'->>0` yields TEXT, and the final
+    //     join `c.leaf = i.node_id` compared uuid = text → Postgres rejects
+    //     with "operator does not exist: uuid = text" → pgQuery fail-soft
+    //     returned [] → EVERY product fell back to /products/{slug} (the
+    //     canonical /shop/{chain}/{slug} prefix map was always empty) and
+    //     every cold render raised the red "1 Issue" dev badge.
+    //  2) the self-referencing `chain` CTE lacked WITH RECURSIVE, so even
+    //     with (1) fixed Postgres answers "relation chain does not exist".
+    // Fix: WITH RECURSIVE + cast node_id to uuid (regex-guarded so a bad
+    // metadata value can never poison the cast). Verified against the live
+    // DB: 11,327 canonical paths in ~1.5s.
+    `WITH RECURSIVE items AS (
        SELECT ci.metadata->>'slug' AS slug,
-              ci.metadata->'taxonomy_node_ids'->>0 AS node_id
+              (ci.metadata->'taxonomy_node_ids'->>0)::uuid AS node_id
          FROM commerce_catalog_items ci
         WHERE ci.tenant_id = $1::uuid
           AND ci.active = true AND ci.sellable = true AND ci.ecommerce_enabled = true
           AND COALESCE(ci.metadata->>'slug', '') <> ''
           AND jsonb_array_length(COALESCE(ci.metadata->'taxonomy_node_ids', '[]'::jsonb)) > 0
+          AND ci.metadata->'taxonomy_node_ids'->>0 ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
      ),
      chain AS (
        SELECT n.id, n.parent_id, n.slug, ARRAY[n.slug]::text[] AS segs, n.id AS leaf

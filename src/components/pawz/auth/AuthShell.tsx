@@ -43,10 +43,13 @@ export function AuthShell({ badge, title, subtitle, children }: AuthShellProps) 
           </div>
         </section>
 
-        {/* RIGHT HALF: this door's authentication column */}
+        {/* RIGHT HALF: this door's authentication column. WHITE — owner
+            directive 2026-10-22: "why are the login pages tan or brown."
+            The old bg-card carried the retired salon cream (#f9f7f2). Skin
+            only — the auth logic inside is untouched. */}
         <section
           aria-label={`${title} sign in`}
-          className="bg-card flex flex-col items-center justify-center p-6 sm:p-12 lg:p-16 min-h-[500px]"
+          className="bg-white flex flex-col items-center justify-center p-6 sm:p-12 lg:p-16 min-h-[500px]"
         >
           <div className="w-full max-w-[360px] flex flex-col my-auto py-8">
             <div className="text-center mb-6">

@@ -22,7 +22,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
-import { tenantHasMarketplace, type PublicSiteTenant } from "@/lib/site-tenant-shared"
+import { type PublicSiteTenant } from "@/lib/site-tenant-shared"
 import { PromoBannerBar } from "@/components/site/islands/promo-banner"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {
@@ -598,7 +598,22 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
   )
 }
 
-export function SiteChrome({ children, settings: initialSettings }: { children: ReactNode; settings?: Record<string, string> }) {
+export function SiteChrome({
+  children,
+  settings: initialSettings,
+  subNav,
+}: {
+  children: ReactNode;
+  settings?: Record<string, string>;
+  /** Surface sub-navigation rendered INSIDE the sticky header block, below
+   *  the tan bar — the same slot /shop fills with its department row
+   *  (ShopNavRow). The Help Center passes its mega-menu band here so the
+   *  docs pages share the global chrome (owner ruling 2026-10-19) while
+   *  keeping their own category navigation. Sticks together with the tan
+   *  bar; carries its own scope/fonts. Default: nothing (every other page
+   *  renders exactly as before). */
+  subNav?: ReactNode;
+}) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
@@ -684,6 +699,9 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
         {/* Shop-only top navigation: Dogs / Cats / Small Pets / Brands / Deals
             with department hover dropdowns — never rendered outside /shop. */}
         {isShop && <ShopNavRow />}
+        {/* Surface sub-navigation (e.g. the Help Center mega-menu band) —
+            renders inside the sticky block so it travels with the tan bar. */}
+        {subNav}
       </div>
       {/* Species-specific pet profile: adopts the returning shopper's
           registry pet (74); first-visit "add your pet" nudge (75). */}
@@ -711,11 +729,10 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
   const email = s.email || tenant?.supportEmail || "booking@aapawz.com"
   const social = tenant?.socialLinks || {}
   const brandName = tenant?.name || "All About Pawz"
-  // Tier rule (owner, 2026-10-17): the marketplace is a master-tenant
-  // offering — a franchise tenant's site (template or WordPress) has no
-  // SHOP door. The /shop routes themselves redirect on non-master
-  // hosts (MarketplaceGate); this keeps the door out of the nav too.
-  const navItems = tenantHasMarketplace(tenant) ? NAV : NAV.filter((i) => i.label !== "SHOP")
+  // Owner ruling 2026-10-19: the marketplace belongs to EVERY tenant —
+  // grooming partners publish into it; the grooming-partner designation
+  // only grants an admin portal. The SHOP door is always in the nav.
+  const navItems = NAV
   return (
     <aside className={`marble fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col overflow-visible border-r border-gold/25 bg-cream ${open ? "translate-x-0" : "-translate-x-full"} transition-transform duration-300`}>
       {/* Close button — top right of the sidebar */}
@@ -821,14 +838,15 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
   )
 }
 
-export function PageHeader({ n, label }: { n: string; label: string }) {
+export function PageHeader({ n: _n, label }: { n: string; label: string }) {
+  // The design's micro-band (2026-10-20): white ground, hairline, teal mono
+  // label. The legacy numbered presentation (01 SERVICES …) is retired with
+  // the old salon skin — the page's own headline carries the hierarchy.
   return (
-    <div className="flex items-center gap-3 border-b border-gold/25 bg-cream px-8 py-3.5 lg:px-12">
-      <span className="text-[10.5px] font-bold tracking-[0.2em] text-black">{n}</span>
-      <span className="text-[10.5px] font-bold tracking-[0.2em] text-ink-soft">{label}</span>
-      {/* Account + bag intentionally NOT here — the sticky header already
-          carries both on every page; a second pair here stacked a duplicate
-          SIGN IN + BAG directly under it (owner flagged it). */}
+    <div className="flex items-center gap-3 border-b border-[#dedfd7] bg-white px-8 py-3.5 lg:px-12">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#126e68]">
+        {label}
+      </span>
     </div>
   )
 }

@@ -7771,6 +7771,48 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "wordCount": 815
   },
   {
+    "number": "3.1.8",
+    "slug": "contact-us",
+    "title": "Contact Us",
+    "audience": "buyer",
+    "template": "B",
+    "contentType": "article",
+    "domain": "help",
+    "sectionNumber": "3.1",
+    "sectionSlug": "public-website",
+    "sectionTitle": "Public Website",
+    "surfaces": [
+      "docs"
+    ],
+    "sellerPolicy": null,
+    "origin": "gap-fill",
+    "source": "3-help-portals/3.1-public-website/3-1-8-contact-us.md",
+    "sourcePath": "3-help-portals/3.1-public-website/3-1-8-contact-us.md",
+    "sha256": "cc91168438120be19f3513732e9cf3e97c61bcc2d5bda5286f2a14d850371797",
+    "wordCount": 267
+  },
+  {
+    "number": "3.1.9",
+    "slug": "website-accessibility",
+    "title": "Website Accessibility",
+    "audience": "buyer",
+    "template": "B",
+    "contentType": "article",
+    "domain": "help",
+    "sectionNumber": "3.1",
+    "sectionSlug": "public-website",
+    "sectionTitle": "Public Website",
+    "surfaces": [
+      "docs"
+    ],
+    "sellerPolicy": null,
+    "origin": "gap-fill",
+    "source": "3-help-portals/3.1-public-website/3-1-9-website-accessibility.md",
+    "sourcePath": "3-help-portals/3.1-public-website/3-1-9-website-accessibility.md",
+    "sha256": "15b2ad369cbef5ff69171c45397a1f58517378b5c56111e42db69faf977fee96",
+    "wordCount": 244
+  },
+  {
     "number": "3.11.1",
     "slug": "learning-center-overview",
     "title": "Learning Center Overview",
@@ -9615,8 +9657,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "3-help-portals/3.8-franchise-portal/3-8-1-getting-into-your-portal.md",
     "sourcePath": "3-help-portals/3.8-franchise-portal/3-8-1-getting-into-your-portal.md",
-    "sha256": "f1cfc7d953dcb706ade41f17c3c6596a45845ff7c8ea9bc4da250efa7cd3125a",
-    "wordCount": 772
+    "sha256": "0051d53e798a80ae8443ae74756f5ca0249d2da1395489481af7427534101795",
+    "wordCount": 871
   },
   {
     "number": "3.8.10",
@@ -9888,8 +9930,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "3-help-portals/3.9-admin-portal/3-9-1-admin-access-login.md",
     "sourcePath": "3-help-portals/3.9-admin-portal/3-9-1-admin-access-login.md",
-    "sha256": "b70bb74ca52fe873ef1962d663b7c4551eaa9507e211dfeccb4329593887ab78",
-    "wordCount": 666
+    "sha256": "318fd59185593d93a7f5739003921f50b1c02dd3cddb7aeea56a2207b91f7ad5",
+    "wordCount": 703
   },
   {
     "number": "3.9.10",
@@ -10119,8 +10161,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "3-help-portals/3.9-admin-portal/3-9-3-user-management.md",
     "sourcePath": "3-help-portals/3.9-admin-portal/3-9-3-user-management.md",
-    "sha256": "0bb4955b334561f5013496025a65976acc29e9ed2f0ea76ef357231c4c41c153",
-    "wordCount": 802
+    "sha256": "0176d8a4f0f4a68d019557b9ac2eb700d270732e44e2488b2976da1ee431c018",
+    "wordCount": 807
   },
   {
     "number": "3.9.4",
@@ -11531,4 +11573,4 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
   }
 ];
 
-export const LIBRARY_DOCUMENT_COUNT = 521;
+export const LIBRARY_DOCUMENT_COUNT = 523;

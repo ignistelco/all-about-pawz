@@ -90,7 +90,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                   />
                 </div>
                 <div className="flex flex-col justify-center gap-2.5 px-7 py-7 text-white sm:px-9">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2C500]">{s.eyebrow}</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F05A24]">{s.eyebrow}</p>
                   <h2 className="line-clamp-3 font-display text-[24px] font-bold leading-[1.12] sm:text-[32px]">{s.title}</h2>
                   {s.sub && <p className="line-clamp-3 max-w-md text-[13.5px] leading-relaxed text-white/80">{s.sub}</p>}
                   {s.price && (
@@ -107,7 +107,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                     <Link
                       href={s.cta.href}
                       tabIndex={idx === cur ? 0 : -1}
-                      className="inline-flex min-h-11 items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white"
+                      className="inline-flex min-h-11 items-center bg-[#F05A24] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-white transition-colors hover:bg-[#171916]"
                     >
                       {s.cta.label}
                     </Link>

@@ -147,6 +147,10 @@ export default function AdminDocsIndex() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link href="/admin/docs/guides"
+            className="px-4 py-2 border border-border bg-card rounded-lg text-[13px] font-semibold hover:bg-muted flex items-center gap-1.5">
+            <BookOpen className="size-4" /> Admin Guides
+          </Link>
           <Link href="/admin/docs/marketplace"
             className="px-4 py-2 border border-border bg-card rounded-lg text-[13px] font-semibold hover:bg-muted flex items-center gap-1.5">
             <ScrollText className="size-4" /> Marketplace Policy Mode

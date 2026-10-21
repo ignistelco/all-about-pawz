@@ -14,13 +14,15 @@ source: "3-help-portals/3.8-franchise-portal/3-8-1-getting-into-your-portal.md"
 
 This page covers how you sign in to your franchise portal, how the shop switcher scopes everything you see, what your franchise-owner role can and cannot reach, and what to do if you are locked out. The franchise relationship itself is governed by the Franchise Program Policy (§2.4.29) and your signed agreement under the Franchise Agreement Policy (§2.4.30); this page covers the mechanics of getting in.
 
-## There is no separate franchise website
+## Your portal is a vanity URL
 
-You use the same admin portal the corporate shops use — https://www.aapawz.com/admin — with your view fenced to your business. The fencing is the workspace system: your franchise is its own workspace, linked under the All About Pawz master, and everything you see is filtered to your shop. "The franchise portal" means the admin portal with your shop active.
+When your franchise is granted, you receive a portal of your own: a vanity URL is created for your shop from your franchise code, and that address is delivered to you during onboarding. It is your front door — where you sign in from, and what your bookmark should point at. No All About Pawz page ever prints the address of the platform's own login door: a published login address invites attacks, which is why your entry is a provisioned vanity URL rather than a public one.
+
+Behind your vanity URL you are using the same admin portal the corporate shops use, with your view fenced to your business. The fencing is the workspace system: your franchise is its own workspace, linked under the All About Pawz master, and everything you see is filtered to your shop. "The franchise portal" means the admin portal with your shop active.
 
 ## Your login
 
-Your login is created during onboarding. When the corporate team runs franchise signup, the system creates your owner account: franchise-owner role, marked as the owner, on the admin portal, with your name, email, and phone. If the "send invite" option was selected — it is by default — you receive an email with the subject line "Welcome to All About Pawz — [your business name] franchise onboarding" and a button that takes you to the admin portal.
+Your login is created during onboarding. When the corporate team runs franchise signup, the system creates your owner account: franchise-owner role, marked as the owner, on the admin portal, with your name, email, and phone. If the "send invite" option was selected — it is by default — you receive an email with the subject line "Welcome to All About Pawz — [your business name] franchise onboarding" and a button that takes you to your franchise portal.
 
 The invite email is sent once. If it never arrives — spam filter, a typo in the address, a mail provider problem — your login still exists. Do not wait for a second invite. Contact franchise support, ask them to confirm the email address on your login, and have the invite resent. The single most common onboarding snag is a transposed letter in the owner email; it takes moments to fix once someone looks.
 
@@ -50,7 +52,7 @@ Every permission change on your shop is written to the permission audit log — 
 
 Work the chain in order:
 
-1. Confirm you are at https://www.aapawz.com/admin, not a bookmarked oddity.
+1. Confirm you are on your franchise's vanity URL (the address created from your franchise code), not a bookmarked oddity.
 2. Check whether the invite email reached the address on file.
 3. Have franchise support verify that your login is active and carries the franchise-owner role on your shop.
 

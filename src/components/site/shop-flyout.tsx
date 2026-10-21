@@ -111,7 +111,7 @@ export function ShopFlyout({ onClose }: { onClose: () => void }) {
             <button
               key={a.slug}
               onClick={() => handleAnimalSelect(a.slug)}
-              className={`flex w-full items-center justify-between gap-2 py-2.5 text-left text-[16px] leading-snug underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline ${
+              className={`flex w-full items-center justify-between gap-2 py-2.5 text-left text-[16px] leading-snug underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline ${
                 selectedAnimal === a.slug
                   ? "font-bold text-orange-800 underline"
                   : "text-stone-900"
@@ -173,7 +173,7 @@ export function ShopFlyout({ onClose }: { onClose: () => void }) {
                         )}
                         {!tileImage && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.16em] text-stone-400">Category</span>}
                       </Link>
-                      <Link href={tile.href} onClick={onClose} className="flex min-h-12 items-center px-3 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
+                      <Link href={tile.href} onClick={onClose} className="flex min-h-12 items-center px-3 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">
                         {tile.name}
                       </Link>
                       {tile.subcategories.length > 0 && (
@@ -192,7 +192,7 @@ export function ShopFlyout({ onClose }: { onClose: () => void }) {
                             <ul className="border-t border-neutral-200 px-3 py-2">
                               {tile.subcategories.map(sub => (
                                 <li key={sub.slug}>
-                                  <Link href={`${tile.href}/${sub.slug}`} onClick={onClose} className="block py-1.5 text-[15px] leading-snug text-neutral-800 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
+                                  <Link href={`${tile.href}/${sub.slug}`} onClick={onClose} className="block py-1.5 text-[15px] leading-snug text-neutral-800 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">
                                     {sub.name}
                                   </Link>
                                 </li>

@@ -1,0 +1,541 @@
+/* ---------------------------------------------------------------------------
+ * advertise.css — the /advertise landing page (owner directive 2026-10-22).
+ *
+ * Content sections from upload/advertising-marketing.html, restyled onto the
+ * app's design system: the GLOBAL chrome (DesignChrome header + navigation +
+ * white footer, round logo) wraps the route, so this file styles CONTENT ONLY
+ * — no page-level header/footer. Palette: white / ink #171717 / orange
+ * #f05a24 (no warm-tan/browns). Fonts: the site stack (Inter).
+ * ------------------------------------------------------------------------- */
+
+.advertise-page {
+  --orange: #f05a24;
+  --ink: #171717;
+  --white: #ffffff;
+  --tint: #f5f5f5;
+  --line: #e4e4e4;
+  --muted: #5c5c5c;
+
+  background: var(--tint);
+  color: var(--ink);
+  font-family: var(--sans, Inter, system-ui, -apple-system, "Segoe UI", sans-serif);
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+.advertise-page,
+.advertise-page * {
+  box-sizing: border-box;
+}
+
+.advertise-page a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.advertise-page .hero {
+  max-width: 1240px;
+  margin: auto;
+  padding: 72px 28px 96px;
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 70px;
+  align-items: center;
+}
+
+.advertise-page .eyebrow,
+.advertise-page .kicker {
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.advertise-page .eyebrow {
+  color: var(--orange);
+  margin-bottom: 20px;
+}
+
+.advertise-page h1,
+.advertise-page h2,
+.advertise-page h3 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+}
+
+.advertise-page h1 {
+  font-size: clamp(46px, 5.6vw, 78px);
+  max-width: 780px;
+}
+
+.advertise-page h2 {
+  font-size: clamp(34px, 4vw, 54px);
+}
+
+.advertise-page h3 {
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.advertise-page .hero p {
+  font-size: 18px;
+  max-width: 610px;
+  color: #4a4a4a;
+  margin: 24px 0 30px;
+}
+
+.advertise-page .buttons {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.advertise-page .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 15px 22px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13px;
+  transition: opacity 0.15s ease;
+}
+
+.advertise-page .btn:hover {
+  opacity: 0.88;
+}
+
+.advertise-page .btn.primary {
+  background: var(--orange);
+  color: #fff;
+}
+
+.advertise-page .btn.secondary {
+  border: 1px solid var(--ink);
+}
+
+.advertise-page .hero-art {
+  min-height: 490px;
+  background: var(--ink);
+  border-radius: 34px;
+  position: relative;
+  padding: 35px;
+  overflow: hidden;
+  color: #fff;
+}
+
+.advertise-page .hero-art:before {
+  content: "";
+  position: absolute;
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  background: var(--orange);
+  right: -90px;
+  top: -95px;
+}
+
+.advertise-page .hero-art:after {
+  content: "";
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  left: -65px;
+  bottom: -45px;
+}
+
+.advertise-page .ad-card {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  bottom: 48px;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 24px;
+  padding: 25px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
+}
+
+.advertise-page .ad-label {
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--orange);
+}
+
+.advertise-page .ad-card h3 {
+  font-size: 32px;
+  margin: 12px 0 18px;
+}
+
+.advertise-page .fake-lines {
+  display: grid;
+  gap: 8px;
+}
+
+.advertise-page .fake-lines span {
+  height: 9px;
+  border-radius: 99px;
+  background: #ececec;
+  display: block;
+}
+
+.advertise-page .fake-lines span:nth-child(1) {
+  width: 88%;
+}
+
+.advertise-page .fake-lines span:nth-child(2) {
+  width: 67%;
+}
+
+.advertise-page .fake-lines span:nth-child(3) {
+  width: 76%;
+}
+
+.advertise-page .ad-footer {
+  margin-top: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.advertise-page .dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+.advertise-page .section {
+  padding: 96px 28px;
+}
+
+.advertise-page .section.white {
+  background: #fff;
+}
+
+.advertise-page .wrap {
+  max-width: 1184px;
+  margin: auto;
+}
+
+.advertise-page .section-head {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  gap: 60px;
+  margin-bottom: 55px;
+}
+
+.advertise-page .section-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 18px;
+  max-width: 590px;
+}
+
+.advertise-page .grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.advertise-page .card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 30px;
+  min-height: 270px;
+}
+
+.advertise-page .card.dark {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.advertise-page .card.orange {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
+.advertise-page .number {
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--orange);
+  margin-bottom: 60px;
+}
+
+.advertise-page .card.dark .number,
+.advertise-page .card.orange .number {
+  color: #fff;
+}
+
+.advertise-page .card p {
+  color: var(--muted);
+  margin: 18px 0 0;
+}
+
+.advertise-page .card.dark p,
+.advertise-page .card.orange p {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.advertise-page .stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.advertise-page .stat {
+  padding: 35px 25px;
+  border-right: 1px solid var(--line);
+}
+
+.advertise-page .stat:last-child {
+  border-right: 0;
+}
+
+.advertise-page .stat strong {
+  display: block;
+  font-size: 45px;
+  font-weight: 400;
+}
+
+.advertise-page .stat span {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.advertise-page .feature {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 70px;
+  align-items: center;
+}
+
+.advertise-page .feature-visual {
+  background: var(--orange);
+  border-radius: 30px;
+  min-height: 460px;
+  padding: 35px;
+  position: relative;
+  overflow: hidden;
+}
+
+.advertise-page .feature-visual .shape1 {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: #fff;
+  right: -80px;
+  top: -70px;
+}
+
+.advertise-page .feature-visual .shape2 {
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  left: -45px;
+  bottom: -45px;
+}
+
+.advertise-page .media {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  bottom: 40px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 24px;
+  padding: 25px;
+}
+
+.advertise-page .media small {
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.advertise-page .media h3 {
+  font-size: 32px;
+  margin-top: 12px;
+}
+
+.advertise-page .feature-copy p {
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.advertise-page .checks {
+  display: grid;
+  gap: 15px;
+  margin-top: 30px;
+}
+
+.advertise-page .check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.advertise-page .check b {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--orange);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+}
+
+.advertise-page .check span {
+  font-weight: 700;
+}
+
+.advertise-page .quote {
+  background: var(--ink);
+  color: #fff;
+  border-radius: 32px;
+  padding: 65px;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 60px;
+  align-items: end;
+}
+
+.advertise-page .quote blockquote {
+  font-size: clamp(28px, 3.6vw, 46px);
+  font-weight: 500;
+  line-height: 1.08;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.advertise-page .quote-side {
+  color: #c9c9c9;
+  font-size: 16px;
+}
+
+.advertise-page .quote-side .kicker {
+  color: var(--orange);
+  margin-bottom: 15px;
+}
+
+.advertise-page .cta {
+  background: var(--orange);
+  color: #fff;
+  padding: 96px 28px;
+}
+
+.advertise-page .cta-inner {
+  max-width: 1184px;
+  margin: auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 50px;
+  align-items: end;
+}
+
+.advertise-page .cta h2 {
+  max-width: 700px;
+}
+
+.advertise-page .cta p {
+  max-width: 430px;
+  font-size: 18px;
+  margin: 0 0 24px;
+}
+
+.advertise-page .cta .btn {
+  background: #fff;
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .advertise-page .hero,
+  .advertise-page .feature,
+  .advertise-page .quote,
+  .advertise-page .section-head {
+    grid-template-columns: 1fr;
+  }
+  .advertise-page .hero {
+    padding-top: 56px;
+  }
+  .advertise-page .hero-art {
+    min-height: 420px;
+  }
+  .advertise-page .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .advertise-page .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .advertise-page .stat:nth-child(2) {
+    border-right: 0;
+  }
+  .advertise-page .stat:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+  .advertise-page .cta-inner {
+    display: block;
+  }
+}
+
+@media (max-width: 600px) {
+  .advertise-page .section,
+  .advertise-page .cta {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .advertise-page .hero {
+    padding: 48px 20px 64px;
+  }
+  .advertise-page .grid,
+  .advertise-page .stats {
+    grid-template-columns: 1fr;
+  }
+  .advertise-page .stat {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .advertise-page .stat:last-child {
+    border-bottom: 0;
+  }
+  .advertise-page .quote {
+    padding: 35px 25px;
+  }
+  .advertise-page .ad-card {
+    left: 25px;
+    right: 25px;
+    bottom: 25px;
+  }
+  .advertise-page .hero-art {
+    min-height: 380px;
+  }
+  .advertise-page h1 {
+    font-size: 46px;
+  }
+}

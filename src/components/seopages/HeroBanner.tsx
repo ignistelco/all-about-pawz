@@ -2,62 +2,76 @@
 
 import React from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
+import { CalendarCheck } from 'lucide-react';
 import { GuidePageData } from '@/lib/seopages/types';
 
 interface HeroBannerProps {
   data: GuidePageData;
-  onBookClick?: () => void;
 }
 
-export const HeroBanner: React.FC<HeroBannerProps> = ({ data, onBookClick }) => {
+// Article hero — the site's global design language: white ground, ink type,
+// teal accent, Georgia display + Inter body. The primary CTA routes to the
+// REAL booking wizard (/book); the product-category hero anchors into the
+// guide body instead.
+export const HeroBanner: React.FC<HeroBannerProps> = ({ data }) => {
+  const isProductCategory = data.archetype === 'product_category';
   return (
     <section className="my-6 lg:my-8">
-      {/* Amazon-styled Hero Banner Container (100% Square, No Rounded Edges) */}
-      <div className="bg-[#F4F1EA] border border-stone-300/80 rounded-none p-8 sm:p-12 lg:p-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
-        
-        {/* Left Editorial Text Column */}
-        <div className="lg:col-span-7 flex flex-col items-start">
-          
-          {/* Main Headline */}
-          <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold text-stone-950 tracking-tight leading-[1.08] mb-5 text-balance">
+      <div className="grid grid-cols-1 items-center gap-8 border border-[#eceef0] bg-white p-8 sm:p-12 lg:grid-cols-12 lg:gap-14 lg:p-16">
+
+        {/* Left editorial text column */}
+        <div className="flex flex-col items-start lg:col-span-7">
+
+          {/* Main headline — the site's serif display voice */}
+          <h1 className="font-serif text-3xl leading-[1.08] tracking-tight text-[#17191c] sm:text-5xl lg:text-[54px]">
             {data.heroTitle}
           </h1>
 
           {/* Subheadline */}
-          <p className="text-base sm:text-lg lg:text-xl text-stone-700 leading-relaxed mb-8 max-w-2xl font-normal">
+          <p className="mb-8 mt-5 max-w-2xl text-base leading-relaxed text-[#454b4f] sm:text-lg lg:text-xl">
             {data.heroSubheadline}
           </p>
 
-          {/* Action Button (Square) */}
+          {/* Action button */}
           <div className="mb-4">
-            <button
-              onClick={onBookClick}
-              className="px-8 py-4 bg-[#FF6200] hover:bg-[#E65800] active:scale-[0.98] text-white text-base sm:text-lg font-bold transition-all shadow-sm hover:shadow-md cursor-pointer inline-flex items-center justify-center rounded-none"
-            >
-              {data.heroCtaText}
-            </button>
+            {isProductCategory ? (
+              <a
+                href="#guide-content"
+                className="inline-flex cursor-pointer items-center justify-center bg-[#087b72] px-8 py-4 text-base font-semibold text-white transition-colors hover:bg-[#126e68] sm:text-lg"
+              >
+                {data.heroCtaText}
+              </a>
+            ) : (
+              <Link
+                href="/book"
+                className="inline-flex items-center justify-center gap-2 bg-[#087b72] px-8 py-4 text-base font-semibold text-white transition-colors hover:bg-[#126e68] sm:text-lg"
+              >
+                <CalendarCheck className="h-5 w-5" strokeWidth={1.8} />
+                {data.heroCtaText}
+              </Link>
+            )}
           </div>
 
-          {/* Footnote with Asterisk */}
-          <p className="text-xs text-stone-500 font-medium">
+          {/* Footnote with asterisk */}
+          <p className="text-xs font-medium text-[#6c726b]">
             {data.heroFootnote}
           </p>
 
         </div>
 
-        {/* Right Media Column */}
-        <div className="lg:col-span-5 relative">
-          <div className="relative overflow-hidden shadow-md aspect-4/3 sm:aspect-16/10 lg:aspect-4/3 bg-stone-200 rounded-none border border-stone-300">
+        {/* Right media column */}
+        <div className="relative lg:col-span-5">
+          <div className="relative aspect-4/3 overflow-hidden border border-[#eceef0] bg-[#f4f5f3] sm:aspect-16/10 lg:aspect-4/3">
             <Image
               src={data.heroImageUrl}
               alt={data.heroImageAlt}
               fill
-              className="object-cover rounded-none"
+              className="object-cover"
               sizes="(max-width: 1024px) 100vw, 40vw"
               priority
               referrerPolicy="no-referrer"
             />
-            
           </div>
         </div>
 

@@ -110,13 +110,13 @@ export function HomeShopBento() {
               className="group flex flex-1 flex-col justify-between bg-ink p-6 text-on-dark transition-colors hover:bg-black"
             >
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#F2C500]">The Salon</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#F05A24]">The Salon</p>
                 <h3 className="mt-2 font-display text-[24px] leading-[1.15]">Book your pup&apos;s spa day.</h3>
                 <p className="mt-3 text-[12px] leading-[1.7] text-on-dark-muted">
                   Bath from $45 · Bath &amp; haircut from $75. Same-week appointments.
                 </p>
               </div>
-              <span className="mt-5 inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] text-[#F2C500]">
+              <span className="mt-5 inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] text-[#F05A24]">
                 BOOK APPOINTMENT
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
               </span>
@@ -148,7 +148,7 @@ export function HomeShopBento() {
         <div className="relative mt-6 overflow-hidden bg-black lg:-ml-5 lg:w-[calc(100%+5px)]">
           <div className="flex flex-col gap-6 px-6 py-8 sm:px-8 lg:flex-row lg:items-center lg:justify-between lg:gap-10 lg:py-9">
             <div className="max-w-[560px]">
-              <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#F2C500]">
+              <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#F05A24]">
                 <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
                 New customers
               </p>
