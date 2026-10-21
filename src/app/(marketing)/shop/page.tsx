@@ -5,6 +5,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { Marketplace } from "@/components/site/market/Marketplace"
+import { AdSlot } from "@/components/ads/ad-slot"
 import { getMarketPool, getUnifiedMarketTree } from "@/lib/shop/market-data"
 
 const baseMetadata: Metadata = {
@@ -77,6 +78,12 @@ export default async function ShopPage({ searchParams }: PageProps) {
           }),
         }}
       />
+
+      {/* Ad Center slot — renders nothing unless an active campaign
+          targets the shop_grid_top placement. */}
+      <div className="mx-auto max-w-7xl px-4 lg:px-12">
+        <AdSlot placement="shop_grid_top" />
+      </div>
 
       <Marketplace pool={pool} unifiedTree={unifiedTree} />
 
