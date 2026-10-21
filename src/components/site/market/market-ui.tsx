@@ -75,6 +75,10 @@ function dedupeDoubled(s: string): string {
 export function displayTitle(raw: string | null | undefined): string {
   let n = (raw ?? "").trim()
   if (!n) return ""
+  // Leading separator junk from brand-stripped imports (": Givepet
+  // Cat Holiday…") is not part of the name either.
+  n = n.replace(/^[^A-Za-z0-9"]+/, "").trim()
+  if (!n) return ""
   // Flattened-variant placeholder tail ("... - Default") is import
   // junk, never part of a product's name.
   n = n.replace(/\s+-\s+Default\s*$/i, "").trim()
