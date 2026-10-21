@@ -1,11 +1,11 @@
 // GET /api/catalog/products/{id} — one catalog product by id or slug,
 // with its variants.
-import { apiError, requireApiKey } from "@/lib/partner-api";
+import { apiError, requireApiKey, withUsageLog } from "@/lib/partner-api";
 import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
+async function handleGET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -115,3 +115,5 @@ export async function GET(
     return apiError(503, "unavailable", "The catalog could not be read just now.");
   }
 }
+
+export const GET = withUsageLog(handleGET as (req: Request, ctx: unknown) => Promise<Response>);

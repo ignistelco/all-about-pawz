@@ -1,10 +1,10 @@
 // GET /api/inventory/{variant_id} — stock for one variant.
-import { apiError, requireApiKey } from "@/lib/partner-api";
+import { apiError, requireApiKey, withUsageLog } from "@/lib/partner-api";
 import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
+async function handleGET(
   req: Request,
   { params }: { params: Promise<{ variant_id: string }> },
 ) {
@@ -58,3 +58,5 @@ export async function GET(
     return apiError(503, "unavailable", "Inventory could not be read just now.");
   }
 }
+
+export const GET = withUsageLog(handleGET as (req: Request, ctx: unknown) => Promise<Response>);

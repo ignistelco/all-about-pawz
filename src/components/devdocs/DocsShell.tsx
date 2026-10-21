@@ -109,14 +109,13 @@ function GetKeyCta() {
         <p className="devdocs-label-mono">API Keys</p>
       </div>
       <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-        API keys are issued per integrator. Contact the shop team to request
-        credentials.
+        Create and manage your own API keys — self-service, no waiting.
       </p>
       <Link
-        href="/docs/help/contact/contact-us"
+        href="/developers/signin?next=/developers/dashboard/keys"
         className="mt-3 inline-block text-[13px] font-medium text-foreground underline underline-offset-2 transition-opacity hover:opacity-70"
       >
-        Contact the team
+        Sign in to get your key
       </Link>
     </div>
   );

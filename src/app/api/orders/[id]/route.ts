@@ -1,10 +1,10 @@
 // GET /api/orders/{id} — one order with its lines, inside the key's scope.
-import { apiError, requireApiKey } from "@/lib/partner-api";
+import { apiError, requireApiKey, withUsageLog } from "@/lib/partner-api";
 import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
+async function handleGET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -78,3 +78,5 @@ export async function GET(
     return apiError(503, "unavailable", "The order could not be read just now.");
   }
 }
+
+export const GET = withUsageLog(handleGET as (req: Request, ctx: unknown) => Promise<Response>);

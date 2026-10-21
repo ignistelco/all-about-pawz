@@ -1,0 +1,466 @@
+"use client";
+
+// Affiliate Portal dashboard — shell and design converted from
+// affilate_dashboard.html (classes/CSS carried over, scoped in
+// affiliate-dashboard.css), wired to the real affiliate tables via
+// /api/affiliates/dashboard and /api/affiliates/links. Every number on
+// this page is a live read; sections with no data yet render the
+// mockup's empty states, never sample figures.
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import "./affiliate-dashboard.css";
+
+type Profile = {
+  id: string;
+  display_name: string | null;
+  email: string;
+  status: string;
+  tier: string;
+  niche: string | null;
+  audience_size: string | null;
+  bio: string | null;
+  created_at: string;
+};
+type AffLink = {
+  id: string;
+  code: string;
+  destination: string;
+  label: string | null;
+  clicks: number;
+  created_at: string;
+};
+type LedgerRow = {
+  id: string;
+  amount_cents: number;
+  status: string;
+  description: string | null;
+  created_at: string;
+};
+type Payout = {
+  id: string;
+  amount_cents: number;
+  status: string;
+  method: string | null;
+  created_at: string;
+};
+type Product = { id: string; name: string; brand: string | null; price: number | null };
+type DashData = {
+  profile: Profile | null;
+  links?: AffLink[];
+  totals?: { earned_cents: number; pending_cents: number; clicks: number; conversions: number };
+  ledger?: LedgerRow[];
+  payouts?: Payout[];
+  products?: Product[];
+};
+
+const NAV = [
+  { id: "overview", label: "Overview" },
+  { id: "application", label: "Application" },
+  { id: "profile", label: "Profile" },
+  { id: "links", label: "Tracking Links" },
+  { id: "catalog", label: "Product Catalog" },
+  { id: "invites", label: "Shop Invites" },
+  { id: "social", label: "Social Promotion" },
+  { id: "channels", label: "Channels" },
+  { id: "treasury", label: "Treasury" },
+  { id: "agreements", label: "Agreements" },
+  { id: "docs", label: "Docs Vault" },
+  { id: "reporting", label: "Reporting" },
+] as const;
+
+const money = (cents: number) =>
+  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+export default function AffiliateDashboardPage() {
+  const [view, setView] = useState<string>("overview");
+  const [data, setData] = useState<DashData | null>(null);
+  const [dest, setDest] = useState("");
+  const [label, setLabel] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [origin, setOrigin] = useState("");
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/affiliates/dashboard");
+    if (res.ok) setData(await res.json());
+  }, []);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    void load();
+  }, [load]);
+
+  const profile = data?.profile ?? null;
+  const approved = profile?.status === "active" || profile?.status === "approved";
+  const totals = data?.totals ?? { earned_cents: 0, pending_cents: 0, clicks: 0, conversions: 0 };
+  const links = data?.links ?? [];
+  const topLinks = [...links].sort((a, b) => b.clicks - a.clicks).slice(0, 5);
+
+  async function createLink(destination?: string, linkLabel?: string) {
+    setCreating(true);
+    try {
+      const res = await fetch("/api/affiliates/links", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          destination: destination ?? dest,
+          label: linkLabel ?? label,
+        }),
+      });
+      if (res.ok) {
+        setDest("");
+        setLabel("");
+        await load();
+      }
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <div className="affd-scope">
+      <div className="layout">
+        <aside className="sidebar">
+          <div className="brand">
+            <span className="mark">p</span>
+            <span>all about pawz.</span>
+          </div>
+          <div className="side-label">Affiliate Portal</div>
+          {NAV.map((n) => (
+            <button
+              key={n.id}
+              className={`navitem ${view === n.id ? "active" : ""}`}
+              onClick={() => setView(n.id)}
+            >
+              {n.label}
+            </button>
+          ))}
+          <div className="sidebar-foot">
+            <div className="profile-mini">
+              <div className="avatar">{(profile?.display_name ?? "A").slice(0, 1)}</div>
+              <div>
+                <strong>{profile?.display_name ?? "Affiliate"}</strong>
+                <small>{profile ? profile.status : "No application"}</small>
+              </div>
+            </div>
+            <Link className="cap-link" href="/affiliate">
+              Program home
+            </Link>
+          </div>
+        </aside>
+
+        <main className="main">
+          <div className="topbar">
+            <div className="crumb">Affiliates / {NAV.find((n) => n.id === view)?.label}</div>
+            <div className="top-actions">
+              <span className={`pill ${approved ? "positive" : "pending"}`}>
+                {profile ? profile.status : "not applied"}
+              </span>
+            </div>
+          </div>
+
+          <div className="content">
+            {!data && <p className="muted">Loading your dashboard…</p>}
+
+            {data && !profile && (
+              <div className="card">
+                <div className="eyebrow">Application</div>
+                <h2>No application on file</h2>
+                <p className="muted">
+                  We don&apos;t have an affiliate application for your account yet.
+                  Apply on the program page — applications are reviewed by our team,
+                  and this dashboard unlocks when yours is approved.
+                </p>
+                <Link className="btn primary" href="/affiliate#apply">
+                  Apply to become an affiliate ↗
+                </Link>
+              </div>
+            )}
+
+            {data && profile && view === "overview" && (
+              <>
+                <div className="pagehead">
+                  <div>
+                    <div className="eyebrow">Affiliate Portal</div>
+                    <h1>{profile.display_name ?? "Welcome"}</h1>
+                    <p className="muted">
+                      {approved
+                        ? "Your program is live. Share your links and watch the impact grow."
+                        : "Your application is with our team. Everything unlocks the moment it's approved."}
+                    </p>
+                  </div>
+                </div>
+                <div className="stats">
+                  <div className="card stat-top">
+                    <span className="small muted">Link clicks</span>
+                    <div className="stat-value">{totals.clicks}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Attributed orders</span>
+                    <div className="stat-value">{totals.conversions}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Earned commissions</span>
+                    <div className="stat-value">{money(totals.earned_cents)}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Pending commissions</span>
+                    <div className="stat-value">{money(totals.pending_cents)}</div>
+                  </div>
+                </div>
+                <div className="grid2">
+                  <div className="card">
+                    <div className="card-head">
+                      <h2>Top-performing links</h2>
+                    </div>
+                    {topLinks.length === 0 && (
+                      <p className="emptyline">No links yet — generate your first tracking link.</p>
+                    )}
+                    {topLinks.map((l) => (
+                      <div className="listrow" key={l.id}>
+                        <span className="rowtext">{l.label ?? l.destination}</span>
+                        <span className="rightval">{l.clicks} clicks</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="card">
+                    <div className="card-head">
+                      <h2>Onboarding progress</h2>
+                    </div>
+                    <div className="listrow">
+                      <span className="rowtext">Application submitted</span>
+                      <span className="rightval positive">Done</span>
+                    </div>
+                    <div className="listrow">
+                      <span className="rowtext">Team review</span>
+                      <span className="rightval">{approved ? "Approved" : "In review"}</span>
+                    </div>
+                    <div className="listrow">
+                      <span className="rowtext">First tracking link</span>
+                      <span className="rightval">{links.length ? "Done" : "Not yet"}</span>
+                    </div>
+                    <div className="listrow">
+                      <span className="rowtext">Payout method</span>
+                      <span className="rightval">Set in Treasury</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {data && profile && view === "application" && (
+              <div className="card">
+                <div className="card-head">
+                  <h2>Application checklist</h2>
+                  <span className={`pill ${approved ? "positive" : "pending"}`}>{profile.status}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Applied</span>
+                  <span className="rightval">{new Date(profile.created_at).toLocaleDateString()}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Creator type / platform</span>
+                  <span className="rightval">{profile.niche ?? "—"}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Audience size</span>
+                  <span className="rightval">{profile.audience_size ?? "—"}</span>
+                </div>
+                <p className="muted">
+                  Applications are reviewed in the admin CRM queue. When the team
+                  approves yours, this status flips to active and link generation unlocks.
+                </p>
+              </div>
+            )}
+
+            {data && profile && view === "profile" && (
+              <div className="card">
+                <div className="card-head">
+                  <h2>Personal profile</h2>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Name</span>
+                  <span className="rightval">{profile.display_name ?? "—"}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Email</span>
+                  <span className="rightval">{profile.email}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Tier</span>
+                  <span className="rightval">{profile.tier}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">About</span>
+                  <span className="rightval">{profile.bio ?? "—"}</span>
+                </div>
+              </div>
+            )}
+
+            {data && profile && view === "links" && (
+              <>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Link generator</h2>
+                  </div>
+                  {approved ? (
+                    <div className="formgrid">
+                      <div className="field">
+                        <label>Destination (path or URL)</label>
+                        <input
+                          value={dest}
+                          onChange={(e) => setDest(e.target.value)}
+                          placeholder="/shop"
+                        />
+                      </div>
+                      <div className="field">
+                        <label>Label</label>
+                        <input
+                          value={label}
+                          onChange={(e) => setLabel(e.target.value)}
+                          placeholder="Instagram bio"
+                        />
+                      </div>
+                      <div className="actions">
+                        <button
+                          className="btn primary"
+                          disabled={creating || !dest}
+                          onClick={() => void createLink()}
+                        >
+                          Generate link
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="emptyline">
+                      Link generation unlocks when your application is approved.
+                    </p>
+                  )}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Link performance</h2>
+                  </div>
+                  {links.length === 0 && <p className="emptyline">No links yet.</p>}
+                  {links.map((l) => (
+                    <div className="listrow" key={l.id}>
+                      <span className="rowtext">
+                        {origin}/r/{l.code} → {l.destination}
+                      </span>
+                      <span className="rightval">{l.clicks} clicks</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {data && profile && view === "catalog" && (
+              <div className="card">
+                <div className="card-head">
+                  <h2>Discover products</h2>
+                </div>
+                {(data.products ?? []).length === 0 && (
+                  <p className="emptyline">No products available right now.</p>
+                )}
+                {(data.products ?? []).map((p) => (
+                  <div className="listrow" key={p.id}>
+                    <span className="rowtext">
+                      {p.name}
+                      {p.brand ? ` · ${p.brand}` : ""}
+                      {p.price != null ? ` · $${Number(p.price).toFixed(2)}` : ""}
+                    </span>
+                    {approved && (
+                      <button
+                        className="btn"
+                        onClick={() => void createLink("/shop", p.name)}
+                      >
+                        Create link
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {data && profile && view === "treasury" && (
+              <>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Wallet activity</h2>
+                  </div>
+                  {(data.ledger ?? []).length === 0 && (
+                    <p className="emptyline">No commission activity yet.</p>
+                  )}
+                  {(data.ledger ?? []).map((r) => (
+                    <div className="listrow" key={r.id}>
+                      <span className="rowtext">
+                        {r.description ?? "Commission"} · {r.status}
+                      </span>
+                      <span className="rightval">{money(r.amount_cents)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Payouts</h2>
+                  </div>
+                  {(data.payouts ?? []).length === 0 && (
+                    <p className="emptyline">
+                      No payouts yet. Payout methods are confirmed during onboarding;
+                      payouts appear here once commissions clear.
+                    </p>
+                  )}
+                  {(data.payouts ?? []).map((p) => (
+                    <div className="listrow" key={p.id}>
+                      <span className="rowtext">
+                        {new Date(p.created_at).toLocaleDateString()} · {p.status}
+                      </span>
+                      <span className="rightval">{money(p.amount_cents)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {data && profile && view === "reporting" && (
+              <div className="card">
+                <div className="card-head">
+                  <h2>Reporting</h2>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Total clicks</span>
+                  <span className="rightval">{totals.clicks}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Attributed orders</span>
+                  <span className="rightval">{totals.conversions}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Earned</span>
+                  <span className="rightval">{money(totals.earned_cents)}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Pending</span>
+                  <span className="rightval">{money(totals.pending_cents)}</span>
+                </div>
+              </div>
+            )}
+
+            {data && profile && ["invites", "social", "channels", "agreements", "docs"].includes(view) && (
+              <div className="card">
+                <div className="card-head">
+                  <h2>{NAV.find((n) => n.id === view)?.label}</h2>
+                </div>
+                <p className="emptyline">
+                  Nothing here yet. This section lights up as your program activity
+                  begins — your links, earnings, and payouts are live today in the
+                  sections above.
+                </p>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

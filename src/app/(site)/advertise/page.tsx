@@ -38,7 +38,7 @@ export default function AdvertisePage() {
             across an ecosystem built around better everyday care.
           </p>
           <div className="buttons">
-            <Link className="btn primary" href="/ads">
+            <Link className="btn primary" href="/ads/signin">
               Start a conversation
             </Link>
             <a className="btn secondary" href="#opportunities">
@@ -213,7 +213,7 @@ export default function AdvertisePage() {
               Tell us about your brand, audience, campaign goals, and timing. Our
               advertising team can help shape the next step.
             </p>
-            <Link className="btn" href="/ads">
+            <Link className="btn" href="/ads/signin">
               Contact Advertising
             </Link>
           </div>

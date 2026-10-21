@@ -5,8 +5,7 @@ import {
   decodeCursor,
   listResponse,
   pageParams,
-  requireApiKey,
-} from "@/lib/partner-api";
+  requireApiKey,, withUsageLog } from "@/lib/partner-api";
 import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +19,7 @@ type Row = {
   created_at: string;
 };
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const auth = await requireApiKey(req);
   if ("error" in auth) return auth.error;
   const { scope } = auth;
@@ -59,3 +58,5 @@ export async function GET(req: Request) {
     return apiError(503, "unavailable", "Orders could not be read just now.");
   }
 }
+
+export const GET = withUsageLog(handleGET as (req: Request, ctx: unknown) => Promise<Response>);
