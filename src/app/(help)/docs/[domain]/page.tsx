@@ -1,16 +1,70 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { HC_CENTER_GROUPS, HC_DOMAIN_BY_SLUG, hcViewData } from "@/lib/help-center/data";
+import { HCSidebar } from "@/components/help-center/sidebar";
+import { HCBreadcrumb, HCSectionGrid } from "@/components/help-center/views";
 
 type Params = { domain: string };
 
-// Step 15 bifurcation: domain landings forward to their portal homes.
-const DOMAIN_HOME: Record<string, string> = {
-  legal: "/legal",
-  help: "/help",
-  api: "/developers",
-  operations: "/admin/docs",
-};
-
-export default async function DomainRedirect({ params }: { params: Promise<Params> }) {
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<Params>;
+}): Promise<Metadata> {
   const { domain } = await params;
-  redirect(DOMAIN_HOME[domain] ?? "/support");
+  const d = HC_DOMAIN_BY_SLUG.get(domain);
+  return {
+    title: d ? `${d.title} | Help Center | All About Pawz` : "Help Center | All About Pawz",
+    description: d?.blurb ?? "Help Center for All About Pawz.",
+  };
+}
+
+// Domain landing: Help Guides and Legal & Policies get their public landing.
+// The api domain belongs to the Developer Portal; operations to Staff
+// Operations: both redirect to their own surfaces.
+export default async function DomainPage({ params }: { params: Promise<Params> }) {
+  const { domain } = await params;
+
+  if (domain === "api" || domain === "developers") redirect("/developers");
+  if (domain === "operations") redirect("/docs/staff");
+  if (!HC_DOMAIN_BY_SLUG.has(domain)) notFound();
+
+  const d = HC_DOMAIN_BY_SLUG.get(domain)!;
+  const view = hcViewData("public");
+  const sections = view.sections.filter((s) => s.domainSlug === domain);
+  const articles = view.articles.filter((a) => a.domainSlug === domain);
+  const groups = HC_CENTER_GROUPS.public;
+
+  return (
+    <main className="w-full px-6 py-10 lg:px-10">
+      <HCBreadcrumb
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Help Center", href: "/docs" },
+          { label: d.title },
+        ]}
+      />
+
+      <div className="mt-6 max-w-3xl">
+        <h1 className="hc-display mt-3 text-5xl leading-[0.95] tracking-wide text-foreground sm:text-6xl">
+          {d.title}
+        </h1>
+        <p className="mt-4 text-lg leading-relaxed text-muted-foreground">{d.blurb}</p>
+        <p className="mt-2 text-xs uppercase tracking-widest text-muted-foreground">
+          {articles.length} article{articles.length === 1 ? "" : "s"} published
+        </p>
+      </div>
+
+      <div className="mt-10 grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <HCSidebar groups={groups} sections={view.sections} articles={view.articles} />
+
+        <div className="min-w-0">
+          <h2 className="hc-display text-3xl tracking-wide text-foreground">All sections</h2>
+          <div className="mt-5">
+            <HCSectionGrid sections={sections} articles={view.articles} />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
 }

@@ -1121,7 +1121,7 @@ body.lock {
 }
 .pawz-landing .footgrid {
   display: grid;
-  grid-template-columns: 1.25fr repeat(7, minmax(0, 1fr));
+  grid-template-columns: 1.25fr repeat(6, minmax(0, 1fr));
   gap: 22px;
   padding-bottom: 42px;
   border-bottom: 1px solid var(--line);
@@ -2197,7 +2197,7 @@ body:has(.pawz-landing) #pawzsly-tab {
   background: #ffffff;
 }
 .pawz-landing .footgrid {
-  grid-template-columns: 1.25fr repeat(7, minmax(0, 1fr));
+  grid-template-columns: 1.25fr repeat(6, minmax(0, 1fr));
   gap: 22px;
 }
 .pawz-landing .footmark {

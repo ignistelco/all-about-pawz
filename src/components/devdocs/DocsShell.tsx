@@ -19,7 +19,7 @@ const NAV_LINKS = [
   { href: "/developers", label: "Docs" },
   { href: "/developers/getting-started", label: "Getting Started" },
   { href: "/developers/api-reference", label: "API Reference" },
-  { href: "/legal/developers-partners", label: "Legal" },
+  { href: "/developers/legal", label: "Legal" },
 ] as const;
 
 // ---------------------------------------------------------------------------

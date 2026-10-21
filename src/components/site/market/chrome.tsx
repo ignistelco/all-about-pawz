@@ -426,14 +426,12 @@ function MarketNewsletter() {
 }
 
 // ===========================================================================
-// MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20;
-// Step 15 amendment, 2026-10-21): the teal newsletter band above, then
-// brand + tagline, seven fixed columns (Support · Services · Shop ·
-// Partners · Education · Corporate · Legal — Legal is its own column and
-// Find Help / Partner U point at the bifurcated portals), trademark logo
-// hanging right, and the bottom line. Rendered by the shared chrome AND
-// the landing — a single change updates every route. Do not modify
-// without explicit authorization.
+// MarketFooter — the ONE global footer (owner-approved spec, 2026-10-20):
+// the teal newsletter band above, then brand + tagline, six fixed columns
+// (Support / Seller-U · Services · Shop · Partners · Education · Corporate),
+// trademark logo hanging right, and the bottom line. Rendered by the shared
+// chrome AND the landing — a single change updates every route. Do not
+// modify without explicit authorization.
 // ===========================================================================
 
 export function MarketFooter({
@@ -462,9 +460,9 @@ export function MarketFooter({
             <Link href="/open-a-ticket">Open a Ticket</Link>
             <Link href="/start-a-return">Start a Return</Link>
             <Link href="/leave-feedback">Leave Feedback</Link>
-            <Link href="/help">Find Help</Link>
+            <Link href="/docs">Find Help</Link>
             <Link href="/partners/directory">Partner Directory</Link>
-            <Link href="/partner-u">Partner U</Link>
+            <Link href="/seller/docs">Seller-U</Link>
           </div>
 
           <div className="footcol">
@@ -505,18 +503,11 @@ export function MarketFooter({
             <h3>Corporate</h3>
             <Link href="/about">About Us</Link>
             <Link href="/about">Investors</Link>
+            <Link href="/docs/legal">Sustainability</Link>
             <Link href="/advertise">Advertise With Us</Link>
+            <Link href="/docs/legal">Legal</Link>
             <Link href="/developers">Developers</Link>
             <Link href="/affiliate">Become an Affiliate</Link>
-          </div>
-
-          <div className="footcol">
-            <h3>Legal</h3>
-            <Link href="/legal">Legal Center</Link>
-            <Link href="/legal/everyone/terms-of-use">Terms of Service</Link>
-            <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
-            <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
-            <Link href="/legal">Sustainability</Link>
           </div>
         </div>
 
@@ -545,7 +536,7 @@ export function MarketFooter({
               p
             </a>
           </div>
-          <Link href="/legal">Privacy · Accessibility · Legal</Link>
+          <Link href="/docs/legal">Privacy · Accessibility · Legal</Link>
         </div>
       </div>
       </footer>

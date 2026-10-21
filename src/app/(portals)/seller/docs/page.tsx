@@ -37,7 +37,7 @@ export default function DocsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <SellerPageHeader
-        title="Partner U"
+        title="Seller U"
         description="Guides and articles for selling on All About Pawz — the seller library of the Document Center."
       />
 

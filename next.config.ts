@@ -2,13 +2,6 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Oct 21: three consecutive production builds died because DB-reading
-  // pages exceeded the 60s static-generation default while pooler
-  // connections were taking 15s+ to authenticate — the pages are slow,
-  // not broken (the failing page differed per build: /pet-insurance,
-  // then /book). 300s lets a slow prerender finish instead of failing
-  // the entire deploy.
-  staticPageGenerationTimeout: 300,
   experimental: {
     // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
     // server mid-session (hard crash, every route 404s until the keeper
