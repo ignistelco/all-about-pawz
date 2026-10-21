@@ -79,43 +79,76 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
 }
 
 async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
+  const r = await loadPdpDataUncachedTracked(slug)
+  return r.status === "ok" ? r.data : null
+}
+
+// "missing" and "failed" are DIFFERENT outcomes (Jaizon 2026-10-21: valid
+// product URLs rendered the Oops/wrong-page). The old loader collapsed a
+// transient DB failure into null, the route read null as "no such product",
+// called notFound(), and ISR cached the 404 page for 24h under a 200. The
+// tracked loader reports the failure so the route can throw instead — an
+// errored render is never cached as the page.
+export type PdpLoadResult =
+  | { status: "ok"; data: PdpData }
+  | { status: "missing" }
+  | { status: "error" }
+
+export async function loadPdpDataResult(slug: string): Promise<PdpLoadResult> {
+  const timeout = new Promise<PdpLoadResult>((resolve) =>
+    setTimeout(() => resolve({ status: "error" }), 9000)
+  )
+  return Promise.race([
+    loadPdpDataUncachedTracked(slug).catch((err) => {
+      console.error("[pdp] loadPdpDataResult failed:", err instanceof Error ? err.message : String(err))
+      return { status: "error" } as PdpLoadResult
+    }),
+    timeout,
+  ])
+}
+
+async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> {
   try {
     const clean = slug.trim().toLowerCase()
-    if (!clean) return null
+    if (!clean) return { status: "missing" }
+    let sawError = false
 
     // 1 — ENTERPRISE catalog
     const legacy = await getCatalogProductBySlug(clean).catch((err) => {
+      sawError = true
       console.error("[pdp] getCatalogProductBySlug failed:", err)
       return null
     })
     if (legacy) {
       try {
-        return await mapLegacyToPdp(legacy, clean)
+        return { status: "ok", data: await mapLegacyToPdp(legacy, clean) }
       } catch (err) {
+        sawError = true
         console.error("[pdp] mapLegacyToPdp failed:", err)
       }
     }
 
     // 2 — live feed catalog fallback
     const feed = await getTaxPdpData(clean).catch((err) => {
+      sawError = true
       console.error("[pdp] getTaxPdpData failed:", err)
       return null
     })
-    if (feed) return feed
+    if (feed) return { status: "ok", data: feed }
 
     // 3 — slug normalization fallback (e.g. trailing hashes or codes)
     if (clean.includes("-")) {
       const stripped = clean.replace(/-[a-z0-9]{4,8}$/, "")
       if (stripped && stripped !== clean) {
         const feedStripped = await getTaxPdpData(stripped).catch(() => null)
-        if (feedStripped) return feedStripped
+        if (feedStripped) return { status: "ok", data: feedStripped }
       }
     }
 
-    return null
+    return sawError ? { status: "error" } : { status: "missing" }
   } catch (err) {
     console.error("[pdp] loadPdpDataUncached failed:", err)
-    return null
+    return { status: "error" }
   }
 }
 
