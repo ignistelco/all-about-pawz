@@ -33,12 +33,6 @@ export default async function PartnerArticlePage({ params }: { params: Promise<P
   const { portal, article } = await params;
   const meta = portalMeta(portal);
 
-  // The veterinary & pharmacy portal owns no local guides yet; its
-  // compliance articles are Legal Center documents and read there.
-  if (portal === "veterinary-pharmacy") {
-    redirect(`/legal/vet-pharmacy/${article}`);
-  }
-
   const { groups, articles } = partnerPortalData(portal);
   const inPortal = articles.find((a) => a.slug === article);
   const found = inPortal ? hcArticle("help", article) : null;

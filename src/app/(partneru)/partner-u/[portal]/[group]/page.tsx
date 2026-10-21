@@ -67,12 +67,7 @@ export default async function PartnerGroupPage({ params }: { params: Promise<Par
               No guides published in this section yet.
             </p>
           )}
-          {g.external && (
-            <p className="mt-6 max-w-2xl text-sm text-muted-foreground">
-              These documents live in the Legal Center, the authoritative home
-              for terms and agreements.
-            </p>
-          )}
+
         </div>
       </div>
     </main>

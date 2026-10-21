@@ -93,9 +93,7 @@ function PartnerGroupItem({
       {open && group.articles.length > 0 && (
         <div className="ml-3 flex flex-col border-l border-border pl-2">
           {group.articles.map((a) => {
-            const aHref = group.external
-              ? `/legal/${a.sectionSlug}/${a.slug}`
-              : hcArticleHref(a);
+            const aHref = hcArticleHref(a);
             const active = pathname === aHref;
             return (
               <NavLink

@@ -27,7 +27,7 @@ export default function LegalGatePage() {
         headline="Know the rules."
         copy="The All About Pawz Legal Center is the authoritative home for policies, agreements, notices, standards, and other platform terms."
         noteTitle="Part of the All About Pawz platform."
-        note="This is a dedicated documentation area. Use the sections below to find the information, policies, or guides you need."
+        note="Terms, policies, accessibility, and sustainability."
         cards={[
           { num: "01 / TERMS", title: "Terms of Service", desc: "The core terms governing use of All About Pawz.", href: "/legal/everyone" },
           { num: "02 / PRIVACY", title: "Privacy", desc: "How information is handled, used, protected, and governed.", href: "/legal/everyone/privacy-policy" },
@@ -38,7 +38,7 @@ export default function LegalGatePage() {
         ]}
         guide={{
           title: "One source of truth.",
-          body: "Legal should not be mixed into ordinary help content. This area is the platform's authoritative reference for the agreements and policies that govern All About Pawz.",
+          body: "Terms of service, privacy policy, marketplace terms, seller agreement, partner agreements, accessibility, and sustainability.",
           ctaLabel: "Start here ↗",
           ctaHref: "#library",
         }}

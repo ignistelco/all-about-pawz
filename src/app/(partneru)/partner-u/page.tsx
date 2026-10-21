@@ -28,7 +28,7 @@ export default function PartnerUGatePage() {
         headline="Build your business."
         copy="A dedicated education and operating guide for the businesses and partners who run on the All About Pawz marketplace."
         noteTitle="Part of the All About Pawz platform."
-        note="This is a dedicated documentation area. Use the sections below to find the information, policies, or guides you need."
+        note="Tools, education, and resources for Pawz partners."
         topNav={PARTNER_PORTALS.map((p) => ({
           label: p.label,
           href: `/partner-u/${p.slug}`,
@@ -38,12 +38,12 @@ export default function PartnerUGatePage() {
           { num: "02 / VETERINARY", title: "Veterinary & Pharmacy", desc: "Getting started, integrations, services, prescriptions, and compliance.", href: "/partner-u/veterinary-pharmacy" },
           { num: "03 / GROOMING", title: "Grooming Partners", desc: "Services, booking, operations, and partner standards for grooming businesses.", href: "/partner-u/grooming" },
           { num: "04 / BRANDS", title: "Brands & Manufacturers", desc: "Brand management, catalog control, inventory, analytics, and integrations.", href: "/partner-u/brands-manufacturers" },
-          { num: "05 / TERMS", title: "Partner terms", desc: "The agreements and standards that govern every partner type, in the Legal Center.", href: "/legal" },
+          { num: "05 / STANDARDS", title: "Seller standards", desc: "The rules and standards that govern marketplace participation.", href: "/partner-u/sellers/seller-standards" },
           { num: "06 / HUB", title: "Partner Hub", desc: "Apply, onboard, and manage your partnership with All About Pawz.", href: "/partners" },
         ]}
         guide={{
           title: "Everything partners need in one place.",
-          body: "Partner U is not a “become a partner” sales page. It is the ongoing education and operating layer for businesses already using — or preparing to use — the marketplace.",
+          body: "Sellers, veterinary and pharmacy, grooming partners, and brands and manufacturers: each with its own dedicated documentation.",
           ctaLabel: "Start here ↗",
           ctaHref: "#library",
         }}
@@ -53,7 +53,7 @@ export default function PartnerUGatePage() {
           { title: "Veterinary & pharmacy", desc: "Compliance and the terms that govern veterinary and pharmacy partners.", href: "/partner-u/veterinary-pharmacy" },
           { title: "Grooming operations", desc: "Bookings, appointments, pricing, and salon operations.", href: "/partner-u/grooming" },
           { title: "Brand & manufacturer guides", desc: "Brand registry, listing control, and manufacturer programs.", href: "/partner-u/brands-manufacturers" },
-          { title: "Partner agreements", desc: "The agreements applicable to participating service and platform partners.", href: "/legal" },
+          { title: "Grooming partner standards", desc: "Standards, safety, and commissions for grooming partners.", href: "/partner-u/grooming/partner-standards" },
           { title: "Seller standards & compliance", desc: "The rules and standards that govern marketplace participation.", href: "/partner-u/sellers/seller-standards" },
         ]}
         closing={{

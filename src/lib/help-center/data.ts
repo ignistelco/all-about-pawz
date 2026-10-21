@@ -427,17 +427,15 @@ export interface PartnerGroupData {
  *  the corpus articles mapped into it (see PARTNER_GROUP_BY_SLUG). */
 export function partnerPortalData(portal: string): { groups: PartnerGroupData[]; articles: HCArticleMeta[] } {
   if (portal === "veterinary-pharmacy") {
-    // No vet/pharmacy help guides exist in the corpus yet: the groups
-    // render honestly empty, except Compliance, which surfaces the
-    // legal vet & pharmacy terms (owned by the Legal Center).
-    const terms = ALL.filter((a) => a.domainSlug === "legal" && a.sectionSlug === "vet-pharmacy")
-      .map(meta)
-      .sort(byOrder);
+    // Bifurcation is absolute: Partner U carries partner education only.
+    // The vet & pharmacy TERMS are legal policies and live only in the
+    // Legal Center — they are never listed or rendered inside Partner U.
+    // No vet/pharmacy education guides exist in the corpus yet, so every
+    // group in this portal renders honestly empty.
     const groups = PARTNER_GROUPS["veterinary-pharmacy"].map((g) => ({
       slug: g.slug,
       title: g.title,
-      articles: g.slug === "compliance" ? terms : [],
-      external: g.slug === "compliance",
+      articles: [] as HCArticleMeta[],
     }));
     return { groups, articles: [] };
   }
