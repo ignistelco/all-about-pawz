@@ -1,4 +1,4 @@
-.cv-vetbook{--paper:#fff;--surface:#f7f6f1;--ink:#171916;--muted:#666b64;--line:#dedfd7;--orange:#f05a24;--soft:#fff0e9;--serif:Georgia,"Times New Roman",serif;--sans:Inter,system-ui,sans-serif;--mono:"SFMono-Regular",Consolas,monospace}
+.cv-vetbook{--paper:#fff;--surface:#f7f6f1;--ink:#171916;--muted:#666b64;--line:#dedfd7;--orange:#f05a24;--soft:#fff0e9;--serif:Inter,system-ui,sans-serif;--sans:Inter,system-ui,sans-serif;--mono:"SFMono-Regular",Consolas,monospace}
 .cv-vetbook, .cv-vetbook *, .cv-vetbook *::before, .cv-vetbook *::after{box-sizing:border-box}
 .cv-vetbook{margin:0;background:var(--surface);color:var(--ink);font-family:var(--sans)}
 .cv-vetbook a{text-decoration:none;color:inherit}
