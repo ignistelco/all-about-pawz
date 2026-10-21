@@ -78,7 +78,7 @@ export default function GroomingPartnersPage() {
 <section className="section" id="modules">
 <div className="wrap">
 <div className="section-head">
-<div><div className="eyebrow">15 connected modules</div><h2>Everything your grooming business needs.</h2></div>
+<div><div className="eyebrow">15 connected modules</div><h2 id="platform">Everything your grooming business needs.</h2></div>
 <p>Choose the capabilities you need today and build toward a fully connected operating system for your business.</p>
 </div>
 <div className="modules">
@@ -246,7 +246,7 @@ export default function GroomingPartnersPage() {
 <section className="section pricing" id="pricing">
 <div className="wrap">
 <div className="section-head">
-<div><p className="eyebrow">06 / Simple pricing</p><h2>Choose what your business needs now.</h2></div>
+<div><p className="eyebrow">02 / Simple pricing</p><h2>Choose what your business needs now.</h2></div>
 <p>No confusing bundles. Start with local demand or run your business on the full Leashed software platform.</p>
 </div>
 <div className="pricing-grid">
