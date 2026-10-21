@@ -27,7 +27,10 @@ import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
 
 export interface FeedbackInput {
   name?: string | null
-  email: string
+  /** Optional since the Leave Feedback page (2026-10-21): a note with
+   *  no reply address is still stored and filed; it just gets no
+   *  receipt and its desk ticket carries no requester email. */
+  email?: string | null
   topic: string
   rating?: number | null
   message: string
@@ -76,7 +79,7 @@ export async function submitFeedback(
     [
       tenantId,
       input.name?.trim() || null,
-      input.email.trim().toLowerCase(),
+      input.email?.trim().toLowerCase() || null,
       topic,
       input.rating ?? null,
       input.message.trim(),
@@ -93,7 +96,7 @@ export async function submitFeedback(
       const ticket = await createTicket(client, tenantId, {
         requesterType: "external",
         requesterName: input.name?.trim() || null,
-        requesterEmail: input.email.trim().toLowerCase(),
+        requesterEmail: input.email?.trim().toLowerCase() || null,
         subject: `Feedback — ${feedbackTopicLabel(topic)}`,
         category: "feedback",
         priority: "low",
@@ -108,7 +111,7 @@ export async function submitFeedback(
         direction: "inbound",
         status: "received",
         body: input.message.trim(),
-        fromAddress: input.email.trim().toLowerCase(),
+        fromAddress: input.email?.trim().toLowerCase() || null,
       })
       return ticket
     })

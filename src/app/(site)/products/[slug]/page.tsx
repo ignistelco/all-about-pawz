@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
-import { loadPdpData } from "@/lib/shop/pdp"
+import { loadPdpData, loadPdpDataResult } from "@/lib/shop/pdp"
 import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
@@ -55,8 +55,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function ProductPage({ params }: Params) {
   const { slug } = await params
-  const product = await loadPdpData(slug)
-  if (!product) notFound()
+  const result = await loadPdpDataResult(slug)
+  // A transient load failure must NEVER become a cached 404 (the Oops-page
+  // regression): throw so the request errors and the next visit retries.
+  if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)
+  if (result.status === "missing") notFound()
+  const product = result.data
 
   // REAL seller attribution (sold-by map; house shop when unassigned —
   // never a hardcoded seller string).
