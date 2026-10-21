@@ -207,18 +207,12 @@ export function GlobalSiteHeader({
     window.dispatchEvent(new Event("pawzsly:open"))
   }
 
-  // ---- SITE NAVIGATION DRAWER (owner directive 2026-10-21): the top
-  // hamburger is the SITE NAVIGATION — the full map of the site with the
-  // support / help / legal destinations folded in as sub-level groups.
-  // Page-level subnav strips are abolished globally; this drawer is the
-  // one place secondary navigation lives. Pawzsly / Shop / Search /
-  // Account live ONLY on the mobile bottom rail — never duplicated in
-  // the top header. ----
+  // ---- TOP HAMBURGER = PAWZSLY (owner directive 2026-10-21, evening —
+  // restores the original wiring): the top hamburger opens Pawzsly AI;
+  // site navigation already lives in the header nav row and the footer.
+  // The sitenav drawer built earlier today stays mounted but is no
+  // longer opened by the hamburger (cleanup pending). ----
   const [navOpen, setNavOpen] = useState(false)
-  const openNav = () => {
-    setNavOpen(true)
-    document.body.classList.add("lock")
-  }
   const closeNav = useCallback(() => {
     setNavOpen(false)
     document.body.classList.remove("lock")
@@ -280,8 +274,8 @@ export function GlobalSiteHeader({
             <button
               className="icon"
               id="menuOpen"
-              aria-label="Open site navigation"
-              onClick={openNav}
+              aria-label="Ask Pawzsly AI"
+              onClick={openPawzsly}
             >
               <svg viewBox="0 0 24 24">
                 <path d="M4 6h16M4 12h16M4 18h16" />
