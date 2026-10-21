@@ -475,7 +475,7 @@ export function MarketFooter({
             <h3>Services</h3>
             <Link href="/book/appointment">Book Grooming</Link>
             <Link href="/book/vet">Book Veterinary Care</Link>
-            <Link href="/e-triage/onboard">AI teletriage</Link>
+            <Link href="/e-triage/onboard">e-Triage</Link>
           </div>
 
           <div className="footcol">
@@ -490,10 +490,10 @@ export function MarketFooter({
           <div className="footcol">
             <h3>Partners</h3>
             <Link href="/partners">Partner Hub</Link>
-            <Link href="/seller">Become a Seller</Link>
-            <Link href="/veterinary-partners">Become a Veterinary Partner</Link>
+            <Link href="/become-a-seller">Become a Seller</Link>
+            <Link href="/become-a-veterinary-partner">Become a Veterinary Partner</Link>
             <Link href="/become-a-grooming-partner">Become a Grooming Partner</Link>
-            <Link href="/partners/pharmacy">Become a Pharmacy Partner</Link>
+            <Link href="/become-a-pharmacy-partner">Become a Pharmacy Partner</Link>
           </div>
 
           <div className="footcol">
@@ -505,7 +505,6 @@ export function MarketFooter({
           <div className="footcol">
             <h3>Corporate</h3>
             <Link href="/about">About Us</Link>
-            <Link href="/about">Investors</Link>
             <Link href="/advertise">Advertise With Us</Link>
             <Link href="/developers">Developers</Link>
             <Link href="/affiliate">Become an Affiliate</Link>
@@ -518,6 +517,7 @@ export function MarketFooter({
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
             <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
             <Link href="/opt-out">Opt Out</Link>
+            <Link href="/about">Investors</Link>
             <Link href="/legal">Sustainability</Link>
           </div>
         </div>
