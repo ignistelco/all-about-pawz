@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BookOpen, GraduationCap } from 'lucide-react';
@@ -11,8 +12,30 @@ import type { UnifiedTreeNode } from '@/lib/taxonomy/unified';
 // ---------------------------------------------------------------------------
 
 export function PetEducationMobileStrip({ tree }: { tree: UnifiedTreeNode[] }) {
+  // useSearchParams must sit inside a Suspense boundary or static
+  // prerendering of every article page under this layout fails with
+  // "missing-suspense-with-csr-bailout" (the 2026-10-20 production build
+  // break). The fallback renders the same strip with no category filter —
+  // exactly the state article pages are in.
+  return (
+    <Suspense fallback={<PetEducationMobileStripView tree={tree} activeCategory={null} />}>
+      <PetEducationMobileStripWithParams tree={tree} />
+    </Suspense>
+  );
+}
+
+function PetEducationMobileStripWithParams({ tree }: { tree: UnifiedTreeNode[] }) {
   const searchParams = useSearchParams();
-  const activeCategory = searchParams.get('category');
+  return <PetEducationMobileStripView tree={tree} activeCategory={searchParams.get('category')} />;
+}
+
+function PetEducationMobileStripView({
+  tree,
+  activeCategory,
+}: {
+  tree: UnifiedTreeNode[];
+  activeCategory: string | null;
+}) {
 
   return (
     <nav

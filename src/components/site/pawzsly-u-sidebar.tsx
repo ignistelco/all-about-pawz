@@ -18,7 +18,7 @@
 // accent resolve exactly like the Help Center sidebar.
 // ---------------------------------------------------------------------------
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import type { UnifiedTreeNode } from "@/lib/taxonomy/unified";
@@ -114,9 +114,32 @@ export function PawzslyUSidebar({
   /** The unified 7-category blog tree (getUnifiedBlogTree). */
   tree: UnifiedTreeNode[];
 }) {
-  const pathname = usePathname() ?? "";
+  // useSearchParams must sit inside a Suspense boundary or static
+  // prerendering of every article page under this layout fails with
+  // "missing-suspense-with-csr-bailout" (the 2026-10-20 production build
+  // break). The fallback renders the same sidebar with no category filter
+  // — exactly the state article pages are in — so the static HTML keeps
+  // the full rail and there is no layout shift on hydration.
+  return (
+    <Suspense fallback={<PawzslyUSidebarView tree={tree} activeCategory={null} />}>
+      <PawzslyUSidebarWithParams tree={tree} />
+    </Suspense>
+  );
+}
+
+function PawzslyUSidebarWithParams({ tree }: { tree: UnifiedTreeNode[] }) {
   const searchParams = useSearchParams();
-  const activeCategory = searchParams.get("category");
+  return <PawzslyUSidebarView tree={tree} activeCategory={searchParams.get("category")} />;
+}
+
+function PawzslyUSidebarView({
+  tree,
+  activeCategory,
+}: {
+  tree: UnifiedTreeNode[];
+  activeCategory: string | null;
+}) {
+  const pathname = usePathname() ?? "";
 
   return (
     <aside
