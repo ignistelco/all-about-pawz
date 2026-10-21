@@ -1,7 +1,7 @@
 // GET /api/catalog/categories — the taxonomy nodes that actually carry
 // products in the key's tenant catalog.
 import { apiError, requireApiKey } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const { scope } = auth;
 
   try {
-    const rows = await pgQuery<{
+    const rows = await pgQueryStrict<{
       id: string;
       parent_id: string | null;
       name: string;

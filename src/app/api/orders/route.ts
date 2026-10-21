@@ -7,7 +7,7 @@ import {
   pageParams,
   requireApiKey,
 } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const cur = decodeCursor(cursor);
 
   try {
-    const rows = await pgQuery<Row>(
+    const rows = await pgQueryStrict<Row>(
       `SELECT o.id,
               o.total_amount,
               o.status,
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
         WHERE o.tenant_id = $1
           AND ($2::uuid IS NULL OR EXISTS (
                 SELECT 1 FROM public.seller_orders so
-                 WHERE so.order_id = o.id AND so.seller_id = $2))
+                 WHERE so.order_id::text = o.id AND so.seller_id = $2))
           AND ($3::timestamptz IS NULL OR (o.created_at, o.id) < ($3::timestamptz, $4::uuid))
         ORDER BY o.created_at DESC, o.id DESC
         LIMIT $5`,

@@ -1,7 +1,7 @@
 // GET /api/catalog/products/{id} — one catalog product by id or slug,
 // with its variants.
 import { apiError, requireApiKey } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export async function GET(
   const { id } = await params;
 
   try {
-    const rows = await pgQuery<{
+    const rows = await pgQueryStrict<{
       id: string;
       slug: string | null;
       name: string;
@@ -62,7 +62,7 @@ export async function GET(
     const r = rows[0];
     if (!r) return apiError(404, "not_found", "No catalog product with that id exists on this account.");
 
-    const variants = await pgQuery<{
+    const variants = await pgQueryStrict<{
       variant_id: string;
       sku: string | null;
       unit_price: string | null;

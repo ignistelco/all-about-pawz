@@ -13,7 +13,7 @@
 // { error: { code, message } }.
 
 import { createHash } from "node:crypto";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export interface ApiKeyScope {
   keyId: string;
@@ -31,7 +31,7 @@ export async function authenticateApiKey(req: Request): Promise<ApiKeyScope | nu
   const match = /^Bearer\s+(.+)$/i.exec(header);
   if (!match) return null;
   const keyHash = createHash("sha256").update(match[1].trim()).digest("hex");
-  const rows = await pgQuery<{ id: string; tenant_id: string; seller_id: string | null; tier: string }>(
+  const rows = await pgQueryStrict<{ id: string; tenant_id: string; seller_id: string | null; tier: string }>(
     `SELECT id, tenant_id, seller_id, tier
        FROM public.api_keys
       WHERE key_hash = $1 AND status = 'active'`,
@@ -40,7 +40,7 @@ export async function authenticateApiKey(req: Request): Promise<ApiKeyScope | nu
   const row = rows[0];
   if (!row) return null;
   // Best-effort usage stamp; never blocks or fails the request.
-  pgQuery(`UPDATE public.api_keys SET last_used_at = now() WHERE id = $1`, [row.id]).catch(
+  pgQueryStrict(`UPDATE public.api_keys SET last_used_at = now() WHERE id = $1`, [row.id]).catch(
     () => undefined,
   );
   return { keyId: row.id, tenantId: row.tenant_id, sellerId: row.seller_id, tier: row.tier };

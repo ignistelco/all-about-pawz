@@ -8,7 +8,7 @@ import {
   pageParams,
   requireApiKey,
 } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   const cur = decodeCursor(cursor);
 
   try {
-    const rows = await pgQuery<Row>(
+    const rows = await pgQueryStrict<Row>(
       `SELECT ev.id,
               sku.id AS sku_id,
               sku.sku,

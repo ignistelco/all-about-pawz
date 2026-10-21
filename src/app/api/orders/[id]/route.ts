@@ -1,6 +1,6 @@
 // GET /api/orders/{id} — one order with its lines, inside the key's scope.
 import { apiError, requireApiKey } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export async function GET(
   const { id } = await params;
 
   try {
-    const rows = await pgQuery<{
+    const rows = await pgQueryStrict<{
       id: string;
       total_amount: string | null;
       status: string | null;
@@ -35,14 +35,14 @@ export async function GET(
           AND o.tenant_id = $2
           AND ($3::uuid IS NULL OR EXISTS (
                 SELECT 1 FROM public.seller_orders so
-                 WHERE so.order_id = o.id AND so.seller_id = $3))
+                 WHERE so.order_id::text = o.id AND so.seller_id = $3))
         LIMIT 1`,
       [id, scope.tenantId, scope.sellerId],
     );
     const o = rows[0];
     if (!o) return apiError(404, "not_found", "No order with that id exists on this account.");
 
-    const items = await pgQuery<{
+    const items = await pgQueryStrict<{
       id: string;
       product_id: string | null;
       name: string | null;

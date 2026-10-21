@@ -1,6 +1,6 @@
 // GET /api/inventory/{variant_id} — stock for one variant.
 import { apiError, requireApiKey } from "@/lib/partner-api";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export async function GET(
   const { variant_id } = await params;
 
   try {
-    const rows = await pgQuery<{
+    const rows = await pgQueryStrict<{
       id: string;
       sku_id: string;
       sku: string | null;
