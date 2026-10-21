@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 type ServedAd = {
   creative_id: string;
   campaign_id: string;
+  objective?: string;
   headline: string | null;
   body: string | null;
   cta: string;
@@ -23,6 +24,30 @@ type ServedAd = {
 
 export function AdSlot({ placement }: { placement: string }) {
   const [ad, setAd] = useState<ServedAd | null>(null);
+  const [leadName, setLeadName] = useState("");
+  const [leadEmail, setLeadEmail] = useState("");
+  const [leadState, setLeadState] = useState<"idle" | "sending" | "done" | "error">("idle");
+
+  const submitLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ad || leadState === "sending") return;
+    setLeadState("sending");
+    try {
+      const res = await fetch("/api/ads/leads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          creative_id: ad.creative_id,
+          name: leadName,
+          email: leadEmail,
+          source: placement,
+        }),
+      });
+      setLeadState(res.ok ? "done" : "error");
+    } catch {
+      setLeadState("error");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +136,57 @@ export function AdSlot({ placement }: { placement: string }) {
             {ad.body}
           </p>
         )}
+        {ad.objective === "lead_generation" &&
+          (leadState === "done" ? (
+            <p style={{ fontSize: 14, color: "#166534", margin: "10px 0 0" }}>
+              Thanks — you&apos;re on the list. We&apos;ll be in touch soon.
+            </p>
+          ) : (
+            <form
+              onSubmit={submitLead}
+              style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}
+            >
+              <input
+                type="text"
+                value={leadName}
+                onChange={(e) => setLeadName(e.target.value)}
+                placeholder="Your name"
+                aria-label="Your name"
+                style={{
+                  flex: "1 1 120px", minWidth: 0, border: "1px solid #e5e5e5",
+                  borderRadius: 8, padding: "8px 10px", fontSize: 14, color: "#171717",
+                }}
+              />
+              <input
+                type="email"
+                required
+                value={leadEmail}
+                onChange={(e) => setLeadEmail(e.target.value)}
+                placeholder="Email address"
+                aria-label="Email address"
+                style={{
+                  flex: "1 1 160px", minWidth: 0, border: "1px solid #e5e5e5",
+                  borderRadius: 8, padding: "8px 10px", fontSize: 14, color: "#171717",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={leadState === "sending"}
+                style={{
+                  borderRadius: 8, padding: "8px 14px", fontSize: 14, fontWeight: 500,
+                  background: "#171717", color: "#ffffff", border: "none",
+                  cursor: "pointer", opacity: leadState === "sending" ? 0.6 : 1,
+                }}
+              >
+                {leadState === "sending" ? "Sending…" : ad.cta || "Sign up"}
+              </button>
+              {leadState === "error" && (
+                <span style={{ fontSize: 13, color: "#b91c1c", width: "100%" }}>
+                  That didn&apos;t go through — check the email and try again.
+                </span>
+              )}
+            </form>
+          ))}
       </div>
       <a
         href={ad.click_url}

@@ -80,10 +80,18 @@ export async function POST(req: Request) {
     // Provision (or fetch) the user's organization — shared with the
     // developer portal, since organizations is the platform account object.
     const ctx = await ensureDeveloperContext(user);
+    const status = body.status === "active" ? "active" : "draft";
+    const specialCategory =
+      body.special_category != null && String(body.special_category) !== "None"
+        ? String(body.special_category)
+        : null;
     const campaignRows = await pgQueryStrict<{ id: string }>(
       `INSERT INTO public.ad_campaigns
-         (organization_id, tenant_id, name, objective, delivery_goal, status, daily_budget, lifetime_budget)
-       VALUES ($1, $2, $3, $4, $5, 'draft', $6, $7)
+         (organization_id, tenant_id, name, objective, delivery_goal, status, daily_budget, lifetime_budget,
+          special_category, special_category_declaration, special_category_declared_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+               CASE WHEN $9 IS NULL THEN NULL ELSE 'declared' END,
+               CASE WHEN $9 IS NULL THEN NULL ELSE now() END)
        RETURNING id`,
       [
         ctx.organizationId,
@@ -91,8 +99,10 @@ export async function POST(req: Request) {
         name,
         objective,
         String(body.delivery_goal ?? "traffic"),
+        status,
         body.daily_budget != null ? Number(body.daily_budget) : null,
         body.lifetime_budget != null ? Number(body.lifetime_budget) : null,
+        specialCategory,
       ],
     );
     const campaignId = campaignRows[0].id;
@@ -100,11 +110,15 @@ export async function POST(req: Request) {
     const placements = Array.isArray(body.placements)
       ? body.placements.map(String)
       : null;
-    if (placements && placements.length) {
+    const groupName =
+      body.group_name != null && String(body.group_name).trim()
+        ? String(body.group_name).trim()
+        : null;
+    if (groupName || (placements && placements.length)) {
       await pgQueryStrict(
         `INSERT INTO public.ad_groups (campaign_id, name, placements, targeting, status)
          VALUES ($1, $2, $3, '{}'::jsonb, 'active')`,
-        [campaignId, `${name} — Group 1`, placements],
+        [campaignId, groupName ?? `${name} — Group 1`, placements],
       );
     }
 

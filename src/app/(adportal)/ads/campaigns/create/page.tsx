@@ -1,8 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PageHeader, Button, FormField, EstimatePanel, PolicyPanel, StatusToggle } from "@/components/ads/ui";
+
+// Wizard wired to POST /api/ads/campaigns (public.ad_campaigns). Every
+// bound field below lands in the database; Publish creates the campaign
+// ACTIVE so it can serve immediately, Save Draft creates it as a draft.
+
+const OBJECTIVE_MAP: Record<string, string> = {
+  "Reach": "brand_awareness",
+  "Traffic": "traffic",
+  "Video Views": "engagement",
+  "Community Interaction": "engagement",
+  "Brand Consideration": "engagement",
+  "Music Streams": "engagement",
+  "App Promotion": "app_installs",
+  "Lead Generation": "lead_generation",
+  "Sales": "sales",
+};
 
 const steps = ["Creation Method", "Objective", "Campaign Setup", "Plan & Commitment", "Ad Group Setup", "Ad Creation", "Review & Launch"];
 
@@ -20,10 +37,61 @@ const methods = [
 ];
 
 export default function CreateCampaignPage() {
+  const router = useRouter();
   const [step, setStep] = useState(0);
   const [method, setMethod] = useState("");
   const [objective, setObjective] = useState("");
   const [subObjective, setSubObjective] = useState("");
+  const [campaignName, setCampaignName] = useState("");
+  const [specialCategory, setSpecialCategory] = useState("None");
+  const [commitment, setCommitment] = useState("Daily");
+  const [budgetAmount, setBudgetAmount] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [adName, setAdName] = useState("");
+  const [cta, setCta] = useState("Learn More");
+  const [destUrl, setDestUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  const submit = async (publish: boolean) => {
+    setSaveError("");
+    if (!campaignName.trim()) {
+      setSaveError("Give the campaign a name (step 3) before saving.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const budget = budgetAmount ? Number(budgetAmount) : null;
+      const res = await fetch("/api/ads/campaigns", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: campaignName.trim(),
+          objective: OBJECTIVE_MAP[subObjective] ?? "traffic",
+          status: publish ? "active" : "draft",
+          special_category: specialCategory,
+          daily_budget: commitment === "Daily" ? budget : null,
+          lifetime_budget: commitment === "Daily" ? null : budget,
+          group_name: groupName.trim() || null,
+          creative: {
+            headline: adName.trim() || campaignName.trim(),
+            cta,
+            link_url: destUrl.trim() || "/shop",
+          },
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setSaveError(d.error ?? "Could not save the campaign. Try again.");
+        return;
+      }
+      router.push("/ads/campaigns");
+    } catch {
+      setSaveError("Could not save the campaign. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div>
@@ -88,10 +156,10 @@ export default function CreateCampaignPage() {
           {step === 2 && (
             <div className="max-w-xl space-y-5">
               <FormField label="Campaign name">
-                <input type="text" placeholder="e.g. Summer Launch 2026" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                <input type="text" value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="e.g. Summer Launch 2026" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
               </FormField>
               <FormField label="Special ad category" description="Required for ads about credit, employment, housing, or social issues.">
-                <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                <select value={specialCategory} onChange={(e) => setSpecialCategory(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                   <option>None</option>
                   <option>Credit</option>
                   <option>Employment</option>
@@ -124,14 +192,14 @@ export default function CreateCampaignPage() {
                 </select>
               </FormField>
               <FormField label="Commitment">
-                <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                <select value={commitment} onChange={(e) => setCommitment(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                   <option>Daily</option>
                   <option>Weekly</option>
                   <option>Monthly</option>
                 </select>
               </FormField>
               <FormField label="Budget amount">
-                <input type="number" placeholder="0.00" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                <input type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} placeholder="0.00" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
               </FormField>
               <FormField label="Delivery type">
                 <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
@@ -147,7 +215,7 @@ export default function CreateCampaignPage() {
           {step === 4 && (
             <div className="space-y-6">
               <FormField label="Ad group name">
-                <input type="text" placeholder="e.g. AG — Summer Launch" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="e.g. AG — Summer Launch" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
               </FormField>
               <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-5">
                 <h3 className="text-sm font-semibold text-neutral-900">Audience</h3>
@@ -207,7 +275,7 @@ export default function CreateCampaignPage() {
               </div>
               <div className="flex-1 space-y-5">
                 <FormField label="Ad name">
-                  <input type="text" placeholder="e.g. Summer Audio Ad 1" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                  <input type="text" value={adName} onChange={(e) => setAdName(e.target.value)} placeholder="e.g. Summer Audio Ad 1" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
                 <FormField label="Audio upload">
                   <div className="rounded-lg border-2 border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-400">
@@ -220,12 +288,12 @@ export default function CreateCampaignPage() {
                   </div>
                 </FormField>
                 <FormField label="CTA">
-                  <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <select value={cta} onChange={(e) => setCta(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                     <option>Learn More</option><option>Shop Now</option><option>Sign Up</option><option>Listen Now</option><option>Download</option>
                   </select>
                 </FormField>
                 <FormField label="Destination URL">
-                  <input type="url" placeholder="https://" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                  <input type="url" value={destUrl} onChange={(e) => setDestUrl(e.target.value)} placeholder="https://" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
               </div>
               <div className="w-72 rounded-xl border border-neutral-100 bg-white p-4">
@@ -242,9 +310,9 @@ export default function CreateCampaignPage() {
                 <h2 className="text-lg font-semibold text-neutral-900">Review your campaign</h2>
                 <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-3 text-sm">
                   <div className="flex justify-between"><span className="text-neutral-500">Objective</span><span className="font-medium text-neutral-900">{subObjective || "—"}</span></div>
-                  <div className="flex justify-between"><span className="text-neutral-500">Campaign name</span><span className="font-medium text-neutral-900">—</span></div>
-                  <div className="flex justify-between"><span className="text-neutral-500">Plan</span><span className="font-medium text-neutral-900">—</span></div>
-                  <div className="flex justify-between"><span className="text-neutral-500">Budget</span><span className="font-medium text-neutral-900">—</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Campaign name</span><span className="font-medium text-neutral-900">{campaignName || "—"}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Plan</span><span className="font-medium text-neutral-900">{method || "—"}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Budget</span><span className="font-medium text-neutral-900">{budgetAmount ? `$${budgetAmount} (${commitment.toLowerCase()})` : "—"}</span></div>
                   <div className="flex justify-between"><span className="text-neutral-500">Delivery type</span><span className="font-medium text-neutral-900">Standard</span></div>
                 </div>
               </div>
@@ -277,12 +345,13 @@ export default function CreateCampaignPage() {
         <button onClick={() => step > 0 && setStep(step - 1)} disabled={step === 0} className="text-sm font-medium text-neutral-500 disabled:opacity-30">
           Back
         </button>
-        <div className="flex gap-3">
-          <Button variant="secondary">Save Draft</Button>
+        <div className="flex items-center gap-3">
+          {saveError && <span className="text-sm text-red-600">{saveError}</span>}
+          <Button variant="secondary" onClick={() => submit(false)} disabled={saving}>Save Draft</Button>
           {step < 6 ? (
             <Button onClick={() => setStep(step + 1)}>Continue</Button>
           ) : (
-            <Button>Publish Campaign</Button>
+            <Button onClick={() => submit(true)} disabled={saving}>{saving ? "Publishing…" : "Publish Campaign"}</Button>
           )}
         </div>
       </div>

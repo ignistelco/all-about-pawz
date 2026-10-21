@@ -1,22 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PageHeader, FilterBar, DataTable, StatusBadge, BulkActionToolbar, Button } from "@/components/ads/ui";
 
-const leads = [
-  { id: "1", name: "Sarah Chen", email: "sarah@example.com", source: "Instant Form", campaign: "Summer Launch 2026", status: "New", created: "Aug 12, 2026", value: "$120" },
-  { id: "2", name: "Marcus Johnson", email: "marcus@example.com", source: "Direct Message", campaign: "Brand Awareness Push", status: "Contacted", created: "Aug 11, 2026", value: "$85" },
-  { id: "3", name: "Emily Rodriguez", email: "emily@example.com", source: "Website Form", campaign: "Summer Launch 2026", status: "Qualified", created: "Aug 10, 2026", value: "$200" },
-  { id: "4", name: "David Kim", email: "david@example.com", source: "Instant Form", campaign: "Summer Launch 2026", status: "New", created: "Aug 9, 2026", value: "$95" },
-  { id: "5", name: "Priya Patel", email: "priya@example.com", source: "Direct Message", campaign: "Brand Awareness Push", status: "Disqualified", created: "Aug 8, 2026", value: "$0" },
-];
+// AA3 — Lead Management Dashboard, wired to /api/ads/leads
+// (public.ad_leads). Leads arrive from served lead-generation creatives
+// via the public capture endpoint; an empty list is an honest empty list.
+
+type LeadRow = {
+  id: string; name: string; email: string; source: string;
+  campaign: string; status: string; created: string; value: string;
+};
+
+const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 const statusColor: Record<string, string> = { New: "bg-blue-50 text-blue-700", Contacted: "bg-amber-50 text-amber-700", Qualified: "bg-emerald-50 text-emerald-700", Disqualified: "bg-neutral-100 text-neutral-500" };
 
 export default function LeadsCenterPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [allLeads, setAllLeads] = useState<LeadRow[]>([]);
+
+  useEffect(() => {
+    fetch("/api/ads/leads")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.leads) return;
+        setAllLeads(
+          d.leads.map((l: any) => ({
+            id: l.id,
+            name: [l.first_name, l.last_name].filter(Boolean).join(" ") || l.email,
+            email: l.email,
+            source: l.source === "ad_form" ? "Ad Form" : l.source,
+            campaign: l.campaign_name ?? "—",
+            status: cap(l.status ?? "new"),
+            created: new Date(l.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            value: "—",
+          })),
+        );
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const leads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allLeads;
+    return allLeads.filter(
+      (l) => l.name.toLowerCase().includes(q) || l.email.toLowerCase().includes(q) || l.campaign.toLowerCase().includes(q),
+    );
+  }, [allLeads, search]);
+
+  const campaignOptions = useMemo(
+    () => [...new Set(allLeads.map((l) => l.campaign).filter((c) => c !== "—"))],
+    [allLeads],
+  );
+
   const toggleSelect = (id: string) => { const n = new Set(selected); n.has(id) ? n.delete(id) : n.add(id); setSelected(n); };
   const toggleAll = () => { setSelected(selected.size === leads.length ? new Set() : new Set(leads.map(l => l.id))); };
 
@@ -38,8 +77,8 @@ export default function LeadsCenterPage() {
         onSearch={setSearch}
         filters={[
           { label: "Status", options: ["New", "Contacted", "Qualified", "Disqualified"] },
-          { label: "Source", options: ["Instant Form", "Direct Message", "Website Form"] },
-          { label: "Campaign", options: ["Summer Launch 2026", "Brand Awareness Push"] },
+          { label: "Source", options: ["Ad Form", "Instant Form", "Website Form"] },
+          { label: "Campaign", options: campaignOptions },
         ]}
       />
 
@@ -70,6 +109,11 @@ export default function LeadsCenterPage() {
         onToggleAll={toggleAll}
         rowHref={(row) => `/ads/leads/${row.id}`}
       />
+      {allLeads.length === 0 && (
+        <p className="mt-4 text-sm text-neutral-500">
+          No leads yet. Leads captured by your lead-generation ads appear here the moment a shopper submits the form.
+        </p>
+      )}
     </div>
   );
 }

@@ -1,10 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader, MetricCard, FilterBar, DataTable, StatusBadge, TabBar, BulkActionToolbar, Button } from "@/components/ads/ui";
+
+// AA1/AA2 — Campaign Analytics Dashboard + Performance Metrics, wired to
+// /api/ads/analytics (public.ad_analytics). All figures are live reads;
+// a tenant with no ad activity sees honest zeros and an empty table.
+
+type Totals = { impressions: number; clicks: number; conversions: number; spend: number; ctr: number; cpa: number };
+type CampaignRow = {
+  id: string; name: string; status: string; objective: string;
+  impressions: number; clicks: number; conversions: number; spend: number; leads: number;
+};
+type PlacementRow = { placement: string; impressions: number; clicks: number; spend: number };
+
+const compact = (n: number) =>
+  n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K` : `${n}`;
+const usd = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
 
 export default function AnalyticsOverview() {
   const [view, setView] = useState(0);
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [placements, setPlacements] = useState<PlacementRow[]>([]);
+
+  useEffect(() => {
+    fetch("/api/ads/analytics")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setTotals(d.totals);
+        setCampaigns(d.byCampaign ?? []);
+        setPlacements(d.byPlacement ?? []);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const campaignData = campaigns.map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: c.status,
+    spend: usd(c.spend),
+    impressions: compact(c.impressions),
+    clicks: compact(c.clicks),
+    ctr: pct(c.impressions > 0 ? c.clicks / c.impressions : 0),
+    cpa: c.conversions > 0 ? usd(c.spend / c.conversions) : "—",
+    conversions: `${c.conversions}`,
+  }));
+
+  const placementData = placements.map((p) => ({
+    id: p.placement,
+    name: p.placement,
+    status: "active",
+    spend: usd(p.spend),
+    impressions: compact(p.impressions),
+    clicks: compact(p.clicks),
+    ctr: pct(p.impressions > 0 ? p.clicks / p.impressions : 0),
+    cpa: "—",
+    conversions: "—",
+  }));
 
   return (
     <div>
@@ -17,14 +72,14 @@ export default function AnalyticsOverview() {
         ))}
       </div>
 
-      {/* Metric scorecards */}
+      {/* Metric scorecards — live from ad_analytics */}
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-6">
-        <MetricCard label="Spend" value="$3,680" delta="+12%" deltaType="positive" />
-        <MetricCard label="Impressions" value="142K" delta="+8%" deltaType="positive" />
-        <MetricCard label="Clicks" value="1,824" delta="+5%" deltaType="positive" />
-        <MetricCard label="CTR" value="1.28%" delta="+0.05%" deltaType="positive" />
-        <MetricCard label="CPA" value="$19.78" delta="-$1.20" deltaType="positive" />
-        <MetricCard label="ROAS" value="3.4x" delta="+0.2x" deltaType="positive" />
+        <MetricCard label="Spend" value={totals ? usd(totals.spend) : "—"} />
+        <MetricCard label="Impressions" value={totals ? compact(totals.impressions) : "—"} />
+        <MetricCard label="Clicks" value={totals ? compact(totals.clicks) : "—"} />
+        <MetricCard label="CTR" value={totals ? pct(totals.ctr) : "—"} />
+        <MetricCard label="CPA" value={totals ? (totals.conversions > 0 ? usd(totals.cpa) : "—") : "—"} />
+        <MetricCard label="Conversions" value={totals ? `${totals.conversions}` : "—"} />
       </div>
 
       {/* Date + column controls */}
@@ -39,10 +94,10 @@ export default function AnalyticsOverview() {
         </div>
       </div>
 
-      {/* Performance table */}
+      {/* Performance table — Campaign view reads campaigns; Delivery view reads placements */}
       <DataTable
         columns={[
-          { key: "name", label: "Campaign", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
+          { key: "name", label: view === 5 ? "Placement" : "Campaign", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
           { key: "status", label: "Status", render: (v: string) => <StatusBadge status={v as any} /> },
           { key: "spend", label: "Spend" },
           { key: "impressions", label: "Impressions" },
@@ -51,13 +106,14 @@ export default function AnalyticsOverview() {
           { key: "cpa", label: "CPA" },
           { key: "conversions", label: "Conversions" },
         ]}
-        data={[
-          { id: "1", name: "Summer Launch 2026", status: "active", spend: "$2,450", impressions: "89.2K", clicks: "1,230", ctr: "1.38%", cpa: "$13.17", conversions: "186" },
-          { id: "2", name: "Brand Awareness Push", status: "active", spend: "$890", impressions: "45K", clicks: "520", ctr: "1.16%", cpa: "$21.20", conversions: "42" },
-          { id: "3", name: "Catalog Carousel Test", status: "paused", spend: "$340", impressions: "7.8K", clicks: "89", ctr: "1.14%", cpa: "$24.50", conversions: "14" },
-        ]}
-        rowHref={(row) => `/ads/campaigns/${row.id}`}
+        data={view === 5 ? placementData : campaignData}
+        rowHref={view === 5 ? undefined : (row) => `/ads/campaigns/${row.id}`}
       />
+      {campaigns.length === 0 && (
+        <p className="mt-4 text-sm text-neutral-500">
+          No ad activity yet. When a campaign serves on the shop, its impressions, clicks, and spend appear here in real time.
+        </p>
+      )}
     </div>
   );
 }
