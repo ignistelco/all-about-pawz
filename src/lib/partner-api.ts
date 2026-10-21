@@ -1,0 +1,100 @@
+// Partner API (the public developer API documented at /developers).
+//
+// Authentication: `Authorization: Bearer <key>` where the key is a row in
+// public.api_keys. Only the SHA-256 hash is stored; the plaintext is shown
+// once at issuance. A key is scoped to one tenant, and optionally to one
+// seller (seller_id NULL = tenant-wide, e.g. the house platform key).
+// Every read below is filtered by the key's scope — a key never sees
+// another tenant's data.
+//
+// Response conventions (per the published API reference): resource
+// objects are JSON; collections return { data, next_cursor }; money is a
+// decimal string with a currency field; failures are
+// { error: { code, message } }.
+
+import { createHash } from "node:crypto";
+import { pgQuery } from "@/lib/pg";
+
+export interface ApiKeyScope {
+  keyId: string;
+  tenantId: string;
+  sellerId: string | null;
+  tier: string;
+}
+
+export function apiError(status: number, code: string, message: string): Response {
+  return Response.json({ error: { code, message } }, { status });
+}
+
+export async function authenticateApiKey(req: Request): Promise<ApiKeyScope | null> {
+  const header = req.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) return null;
+  const keyHash = createHash("sha256").update(match[1].trim()).digest("hex");
+  const rows = await pgQuery<{ id: string; tenant_id: string; seller_id: string | null; tier: string }>(
+    `SELECT id, tenant_id, seller_id, tier
+       FROM public.api_keys
+      WHERE key_hash = $1 AND status = 'active'`,
+    [keyHash],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  // Best-effort usage stamp; never blocks or fails the request.
+  pgQuery(`UPDATE public.api_keys SET last_used_at = now() WHERE id = $1`, [row.id]).catch(
+    () => undefined,
+  );
+  return { keyId: row.id, tenantId: row.tenant_id, sellerId: row.seller_id, tier: row.tier };
+}
+
+export async function requireApiKey(
+  req: Request,
+): Promise<{ scope: ApiKeyScope } | { error: Response }> {
+  try {
+    const scope = await authenticateApiKey(req);
+    if (!scope) {
+      return {
+        error: apiError(401, "unauthorized", "A valid API key is required. Send it as a Bearer token."),
+      };
+    }
+    return { scope };
+  } catch {
+    return { error: apiError(503, "unavailable", "The API data store is unavailable just now.") };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Keyset pagination: ?limit= (default 50, max 200) and ?cursor= (opaque).
+// ---------------------------------------------------------------------------
+
+export function pageParams(req: Request): { limit: number; cursor: string | null } {
+  const url = new URL(req.url);
+  const raw = parseInt(url.searchParams.get("limit") ?? "", 10);
+  const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 1), 200) : 50;
+  return { limit, cursor: url.searchParams.get("cursor") };
+}
+
+export function encodeCursor(createdAt: string, id: string): string {
+  return Buffer.from(`${createdAt}|${id}`, "utf8").toString("base64url");
+}
+
+export function decodeCursor(cursor: string | null): { createdAt: string; id: string } | null {
+  if (!cursor) return null;
+  try {
+    const raw = Buffer.from(cursor, "base64url").toString("utf8");
+    const [createdAt, id] = raw.split("|");
+    return createdAt && id ? { createdAt, id } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function listResponse<T extends { created_at: string; id: string }>(
+  rows: T[],
+  limit: number,
+): Response {
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const next_cursor =
+    rows.length > limit && last ? encodeCursor(last.created_at, last.id) : null;
+  return Response.json({ data: page, next_cursor });
+}

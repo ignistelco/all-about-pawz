@@ -23,10 +23,10 @@ export async function generateMetadata({
   const parts = resolve(slug ?? []);
   if (!parts) return { title: "Not found" };
   if (parts.slug) {
-    const article = devdocsArticle(parts.group, parts.slug);
+    const article = await devdocsArticle(parts.group, parts.slug);
     return article ? { title: article.title } : { title: "Not found" };
   }
-  const section = devdocsSection(parts.group);
+  const section = await devdocsSection(parts.group);
   return section ? { title: parts.group } : { title: "Not found" };
 }
 
@@ -37,9 +37,9 @@ export default async function DeveloperDocsPage({ params }: { params: Promise<Pa
 
   // Article: group + slug.
   if (parts.slug) {
-    const article = devdocsArticle(parts.group, parts.slug);
+    const article = await devdocsArticle(parts.group, parts.slug);
     if (!article) notFound();
-    const { prev, next } = devdocsPrevNext(article);
+    const { prev, next } = await devdocsPrevNext(article);
 
     return (
       <div className="w-full">
@@ -73,7 +73,7 @@ export default async function DeveloperDocsPage({ params }: { params: Promise<Pa
   }
 
   // Section landing: group index.
-  const articles = devdocsSection(parts.group);
+  const articles = await devdocsSection(parts.group);
   if (!articles || !articles.length) notFound();
   const label = articles[0].group;
 
