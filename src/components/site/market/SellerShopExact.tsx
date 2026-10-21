@@ -474,10 +474,17 @@ export function SellerShopExact(props: Props) {
                       {p.kindLabel && <div className="kind">{p.kindLabel}</div>}
                       <h3>{title}</h3>
                       <div className="rating">
-                        ★★★★★{" "}
-                        <span>
-                          {p.ratingAvg != null ? `${p.ratingAvg.toFixed(1)} (${p.ratingCount})` : "No reviews yet"}
-                        </span>
+                        {p.ratingAvg != null && p.ratingCount > 0 ? (
+                          <>
+                            {"★".repeat(Math.max(0, Math.min(5, Math.round(p.ratingAvg))))}
+                            {"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(p.ratingAvg))))}{" "}
+                            <span>
+                              {p.ratingAvg.toFixed(1)} ({p.ratingCount})
+                            </span>
+                          </>
+                        ) : (
+                          "☆☆☆☆☆"
+                        )}
                       </div>
                       <div className="product-bottom">
                         <strong>{p.priceCents != null ? money(p.priceCents) : "—"}</strong>

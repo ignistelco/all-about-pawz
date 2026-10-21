@@ -57,9 +57,28 @@ export function stripVariantTail(n: string): string {
  *  Both strip to the clean product name ("Parrot Baby Diapers"), rendered
  *  as the design's ONE-LINE title. Names with no variant disease pass
  *  through untouched. */
+/** A doubled import name ("Aquarium Stand 60x Wood Material   Aquarium
+ *  Stand 60x Wood Material") collapses to one copy. Only fires when the
+ *  two halves are exactly equal (case-insensitive), so a legitimate
+ *  name is never cut. */
+function dedupeDoubled(s: string): string {
+  const t = s.replace(/\s+/g, " ").trim()
+  const mid = Math.floor(t.length / 2)
+  for (let cut = Math.max(8, mid - 3); cut <= Math.min(t.length - 8, mid + 3); cut++) {
+    const left = t.slice(0, cut).replace(/[-\s]+$/, "").trim()
+    const right = t.slice(cut).replace(/^[-\s]+/, "").trim()
+    if (left && left.toLowerCase() === right.toLowerCase()) return left
+  }
+  return s
+}
+
 export function displayTitle(raw: string | null | undefined): string {
-  const n = (raw ?? "").trim()
+  let n = (raw ?? "").trim()
   if (!n) return ""
+  // Flattened-variant placeholder tail ("... - Default") is import
+  // junk, never part of a product's name.
+  n = n.replace(/\s+-\s+Default\s*$/i, "").trim()
+  n = dedupeDoubled(n)
   const i = n.indexOf(" - ")
   if (i >= 8) {
     const base = n.slice(0, i).trim()
