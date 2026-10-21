@@ -2212,7 +2212,7 @@ html:has(.pawz-market) {
 }
 .pawz-market .market-facet-empty {
   font-size: 11.5px;
-  font-style: italic;
+  font-style: normal;
   color: #848a8e;
   margin: 4px 0;
 }

@@ -55,6 +55,7 @@ import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
+import { QuickAddModal } from '@/components/site/quick-add-modal';
 
 type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
@@ -1266,6 +1267,11 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
       >
         {toastMessage}
       </div>
+
+      {/* QUICK ADD / QUICK CHECKOUT MODAL — the landing carries its own
+          chrome; mount the same ONE modal so the home grid's quick add
+          opens it (useQuickAdd store). */}
+      <QuickAddModal />
     </div>
     </MarketChromeProvider>
   );

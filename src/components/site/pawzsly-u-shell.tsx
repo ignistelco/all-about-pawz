@@ -9,7 +9,7 @@ import { PetEducationMobileStrip } from './pet-education-mobile-strip';
 // SAME metrics: the BROWSE ALL TOPICS micro-label sidebar header (no hero
 // block), the 20rem tree rail, the gap-10 grid. The whole shell carries
 // .hc-scope so every surface under it resolves to the SITE's global tokens:
-// white ground, ink, muted grays, teal accents, Inter body + Georgia display.
+// white ground, ink, muted grays, teal accents, Inter body + Inter display.
 // ---------------------------------------------------------------------------
 
 export function PawzslyUShell({

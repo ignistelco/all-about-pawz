@@ -3,7 +3,7 @@
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useWishlist } from "@/lib/wishlist-store"
-import { useCart } from "@/lib/wizard/cart-store"
+import { useQuickAdd } from "@/lib/shop/quick-add-store"
 import { displayTitle, money, RatingLine, hasPrice, type MarketGridItem } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 
@@ -52,7 +52,7 @@ export function MarketProductCard({
   const { toast } = useMarketChrome()
   const wishHas = useWishlist((s) => s.has)
   const wishToggle = useWishlist((s) => s.toggle)
-  const addToBag = useCart((s) => s.add)
+  const openQuickAdd = useQuickAdd((s) => s.openQuickAdd)
   // Hydration gate — the wishlist persists in localStorage; keep SSR markup
   // stable so the saved state never flashes or mismatches.
   const emptySubscribe = () => () => {}
@@ -129,12 +129,11 @@ export function MarketProductCard({
     }
   }
 
-  // QUICK ADD (owner directive 2026-10-22: "You removed the quick-add
-  // hover from the product cards. That's why you're routing me to the PDP
-  // page" — restored to the reference spec): hover reveals the pill over
-  // the photo's bottom-right; one tap adds the REAL item to the REAL bag.
-  // A drag that ends on the photo never triggers it; an item without an
-  // honest price falls through to the product page instead of adding "—".
+  // QUICK ADD = QUICK CHECKOUT (owner directive 2026-10-21): the pill
+  // opens the quick checkout modal with this product — it does NOT add
+  // to the bag and never routes to the PDP. A drag that ends on the
+  // photo never triggers it; an item without an honest price falls
+  // through to the product page instead of opening a checkout for "—".
   const handleQuickAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault()
     e.stopPropagation()
@@ -146,16 +145,17 @@ export function MarketProductCard({
       routerPushProduct()
       return
     }
-    addToBag({
-      productId: item.id,
+    openQuickAdd({
+      id: item.id,
       name: title,
-      price: money(item.priceCents!),
+      slug: item.slug,
+      priceCents: item.priceCents,
       image: item.image,
-      alt: item.alt,
-      badge: item.badge,
       category: item.kind,
+      description: item.description,
+      ratingAvg: item.ratingAvg,
+      ratingCount: item.ratingCount,
     })
-    toast(`Added ${title} to your bag ✓`)
   }
 
   const handleLike = () => {
@@ -207,9 +207,18 @@ export function MarketProductCard({
             ))}
             {item.badge && <span className="badge">{item.badge}</span>}
           </div>
-          {/* QUICK ADD — hover-reveal pill over the photo (reference spec).
-              Adds the REAL item to the REAL shared bag; never routes. */}
-          <button type="button" className="quickadd" onClick={handleQuickAdd}>
+          {/* QUICK ADD — hover-reveal pill CENTERED over the photo
+              (owner directive 2026-10-21). Opens the quick checkout
+              modal; never routes, never adds to the bag. The .quickadd
+              class carries the pill's look + hover reveal (market.css);
+              the inline style re-centers it — inline wins over the
+              stylesheet's bottom-right placement in every state. */}
+          <button
+            type="button"
+            className="quickadd"
+            onClick={handleQuickAdd}
+            style={{ top: "50%", left: "50%", right: "auto", bottom: "auto", transform: "translate(-50%, -50%)" }}
+          >
             Quick add <span aria-hidden="true">＋</span>
           </button>
         </div>

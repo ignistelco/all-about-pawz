@@ -16,23 +16,9 @@ export const metadata: Metadata = {
 // the form wired to /api/support/returns — order number + email loads
 // the order's real items, and submitting starts the return in
 // erp_return_authorizations and returns the RMA number.
-const SUBNAV = [
-  { label: "Find Help", href: "/help" },
-  { label: "Open a Ticket", href: "/open-a-ticket" },
-  { label: "Legal", href: "/docs/legal" },
-  { label: "Partners", href: "/partners" },
-]
-
 export default function StartReturnPage() {
   return (
     <div className="returns-scope">
-      <nav className="subnav" aria-label="Support">
-        <div className="container">
-          {SUBNAV.map((l) => (
-            <Link key={l.label} href={l.href}>{l.label}</Link>
-          ))}
-        </div>
-      </nav>
       <main className="return-page">
         <section className="return-hero">
           <div className="container">

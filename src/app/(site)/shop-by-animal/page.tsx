@@ -84,22 +84,6 @@ const DEPARTMENTS: { n: string; title: string; blurb: string; href: string }[] =
 export default function ShopByAnimalPage() {
   return (
     <div className="sba-page">
-      {/* On-page navigation — his header's links, under the global
-          header (the site logo and header win). */}
-      <div className="subnav">
-        <div className="container subnav-in">
-          <nav className="navlinks" aria-label="On-page">
-            <a href="#animals">Shop</a>
-            <a href="#departments">Departments</a>
-            <a href="#care">Care</a>
-            <Link href="/about">About</Link>
-          </nav>
-          <a className="search" href="#search">
-            Search
-          </a>
-        </div>
-      </div>
-
       <section className="hero" id="search">
         <div className="container hero-grid">
           <div>

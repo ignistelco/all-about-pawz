@@ -29,6 +29,7 @@ import { useCart } from "@/lib/wizard/cart-store"
 import { GlobalSiteHeader } from "@/components/site/global-header"
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
 import { HashProductRedirect } from "./hash-product-redirect"
+import { QuickAddModal } from "@/components/site/quick-add-modal"
 
 // ---------------------------------------------------------------------------
 // MarketChrome — the SHARED marketplace chrome for every market surface
@@ -226,6 +227,11 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
         <main>{children}</main>
 
         <MarketFooter onOpenPawzsly={openPawzsly} />
+
+        {/* QUICK ADD / QUICK CHECKOUT MODAL — the market surfaces run on
+            this chrome, not DesignChrome; mount the same ONE modal here
+            so the grid cards' quick add opens it (useQuickAdd store). */}
+        <QuickAddModal />
 
 
 

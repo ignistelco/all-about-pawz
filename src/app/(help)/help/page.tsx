@@ -28,14 +28,6 @@ export default function HelpGatePage() {
         copy="Buyer support, orders, returns, accounts and how-to guides."
         noteTitle="Part of the All About Pawz platform."
         note="Find Help, How To, Open a Case, Returns, and Account & Orders."
-        subNav={[
-          { label: "Find Help", href: "/help/public-website" },
-          { label: "How To", href: "/help/how-to" },
-          { label: "Open a Case", href: "/support" },
-          { label: "Returns", href: "/customer/orders/returns" },
-          { label: "Account & Orders", href: "/customer/orders" },
-        ]}
-        subNavRight={{ label: "Support", href: "/support" }}
         cards={[
           { num: "01 / FIND HELP", title: "Find Help", desc: "Browse buyer help topics — shopping, orders, delivery, and the marketplace.", href: "/help/public-website" },
           { num: "02 / HOW TO", title: "How To", desc: "Step-by-step guides: shop, order, track, return, book care, and manage your account.", href: "/help/how-to" },

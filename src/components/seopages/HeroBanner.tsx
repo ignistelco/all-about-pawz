@@ -11,7 +11,7 @@ interface HeroBannerProps {
 }
 
 // Article hero — the site's global design language: white ground, ink type,
-// teal accent, Georgia display + Inter body. The primary CTA routes to the
+// teal accent, Inter display + Inter body. The primary CTA routes to the
 // REAL booking wizard (/book); the product-category hero anchors into the
 // guide body instead.
 export const HeroBanner: React.FC<HeroBannerProps> = ({ data }) => {

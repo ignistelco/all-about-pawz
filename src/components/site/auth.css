@@ -1,7 +1,7 @@
 .auth-page{
   --paper:#ffffff; --surface:#f6f7f3; --surface-2:#eef1eb; --ink:#171916; --muted:#697068; --line:#dfe3dc;
   --orange:#f05a24; --orange-dark:#d94b19; --teal:#126d68; --sage:#aeb9a9;
-  --serif:Georgia,"Times New Roman",serif; --sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   margin:0; min-height:100vh; font-family:var(--sans); color:var(--ink); background:var(--paper);
 }
@@ -73,7 +73,7 @@
   font:400 clamp(48px,5.6vw,82px)/.94 var(--serif);
   letter-spacing:-.055em;
 }
-.auth-page .brand-copy h1 em{color:var(--orange);font-style:italic}
+.auth-page .brand-copy h1 em{color:var(--orange);font-style:normal}
 .auth-page .brand-copy p{
   margin:27px 0 0;
   max-width:530px;

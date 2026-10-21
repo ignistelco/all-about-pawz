@@ -24,7 +24,7 @@ interface SeoPageTemplateProps {
 // global DesignChrome (the (site) layout wraps every /pawzsly-u route in the
 // design header + the ONE global footer) and speaks the site's global design
 // language: white ground, ink #17191c, muted grays, teal #087b72 accents,
-// Georgia serif display + Inter sans body.
+// Inter display + Inter sans body.
 //
 // Owner rulings honored here (2026-10-20):
 //   - NO private chrome: the old UnifiedTopNav + its own footer + the local

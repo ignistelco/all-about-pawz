@@ -22,22 +22,6 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <div className="about-page">
-      {/* On-page navigation — his header's links, under the global
-          header (the site logo and header win). */}
-      <div className="subnav">
-        <div className="container subnav-in">
-          <nav className="navlinks" aria-label="On-page">
-            <Link href="/shop">Shop</Link>
-            <Link href="/services">Book Care</Link>
-            <Link href="/learn">Learn</Link>
-            <Link href="/about">About</Link>
-          </nav>
-          <Link className="search-link" href="/shop">
-            Explore
-          </Link>
-        </div>
-      </div>
-
       <section className="hero">
         <div className="container hero-grid">
           <div>

@@ -3,7 +3,7 @@ import "./not-found.css"
 
 // ---------------------------------------------------------------------------
 // NotFoundContent — the 404 page, converted from the owner's uploaded
-// 404.html (white canvas, ink/teal/orange, Georgia serif headline).
+// 404.html (white canvas, ink/teal/orange, Inter headline).
 // Replaces the old cream/marble/gold theme (bg-cream, btn-gold)
 // outright. Shared by the root not-found (unmatched URLs) and the
 // (site) not-found (notFound() inside the public site), always inside

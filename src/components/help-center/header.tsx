@@ -381,7 +381,7 @@ export function HelpCenterHeader({
     // Not sticky by itself: the band renders inside the global chrome's
     // header block (DesignChrome subNav), directly under the header, so it
     // travels with it. hc-scope resolves to the site's global palette
-    // (white ground, ink, teal accent) and fonts (Inter body, Georgia
+    // (white ground, ink, teal accent) and fonts (Inter body, Inter
     // display) — the same design language as the front page.
     <header className="hc-scope relative border-b border-border bg-background">
       {/* Desktop (lg+) — one row: the mega-menu nav and the Book CTA. No

@@ -44,10 +44,15 @@ const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
 
-  // ---- 0. Auth gate (same ruling as /api/shop/checkout) ----
+  // ---- 0. Identity — session OR guest email (Jaizon 2026-10-21:
+  //    quick checkout is guest checkout; the modal's design promises it.
+  //    The bag checkout route keeps its sign-in gate; this single-item
+  //    quick surface takes the email the buyer types (or the wallet
+  //    provides) when there is no session.) ----
   const { user } = await sessionForSiteFlow()
-  if (!user) {
-    return NextResponse.json({ error: "Sign in required" }, { status: 401 })
+  const guestEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : ""
+  if (!user && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+    return NextResponse.json({ error: "An email is required to check out." }, { status: 401 })
   }
 
   const productId = String(body.productId || "")
@@ -139,14 +144,15 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- 3. Resolve customer + write pending order (defense in depth) ----
-    const sessionEmail = String(user.email || "").toLowerCase()
+    const sessionEmail = String(user?.email || guestEmail || "").toLowerCase()
     const all = (await repo.list("customers").catch(() => [])) as any[]
     const customer =
       all.find(
         (c: any) =>
-          String(c.email || "").toLowerCase() === sessionEmail || c.userId === user.authUserId,
+          String(c.email || "").toLowerCase() === sessionEmail ||
+          (user?.authUserId ? c.userId === user.authUserId : false),
       ) || null
-    const email = String(user.email || "")
+    const email = sessionEmail
 
     const orderItems = [
       { productId, name, quantity, unitPrice: fmt(unitCents) },

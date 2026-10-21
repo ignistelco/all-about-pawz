@@ -1,9 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
 import { ShoppingBag, Star, PawPrint } from "lucide-react"
-import { useCart } from "@/lib/wizard/cart-store"
+import { useQuickAdd } from "@/lib/shop/quick-add-store"
+import { parsePriceToCents } from "@/lib/wizard/cart-store"
 import { cleanText } from "@/lib/shop/clean-text"
 import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 import type { SoldByAttribution } from "@/lib/shop/types"
@@ -59,8 +59,7 @@ type ProductData = {
 
 export function ProductCard({ product, priority = false }: { product: ProductData; priority?: boolean }) {
   const href = `/products/${product.slug}`
-  const add = useCart((s) => s.add)
-  const [added, setAdded] = useState(false)
+  const openQuickAdd = useQuickAdd((s) => s.openQuickAdd)
 
   // Badge priority per spec: SALE → LOW STOCK → NEW → BEST SELLER (one max)
   // Colors: SALE red, LOW STOCK red, NEW black, BEST SELLER black
@@ -97,20 +96,23 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
     ? `$${(product.compareAtPriceCents / 100).toFixed(2)}`
     : null
 
-  const handleAddToCart = (e: React.MouseEvent) => {
+  // QUICK ADD = QUICK CHECKOUT (owner directive 2026-10-21): the button
+  // opens the quick checkout modal with this product — it does NOT add
+  // to the bag and never routes to the PDP.
+  const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    add({
-      productId: product.id,
+    openQuickAdd({
+      id: product.id,
       name: product.name,
-      price: product.price,
+      slug: product.slug,
+      priceCents: product.priceCents ?? parsePriceToCents(product.price),
       image: product.image,
-      alt: product.alt,
-      badge: product.badge,
-      category: product.category,
+      category: showCategory ?? product.category,
+      description: product.shortDescription,
+      ratingAvg,
+      ratingCount,
     })
-    setAdded(true)
-    setTimeout(() => setAdded(false), 2000)
   }
 
   return (
@@ -154,18 +156,12 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
           </div>
         ) : (
         <button
-          onClick={handleAddToCart}
-          disabled={added}
-          className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-2 bg-black py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
-          style={{ backgroundColor: added ? "#16a34a" : "#000" }}
+          onClick={handleQuickAdd}
+          aria-label={`Quick checkout ${product.name}`}
+          className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 whitespace-nowrap bg-black px-6 py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+          style={{ backgroundColor: "#000" }}
         >
-          {added ? (
-            <>ADDED!</>
-          ) : (
-            <>
-              <ShoppingBag className="h-4 w-4" /> QUICK ADD
-            </>
-          )}
+          <ShoppingBag className="h-4 w-4" /> QUICK ADD
         </button>
         )}
       </div>

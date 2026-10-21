@@ -18,7 +18,7 @@ import { useCart } from "@/lib/wizard/cart-store"
 //
 //   backdrop + left slide-in drawer (min(470px,100%))
 //   drawerhead — "YOUR PET-CARE COMPANION" micro (teal) +
-//                "Hello from Pawzsly." (Georgia serif, "Pawzsly." teal) +
+//                "Hello from Pawzsly." (Inter, "Pawzsly." teal) +
 //                39px round × close
 //   tabs — ASK PAWZSLY / BOOK CARE / START TRIAGE (active = teal text +
 //          orange underline)
