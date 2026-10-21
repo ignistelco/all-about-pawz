@@ -1,0 +1,720 @@
+"use client"
+
+// ---------------------------------------------------------------------------
+// SellerShopExact — /seller/[slug] as the PIXEL-FOR-PIXEL port of the
+// owner's uploaded seller_shop_page.html (owner directive 2026-10-20).
+// His markup, his section order, his class names, his copy — the
+// announcement bar, his header, cover + profile, five-slot stats band,
+// live section, product edit, reviews, community, his footer, modal
+// and toast. The scoped stylesheet beside the route is his CSS.
+//
+// Data slots are REAL (server-assembled): seller identity/meta, shop
+// rating + positive % from the real review aggregate, real products
+// (names through the marketplace's displayTitle discipline — a
+// product NAME, never the raw supplier description-string), real
+// reviews + distribution, and the live section only when a real Mux
+// stream/replay exists. Stats with no data source (followers, items
+// sold, returning buyers) show "—" in his slots, never invented
+// figures. Add-to-bag and wishlist are the real stores; the support
+// form validates locally and says so (seller messaging is not
+// connected yet) instead of faking a ticket.
+// ---------------------------------------------------------------------------
+
+import Link from "next/link"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useCart } from "@/lib/wizard/cart-store"
+import { useWishlist } from "@/lib/wishlist-store"
+import { displayTitle, money } from "./market-ui"
+
+export type ExactProduct = {
+  id: string
+  slug: string
+  name: string
+  image: string | null
+  imageAlt: string | null
+  priceCents: number | null
+  ratingAvg: number | null
+  ratingCount: number
+  badge: string | null
+  kindLabel: string
+  category: string
+}
+
+export type ExactReview = {
+  author: string
+  rating: number
+  title: string | null
+  body: string
+  verified: boolean
+  dateLabel: string
+  productName: string
+  productSlug: string
+}
+
+export type ExactLive = {
+  title: string
+  videoUrl: string | null
+  posterUrl: string | null
+  whenLabel: string | null
+  isActive: boolean
+}
+
+type Props = {
+  name: string
+  slug: string
+  isHouse: boolean
+  description: string
+  locationLabel: string | null
+  memberSinceYear: string | null
+  ratingAvg: number | null
+  ratingCount: number
+  positivePct: number | null
+  distribution: { stars: number; pct: number }[]
+  reviews: ExactReview[]
+  products: ExactProduct[]
+  liveActive: ExactLive | null
+  liveReplay: ExactLive | null
+}
+
+type ModalKind = "support" | "message" | "review"
+
+const COVER_SRC =
+  "https://images.unsplash.com/photo-1548199973-03cce0bbc8e7?auto=format&fit=crop&w=1800&q=85"
+const COVER_FALLBACK =
+  "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=1800&q=85"
+const AVATAR_SRC =
+  "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=300&q=85"
+
+function stars(n: number): string {
+  return "★".repeat(Math.max(0, Math.min(5, Math.round(n))))
+}
+
+function initialAvatar(author: string): string {
+  const ch = (author.trim().charAt(0) || "P").toUpperCase()
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='#dcebe6'/><text x='60' y='78' font-family='Georgia,serif' font-size='52' fill='#126e68' text-anchor='middle'>${ch}</text></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
+export function SellerShopExact(props: Props) {
+  const { name, products, reviews } = props
+  const addToBag = useCart((s) => s.add)
+  const wishHas = useWishlist((s) => s.has)
+  const wishToggle = useWishlist((s) => s.toggle)
+
+  const [following, setFollowing] = useState(false)
+  const [filter, setFilter] = useState("All")
+  const [sort, setSort] = useState("featured")
+  const [toastMsg, setToastMsg] = useState("")
+  const [modal, setModal] = useState<ModalKind | null>(null)
+  const [feedback, setFeedback] = useState(false)
+  const [helpful, setHelpful] = useState<Set<number>>(new Set())
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const nameRef = useRef<HTMLInputElement | null>(null)
+
+  const toast = (msg: string) => {
+    setToastMsg(msg)
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToastMsg(""), 2600)
+  }
+
+  useEffect(() => {
+    document.body.style.overflow = modal ? "hidden" : ""
+    if (modal) setTimeout(() => nameRef.current?.focus(), 50)
+    return () => {
+      document.body.style.overflow = ""
+    }
+  }, [modal])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModal(null)
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [])
+
+  const setFollow = (v: boolean) => {
+    setFollowing(v)
+    toast(v ? `You're following ${name}.` : `You unfollowed ${name}.`)
+  }
+
+  const share = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${name} — All About Pawz`, url: location.href })
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(location.href)
+        toast("Shop link copied")
+      } else {
+        toast("Copy this page URL to share it")
+      }
+    } catch {
+      /* share dismissed */
+    }
+  }
+
+  const visible = useMemo(() => {
+    const list = products.filter((p) => {
+      if (filter === "All") return true
+      return p.category.split(" ").includes(filter)
+    })
+    const sorted = [...list]
+    if (sort === "priceLow") sorted.sort((a, b) => (a.priceCents ?? 0) - (b.priceCents ?? 0))
+    if (sort === "priceHigh") sorted.sort((a, b) => (b.priceCents ?? 0) - (a.priceCents ?? 0))
+    if (sort === "rating") sorted.sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
+    return sorted
+  }, [products, filter, sort])
+
+  const handleAdd = (p: ExactProduct) => {
+    if (p.priceCents == null || p.priceCents <= 0) {
+      toast("Pricing for this listing is confirmed at checkout")
+      return
+    }
+    addToBag({
+      productId: p.id,
+      name: p.name,
+      price: money(p.priceCents),
+      image: p.image,
+      alt: p.imageAlt ?? p.name,
+      badge: p.badge === "BESTSELLER" ? "BEST SELLER" : null,
+      category: undefined,
+    })
+    toast(`${displayTitle(p.name)} added to bag`)
+  }
+
+  const toggleHelpful = (i: number) => {
+    setHelpful((prev) => {
+      const next = new Set(prev)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      return next
+    })
+  }
+
+  const openModal = (kind: ModalKind) => {
+    setFeedback(false)
+    setModal(kind)
+  }
+
+  const modalCopy: Record<ModalKind, { eyebrow: string; title: string; desc: string; placeholder: string }> = {
+    support: {
+      eyebrow: "SHOP SUPPORT",
+      title: "How can we help?",
+      desc: `Send a message to ${name} or start a support request.`,
+      placeholder: "Include any details that will help us resolve this.",
+    },
+    message: {
+      eyebrow: "CONTACT THE SELLER",
+      title: `Send ${name} a message.`,
+      desc: "Ask a product question or get help with an order.",
+      placeholder: "How can the seller help?",
+    },
+    review: {
+      eyebrow: "SHOPPER NOTES",
+      title: "Share your experience.",
+      desc: "Reviews are for verified purchases.",
+      placeholder: "What did you buy and how was your experience?",
+    },
+  }
+  const mc = modal ? modalCopy[modal] : modalCopy.support
+
+  const feature = props.liveActive ?? props.liveReplay
+  const sideReplays = props.liveActive && props.liveReplay ? [props.liveReplay] : []
+
+  return (
+    <div className="ss-page">
+      <div className="announcement">A BETTER WAY TO DISCOVER INDEPENDENT SHOPS · LIVE, SHOP, CONNECT</div>
+      <header>
+        <div className="container head">
+          <a className="brand" href="#top" aria-label="All About Pawz home">
+            <b className="brandmark">p</b>
+            <span>
+              all about <span>pawz.</span>
+            </span>
+          </a>
+          <nav className="nav" aria-label="Shop navigation">
+            <a className="navlink" href="#live">LIVE &amp; REPLAYS</a>
+            <a className="navlink" href="#products">SHOP PRODUCTS</a>
+            <a className="navlink" href="#reviews">REVIEWS</a>
+            <a className="navlink" href="#community">COMMUNITY</a>
+          </nav>
+          <div className="head-actions">
+            <button className="iconbtn desktop-action" aria-label="Share shop" title="Share shop" onClick={share}>
+              ↗
+            </button>
+            <button className="iconbtn" aria-label="Contact seller support" title="Contact seller support" onClick={() => openModal("support")}>
+              ?
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="top">
+        <section className="shop-hero">
+          <div className="container">
+            <div className="cover">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={COVER_SRC}
+                onError={(e) => {
+                  const img = e.currentTarget
+                  img.onerror = null
+                  img.src = COVER_FALLBACK
+                }}
+                alt="Shop cover featuring dogs outdoors"
+              />
+              <div className="cover-label">
+                {props.isHouse ? "THE HOUSE SHOP · ALL ABOUT PAWZ" : "INDEPENDENT SELLER · COMMUNITY-LED SHOPPING"}
+              </div>
+            </div>
+            <div className="shop-profile">
+              <div className="avatar">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={AVATAR_SRC} alt={`${name} shop avatar`} />
+              </div>
+              <div className="profile-main">
+                <div className="name-line">
+                  <h1>{name}</h1>
+                  <span className="verified">✓ VERIFIED SELLER</span>
+                </div>
+                <p className="profile-desc">{props.description}</p>
+                <div className="profile-meta">
+                  {props.ratingAvg != null && (
+                    <span>
+                      ★ <strong>{props.ratingAvg.toFixed(1)}</strong> ({props.ratingCount.toLocaleString()} reviews)
+                    </span>
+                  )}
+                  {props.locationLabel && <span>⌖ {props.locationLabel}</span>}
+                  {props.memberSinceYear && <span>Member since {props.memberSinceYear}</span>}
+                </div>
+              </div>
+              <div className="profile-actions">
+                <button className="btn primary" aria-pressed={following} onClick={() => setFollow(!following)}>
+                  {following ? "✓ " : "＋ "}
+                  <span>{following ? "Following" : "Follow shop"}</span>
+                </button>
+                <button className="btn quiet" onClick={() => openModal("message")}>
+                  Contact seller ↗
+                </button>
+              </div>
+            </div>
+            <div className="stats" aria-label="Seller shop statistics">
+              <div className="stat">
+                <strong>—</strong>
+                <span>Followers</span>
+              </div>
+              <div className="stat">
+                <strong>—</strong>
+                <span>Items sold</span>
+              </div>
+              <div className="stat">
+                <strong>{props.ratingAvg != null ? `${props.ratingAvg.toFixed(1)} / 5` : "—"}</strong>
+                <span>Shop rating</span>
+              </div>
+              <div className="stat">
+                <strong>{props.positivePct != null ? `${props.positivePct}%` : "—"}</strong>
+                <span>Positive reviews</span>
+              </div>
+              <div className="stat">
+                <strong>—</strong>
+                <span>Returning buyers</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {feature && (
+          <section className="live-section" id="live">
+            <div className="container">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow" style={{ color: "var(--lime)" }}>
+                    THE SHOP, LIVE
+                  </div>
+                  <h2>
+                    Come for the finds.
+                    <br />
+                    <em>Stay for the people.</em>
+                  </h2>
+                </div>
+                <p>
+                  Watch the seller demo products, answer questions, and share what&apos;s new. Catch
+                  the next stream or watch a replay whenever it suits you.
+                </p>
+              </div>
+              <div className="live-layout">
+                <article className="live-feature">
+                  {feature.posterUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={feature.posterUrl} alt={feature.title} />
+                  )}
+                  <div className="live-feature-content">
+                    <span className="live-pill">
+                      <span className="live-dot"></span>{" "}
+                      {feature.isActive ? "LIVE NOW" : "REPLAY"}
+                    </span>
+                    <h3>{feature.title}</h3>
+                    {feature.whenLabel && <p>{feature.whenLabel}</p>}
+                    {feature.videoUrl && (
+                      <a className="btn" href={feature.videoUrl} target="_blank" rel="noreferrer">
+                        Watch {feature.isActive ? "live" : "replay"} <span>↗</span>
+                      </a>
+                    )}
+                  </div>
+                </article>
+                <div className="live-side">
+                  {sideReplays.map((r, i) => (
+                    <article className="stream-card" key={i}>
+                      <div className="stream-thumb">
+                        {r.posterUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={r.posterUrl} alt={r.title} />
+                        )}
+                      </div>
+                      <div className="stream-info">
+                        <span className="meta" style={{ color: "var(--lime)" }}>
+                          REPLAY
+                        </span>
+                        <h3>{r.title}</h3>
+                        {r.whenLabel && <p>{r.whenLabel}</p>}
+                        <a className="textlink" href="#products">
+                          Shop featured items ↗
+                        </a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="light-section" id="products">
+          <div className="container">
+            <div className="section-head light">
+              <div>
+                <div className="eyebrow">THE {name.toUpperCase()} EDIT</div>
+                <h2>
+                  Good things for <em>every day.</em>
+                </h2>
+              </div>
+              <p>
+                Browse the full shop or narrow it down to the category you&apos;re here for.
+                Product cards keep the essentials close and the shopping flow simple.
+              </p>
+            </div>
+            <div className="toolbar">
+              <div className="filters" role="group" aria-label="Filter products by category">
+                {[
+                  { v: "All", label: "All products" },
+                  { v: "Dog", label: "Dog" },
+                  { v: "Cat", label: "Cat" },
+                  { v: "Feeding", label: "Feeding" },
+                  { v: "Play", label: "Play & enrichment" },
+                  { v: "Care", label: "Care" },
+                ].map((c) => (
+                  <button
+                    key={c.v}
+                    className={`chip${filter === c.v ? " active" : ""}`}
+                    aria-pressed={filter === c.v}
+                    onClick={() => setFilter(c.v)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <label className="sort-control">
+                SORT BY{" "}
+                <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                  <option value="featured">Featured</option>
+                  <option value="priceLow">Price: low to high</option>
+                  <option value="priceHigh">Price: high to low</option>
+                  <option value="rating">Top rated</option>
+                </select>
+              </label>
+              <span className="product-count" aria-live="polite">
+                {visible.length} products
+              </span>
+            </div>
+            <div className="product-grid">
+              {visible.map((p) => {
+                const wished = wishHas(p.id)
+                const title = displayTitle(p.name)
+                return (
+                  <article className="product-card" key={p.id}>
+                    <div className="product-image">
+                      <Link href={`/products/${p.slug}`} style={{ display: "block", height: "100%" }}>
+                        {p.image && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.image} alt={p.imageAlt ?? title} />
+                        )}
+                      </Link>
+                      {p.badge && <span className="product-badge">{p.badge}</span>}
+                      <button
+                        className="wish"
+                        aria-label={`Save ${title}`}
+                        aria-pressed={wished}
+                        onClick={() => {
+                          wishToggle({
+                            productId: p.id,
+                            name: p.name,
+                            price: p.priceCents != null ? money(p.priceCents) : "—",
+                            image: p.image,
+                            alt: p.imageAlt ?? p.name,
+                            badge: p.badge === "BESTSELLER" ? "BEST SELLER" : null,
+                            category: undefined,
+                          })
+                          toast(wished ? "Removed from your wishlist" : "Saved to your wishlist")
+                        }}
+                      >
+                        {wished ? "♥" : "♡"}
+                      </button>
+                    </div>
+                    <div className="product-info">
+                      {p.kindLabel && <div className="kind">{p.kindLabel}</div>}
+                      <h3>{title}</h3>
+                      <div className="rating">
+                        ★★★★★{" "}
+                        <span>
+                          {p.ratingAvg != null ? `${p.ratingAvg.toFixed(1)} (${p.ratingCount})` : "No reviews yet"}
+                        </span>
+                      </div>
+                      <div className="product-bottom">
+                        <strong>{p.priceCents != null ? money(p.priceCents) : "—"}</strong>
+                        <span>In stock</span>
+                      </div>
+                    </div>
+                    <div className="product-actions">
+                      <button onClick={() => handleAdd(p)}>Add to bag +</button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+
+        {reviews.length > 0 && (
+          <section className="reviews-section" id="reviews">
+            <div className="container review-layout">
+              <aside className="review-summary">
+                <div className="eyebrow">REAL BUYERS, REAL FEEDBACK</div>
+                <h2>
+                  Trust is built
+                  <br />
+                  one order at a time.
+                </h2>
+                <div className="review-score">
+                  {props.ratingAvg != null ? props.ratingAvg.toFixed(1) : "—"}{" "}
+                  <span className="stars">★★★★★</span>
+                </div>
+                <p>
+                  Based on {props.ratingCount.toLocaleString()} verified buyer reviews. See what
+                  shoppers say about product quality, shipping, and the seller experience.
+                </p>
+                <div className="rating-bars">
+                  {props.distribution.map((d) => (
+                    <div className="rating-row" key={d.stars}>
+                      <span>{d.stars} stars</span>
+                      <div className="bar">
+                        <span style={{ width: `${d.pct}%` }}></span>
+                      </div>
+                      <span>{d.pct}%</span>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn primary" style={{ marginTop: 20 }} onClick={() => openModal("review")}>
+                  Write a review ↗
+                </button>
+              </aside>
+              <div>
+                <div className="section-head light">
+                  <div>
+                    <div className="eyebrow">SHOPPER NOTES</div>
+                    <h2>
+                      Good experiences <em>travel.</em>
+                    </h2>
+                  </div>
+                  <p>Reviews from customers who have purchased from this shop.</p>
+                </div>
+                <div className="review-list">
+                  {reviews.map((r, i) => (
+                    <article className="review" key={i}>
+                      <div className="review-top">
+                        <div className="reviewer">
+                          <div className="reviewer-avatar">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={initialAvatar(r.author)} alt="" />
+                          </div>
+                          <div>
+                            <strong>{r.author}</strong>
+                            <small>
+                              {r.verified ? "Verified purchase" : "Shopper"} · {r.dateLabel}
+                            </small>
+                          </div>
+                        </div>
+                        <button
+                          className="review-helpful"
+                          aria-pressed={helpful.has(i)}
+                          onClick={() => toggleHelpful(i)}
+                        >
+                          {helpful.has(i) ? "♥" : "♡"} Helpful <span>{helpful.has(i) ? 1 : 0}</span>
+                        </button>
+                      </div>
+                      <div className="stars">{stars(r.rating)}</div>
+                      <p>{r.body}</p>
+                      <Link className="review-product" href={`/products/${r.productSlug}`}>
+                        Purchased: {displayTitle(r.productName)} ↗
+                      </Link>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="community" id="community">
+          <div className="container">
+            <div className="section-head light">
+              <div>
+                <div className="eyebrow">MORE THAN A TRANSACTION</div>
+                <h2>
+                  Follow along. <em style={{ color: "var(--teal)" }}>Stay connected.</em>
+                </h2>
+              </div>
+              <p>
+                Build a relationship with the seller beyond a single order—get stream reminders,
+                discover new drops, and reach the right support path.
+              </p>
+            </div>
+            <div className="community-grid">
+              <article className="community-card">
+                <div className="eyebrow" style={{ color: "var(--lime)" }}>
+                  YOUR NEXT SHOP UPDATE
+                </div>
+                <h3>Be here when we&apos;re live.</h3>
+                <p>
+                  Follow the shop to keep its new products and scheduled streams close. Turn on
+                  reminders for the events you care about.
+                </p>
+                <button className="btn" onClick={() => setFollow(!following)}>
+                  {following ? `✓ Following ${name}.` : `＋ Follow ${name}.`}
+                </button>
+              </article>
+              <article className="community-card">
+                <div className="eyebrow">NEED A HAND?</div>
+                <h3>Let&apos;s get it sorted.</h3>
+                <p>
+                  Ask a product question or start a support ticket about an order, shipping,
+                  returns, or another shop issue.
+                </p>
+                <button className="btn primary" onClick={() => openModal("support")}>
+                  Contact shop support ↗
+                </button>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div className="container">
+          <div className="footer-top">
+            <a className="brand" href="#top">
+              <b className="brandmark">p</b>
+              <span>
+                all about <span>pawz.</span>
+              </span>
+            </a>
+            <p className="footer-note">
+              A connected marketplace for thoughtful products, independent sellers, and the
+              communities around them.
+            </p>
+            <nav className="footer-links" aria-label="Footer navigation">
+              <a href="#live">Live &amp; replays</a>
+              <a href="#products">Products</a>
+              <a href="#reviews">Reviews</a>
+              <a href="#community">Support</a>
+            </nav>
+          </div>
+          <div className="footer-bottom">
+            <span>© 2026 All About Pawz</span>
+            <span>Seller details · Buyer protection · Community guidelines</span>
+          </div>
+        </div>
+      </footer>
+
+      <div
+        className={`modal-backdrop${modal ? " open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modalTitle"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setModal(null)
+        }}
+      >
+        <div className="modal">
+          <div className="modal-head">
+            <div>
+              <div className="eyebrow">{mc.eyebrow}</div>
+              <h2 id="modalTitle">{mc.title}</h2>
+              <p>{mc.desc}</p>
+            </div>
+            <button className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}>
+              ×
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              setFeedback(true)
+              toast("Support request prepared")
+            }}
+          >
+            <div className="form-grid">
+              <div className="form-field">
+                <label htmlFor="supportName">Your name</label>
+                <input id="supportName" name="name" required placeholder="Name" ref={nameRef} />
+              </div>
+              <div className="form-field">
+                <label htmlFor="supportEmail">Email address</label>
+                <input id="supportEmail" name="email" type="email" required placeholder="you@example.com" />
+              </div>
+              <div className="form-field">
+                <label htmlFor="supportTopic">What is this about?</label>
+                <select id="supportTopic" name="topic" defaultValue="Product question">
+                  <option>Product question</option>
+                  <option>Order status</option>
+                  <option>Shipping or delivery</option>
+                  <option>Return or refund</option>
+                  <option>Damaged or missing item</option>
+                  <option>Live stream question</option>
+                  <option>Other shop support</option>
+                </select>
+              </div>
+              <div className="form-field">
+                <label htmlFor="orderNumber">Order number (optional)</label>
+                <input id="orderNumber" name="order" placeholder="e.g. AAP-10482" />
+              </div>
+              <div className="form-field wide">
+                <label htmlFor="supportMessage">Tell us what happened</label>
+                <textarea id="supportMessage" name="message" required placeholder={mc.placeholder}></textarea>
+              </div>
+            </div>
+            <button className="btn primary modal-submit" type="submit">
+              Create support request ↗
+            </button>
+            <div className={`form-feedback${feedback ? " show" : ""}`} role="status">
+              {feedback &&
+                "Request prepared successfully. Seller messaging isn't connected yet, so nothing was sent — your text stays in this form until sending is enabled."}
+            </div>
+          </form>
+        </div>
+      </div>
+      <div className={`toast${toastMsg ? " show" : ""}`} role="status" aria-live="polite">
+        {toastMsg}
+      </div>
+    </div>
+  )
+}
