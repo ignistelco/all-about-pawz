@@ -29,14 +29,6 @@ export default function HowToGatePage() {
         copy="Practical guides for using All About Pawz — from shopping and services to accounts, orders, returns, and everyday platform tasks."
         noteTitle="Part of the All About Pawz platform."
         note="How to shop, place an order, track an order, start a return, book care, and manage your account."
-        subNav={[
-          { label: "Find Help", href: "/help" },
-          { label: "Legal", href: "/legal" },
-          { label: "How To", href: "/help/how-to" },
-          { label: "Partner U", href: "/partner-u" },
-          { label: "Developers", href: "/developers" },
-        ]}
-        subNavRight={{ label: "Documentation", href: "/support" }}
         cards={[
           { num: "01 / ORDERS", title: "Place an order", desc: "Search, compare products, add to your basket, and check out.", href: "/help/public-website/checkout-step-by-step" },
           { num: "02 / TRACKING", title: "Track an order", desc: "Track an order, understand delivery, or resolve an order issue.", href: "/help/public-website/after-you-order" },

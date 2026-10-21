@@ -18,27 +18,9 @@ export const metadata: Metadata = {
  * header/footer/announcement never render; the page-level email bar
  * is dropped (the global footer carries one).
  */
-const SUBNAV = [
-  { label: "Find Help", href: "/help" },
-  { label: "Open a Ticket", href: "/open-a-ticket" },
-  { label: "Legal", href: "/docs/legal" },
-  { label: "Partners", href: "/partners" },
-]
-
 export default function OpenTicketPage() {
   return (
     <div className="ticket-page">
-      <div style={{ borderBottom: "1px solid var(--line)", background: "#fff" }}>
-        <div className="container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 28, minHeight: 52 }}>
-          <nav aria-label="Support" style={{ display: "flex", gap: 26, flexWrap: "wrap" }}>
-            {SUBNAV.map((l) => (
-              <a key={l.label} href={l.href} style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em" }}>{l.label}</a>
-            ))}
-          </nav>
-          <a href="/start-a-return" style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em", borderLeft: "1px solid var(--line)", paddingLeft: 26 }}>Start a Return</a>
-        </div>
-      </div>
-
       <section className="ticket-hero">
         <div className="container">
           <p className="eyebrow">Support / Open a Ticket</p>

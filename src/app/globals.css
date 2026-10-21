@@ -66,9 +66,9 @@
   --radius: 0.125rem;
 
   /* Brand fonts — loaded via Google Fonts CDN in layout.tsx */
-  --font-display: "Playfair Display", serif;
+  --font-display: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-script: "Great Vibes", cursive;
-  --font-body: "Lato", sans-serif;
+  --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --background: oklch(0.972 0.011 88);
   --foreground: oklch(0.26 0.012 60);
   --card: oklch(0.985 0.008 88);
@@ -828,7 +828,7 @@ body {
 .hc-scope h2,
 .hc-scope h3,
 .hc-display {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   letter-spacing: -0.01em;
   font-weight: 400;
 }
@@ -1076,7 +1076,7 @@ body.pawzsly-lock {
   border-bottom: 1px solid #dedfd7;
 }
 .pawzsly-drawertitle {
-  font: 24px Georgia, "Times New Roman", serif;
+  font: 24px Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   letter-spacing: -0.04em;
   color: #171916;
 }
@@ -1222,7 +1222,7 @@ body.pawzsly-lock {
   display: none;
 }
 .pawzsly-drawerbody h2 {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: clamp(33px, 7vw, 44px);
   line-height: 0.98;
   font-weight: 400;

@@ -9,8 +9,11 @@ import { CourseToggles } from "./CourseToggles"
  *  - "Explore the building blocks" = the course's OWN first six modules
  *    (code, title, description) — course-specific, per his mockup ruling
  *    2026-10-21 — followed by the SEE ALL redirect to the full catalog.
- *  - Course topics = the course's real terms (expandable), not the
- *    template's placeholder topics (his file's own publishing note).
+ *  - Course topics = HIS template's five-topic curriculum section
+ *    (structure, titles, classes verbatim from his file), each topic
+ *    populated ONLY from this course's real catalog fields — the
+ *    template's own scaffolding/publishing-note text never renders.
+ *    The term-by-term catalog lives on the See All (modules) page.
  *  - Enroll enters /learn/courses/<slug>/enroll.
  * Chrome + the global turquoise email bar come from DesignChrome; his
  * files' private header/footer/newsletter never render.
@@ -21,6 +24,51 @@ export function CoursePageBody({ program }: { program: ProgramDetails }) {
   const blocks = allHighlights.slice(0, 6)
   const modulesHref = `/learn/courses/${p.slug}/modules`
   const enrollHref = `/learn/courses/${p.slug}/enroll`
+
+  // HIS template's five curriculum topics (titles verbatim), each
+  // populated ONLY from this course's real catalog fields — none of
+  // the template's scaffolding or publishing-note text ever renders.
+  const hourSplit: string[] = []
+  if (p.donutData.technical > 0) hourSplit.push(`Technical — ${p.donutData.technical} hours`)
+  if (p.donutData.businessPersonal > 0)
+    hourSplit.push(`Business & personal — ${p.donutData.businessPersonal} hours`)
+  if (p.donutData.applied > 0) hourSplit.push(`Applied — ${p.donutData.applied} hours`)
+  const topics: { title: string; paragraphs: string[]; bullets: string[] }[] = [
+    {
+      title: "Course introduction & learning outcomes",
+      paragraphs: p.overviewParagraphs,
+      bullets: p.coreCompetencies.map((c) => c.label),
+    },
+    {
+      title: "Core curriculum & subject areas",
+      paragraphs: [p.programObjective],
+      bullets: allHighlights.map((m) => `${m.code} — ${m.title} (${m.hours} hrs)`),
+    },
+    {
+      title: "Learning activities & assessment",
+      paragraphs: [p.overviewParagraphs[0]],
+      bullets: [`${p.totalModules} modules · ${p.totalClockHours} clock hours`, ...hourSplit],
+    },
+    {
+      title: "Course format & learner support",
+      paragraphs: [p.scheduleWeekly],
+      bullets: [
+        p.totalWeeksFormatted,
+        p.partTimeWeeksFormatted,
+        `Admission: ${p.admissionRequirements}`,
+        `${p.termsCount} ${p.termsCount === 1 ? "term" : "terms"} · ${p.totalModules} modules`,
+      ],
+    },
+    {
+      title: "Completion & progression",
+      paragraphs: p.completionRequirements.slice(0, 1),
+      bullets: [
+        ...p.completionRequirements.slice(1),
+        `Credential: ${p.credential}`,
+        `Capstone: ${p.capstoneCode}`,
+      ],
+    },
+  ]
 
   return (
     <div className="course-page">
@@ -159,34 +207,31 @@ export function CoursePageBody({ program }: { program: ProgramDetails }) {
                 A closer look at the <em>subject.</em>
               </h2>
             </div>
-            <p>
-              The course by term — expand a term to see its modules. The full catalog with every
-              module and hour sits behind See all, above.
-            </p>
+            <p>Expand each topic to preview its focus.</p>
           </div>
           <div className="curriculum-list">
-            {p.terms.map((t, i) => (
-              <article className="module" key={t.termNumber}>
+            {topics.map((topic, i) => (
+              <article className="module" key={topic.title}>
                 <button
                   className="module-toggle"
                   aria-expanded={i === 0 ? "true" : "false"}
                   type="button"
                 >
-                  <span className="module-no">{String(t.termNumber).padStart(2, "0")}</span>
-                  <span className="module-title">
-                    {t.name} — {t.modulesCount} modules · {t.termHours} hours
-                  </span>
+                  <span className="module-no">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="module-title">{topic.title}</span>
                   <span className="module-icon">+</span>
                 </button>
                 <div className={i === 0 ? "module-content open" : "module-content"}>
-                  <p>{t.description}</p>
-                  <ul>
-                    {t.courseHighlights.map((m) => (
-                      <li key={m.code}>
-                        {m.code} — {m.title} ({m.hours} hrs)
-                      </li>
-                    ))}
-                  </ul>
+                  {topic.paragraphs.map((para, j) => (
+                    <p key={j}>{para}</p>
+                  ))}
+                  {topic.bullets.length > 0 && (
+                    <ul>
+                      {topic.bullets.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </article>
             ))}

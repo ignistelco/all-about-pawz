@@ -19,28 +19,9 @@ export const metadata: Metadata = {
  * Support Desk). No page-level newsletter bar; the global footer's
  * band is the one email capture.
  */
-const SUBNAV = [
-  { label: "Find Help", href: "/help" },
-  { label: "Open a Ticket", href: "/open-a-ticket" },
-  { label: "Start a Return", href: "/start-a-return" },
-  { label: "Leave Feedback", href: "/leave-feedback" },
-  { label: "Legal", href: "/docs/legal" },
-]
-
 export default function LeaveFeedbackPage() {
   return (
     <div className="feedback-page">
-      <div style={{ borderBottom: "1px solid var(--line)", background: "#fff" }}>
-        <div className="container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 28, minHeight: 52 }}>
-          <nav aria-label="Support" style={{ display: "flex", gap: 26, flexWrap: "wrap" }}>
-            {SUBNAV.map((l) => (
-              <a key={l.label} href={l.href} style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em" }}>{l.label}</a>
-            ))}
-          </nav>
-          <a href="#feedback" style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em", borderLeft: "1px solid var(--line)", paddingLeft: 26 }}>Leave Feedback</a>
-        </div>
-      </div>
-
       <section className="feedback-hero">
         <div className="container">
           <div className="feedback-hero-grid">

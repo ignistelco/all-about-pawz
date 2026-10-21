@@ -27,29 +27,9 @@ export const metadata: Metadata = {
  * rides as the on-page subnav. Apply CTAs wire to the real onboarding
  * doors (/onboarding?type=groomer; the full-platform application).
  */
-const SUBNAV = [
-  { label: "Platform", href: "#platform" },
-  { label: "Modules", href: "#modules" },
-  { label: "AI Ops", href: "#ai" },
-  { label: "Partner Models", href: "#models" },
-  { label: "Apply", href: "#apply" },
-  { label: "Pricing", href: "#pricing" },
-]
-
 export default function GroomingPartnersPage() {
   return (
     <div className="lz-page">
-      <div style={{ borderBottom: "1px solid var(--line)", background: "#fff" }}>
-        <div style={{ width: "min(1400px, calc(100% - 52px))", margin: "auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 28, minHeight: 52 }}>
-          <nav aria-label="On this page" style={{ display: "flex", gap: 26, flexWrap: "wrap" }}>
-            {SUBNAV.map((l) => (
-              <a key={l.label} href={l.href} style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em" }}>{l.label}</a>
-            ))}
-          </nav>
-          <a href="#contact" style={{ font: "11px var(--mono)", textTransform: "uppercase", letterSpacing: ".1em", borderLeft: "1px solid var(--line)", paddingLeft: 26 }}>Book a Demo</a>
-        </div>
-      </div>
-
       <div className="lz-saas">
 <section className="hero">
 <div className="hero-copy">

@@ -22,7 +22,7 @@ interface ArticleBodyViewProps {
 
 // The longform editorial body — the site's global design language: white
 // ground, ink #17191c, muted grays, teal #087b72 accents, hairline
-// #eceef0 borders, Georgia serif display + Inter sans body. Local-area
+// #eceef0 borders, Inter display + Inter sans body. Local-area
 // links route into the Pawzsly U library's own local guides.
 export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProducts, fallbackImage }) => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);

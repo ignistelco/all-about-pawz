@@ -21,7 +21,7 @@ interface WhyFeaturesColProps {
 }
 
 // "Why the care standards matter" — the site's global design language (white
-// ground, ink, teal accents, Georgia display + Inter body). The right-hand
+// ground, ink, teal accents, Inter display + Inter body). The right-hand
 // card routes to the REAL booking wizard (/book); the copy is marketplace
 // voice, not single-store identity.
 export const WhyFeaturesCol: React.FC<WhyFeaturesColProps> = ({ data }) => {

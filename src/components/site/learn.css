@@ -1,7 +1,7 @@
 .learn-page{
   --paper:#fff; --surface:#f7f6f1; --ink:#171916; --muted:#656a63; --line:#dedfd7;
   --orange:#f05a24; --orange-soft:#fff0e9;
-  --serif:Georgia,"Times New Roman",serif; --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,monospace; --ease:cubic-bezier(.2,.75,.2,1);
   background:var(--paper); color:var(--ink); font:16px/1.5 var(--sans);
 }

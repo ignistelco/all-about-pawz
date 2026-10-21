@@ -1,7 +1,7 @@
 /* All About Pawz Cookie Notice — Jaizon's cookie-notice.html styles.
    Classes are self-prefixed (pawz-cookie-*); his :root tokens are scoped
    to the banner root so nothing leaks into the app. */
-.pawz-cookie{--ink:#171916;--muted:#656a63;--line:#dedfd7;--paper:#fff;--surface:#f7f6f1;--orange:#f05a24;--teal:#0e6d69;--serif:Georgia,"Times New Roman",serif;--sans:Inter,ui-sans-serif,system-ui,sans-serif;--mono:"SFMono-Regular",Consolas,monospace}
+.pawz-cookie{--ink:#171916;--muted:#656a63;--line:#dedfd7;--paper:#fff;--surface:#f7f6f1;--orange:#f05a24;--teal:#0e6d69;--serif:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;--sans:Inter,ui-sans-serif,system-ui,sans-serif;--mono:"SFMono-Regular",Consolas,monospace}
 .pawz-cookie-backdrop{position:fixed;inset:0;background:rgba(12,14,12,.6);backdrop-filter:blur(2px);z-index:99998}
 .pawz-cookie{position:fixed;left:24px;right:24px;bottom:24px;z-index:99999;display:none;font-family:var(--sans);color:var(--ink)}
 .pawz-cookie.show{display:block}

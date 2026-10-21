@@ -33,35 +33,11 @@ export interface PortalGateProps {
   rows: GateRow[];
   closing: { title: string; body: string; ctaLabel: string; ctaHref: string };
   topNav?: { label: string; href: string; active?: boolean }[];
-  /** The skeleton's own header links, riding as the on-page subnav under
-   *  the site chrome (the owner's conversion pattern: global logo/footer
-   *  win; the page's header drops to an on-page navigation). */
-  subNav?: { label: string; href: string }[];
-  subNavRight?: { label: string; href: string };
 }
 
 export function PortalGate(p: PortalGateProps) {
   return (
     <div className="pawz-gate">
-      {p.subNav && (
-        <div className="subnav">
-          <div className="container subnav-in">
-            <nav aria-label="On this page">
-              {p.subNav.map((l) => (
-                <Link key={l.label} href={l.href}>
-                  {l.label}
-                </Link>
-              ))}
-            </nav>
-            {p.subNavRight && (
-              <Link className="subnav-right" href={p.subNavRight.href}>
-                {p.subNavRight.label}
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-
       <section className="hero">
         <div className="container hero-grid">
           <div>

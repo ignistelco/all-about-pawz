@@ -30,7 +30,7 @@
 .partner-directory .teal { background: var(--teal); color: white; }
 .partner-directory .outline { border-color: var(--line); background: white; }
 .partner-directory .eyebrow { font: 600 10px ui-monospace, monospace; letter-spacing: .14em; color: var(--teal); }
-.partner-directory h1, .partner-directory h2 { font: 400 clamp(30px, 4.8vw, 60px)/1.05 Georgia, serif; letter-spacing: -.04em; margin: 13px 0; }
+.partner-directory h1, .partner-directory h2 { font: 400 clamp(30px, 4.8vw, 60px)/1.05 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -.04em; margin: 13px 0; }
 .partner-directory h2 { font-size: clamp(29px, 3.5vw, 42px); }
 .partner-directory h1 em, .partner-directory h2 em { color: var(--teal); }
 .partner-directory p { color: var(--muted); }
@@ -68,14 +68,14 @@
 .partner-directory .card:hover { transform: translateY(-3px); box-shadow: 0 14px 30px #16271b10; }
 .partner-directory .cover { height: 155px; position: relative; background: linear-gradient(120deg, #dcebe6, #e8ede8); flex: none; }
 .partner-directory .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.partner-directory .cover .initial { position: absolute; inset: 0; display: grid; place-items: center; font: 54px Georgia, serif; color: var(--teal); }
+.partner-directory .cover .initial { position: absolute; inset: 0; display: grid; place-items: center; font: 54px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--teal); }
 .partner-directory .pill { position: absolute; top: 12px; left: 12px; background: white; border-radius: 30px; padding: 6px 9px; font-size: 10px; font-weight: 700; z-index: 1; }
 .partner-directory .pill.live { background: #fff0ed; color: #b7392e; }
 .partner-directory .heart { position: absolute; right: 12px; top: 12px; width: 31px; height: 31px; border: 0; border-radius: 50%; background: white; font-size: 17px; z-index: 1; }
 .partner-directory .heart.saved { color: var(--orange); }
 .partner-directory .body { padding: 15px; display: flex; flex-direction: column; flex: 1; }
 .partner-directory .identity { display: flex; align-items: center; gap: 10px; margin-top: -32px; position: relative; }
-.partner-directory .avatar { width: 60px; height: 60px; border: 3px solid white; border-radius: 50%; object-fit: cover; background: var(--teal); color: white; display: grid; place-items: center; font: 24px Georgia, serif; flex: none; }
+.partner-directory .avatar { width: 60px; height: 60px; border: 3px solid white; border-radius: 50%; object-fit: cover; background: var(--teal); color: white; display: grid; place-items: center; font: 24px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; flex: none; }
 .partner-directory .name { padding-top: 26px; min-width: 0; }
 .partner-directory .name h3 { margin: 0; font-size: 15px; }
 .partner-directory .name p { font-size: 11px; margin: 3px 0 0; }

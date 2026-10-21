@@ -107,7 +107,7 @@ function stars(n: number): string {
 
 function initialAvatar(author: string): string {
   const ch = (author.trim().charAt(0) || "P").toUpperCase()
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='#dcebe6'/><text x='60' y='78' font-family='Georgia,serif' font-size='52' fill='#126e68' text-anchor='middle'>${ch}</text></svg>`
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='#dcebe6'/><text x='60' y='78' font-family='Inter,system-ui,sans-serif' font-size='52' fill='#126e68' text-anchor='middle'>${ch}</text></svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
