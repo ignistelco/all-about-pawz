@@ -475,7 +475,7 @@ export function MarketFooter({
             <h3>Services</h3>
             <Link href="/book/appointment">Book Grooming</Link>
             <Link href="/book/vet">Book Veterinary Care</Link>
-            <Link href="/e-triage">AI teletriage</Link>
+            <Link href="/e-triage/onboard">AI teletriage</Link>
           </div>
 
           <div className="footcol">
