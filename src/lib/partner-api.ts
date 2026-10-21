@@ -154,7 +154,7 @@ export async function requireApiKey(
     const scope = await authenticateApiKey(req);
     if (!scope) {
       return {
-        error: apiError(401, "unauthorized", "A valid API key is required. Send it as a Bearer <redacted>"),
+        error: apiError(401, "unauthorized", "A valid API key is required. Send it as a Bearer token"),
       };
     }
     return { scope };

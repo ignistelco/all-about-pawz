@@ -38,8 +38,8 @@ async function sb<T = Record<string, unknown>>(
   const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
     ...init,
     headers: {
-      apikey: <redacted>
-      authorization: <redacted>
+      apikey: SB_KEY,
+      authorization: `Bearer ${SB_KEY}`,
       accept: "application/json",
       "content-type": "application/json",
       ...(init?.headers ?? {}),
