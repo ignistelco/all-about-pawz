@@ -113,7 +113,11 @@ body.lock {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: #f7f6f1ed;
+  /* Pure white — the warm tan (#f7f6f1) is dropped everywhere, headers
+     included (owner directive 2026-10-20: no sage/brown on open; the
+     fixed global stack goes transparent → white on scroll, every other
+     header is white outright). */
+  background: #ffffff;
   backdrop-filter: blur(16px);
   border-bottom: 1px solid #17191618;
 }

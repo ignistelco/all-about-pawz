@@ -4,7 +4,6 @@ import { ArrowRight, Building2, Pill, ShieldOff, Stethoscope, Scissors, Store } 
 import { SITE_URL } from "@/lib/site-url"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID } from "@/lib/crm/enterprise"
-import { SELLER_TYPE_LABELS } from "@/lib/sellers/storefront"
 
 export const metadata: Metadata = {
   title: "Partner With Us | All About Pawz",
@@ -107,35 +106,22 @@ export default async function PartnersHubPage() {
         </div>
 
         {shops.length > 0 && (
-          <section className="mt-10">
-            <h2 className="text-2xl font-black text-stone-950">Seller shops</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-              The partner shops live on the marketplace today. Every shop is an
-              approved seller with its own storefront — its products, its live
-              sales, and its reviews in one place.
-            </p>
-            <div className="mt-5 grid gap-5 md:grid-cols-2">
-              {shops.map((s) => (
-                <article
-                  key={s.slug}
-                  className="flex flex-col rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7"
-                >
-                  <Store className="h-8 w-8 text-emerald-800" />
-                  <h3 className="mt-4 text-xl font-extrabold text-stone-950">{s.displayName}</h3>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-stone-700">
-                    {s.sellerType === "first_party"
-                      ? "The All About Pawz house shop — the platform catalog, sold by the Pawz team itself."
-                      : `${s.sellerType ? (SELLER_TYPE_LABELS[s.sellerType] ?? "Marketplace seller") : "Marketplace seller"} on All About Pawz.`}
-                  </p>
-                  <Link
-                    href={`/seller/${s.slug}`}
-                    className="mt-5 inline-flex items-center gap-2 font-bold text-emerald-800 hover:text-emerald-950"
-                  >
-                    Visit shop <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </article>
-              ))}
+          <section className="mt-10 flex flex-col items-start gap-3 rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:p-7">
+            <Store className="h-8 w-8 shrink-0 text-emerald-800" />
+            <div className="flex-1">
+              <h2 className="text-lg font-extrabold text-stone-950">Find a partner</h2>
+              <p className="mt-1 text-sm leading-relaxed text-stone-700">
+                Seller shops, grooming locations, and veterinary partners live in the
+                Partner Directory — search the community and route straight to each
+                partner&apos;s own page.
+              </p>
             </div>
+            <Link
+              href="/partners/directory"
+              className="inline-flex items-center gap-2 font-bold text-emerald-800 hover:text-emerald-950"
+            >
+              Open the Partner Directory <ArrowRight className="h-4 w-4" />
+            </Link>
           </section>
         )}
 
