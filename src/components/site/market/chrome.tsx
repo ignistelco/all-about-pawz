@@ -451,7 +451,17 @@ export function MarketFooter({
   return (
     <>
       <MarketNewsletter />
-      <footer>
+      <footer
+        onClick={(e) => {
+          // Owner rule (2026-10-21): every footer route lands the user at
+          // the TOP of the destination page — never mid-scroll.
+          const a = (e.target as HTMLElement).closest?.("a")
+          if (a && (a.getAttribute("href") || "").startsWith("/")) {
+            setTimeout(() => window.scrollTo(0, 0), 0)
+            setTimeout(() => window.scrollTo(0, 0), 350)
+          }
+        }}
+      >
       <div className="container">
         <div className="footgrid">
           <div className="footbrand">
@@ -475,7 +485,7 @@ export function MarketFooter({
             <h3>Services</h3>
             <Link href="/book/appointment">Book Grooming</Link>
             <Link href="/book/vet">Book Veterinary Care</Link>
-            <Link href="/e-triage/onboard">e-Triage</Link>
+            <Link href="/e-triage/onboard">E triage</Link>
           </div>
 
           <div className="footcol">
@@ -516,8 +526,6 @@ export function MarketFooter({
             <Link href="/legal/everyone/terms-of-use">Terms of Service</Link>
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
             <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
-            <Link href="/opt-out">Opt Out</Link>
-            <Link href="/about">Investors</Link>
             <Link href="/legal">Sustainability</Link>
           </div>
         </div>
@@ -538,7 +546,10 @@ export function MarketFooter({
               p
             </a>
           </div>
-          <Link href="/legal">Privacy · Accessibility · Legal</Link>
+          <span className="footrail-links" style={{ display: "inline-flex", gap: "18px" }}>
+            <Link href="/opt-out">Opt Out</Link>
+            <Link href="/about">Investors</Link>
+          </span>
         </div>
       </div>
       </footer>

@@ -46,12 +46,6 @@ const STEPS: [string, string][] = [
   ["08", "Next step"],
 ]
 
-const US_STATES = [
-  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Florida",
-  "Georgia", "Illinois", "Mississippi", "New York", "North Carolina", "Ohio",
-  "Tennessee", "Texas", "Virginia", "Washington",
-]
-
 const SPECIES_OPTIONS: [string, string, string][] = [
   ["dog", "Dog", "Dogs and cats share the first module."],
   ["cat", "Cat", "Dogs and cats share the first module."],
@@ -124,7 +118,7 @@ export function ETriageOnboard() {
     if (f.emergency) parts.push("Emergency safety flag raised during intake.")
     if (f.species) parts.push(`Species: ${f.species}`)
     if (f.intent) parts.push(`Intent: ${f.intent}`)
-    if (f.state) parts.push(`State: ${f.state}${f.location ? ` (${f.location})` : ""}`)
+    if (f.location) parts.push(`ZIP: ${f.location}`)
     if (f.petName || f.age) parts.push(`Pet: ${f.petName}${f.age ? `, ${f.age}` : ""}`)
     if (f.concern) parts.push(`Concern: ${f.concern}`)
     if (f.duration) parts.push(`Duration: ${f.duration}`)
@@ -260,38 +254,24 @@ export function ETriageOnboard() {
             clear before the end of the workup.
           </p>
           <div className="field">
-            <label>State</label>
-            <select
-              id="stateInput"
-              value={f.state}
-              onChange={(e) => set({ state: e.target.value })}
-            >
-              <option value="">Select a state</option>
-              {US_STATES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
+            <label>ZIP code</label>
+            <input
+              id="locInput"
+              value={f.location}
+              placeholder="ZIP code"
+              inputMode="numeric"
+              onChange={(e) => set({ location: e.target.value })}
+            />
           </div>
-          {symptomPath ? (
-            <div className="field">
-              <label>City or ZIP (used only when needed for local routing)</label>
-              <input
-                id="locInput"
-                value={f.location}
-                placeholder="City or ZIP code"
-                onChange={(e) => set({ location: e.target.value })}
-              />
-            </div>
-          ) : null}
           <div className="notice">
             <span className="mark">i</span>
             <span>
-              State helps determine telemedicine eligibility. Precise location is used for emergency
-              routing only when needed and with consent.
+              Your ZIP code determines telemedicine eligibility and local care pathways. Precise
+              location is used for emergency routing only when needed and with consent.
             </span>
           </div>
           {btns(true, "Continue", () =>
-            f.state ? next() : alert("Select your state to continue."),
+            f.location.trim() ? next() : alert("Enter your ZIP code to continue."),
           )}
         </>
       )
@@ -403,8 +383,8 @@ export function ETriageOnboard() {
             <strong>{f.intent || "Not provided"}</strong>
           </div>
           <div className="reviewrow">
-            <span>State</span>
-            <strong>{f.state || "Not provided"}</strong>
+            <span>ZIP code</span>
+            <strong>{f.location || "Not provided"}</strong>
           </div>
           <div className="reviewrow">
             <span>Pet</span>

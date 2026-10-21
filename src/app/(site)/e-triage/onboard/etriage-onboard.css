@@ -7,7 +7,7 @@
   --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"SFMono-Regular",Consolas,monospace}
 .etriage-onboard *{box-sizing:border-box}
-.etriage-onboard,.etriage-onboard{margin:0;min-height:100%;background:var(--surface);color:var(--ink);font-family:var(--sans)}
+.etriage-onboard,.etriage-onboard{margin:0;min-height:100%;background:var(--paper);color:var(--ink);font-family:var(--sans)}
 .etriage-onboard button,.etriage-onboard input,.etriage-onboard textarea,.etriage-onboard select{font:inherit}
 .etriage-onboard button{cursor:pointer}
 .etriage-onboard a{text-decoration:none;color:inherit}
