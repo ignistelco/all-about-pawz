@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
 import { Radio, Eye, EyeOff, Square, Plus } from "lucide-react"
 import {
   SellerEmptyState,
@@ -208,6 +209,13 @@ export default function SellerLivePage() {
         title="Go live"
         description="Sell live from your storefront page. Viewers watch there and buy the products you promote through the normal product pages and checkout — the live promotes your marketplace listings, it isn't a separate store."
       />
+      <p className="-mt-3 text-sm text-muted-foreground">
+        Your banner, description and uploaded videos live under{" "}
+        <Link href="/seller/shop-page" className="underline">
+          Shop page
+        </Link>
+        .
+      </p>
       {loading ? (
         <SellerLoading />
       ) : error || !data ? (

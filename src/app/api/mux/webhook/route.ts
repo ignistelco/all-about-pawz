@@ -51,7 +51,13 @@ export async function POST(req: NextRequest) {
             WHERE mux_upload_id = $1`,
           [data.id, data.asset_id],
         )
-        return (r.rowCount ?? 0) > 0
+        const s = await client.query(
+          `UPDATE public.seller_shop_videos
+              SET mux_asset_id = $2, status = 'preparing'
+            WHERE mux_upload_id = $1`,
+          [data.id, data.asset_id],
+        )
+        return (r.rowCount ?? 0) + (s.rowCount ?? 0) > 0
       }
       if (type === "video.asset.ready" && data.id) {
         const playbackId = data.playback_ids?.[0]?.id ?? null
@@ -64,6 +70,15 @@ export async function POST(req: NextRequest) {
                     status = 'ready', updated_at = now()
               WHERE mux_asset_id = $1`,
             [data.id, playbackId, duration],
+          )
+          return (r.rowCount ?? 0) > 0
+        }
+        if (passthrough.startsWith("shopvideo:")) {
+          const r = await client.query(
+            `UPDATE public.seller_shop_videos
+                SET playback_id = $2, status = 'ready'
+              WHERE mux_asset_id = $1`,
+            [data.id, playbackId],
           )
           return (r.rowCount ?? 0) > 0
         }
@@ -87,7 +102,12 @@ export async function POST(req: NextRequest) {
             WHERE mux_asset_id = $1`,
           [data.id],
         )
-        return (a.rowCount ?? 0) + (b.rowCount ?? 0) > 0
+        const s = await client.query(
+          `UPDATE public.seller_shop_videos SET status = 'errored'
+            WHERE mux_asset_id = $1`,
+          [data.id],
+        )
+        return (a.rowCount ?? 0) + (b.rowCount ?? 0) + (s.rowCount ?? 0) > 0
       }
       return false
     })

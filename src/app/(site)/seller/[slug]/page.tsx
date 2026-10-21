@@ -214,6 +214,24 @@ async function loadShopPromo(): Promise<ShopPromo | null> {
   }
 }
 
+/** The seller's uploaded shop videos (Seller Center → Shop page),
+ *  ready and playable only. Fail-soft. */
+async function loadShopVideos(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
+  try {
+    const rows = await pgQuery<{ title: string; playback_id: string }>(
+      `SELECT title, playback_id
+         FROM public.seller_shop_videos
+        WHERE seller_id = $1::uuid AND status = 'ready' AND playback_id IS NOT NULL
+        ORDER BY created_at DESC
+        LIMIT 6`,
+      [sellerId],
+    )
+    return rows.map((r) => ({ title: r.title, playbackId: r.playback_id }))
+  } catch {
+    return []
+  }
+}
+
 function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {
   if (!live) return null
   return {
@@ -240,16 +258,20 @@ export default async function SellerShopPage({ params }: Params) {
   const liveFace = await withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id))
   const extras = await loadExtras(grid.products, isHouse)
   const promo = await loadShopPromo()
+  const shopVideos = await loadShopVideos(seller.id)
 
   return (
     <SellerShopExact
       name={seller.displayName}
       slug={seller.slug}
       isHouse={isHouse}
+      bannerUrl={seller.bannerUrl}
+      shopVideos={shopVideos}
       description={
-        isHouse
+        seller.shopDescription ??
+        (isHouse
           ? "The All About Pawz house shop — the same team behind the Memphis salon at 699 Waring Rd, selling the platform catalog directly."
-          : "Every product below is this seller's own listing on the All About Pawz marketplace."
+          : "Every product below is this seller's own listing on the All About Pawz marketplace.")
       }
       locationLabel={isHouse ? "Memphis, Tennessee" : null}
       memberSinceYear={(seller.approvedAt ?? seller.createdAt)?.slice(0, 4) ?? null}

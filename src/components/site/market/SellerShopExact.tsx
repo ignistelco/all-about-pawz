@@ -62,6 +62,11 @@ type Props = {
   name: string
   slug: string
   isHouse: boolean
+  /** The seller's own banner from Seller Center → Shop page; the
+   *  design's cover image when they haven't uploaded one. */
+  bannerUrl: string | null
+  /** Uploaded shop videos (Mux, ready) for the Replays switcher. */
+  shopVideos: { title: string; playbackId: string }[]
   description: string
   locationLabel: string | null
   memberSinceYear: string | null
@@ -80,8 +85,11 @@ type Props = {
 
 type ModalKind = "support" | "message" | "review"
 
+// The reference file's cover URL (…c8e7) is a dead Unsplash ID —
+// 404. The live ID is …c87b (the same photo); the seller's uploaded
+// banner (bannerUrl) replaces both when set.
 const COVER_SRC =
-  "https://images.unsplash.com/photo-1548199973-03cce0bbc8e7?auto=format&fit=crop&w=1800&q=85"
+  "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=1800&q=85"
 const COVER_FALLBACK =
   "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=1800&q=85"
 const AVATAR_SRC =
@@ -117,6 +125,7 @@ export function SellerShopExact(props: Props) {
   const [feedback, setFeedback] = useState(false)
   const [helpful, setHelpful] = useState<Set<number>>(new Set())
   const [reminded, setReminded] = useState(false)
+  const [liveTab, setLiveTab] = useState<"live" | "replays">("live")
   const [loaded, setLoaded] = useState<ShopGridProduct[]>(props.products)
   const [hasMore, setHasMore] = useState(props.initialHasMore)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -282,21 +291,10 @@ export function SellerShopExact(props: Props) {
 
       <section className="shop-hero">
         <div className="container">
-          <div className="cover">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={COVER_SRC}
-              onError={(e) => {
-                const img = e.currentTarget
-                img.onerror = null
-                img.src = COVER_FALLBACK
-              }}
-              alt="Shop cover featuring dogs outdoors"
-            />
-            <div className="cover-label">
-              {props.isHouse ? "THE HOUSE SHOP · ALL ABOUT PAWZ" : "INDEPENDENT SELLER · COMMUNITY-LED SHOPPING"}
-            </div>
-          </div>
+          {/* The shop's name sits ABOVE its banner (owner directive
+              2026-10-21) — no overlap, no collision with the cover
+              label. The banner itself is the seller's own upload
+              when they have one. */}
           <div className="shop-profile">
             <div className="avatar">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -326,6 +324,21 @@ export function SellerShopExact(props: Props) {
               <button className="btn quiet" onClick={() => openModal("message")}>
                 Contact seller ↗
               </button>
+            </div>
+          </div>
+          <div className="cover">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={props.bannerUrl ?? COVER_SRC}
+              onError={(e) => {
+                const img = e.currentTarget
+                img.onerror = null
+                img.src = COVER_FALLBACK
+              }}
+              alt="Shop cover featuring dogs outdoors"
+            />
+            <div className="cover-label">
+              {props.isHouse ? "THE HOUSE SHOP · ALL ABOUT PAWZ" : "INDEPENDENT SELLER · COMMUNITY-LED SHOPPING"}
             </div>
           </div>
           <div className="stats" aria-label="Seller shop statistics">
@@ -413,6 +426,31 @@ export function SellerShopExact(props: Props) {
               the next stream or watch a replay whenever it suits you.
             </p>
           </div>
+          {/* The section's own switcher (owner directive 2026-10-21):
+              Live and Replays are views you switch between here, not
+              places you navigate to. */}
+          <div className="live-switch" role="tablist" aria-label="Live and replays">
+            <button
+              role="tab"
+              aria-selected={liveTab === "live"}
+              className={liveTab === "live" ? "active" : ""}
+              onClick={() => setLiveTab("live")}
+            >
+              {props.liveActive ? "● Live now" : "Live"}
+            </button>
+            <button
+              role="tab"
+              aria-selected={liveTab === "replays"}
+              className={liveTab === "replays" ? "active" : ""}
+              onClick={() => setLiveTab("replays")}
+            >
+              Replays &amp; videos
+              {props.liveReplays.length + props.shopVideos.length > 0
+                ? ` (${props.liveReplays.length + props.shopVideos.length})`
+                : ""}
+            </button>
+          </div>
+          {liveTab === "live" && (
           <div className={`live-layout${sideReplays.length === 0 && !editorialSide ? " solo" : ""}`}>
             <article className="live-feature">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -505,6 +543,86 @@ export function SellerShopExact(props: Props) {
               </div>
             )}
           </div>
+          )}
+          {liveTab === "replays" && (
+            <div className="replay-grid">
+              {props.liveReplays.map((r, i) => (
+                <article className="stream-card" key={`rep-${i}`}>
+                  <div className="stream-thumb">
+                    {r.posterUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.posterUrl} alt={r.title} />
+                    )}
+                  </div>
+                  <div className="stream-info">
+                    <span className="meta" style={{ color: "var(--lime)" }}>
+                      REPLAY{r.whenLabel ? ` · ${r.whenLabel.replace(/^Streamed /, "").toUpperCase()}` : ""}
+                    </span>
+                    <h3>{r.title}</h3>
+                    <p>Catch up on what the shop showed live.</p>
+                    {r.videoUrl ? (
+                      <a className="textlink" href={r.videoUrl} target="_blank" rel="noreferrer">
+                        Watch replay ↗
+                      </a>
+                    ) : (
+                      <a className="textlink" href="#products">
+                        Shop featured items ↗
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+              {props.shopVideos.map((v) => (
+                <article className="stream-card" key={`vid-${v.playbackId}`}>
+                  <div className="stream-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`https://image.mux.com/${v.playbackId}/thumbnail.jpg?time=1`}
+                      alt={v.title}
+                    />
+                  </div>
+                  <div className="stream-info">
+                    <span className="meta" style={{ color: "var(--lime)" }}>
+                      SHOP VIDEO
+                    </span>
+                    <h3>{v.title}</h3>
+                    <p>Uploaded by the shop.</p>
+                    <a
+                      className="textlink"
+                      href={`https://stream.mux.com/${v.playbackId}.m3u8`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Watch video ↗
+                    </a>
+                  </div>
+                </article>
+              ))}
+              {props.liveReplays.length === 0 &&
+                props.shopVideos.length === 0 &&
+                [
+                  { mins: "24 MIN", title: "Everyday essentials, tested", sub: "Products we reach for every day." },
+                  { mins: "18 MIN", title: "Enrichment that works", sub: "Our community's favorite play finds." },
+                ].map((r, i) => (
+                  <article className="stream-card" key={r.title}>
+                    <div className="stream-thumb">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={REPLAY_IMGS[i]} alt={r.title} />
+                    </div>
+                    <div className="stream-info">
+                      <span className="meta" style={{ color: "var(--lime)" }}>
+                        REPLAY · {r.mins}
+                      </span>
+                      <h3>{r.title}</h3>
+                      <p>{r.sub}</p>
+                      <a className="textlink" href="#products">
+                        Shop featured items ↗
+                      </a>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          )}
         </div>
       </section>
 

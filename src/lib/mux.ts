@@ -293,13 +293,16 @@ export async function createMuxAssetFromUrl(input: {
 export async function createMuxDirectUpload(input: {
   corsOrigin: string
   passthrough: string
+  /** Defaults to "signed" (the LMS behaviour). Public shop videos
+   *  pass "public" — they play on the public storefront. */
+  playbackPolicy?: "signed" | "public"
 }): Promise<MuxUpload> {
   return muxFetch<MuxUpload>("/uploads", {
     method: "POST",
     body: {
       cors_origin: input.corsOrigin,
       new_asset_settings: {
-        playback_policy: ["signed"],
+        playback_policy: [input.playbackPolicy ?? "signed"],
         passthrough: input.passthrough,
         mp4_support: "standard",
       },

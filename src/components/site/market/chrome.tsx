@@ -477,7 +477,7 @@ export function MarketFooter({
           <div className="footcol">
             <h3>Shop</h3>
             <Link href="/subscriptions">Subscription Perks</Link>
-            <Link href="/shop">Shop by Animal</Link>
+            <Link href="/shop-by-animal">Shop by Animal</Link>
             <Link href="/gift-cards">Gift Cards</Link>
             <Link href="/offers">Promo</Link>
             <Link href="/pet-insurance">Pet Insurance</Link>

@@ -111,6 +111,13 @@ export default function ProfilePage() {
         title="Seller Profile"
         description="How your business appears to buyers across All About Pawz."
       />
+      <p className="mb-4 text-sm text-muted-foreground">
+        Your public shop page — banner, description, videos and lives — is managed under{" "}
+        <a href="/seller/shop-page" className="underline">
+          Shop page
+        </a>
+        .
+      </p>
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />

@@ -30,6 +30,9 @@ export type ShopSeller = {
   website: string | null
   approvedAt: string | null
   createdAt: string | null
+  /** Seller-managed shop-page fields (Seller Center → Shop page). */
+  bannerUrl: string | null
+  shopDescription: string | null
 }
 
 export type ShopGridProduct = {
@@ -59,7 +62,8 @@ export async function resolveShopSeller(
     const sRes = await c.query(
       `SELECT id::text AS id, display_name, slug, seller_type, status,
               website, approved_at::text AS approved_at,
-              created_at::text AS created_at
+              created_at::text AS created_at,
+              banner_url, shop_description
          FROM public.sellers
         WHERE tenant_id = $1 AND LOWER(slug) = LOWER($2)
         LIMIT 1`,
@@ -90,6 +94,8 @@ export async function resolveShopSeller(
         website: s.website ? String(s.website) : null,
         approvedAt: s.approved_at ? String(s.approved_at) : null,
         createdAt: s.created_at ? String(s.created_at) : null,
+        bannerUrl: s.banner_url ? String(s.banner_url) : null,
+        shopDescription: s.shop_description ? String(s.shop_description) : null,
       } satisfies ShopSeller,
       brands: (brandsRes.rows as any[]).map((b) => ({
         id: String(b.id),
