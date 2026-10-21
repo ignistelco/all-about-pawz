@@ -6,6 +6,7 @@ import { soldByAttribution } from "@/lib/shop/types"
 import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
 import { SITE_URL } from "@/lib/site-url"
 import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
+import { AdSlot } from "@/components/ads/ad-slot"
 
 // ---------------------------------------------------------------------------
 // Product detail ROUTE — /products/[slug] (owner directive 2026-10-21:
@@ -189,6 +190,9 @@ export default async function ProductPage({ params }: Params) {
     <div className="pawz-market">
       <div className="pdp-route-wrap">
         <ProductRouteView record={record} />
+        {/* Ad Center slot — renders nothing unless an active campaign
+            targets the pdp_below_gallery placement. */}
+        <AdSlot placement="pdp_below_gallery" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}

@@ -37,6 +37,32 @@ type LedgerRow = {
   description: string | null;
   created_at: string;
 };
+type HookSub = {
+  id: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  created_at: string;
+};
+type HookDelivery = {
+  id: string;
+  event: string;
+  status: string;
+  response_code: number | null;
+  error: string | null;
+  created_at: string;
+};
+// Mirrors AFFILIATE_EVENTS in src/lib/affiliate-hooks.ts (the lib is
+// server-only, so the list is repeated here for the checkboxes).
+const HOOK_EVENTS = [
+  "application.submitted",
+  "application.approved",
+  "link.created",
+  "conversion.created",
+  "commission.approved",
+  "payout.paid",
+  "ping",
+];
 type Payout = {
   id: string;
   amount_cents: number;
@@ -59,6 +85,7 @@ const NAV = [
   { id: "application", label: "Application" },
   { id: "profile", label: "Profile" },
   { id: "links", label: "Tracking Links" },
+  { id: "hooks", label: "Webhooks" },
   { id: "catalog", label: "Product Catalog" },
   { id: "invites", label: "Shop Invites" },
   { id: "social", label: "Social Promotion" },
@@ -95,6 +122,75 @@ export default function AffiliateDashboardPage() {
   const totals = data?.totals ?? { earned_cents: 0, pending_cents: 0, clicks: 0, conversions: 0 };
   const links = data?.links ?? [];
   const topLinks = [...links].sort((a, b) => b.clicks - a.clicks).slice(0, 5);
+
+  // ---- Webhooks view state ----
+  const [hookSubs, setHookSubs] = useState<HookSub[]>([]);
+  const [hookDeliveries, setHookDeliveries] = useState<HookDelivery[]>([]);
+  const [hookUrl, setHookUrl] = useState("");
+  const [hookEvents, setHookEvents] = useState<string[]>([...HOOK_EVENTS]);
+  const [creatingHook, setCreatingHook] = useState(false);
+  const [lastSecret, setLastSecret] = useState<string | null>(null);
+  const [hookMsg, setHookMsg] = useState<string | null>(null);
+
+  const loadHooks = useCallback(async () => {
+    const res = await fetch("/api/affiliates/hooks");
+    if (res.ok) {
+      const j = await res.json();
+      setHookSubs(j.subscriptions ?? []);
+      setHookDeliveries(j.deliveries ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === "hooks") void loadHooks();
+  }, [view, loadHooks]);
+
+  async function createHook() {
+    setCreatingHook(true);
+    setHookMsg(null);
+    try {
+      const res = await fetch("/api/affiliates/hooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: hookUrl, events: hookEvents }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        setLastSecret(j.subscription?.secret ?? null);
+        setHookUrl("");
+        await loadHooks();
+      } else {
+        setHookMsg("Could not create that subscription — check the URL and try again.");
+      }
+    } finally {
+      setCreatingHook(false);
+    }
+  }
+
+  async function testPing() {
+    setHookMsg(null);
+    const res = await fetch("/api/affiliates/hooks/test", { method: "POST" });
+    if (res.ok) {
+      const j = await res.json();
+      const results = (j.results ?? []) as { ok: boolean }[];
+      const okCount = results.filter((r) => r.ok).length;
+      setHookMsg(
+        results.length
+          ? `Ping sent: ${okCount} of ${results.length} subscriptions answered OK.`
+          : "No active subscriptions to ping yet.",
+      );
+      await loadHooks();
+    } else {
+      setHookMsg("Test ping failed — try again in a moment.");
+    }
+  }
+
+  async function removeHook(id: string) {
+    await fetch(`/api/affiliates/hooks?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    await loadHooks();
+  }
 
   async function createLink(destination?: string, linkLabel?: string) {
     setCreating(true);
@@ -348,6 +444,111 @@ export default function AffiliateDashboardPage() {
                         {origin}/r/{l.code} → {l.destination}
                       </span>
                       <span className="rightval">{l.clicks} clicks</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {data && profile && view === "hooks" && (
+              <>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Add a webhook</h2>
+                  </div>
+                  <div className="formgrid">
+                    <div className="field full">
+                      <label>Endpoint URL</label>
+                      <input
+                        value={hookUrl}
+                        onChange={(e) => setHookUrl(e.target.value)}
+                        placeholder="https://your-site.com/hooks/aapawz"
+                      />
+                    </div>
+                    <div className="field full">
+                      <label>Events</label>
+                      {HOOK_EVENTS.map((ev) => (
+                        <label key={ev} className="rowtext" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <input
+                            type="checkbox"
+                            checked={hookEvents.includes(ev)}
+                            onChange={(e) =>
+                              setHookEvents((prev) =>
+                                e.target.checked
+                                  ? [...prev, ev]
+                                  : prev.filter((x) => x !== ev),
+                              )
+                            }
+                          />
+                          {ev}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="actions">
+                      <button
+                        className="btn primary"
+                        disabled={creatingHook || !hookUrl || hookEvents.length === 0}
+                        onClick={() => void createHook()}
+                      >
+                        Create webhook
+                      </button>
+                      <button className="btn" onClick={() => void testPing()}>
+                        Send test ping
+                      </button>
+                    </div>
+                  </div>
+                  {lastSecret && (
+                    <p className="notice show">
+                      Subscription created. Your signing secret (shown once — store
+                      it now): <strong>{lastSecret}</strong>
+                    </p>
+                  )}
+                  {hookMsg && <p className="muted">{hookMsg}</p>}
+                  <p className="muted">
+                    Events are POSTed as JSON with an <code>x-aap-signature</code>{" "}
+                    header: hex HMAC-SHA256 of the raw body using your secret.
+                  </p>
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Your subscriptions</h2>
+                  </div>
+                  {hookSubs.length === 0 && (
+                    <p className="emptyline">No webhooks yet — add your first endpoint above.</p>
+                  )}
+                  {hookSubs.map((s) => (
+                    <div className="listrow" key={s.id}>
+                      <span className="rowtext">
+                        {s.url}
+                        <small style={{ display: "block" }}>
+                          {s.events.join(", ") || "no events"} ·{" "}
+                          {s.active ? "active" : "paused"} ·{" "}
+                          {new Date(s.created_at).toLocaleDateString()}
+                        </small>
+                      </span>
+                      <button className="btn" onClick={() => void removeHook(s.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Recent deliveries</h2>
+                  </div>
+                  {hookDeliveries.length === 0 && (
+                    <p className="emptyline">No deliveries yet — send a test ping to see one here.</p>
+                  )}
+                  {hookDeliveries.map((d) => (
+                    <div className="listrow" key={d.id}>
+                      <span className="rowtext">
+                        {d.event} · {d.status}
+                        {d.error ? ` · ${d.error}` : ""}
+                      </span>
+                      <span className="rightval">
+                        {d.response_code ?? "—"} ·{" "}
+                        {new Date(d.created_at).toLocaleString()}
+                      </span>
                     </div>
                   ))}
                 </div>
