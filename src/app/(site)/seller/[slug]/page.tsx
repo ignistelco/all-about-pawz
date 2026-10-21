@@ -6,6 +6,7 @@ import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { SITE_URL } from "@/lib/site-url"
+import { cached } from "@/lib/cache"
 import {
   SellerShopExact,
   type ExactLive,
@@ -182,6 +183,10 @@ async function loadExtras(
  *  seller shops (or site-wide), inside its schedule window. Null →
  *  the view renders the house promo. Fail-soft. */
 async function loadShopPromo(): Promise<ShopPromo | null> {
+  return cached("shop:promo", 300_000, () => loadShopPromoFresh())
+}
+
+async function loadShopPromoFresh(): Promise<ShopPromo | null> {
   try {
     const rows = await pgQuery<{
       headline: string | null
@@ -218,6 +223,10 @@ async function loadShopPromo(): Promise<ShopPromo | null> {
 /** The seller's uploaded shop videos (Seller Center → Shop page),
  *  ready and playable only. Fail-soft. */
 async function loadShopVideos(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
+  return cached(`shop:videos:${sellerId}`, 300_000, () => loadShopVideosFresh(sellerId))
+}
+
+async function loadShopVideosFresh(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
   try {
     const rows = await pgQuery<{ title: string; playback_id: string }>(
       `SELECT title, playback_id
@@ -257,7 +266,9 @@ export default async function SellerShopPage({ params }: Params) {
   const isHouse = seller.sellerType === "first_party"
 
   const grid = await loadShopGridPage(seller, isHouse, 0, 24)
-  const liveFace = await withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id))
+  const liveFace = await cached(`shop:liveface:${seller.id}`, 60_000, () =>
+    withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id)),
+  )
   const extras = await loadExtras(grid.products, isHouse)
   const promo = await loadShopPromo()
   const shopVideos = await loadShopVideos(seller.id)
