@@ -163,21 +163,23 @@ async function loadShopExtras(
       let reviewRatingAvg: number | null = null
       let reviewRatingCount = 0
       if (ids.length > 0) {
-        // A seller's reviews live on THEIR products. The house shop's
-        // reviews live on the whole house catalog (the grid shows only
-        // 24 of ~11k items), so the house reads tenant-wide across
-        // active catalog items and resolves each review's product from
-        // the catalog row itself.
+        // A seller's reviews live on THEIR products (the storefront
+        // card read's id space). The house shop's reviews live on the
+        // house's own product line — product_reviews keys on
+        // commerce_products ids (the Pawz signature line, a separate
+        // table from the catalog), which is also the id space the PDP
+        // reads reviews in. Join there, or the house shows no reviews
+        // at all despite having them.
         const [revRes, distRes] = isHouse
           ? await Promise.all([
               c.query(
                 `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
                         rr."createdAt"::text AS created_at,
-                        ci.name AS product_name, ci.metadata->>'slug' AS product_slug
+                        cp.name AS product_name, cp.slug AS product_slug
                    FROM public.product_reviews rr
-                   JOIN public.commerce_catalog_items ci ON ci.id::text = rr."productId"
-                  WHERE rr.visible = true AND ci.tenant_id = $1 AND ci.active = true
-                    AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+                   JOIN public.commerce_products cp ON cp.id::text = rr."productId"
+                  WHERE rr.visible = true AND cp.tenant_id = $1
+                    AND cp.visible = true AND cp.is_hidden = false
                   ORDER BY rr."createdAt" DESC
                   LIMIT 6`,
                 [tenant],
@@ -185,9 +187,9 @@ async function loadShopExtras(
               c.query(
                 `SELECT rr.rating, count(*)::int AS n
                    FROM public.product_reviews rr
-                   JOIN public.commerce_catalog_items ci ON ci.id::text = rr."productId"
-                  WHERE rr.visible = true AND ci.tenant_id = $1 AND ci.active = true
-                    AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+                   JOIN public.commerce_products cp ON cp.id::text = rr."productId"
+                  WHERE rr.visible = true AND cp.tenant_id = $1
+                    AND cp.visible = true AND cp.is_hidden = false
                   GROUP BY rr.rating`,
                 [tenant],
               ),
