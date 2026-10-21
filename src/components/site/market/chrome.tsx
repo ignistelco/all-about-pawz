@@ -459,9 +459,9 @@ export function MarketFooter({
 
           <div className="footcol">
             <h3>Support</h3>
-            <Link href="/feedback">Open a Ticket</Link>
-            <Link href="/legal/everyone/returns-and-refunds-policy">Start a Return</Link>
-            <Link href="/feedback">Leave Feedback</Link>
+            <Link href="/open-a-ticket">Open a Ticket</Link>
+            <Link href="/start-a-return">Start a Return</Link>
+            <Link href="/leave-feedback">Leave Feedback</Link>
             <Link href="/help">Find Help</Link>
             <Link href="/partners/directory">Partner Directory</Link>
             <Link href="/partner-u">Partner U</Link>

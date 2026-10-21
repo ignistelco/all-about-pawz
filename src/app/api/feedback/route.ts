@@ -30,8 +30,11 @@ export async function POST(req: NextRequest) {
   const ratingRaw = typeof b?.rating === "number" ? Math.round(b.rating) : null
   const rating = ratingRaw != null && ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : null
 
-  if (!EMAIL_RE.test(email)) {
-    return NextResponse.json({ error: "Enter a valid email so we can reply." }, { status: 400 })
+  // Email is OPTIONAL (Leave Feedback design, 2026-10-21): validate the
+  // format only when one is given; without one the note is still stored
+  // and filed — it simply gets no receipt.
+  if (email && !EMAIL_RE.test(email)) {
+    return NextResponse.json({ error: "That email doesn't look right — check it or leave it blank." }, { status: 400 })
   }
   if (!message) {
     return NextResponse.json({ error: "Tell us what's on your mind first." }, { status: 400 })
@@ -58,12 +61,16 @@ export async function POST(req: NextRequest) {
 
   const firstName = name ? name.split(/\s+/)[0] : undefined
   const notice = await notifyCapture({
-    user: {
-      to: email.toLowerCase(),
-      template: "feedback_received",
-      subject: "Thanks for the feedback — All About Pawz",
-      html: feedbackReceivedHtml({ firstName, ticketRef: result.ticketRef || undefined }),
-    },
+    ...(email
+      ? {
+          user: {
+            to: email.toLowerCase(),
+            template: "feedback_received",
+            subject: "Thanks for the feedback — All About Pawz",
+            html: feedbackReceivedHtml({ firstName, ticketRef: result.ticketRef || undefined }),
+          },
+        }
+      : {}),
     operator: {
       template: "feedback_admin",
       subject: `New feedback — ${feedbackTopicLabel(topic)}${result.ticketRef ? ` [${result.ticketRef}]` : ""}`,
@@ -74,7 +81,7 @@ export async function POST(req: NextRequest) {
         paragraphs: [esc(message).slice(0, 600)],
         rows: [
           { label: "Topic", value: feedbackTopicLabel(topic) },
-          { label: "From", value: name ? `${name} <${email.toLowerCase()}>` : email.toLowerCase() },
+          { label: "From", value: email ? (name ? `${name} <${email.toLowerCase()}>` : email.toLowerCase()) : name || "Anonymous (no reply address)" },
           ...(rating != null ? [{ label: "Rating", value: `${rating} / 5` }] : []),
           ...(result.ticketRef ? [{ label: "Desk ticket", value: result.ticketRef }] : []),
         ],
@@ -89,7 +96,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       id: result.id,
       ticketRef: result.ticketRef,
-      confirmation: notice.user.ok ? "sent" : "failed",
+      confirmation: email ? (notice.user.ok ? "sent" : "failed") : "skipped",
     },
     { status: 201 },
   )
