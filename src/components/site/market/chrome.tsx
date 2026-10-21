@@ -519,6 +519,7 @@ export function MarketFooter({
             <Link href="/legal/everyone/terms-of-use">Terms of Service</Link>
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
             <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
+            <Link href="/opt-out">Opt Out</Link>
             <Link href="/legal">Sustainability</Link>
           </div>
         </div>

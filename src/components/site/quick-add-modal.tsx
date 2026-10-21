@@ -30,11 +30,15 @@ const QA_CSS = `
 .qa-close{position:absolute;right:18px;top:16px;z-index:2;width:38px;height:38px;border:1px solid #dfe5e1;background:#fff;border-radius:50%;font-size:22px;cursor:pointer;line-height:1;color:#111}
 .qa-visual{min-height:640px;background:#f7f9f7;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .qa-visual:before{content:'';position:absolute;width:470px;height:470px;border-radius:50%;background:#d5e6e0;right:-160px;top:-120px}
-.qa-visual img{position:relative;max-width:78%;max-height:520px;object-fit:contain}
+.qa-visual img.qa-main{position:relative;max-width:78%;max-height:520px;object-fit:contain}
 .qa-visual .qa-art{position:relative;font-size:120px}
+.qa-thumbs{position:absolute;left:20px;bottom:18px;display:flex;gap:8px;z-index:1}
+.qa-thumb{width:48px;height:48px;border:1px solid #fff;background:rgba(255,255,255,.6);display:grid;place-items:center;overflow:hidden;padding:0}
+.qa-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.qa-thumb-on{outline:1px solid #f05a24}
 .qa-content{padding:46px 42px 32px;overflow:auto;color:#111;font-family:Arial,Helvetica,sans-serif}
 .qa-eyebrow{font:700 10px 'Courier New',monospace;text-transform:uppercase;letter-spacing:.15em;color:#087f80;margin-bottom:12px}
-.qa-content h1{font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;font-weight:400;letter-spacing:-.045em;margin:0;font-size:clamp(34px,4vw,52px);line-height:.95;padding-right:22px}
+.qa-content h1{font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;font-weight:400;letter-spacing:-.045em;margin:0;font-size:clamp(40px,4vw,58px);line-height:.9;max-width:420px;padding-right:22px}
 .qa-rating{font-size:11px;color:#68716d;margin:16px 0 24px}
 .qa-stars{color:#f05a24;letter-spacing:1px}
 .qa-stars .qa-empty{color:#d8dfdb}
@@ -52,9 +56,7 @@ const QA_CSS = `
 .qa-add-btn:disabled{opacity:.55;cursor:wait}
 .qa-assurance{font-size:10px;color:#68716d;margin:13px 0 23px}
 .qa-tabs{display:flex;gap:20px;border-bottom:1px solid #dfe5e1;padding-bottom:13px;font:10px 'Courier New',monospace;text-transform:uppercase;color:#68716d}
-.qa-tabs button{border:0;background:none;font:inherit;text-transform:uppercase;color:#68716d;cursor:pointer;padding:0}
-.qa-tabs button:first-child{color:#087f80}
-.qa-tabs button.on{color:#087f80}
+.qa-tabs span:first-child{color:#087f80}
 .qa-detail-copy{font-size:12px;line-height:1.7;color:#68716d;margin-top:14px}
 .qa-back-link{border:0;background:none;color:#087f80;padding:0;margin:0 0 20px;cursor:pointer;font-size:12px;font-weight:700}
 .qa-content h2{font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;font-weight:400;letter-spacing:-.045em;margin:0;font-size:39px;line-height:1;margin-bottom:10px}
@@ -74,8 +76,8 @@ const QA_CSS = `
 .qa-status.err{background:#fdecea;color:#8c2b1d}
 .qa-safe{font-size:10px;text-align:center;color:#68716d;margin-top:12px}
 .qa-success-ic{width:58px;height:58px;border-radius:50%;background:#e6f3ef;color:#087f80;display:grid;place-items:center;font-size:28px;margin-bottom:18px}
-@media(max-width:850px){.qa-modal{grid-template-columns:1fr;max-width:620px}.qa-visual{min-height:300px}.qa-visual img{max-height:260px}.qa-content{padding:30px 26px}}
-@media(max-width:600px){.qa-shade{padding:0}.qa-modal{max-height:100vh;max-height:100dvh;width:100%}.qa-visual{min-height:235px}.qa-content{padding:27px 22px}.qa-close{right:12px;top:12px}.qa-pay-options{gap:7px}}
+@media(max-width:850px){.qa-modal{grid-template-columns:1fr;max-width:620px}.qa-visual{min-height:300px}.qa-visual img.qa-main{max-height:260px}.qa-content{padding:30px 26px}.qa-content h1{font-size:44px}}
+@media(max-width:600px){.qa-shade{padding:0}.qa-modal{max-height:100vh;max-height:100dvh;width:100%;display:block}.qa-visual{min-height:235px}.qa-thumbs{left:12px;bottom:10px}.qa-thumb{width:36px;height:36px}.qa-content{padding:27px 22px}.qa-content h1{font-size:42px}.qa-close{right:12px;top:12px}.qa-pay-options{gap:7px}}
 `
 
 type Tile = "gpay" | "apple" | "paypal" | "card"
@@ -199,7 +201,6 @@ export function QuickAddModal() {
   const [view, setView] = useState<View>("product")
   const [qty, setQty] = useState(1)
   const [optionId, setOptionId] = useState<string | null>(null)
-  const [tab, setTab] = useState<"details" | "shipping" | "reviews">("details")
   const [email, setEmail] = useState("")
   const [tile, setTile] = useState<Tile>("card")
   const [intent, setIntent] = useState<{ clientSecret: string; orderId: string } | null>(null)
@@ -215,7 +216,6 @@ export function QuickAddModal() {
     setView("product")
     setQty(1)
     setOptionId(product.options?.[0]?.id ?? null)
-    setTab("details")
     setTile("card")
     setIntent(null)
     setError(null)
@@ -224,17 +224,23 @@ export function QuickAddModal() {
     paypalCommerceOrderRef.current = null
   }, [product])
 
-  // Scroll lock while open.
+  // Scroll lock while open — with scrollbar-width compensation on the
+  // body padding so the page behind does not shift when the scrollbar
+  // disappears (his design: the sheet opens over a still page).
   useEffect(() => {
     if (!product) return
-    const prev = document.body.style.overflow
+    const prevOverflow = document.body.style.overflow
+    const prevPad = document.body.style.paddingRight
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth
     document.body.style.overflow = "hidden"
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeQuickAdd()
     }
     window.addEventListener("keydown", onKey)
     return () => {
-      document.body.style.overflow = prev
+      document.body.style.overflow = prevOverflow
+      document.body.style.paddingRight = prevPad
       window.removeEventListener("keydown", onKey)
     }
   }, [product, closeQuickAdd])
@@ -287,7 +293,6 @@ export function QuickAddModal() {
   const orderRef = successOrderId
     ? `ORD-${successOrderId.replace(/-/g, "").slice(0, 8).toUpperCase()}`
     : null
-  const hasTabs = Boolean(product.description) || (product.ratingCount ?? 0) > 0
 
   const handleSuccess = (orderId: string | null) => {
     setSuccessOrderId(orderId || intent?.orderId || null)
@@ -314,10 +319,18 @@ export function QuickAddModal() {
         <div className="qa-visual" aria-hidden={view !== "product"}>
           {product.image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={product.image} alt="" />
+            <img className="qa-main" src={product.image} alt="" />
           ) : (
             <div className="qa-art">🐾</div>
           )}
+          {product.image ? (
+            <div className="qa-thumbs" aria-hidden="true">
+              <span className="qa-thumb qa-thumb-on">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={product.image} alt="" />
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {/* ------------ content ------------ */}
@@ -400,30 +413,15 @@ export function QuickAddModal() {
               </div>
               <div className="qa-assurance">✓ Clear pricing · ✓ Guest checkout · ✓ Secure payment</div>
 
-              {hasTabs ? (
-                <>
-                  <div className="qa-tabs">
-                    <button type="button" className={tab === "details" ? "on" : undefined} onClick={() => setTab("details")}>
-                      Details
-                    </button>
-                    <button type="button" className={tab === "shipping" ? "on" : undefined} onClick={() => setTab("shipping")}>
-                      Shipping
-                    </button>
-                    {(product.ratingCount ?? 0) > 0 ? (
-                      <button type="button" className={tab === "reviews" ? "on" : undefined} onClick={() => setTab("reviews")}>
-                        Reviews
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="qa-detail-copy">
-                    {tab === "details"
-                      ? product.description || ""
-                      : tab === "shipping"
-                        ? "Complimentary standard shipping on every order."
-                        : `${(product.ratingAvg ?? 0).toFixed(1)} out of 5 from ${product.ratingCount} review${product.ratingCount === 1 ? "" : "s"}.`}
-                  </p>
-                </>
-              ) : null}
+              <div className="qa-tabs">
+                <span>Details</span>
+                <span>Shipping</span>
+                <span>Reviews</span>
+              </div>
+              <p className="qa-detail-copy">
+                Choose the size that suits your routine. Always review the manufacturer label and feeding guidance for
+                your individual animal.
+              </p>
             </div>
           ) : (
             <div>
@@ -432,7 +430,7 @@ export function QuickAddModal() {
               </button>
               <div className="qa-eyebrow">Quick checkout</div>
               <h2>Your cart.</h2>
-              <p className="qa-lede">Your selected item is ready. Choose a payment method to complete your purchase.</p>
+              <p className="qa-lede">Your selected item is in the cart. Choose a payment method to continue to checkout.</p>
               <div className="qa-summary">
                 <span>
                   {product.name}
@@ -444,7 +442,7 @@ export function QuickAddModal() {
               <div className="qa-label">Choose payment method</div>
               <div className="qa-pay-options" role="group" aria-label="Payment method">
                 <button type="button" className={`qa-pay-option qa-gpay${tile === "gpay" ? " active" : ""}`} onClick={() => setTile("gpay")}>
-                  <span className="qa-pay-icon">G</span> Google Pay
+                  <span className="qa-pay-icon">G&nbsp;Pay</span> Google Pay
                 </button>
                 <button type="button" className={`qa-pay-option${tile === "apple" ? " active" : ""}`} onClick={() => setTile("apple")}>
                   <span className="qa-pay-icon">●</span> Apple Pay

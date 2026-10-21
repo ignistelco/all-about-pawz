@@ -207,17 +207,16 @@ export function MarketProductCard({
             ))}
             {item.badge && <span className="badge">{item.badge}</span>}
           </div>
-          {/* QUICK ADD — hover-reveal pill CENTERED over the photo
-              (owner directive 2026-10-21). Opens the quick checkout
-              modal; never routes, never adds to the bag. The .quickadd
-              class carries the pill's look + hover reveal (market.css);
-              the inline style re-centers it — inline wins over the
-              stylesheet's bottom-right placement in every state. */}
+          {/* QUICK ADD — BLACK button CENTERED over the photo,
+              hover-reveal ONLY (owner directive 2026-10-21, restated).
+              Opens the quick checkout modal; never routes, never adds
+              to the bag. All positioning lives in market.css (.quickadd)
+              — no inline styles — and touch devices never see it, so it
+              cannot shift the mobile layout. */}
           <button
             type="button"
             className="quickadd"
             onClick={handleQuickAdd}
-            style={{ top: "50%", left: "50%", right: "auto", bottom: "auto", transform: "translate(-50%, -50%)" }}
           >
             Quick add <span aria-hidden="true">＋</span>
           </button>
