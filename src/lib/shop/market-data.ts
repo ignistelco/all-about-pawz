@@ -402,8 +402,14 @@ export async function getMarketPool(): Promise<MarketProduct[]> {
 }
 
 const getMarketPoolShared = unstable_cache(
-  async (): Promise<MarketProduct[]> => getMarketPoolFresh(),
-  ["market-pool-v1"],
+  async (): Promise<MarketProduct[]> => {
+    const pool = await getMarketPoolFresh()
+    // Never cache a wave-empty as truth (2026-10-21): this catalog always
+    // has products, so an empty pool is a failed fill, not a result.
+    if (pool.length === 0) throw new Error("[market] pool fill returned zero products")
+    return pool
+  },
+  ["market-pool-v2"],
   { revalidate: 300, tags: ["catalog", "market-pool"] },
 )
 
@@ -1071,8 +1077,12 @@ export async function getUnifiedMarketTree(): Promise<MarketUnifiedNode[]> {
 }
 
 const getUnifiedMarketTreeShared = unstable_cache(
-  async (): Promise<MarketUnifiedNode[]> => getUnifiedMarketTreeFresh(),
-  ["market-tree-v1"],
+  async (): Promise<MarketUnifiedNode[]> => {
+    const tree = await getUnifiedMarketTreeFresh()
+    if (tree.length === 0) throw new Error("[market] unified tree fill returned zero nodes")
+    return tree
+  },
+  ["market-tree-v2"],
   { revalidate: 300, tags: ["catalog", "market-tree"] },
 )
 

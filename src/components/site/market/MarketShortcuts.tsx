@@ -1,6 +1,6 @@
 import React from "react"
 import Link from "next/link"
-import { categoryImage } from "@/lib/shop/category-images"
+import { categoryImage, departmentImage, animalImage } from "@/lib/shop/category-images"
 
 // ---------------------------------------------------------------------------
 // MarketShortcuts — the animal landing pages' photo-circle row (Task 3),
@@ -42,7 +42,7 @@ export function MarketShortcuts({
 }
 
 /** Circle items for an animal's live groups (hero image → static category
- *  image → initial-letter fallback). */
+ *  image → department image → animal image → initial-letter last resort). */
 export function groupShortcutItems(
   animalSlug: string,
   groups: { slug: string; name: string; heroImageUrl: string | null; productCount: number }[],
@@ -55,7 +55,7 @@ export function groupShortcutItems(
       return {
         label: g.name,
         href,
-        image: g.heroImageUrl ?? categoryImage(href) ?? null,
+        image: g.heroImageUrl ?? categoryImage(href) ?? departmentImage(animalSlug, g.name) ?? animalImage(animalSlug) ?? null,
         iconKey: `${animalSlug}/${g.slug}`,
       }
     })

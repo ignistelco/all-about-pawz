@@ -1,5 +1,5 @@
 import "server-only"
-import { pgQuery } from "@/lib/pg"
+import { pgQueryStrict } from "@/lib/pg"
 import { unstable_cache } from "next/cache"
 import { DEFAULT_TENANT } from "@/lib/enterprise/catalog"
 
@@ -18,12 +18,12 @@ export async function listShopBrands(): Promise<ShopBrand[]> {
 
 const listShopBrandsShared = unstable_cache(
   async (): Promise<ShopBrand[]> => listShopBrandsFresh(),
-  ["shop-brands-v1"],
+  ["shop-brands-v2"],
   { revalidate: 600, tags: ["catalog", "brands"] },
 )
 
 async function listShopBrandsFresh(): Promise<ShopBrand[]> {
-  const rows = await pgQuery<{ brand: string; n: number }>(
+  const rows = await pgQueryStrict<{ brand: string; n: number }>(
     `SELECT ci.brand, COUNT(DISTINCT ci.metadata->>'slug')::int AS n
        FROM commerce_catalog_items ci
       WHERE ci.tenant_id = $1::uuid

@@ -157,7 +157,7 @@ async function entNodeProductCount(nodeId: string): Promise<number> {
 }
 
 async function fetchTree(): Promise<TaxAnimal[]> {
-  const nodeRows = await pgQuery<{
+  const nodeRows = await pgQueryStrict<{
     id: string; parent_id: string | null; node_type: string; name: string;
     display_name: string | null; slug: string; depth: number; sort_order: number;
     hero_image_url: string | null;
@@ -323,7 +323,7 @@ export function canonicalDeptSlug(animalSlug: string, groupSlug: string): string
 
 const fetchTreeShared = unstable_cache(
   async (): Promise<TaxAnimal[]> => fetchTree(),
-  ["taxonomy-tree-v1"],
+  ["taxonomy-tree-v2"],
   { revalidate: 300, tags: ["catalog", "taxonomy-tree"] },
 )
 
@@ -782,9 +782,24 @@ let nodeIndexAt = 0
 
 async function getNodeIndex(): Promise<NodeIndex> {
   if (nodeIndexCache && Date.now() - nodeIndexAt < TREE_TTL_MS) return nodeIndexCache
-  const rows = await pgQuery<{ id: string; parent_id: string | null; name: string; display_name: string | null; slug: string; hero_image_url: string | null }>(
-    `SELECT id, parent_id, name, display_name, slug, hero_image_url FROM taxonomy_nodes WHERE status = 'published'`,
-  )
+  // STRICT (2026-10-21): pgQuery's error-to-empty semantics let a DB wave
+  // cache an EMPTY node index for the whole TTL — every scope resolution
+  // then returned nothing and category pages rendered empty shelves. A
+  // failed fill now throws (nothing gets cached), and a previous good
+  // index is served stale rather than replaced by an empty one.
+  let rows: { id: string; parent_id: string | null; name: string; display_name: string | null; slug: string; hero_image_url: string | null }[]
+  try {
+    rows = await pgQueryStrict<{ id: string; parent_id: string | null; name: string; display_name: string | null; slug: string; hero_image_url: string | null }>(
+      `SELECT id, parent_id, name, display_name, slug, hero_image_url FROM taxonomy_nodes WHERE status = 'published'`,
+    )
+  } catch (e) {
+    if (nodeIndexCache) return nodeIndexCache
+    throw e
+  }
+  if (rows.length === 0) {
+    if (nodeIndexCache) return nodeIndexCache
+    throw new Error("[taxonomy] node index returned zero rows")
+  }
   const byId = new Map<string, { id: string; slug: string; name: string; display_name: string | null; parentId: string | null; heroImageUrl: string | null }>()
   const childrenMap = new Map<string, string[]>()
   for (const r of rows) {
