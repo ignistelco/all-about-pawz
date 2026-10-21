@@ -540,29 +540,34 @@ html:has(.pawz-market) {
   display: block;
 }
 
-/* QUICK ADD — restored to the reference spec (owner directive 2026-10-22:
-   "You removed the quick-add hover from the product cards"). Hover (and
-   focus-visible) reveals the pill over the photo's bottom-right; one tap
-   adds the item to the bag — it never routes to the PDP. */
+/* QUICK ADD — owner directive 2026-10-21 (restated, final): a BLACK
+   button CENTERED over the photo, revealed on HOVER ONLY. It opens the
+   quick checkout modal — never routes, never adds to the bag. It is
+   absolutely positioned (zero layout impact), and on touch devices
+   (hover: none) it is not rendered visibly at all, so it can never
+   shift the mobile layout. */
 .pawz-market .marketcard .quickadd,
 .pawz-landing .marketcard .quickadd {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 10px 13px;
-  border: 1px solid #17191622;
+  padding: 11px 16px;
+  border: 1px solid #171916;
   border-radius: 0;
-  background: #ffffff;
-  color: #171916;
+  background: #171916;
+  color: #ffffff;
   font: 9px var(--mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   opacity: 0;
-  transform: translateY(5px);
+  pointer-events: none;
+  transform: translate(-50%, calc(-50% + 5px));
   transition: opacity 0.2s, transform 0.2s, background 0.2s, color 0.2s;
   cursor: pointer;
 }
@@ -571,12 +576,20 @@ html:has(.pawz-market) {
 .pawz-landing .marketcard:hover .quickadd,
 .pawz-landing .marketcard .quickadd:focus-visible {
   opacity: 1;
-  transform: none;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
 }
 .pawz-market .marketcard .quickadd:hover,
 .pawz-landing .marketcard .quickadd:hover {
-  background: #171916;
+  background: #f05a24;
+  border-color: #f05a24;
   color: #ffffff;
+}
+@media (hover: none) {
+  .pawz-market .marketcard .quickadd,
+  .pawz-landing .marketcard .quickadd {
+    display: none;
+  }
 }
 .pawz-market .marketcard .quickadd span,
 .pawz-landing .marketcard .quickadd span {

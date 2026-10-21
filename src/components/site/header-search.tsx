@@ -37,6 +37,7 @@
 // ---------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { usePathname, useRouter } from "next/navigation"
 import { ArrowRight, PawPrint, Search, X } from "lucide-react"
 import {
@@ -752,28 +753,35 @@ export function HeaderSearch() {
         <Search className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
       </button>
 
-      {/* Mobile overlay — absolute, covers the whole header when open.
-          The sticky header is the positioning context (sticky acts as
-          relative for absolutely-positioned descendants). */}
-      {mobileOpen && (
-        <div className="absolute inset-0 z-40 flex items-center gap-2 bg-white px-3 lg:hidden">
-          <div className="flex-1">
-            <SearchField
-              inputId="header-search-mobile"
-              autoFocus
-              onClose={() => setMobileOpen(false)}
-            />
-          </div>
-          <button
-            type="button"
-            aria-label="Close search"
-            onClick={() => setMobileOpen(false)}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-ink hover:bg-black/5"
-          >
-            <X className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {/* Mobile overlay — PORTALED to the document root (owner report
+          2026-10-21: "the search bar does not work on mobile"). This
+          component renders inside the header's .head-search container,
+          which is display:none at phone widths (Search/Account/Bag live
+          only on the bottom rail) — an overlay rendered in that subtree
+          could never appear, portal or not. At the root it renders as a
+          fixed top bar over the header zone; the field's results
+          dropdown flows over the page below it. */}
+      {mobileOpen &&
+        createPortal(
+          <div className="fixed inset-x-0 top-0 z-[70] flex items-center gap-2 bg-white px-3 py-3 shadow-[0_1px_0_rgba(23,25,28,0.1),0_12px_32px_rgba(23,25,28,0.12)] lg:hidden">
+            <div className="flex-1">
+              <SearchField
+                inputId="header-search-mobile"
+                autoFocus
+                onClose={() => setMobileOpen(false)}
+              />
+            </div>
+            <button
+              type="button"
+              aria-label="Close search"
+              onClick={() => setMobileOpen(false)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-ink hover:bg-black/5"
+            >
+              <X className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
+            </button>
+          </div>,
+          document.body,
+        )}
     </>
   )
 }

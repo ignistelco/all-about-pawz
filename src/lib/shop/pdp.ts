@@ -95,8 +95,13 @@ export type PdpLoadResult =
   | { status: "error" }
 
 export async function loadPdpDataResult(slug: string): Promise<PdpLoadResult> {
+  // 20s ceiling (was 9s): during database slow episodes the underlying
+  // queries legitimately take 10-20s; a 9s cap turned every slow spell
+  // into a guaranteed Oops page for every product (owner report
+  // 2026-10-21). A completed slow render caches via ISR; an errored
+  // one helps nobody.
   const timeout = new Promise<PdpLoadResult>((resolve) =>
-    setTimeout(() => resolve({ status: "error" }), 9000)
+    setTimeout(() => resolve({ status: "error" }), 20000)
   )
   return Promise.race([
     loadPdpDataUncachedTracked(slug).catch((err) => {
