@@ -5,7 +5,7 @@ import {
   decodeCursor,
   listResponse,
   pageParams,
-  requireApiKey,, withUsageLog } from "@/lib/partner-api";
+  requireApiKey, withUsageLog } from "@/lib/partner-api";
 import { pgQueryStrict } from "@/lib/pg";
 
 export const dynamic = "force-dynamic";
