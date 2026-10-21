@@ -1,45 +1,70 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
-import Link from "next/link"
-import { BadgeCheck, CalendarClock, Globe, Radio } from "lucide-react"
 import {
   loadSellerStorefront,
+  CARD_SQL,
+  toProduct,
   SELLER_TYPE_LABELS,
   type StorefrontProduct,
 } from "@/lib/sellers/storefront"
 import { loadSellerLiveFace, type PublicLive } from "@/lib/sellers/live"
 import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
-import { ProductCard } from "@/components/site/shop/product-card"
 import { SITE_URL } from "@/lib/site-url"
-import { ListingShareIntents } from "@/components/pawz/seller/SellerSocialShare"
-import { listingPublicUrl, storefrontPublicUrl } from "@/lib/sellers/social-share"
+import {
+  SellerShopView,
+  type SellerShopRecord,
+  type ShopLive,
+  type ShopReview,
+} from "@/components/site/market/SellerShopView"
+import "./seller-shop.css"
 
 // ---------------------------------------------------------------------------
-// /seller/[slug] — the PUBLIC per-seller page (Sunny, 2026-10-14: "seller
+// /seller/[slug] — the PUBLIC per-seller shop (Sunny, 2026-10-14: "seller
 // pages. Where people can not only click on the product, but click on
 // that page and see all of their associated products. Their go-live
 // dates. The whole 9 yards.").
 //
-// This is NOT the partner landing (/seller — recruitment, untouched) and
-// NOT the seller portal. Only APPROVED sellers are public; every other
-// status and every unknown slug is a real 404. All content is the
-// seller's real record — no logo/bio/banner exists on the sellers row,
-// so none is rendered.
+// Design converted 2026-10-20 from the uploaded seller_shop_page.html,
+// following the /advertise pattern: the reference's sections (cover +
+// profile hero, stats band, live & replays, the product edit, reviews,
+// community) in a page-scoped stylesheet, wrapped by the global
+// DesignChrome. Every value is the seller's REAL record — the sellers
+// row carries no logo/bio/banner, so the avatar is an initial disc, the
+// cover is the shop's own first product image, and the description is
+// the seller-type fact (the house line for first-party). Reviews are
+// the real product_reviews across the shop's products; the stats band
+// shows only figures the data carries (no followers / items-sold /
+// returning-buyer numbers exist, so none are rendered).
+//
+// This is NOT the partner landing (/seller — recruitment, untouched)
+// and NOT the seller portal. Only APPROVED sellers are public; every
+// other status and every unknown slug is a real 404.
+//
+// HOUSE SHOP: the first-party seller's goods are the platform catalog
+// itself (house items carry no seller attribution — the sold-by rule),
+// so when the governed reads return nothing for the house seller, the
+// grid falls back to the house catalog: active items attributable to
+// NO other approved seller, bestsellers first, capped at 24, with the
+// full house count in the stats band.
 // ---------------------------------------------------------------------------
 
 export const dynamic = "force-dynamic"
 
 type Params = { params: Promise<{ slug: string }> }
 
-const fmtPrice = (cents: number): string =>
-  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })
-
 function monthYear(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
   return d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
+}
+
+function dayLabel(iso: string | null): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -54,76 +79,156 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   }
 }
 
-/** The ONE card grid — the storefront's products and a live's
- * promoted products render through the same global ProductCard with
- * the same field mapping. No forked card for the live layer. Every
- * product here is this seller's, so each card carries their shop as
- * its Sold by (unlinked — the customer is already on the storefront). */
-function ProductGrid({ products, soldByName }: { products: StorefrontProduct[]; soldByName: string }) {
-  return (
-    <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      {products.map((p) => (
-        <div key={p.id} className="flex flex-col gap-2">
-        <ProductCard
-          product={{
-            id: p.id,
-            name: p.name,
-            slug: p.slug,
-            price: p.priceCents != null ? fmtPrice(p.priceCents) : "Price on product page",
-            image: p.image,
-            alt: p.imageAlt,
-            shortDescription: p.shortDescription,
-            priceCents: p.priceCents,
-            compareAtPriceCents: p.compareAtPriceCents,
-            isOnSale:
-              p.compareAtPriceCents != null &&
-              p.priceCents != null &&
-              p.compareAtPriceCents > p.priceCents,
-            isBestseller: p.isBestseller,
-            ratingAvg: p.ratingAvg,
-            ratingCount: p.ratingCount,
-            soldBy: { name: soldByName, href: null },
-          }}
-        />
-        <ListingShareIntents
-          compact
-          target={{
-            url: listingPublicUrl(p.slug),
-            title: p.name,
-            imageUrl: p.image,
-            description: p.shortDescription,
-          }}
-        />
-        </div>
-      ))}
-    </div>
-  )
+type ShopExtras = {
+  products: StorefrontProduct[] | null // house-catalog fallback set
+  houseCount: number | null
+  reviews: ShopReview[]
+  distribution: { stars: number; pct: number }[]
+  positivePct: number | null
 }
 
-/** The live player — Mux public playback (HLS) with its thumbnail as
- * the poster. The buy path is the products under it, never a player
- * checkout: the live promotes the static marketplace. */
-function LivePlayer({ live, label, soldByName }: { live: PublicLive; label: string; soldByName: string }) {
-  return (
-    <div>
-      <video
-        className="aspect-video w-full rounded-lg bg-black"
-        src={muxPlaybackUrl(live.playbackId)}
-        poster={muxThumbnailUrl(live.playbackId)}
-        controls
-        playsInline
-        preload="metadata"
-        aria-label={label}
-      />
-      {live.products.length > 0 ? (
-        <ProductGrid products={live.products} soldByName={soldByName} />
-      ) : (
-        <p className="mt-3 text-sm text-stone-600">
-          This live isn't promoting any products right now.
-        </p>
-      )}
-    </div>
-  )
+/** Reviews + (for the house shop) the catalog fallback, in one pg visit.
+ *  Fail-soft: any read failure renders the page without that layer. */
+async function loadShopExtras(
+  sellerId: string,
+  sellerProducts: StorefrontProduct[],
+  isHouse: boolean,
+): Promise<ShopExtras> {
+  const empty: ShopExtras = { products: null, houseCount: null, reviews: [], distribution: [], positivePct: null }
+  try {
+    const out = await withPg(async (c) => {
+      const tenant = TENANT_ID()
+      let products = sellerProducts
+      let houseCount: number | null = null
+
+      if (isHouse && sellerProducts.length === 0) {
+        const houseRes = await c.query(
+          `${CARD_SQL}
+            WHERE ci.tenant_id = $1 AND ci.active = true
+              AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
+              AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+              AND NOT EXISTS (
+                SELECT 1 FROM public.seller_listings sl
+                  JOIN public.sellers s ON s.id = sl.seller_id
+                 WHERE sl.product_id = ci.id AND sl.tenant_id = $1
+                   AND sl.status = 'approved'
+                   AND COALESCE(sl.suppression_reason, '') = ''
+                   AND s.tenant_id = $1 AND s.status = 'approved' AND s.id <> $2::uuid)
+              AND NOT EXISTS (
+                SELECT 1 FROM public.sellers s
+                 WHERE s.id::text = ci.metadata->>'seller_id'
+                   AND s.tenant_id = $1 AND s.status = 'approved' AND s.id <> $2::uuid)
+            ORDER BY ci.is_best_seller DESC, review.avg DESC NULLS LAST, ci.name ASC
+            LIMIT 24`,
+          [tenant, sellerId],
+        )
+        products = (houseRes.rows as any[]).map(toProduct)
+        const countRes = await c.query(
+          `SELECT count(*)::int AS n
+             FROM public.commerce_catalog_items ci
+            WHERE ci.tenant_id = $1 AND ci.active = true
+              AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
+              AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+              AND NOT EXISTS (
+                SELECT 1 FROM public.seller_listings sl
+                  JOIN public.sellers s ON s.id = sl.seller_id
+                 WHERE sl.product_id = ci.id AND sl.tenant_id = $1
+                   AND sl.status = 'approved'
+                   AND COALESCE(sl.suppression_reason, '') = ''
+                   AND s.tenant_id = $1 AND s.status = 'approved' AND s.id <> $2::uuid)
+              AND NOT EXISTS (
+                SELECT 1 FROM public.sellers s
+                 WHERE s.id::text = ci.metadata->>'seller_id'
+                   AND s.tenant_id = $1 AND s.status = 'approved' AND s.id <> $2::uuid)`,
+          [tenant, sellerId],
+        )
+        houseCount = Number((countRes.rows[0] as any)?.n ?? 0)
+      }
+
+      const byId = new Map(products.map((p) => [p.id, p]))
+      const ids = [...byId.keys()]
+      let reviews: ShopReview[] = []
+      let distribution: { stars: number; pct: number }[] = []
+      let positivePct: number | null = null
+      if (ids.length > 0) {
+        const [revRes, distRes] = await Promise.all([
+          c.query(
+            `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
+                    rr."createdAt"::text AS created_at, rr."productId" AS product_id
+               FROM public.product_reviews rr
+              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+              ORDER BY rr."createdAt" DESC
+              LIMIT 6`,
+            [ids],
+          ),
+          c.query(
+            `SELECT rr.rating, count(*)::int AS n
+               FROM public.product_reviews rr
+              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+              GROUP BY rr.rating`,
+            [ids],
+          ),
+        ])
+        reviews = (revRes.rows as any[]).flatMap((r) => {
+          const product = byId.get(String(r.product_id))
+          if (!product) return []
+          return [
+            {
+              author: String(r.author ?? "Verified buyer"),
+              rating: Number(r.rating ?? 5),
+              title: r.title ? String(r.title) : null,
+              body: String(r.body ?? ""),
+              verified: r.verified === true,
+              dateLabel:
+                dayLabel(r.created_at ? String(r.created_at) : null) ?? "",
+              productName: product.name,
+              productSlug: product.slug,
+            } satisfies ShopReview,
+          ]
+        })
+        const dist = new Map<number, number>()
+        let total = 0
+        for (const r of distRes.rows as any[]) {
+          dist.set(Number(r.rating), Number(r.n))
+          total += Number(r.n)
+        }
+        if (total > 0) {
+          distribution = [5, 4, 3, 2, 1].map((s) => ({
+            stars: s,
+            pct: Math.round(((dist.get(s) ?? 0) / total) * 100),
+          }))
+          const positive = (dist.get(5) ?? 0) + (dist.get(4) ?? 0)
+          positivePct = Math.round((positive / total) * 100)
+        }
+      }
+
+      return {
+        products: isHouse && sellerProducts.length === 0 ? products : null,
+        houseCount,
+        reviews,
+        distribution,
+        positivePct,
+      } satisfies ShopExtras
+    })
+    return out ?? empty
+  } catch {
+    return empty
+  }
+}
+
+function toShopLive(live: PublicLive | null, isActive: boolean): ShopLive | null {
+  if (!live) return null
+  return {
+    title: live.title,
+    videoUrl: isActive ? muxPlaybackUrl(live.playbackId) : null,
+    posterUrl: muxThumbnailUrl(live.playbackId),
+    whenLabel: live.endedAt
+      ? `Streamed ${dayLabel(live.endedAt) ?? ""}`
+      : live.startedAt
+        ? `Started ${dayLabel(live.startedAt) ?? ""}`
+        : null,
+    products: live.products,
+  }
 }
 
 export default async function SellerStorefrontPage({ params }: Params) {
@@ -131,177 +236,83 @@ export default async function SellerStorefrontPage({ params }: Params) {
   const { isPublic, storefront } = await loadSellerStorefront(slug)
   if (!isPublic || !storefront) notFound()
 
-  const { seller, brands, products } = storefront
-
-  // The live layer: an active live leads the page; the last ended
-  // live's replay rides the go-live section. When neither exists the
-  // page renders exactly as it did before this layer existed.
-  const liveFace = await withPg((c) =>
-    loadSellerLiveFace(c, TENANT_ID(), seller.id),
-  )
+  const { seller, brands } = storefront
   const isHouse = seller.sellerType === "first_party"
   const typeLabel = seller.sellerType ? SELLER_TYPE_LABELS[seller.sellerType] : null
+
+  const liveFace = await withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id))
+  const extras = await loadShopExtras(seller.id, storefront.products, isHouse)
+  const products = extras.products ?? storefront.products
+
+  // Aggregate rating across the shop's products (review-count weighted).
+  let ratingAvg: number | null = null
+  let ratingCount = 0
+  {
+    let weighted = 0
+    for (const p of products) {
+      if (p.ratingAvg != null && p.ratingCount > 0) {
+        weighted += p.ratingAvg * p.ratingCount
+        ratingCount += p.ratingCount
+      }
+    }
+    if (ratingCount > 0) ratingAvg = Math.round((weighted / ratingCount) * 10) / 10
+  }
+
   const since = monthYear(seller.approvedAt) ?? monthYear(seller.createdAt)
+  const sinceYear = (seller.approvedAt ?? seller.createdAt)?.slice(0, 4) ?? null
   const websiteLabel = seller.website
     ? seller.website.replace(/^https?:\/\//, "").replace(/\/$/, "")
     : null
 
-  return (
-    <main className="mx-auto w-full max-w-[1100px] px-5 pb-16">
-      {/* ---- Seller header — the row's real facts, nothing invented ---- */}
-      <section className="border-b border-stone-200 py-10">
-        <p className="text-[11px] font-bold tracking-[0.16em] text-stone-500 uppercase">
-          {isHouse ? "The All About Pawz shop" : "Marketplace seller"}
-        </p>
-        <h1 className="mt-2 text-4xl font-black text-stone-950 sm:text-5xl">
-          {seller.displayName}
-        </h1>
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-700">
-          {typeLabel && !isHouse && (
-            <span className="rounded-full border border-stone-300 px-3 py-1 text-[12px] font-bold tracking-wide text-stone-800 uppercase">
-              {typeLabel}
-            </span>
-          )}
-          {since && (
-            <span className="inline-flex items-center gap-1.5">
-              <BadgeCheck className="h-4 w-4 text-green-700" aria-hidden="true" />
-              Approved seller since {since}
-            </span>
-          )}
-          <span>
-            {products.length} product{products.length === 1 ? "" : "s"}
-          </span>
-          {seller.website && websiteLabel && (
-            <a
-              href={seller.website}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-semibold text-stone-900 underline-offset-4 decoration-orange-600 decoration-2 hover:underline"
-            >
-              <Globe className="h-4 w-4" aria-hidden="true" />
-              {websiteLabel}
-            </a>
-          )}
-        </div>
-        {isHouse && (
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-stone-700">
-            This is All About Pawz selling directly — the same team behind the
-            Memphis shop at 699 Waring Rd.
-          </p>
-        )}
-        <div className="mt-5">
-          <ListingShareIntents
-            compact
-            target={{
-              url: storefrontPublicUrl(seller.slug),
-              title: `${seller.displayName} on All About Pawz`,
-            }}
-          />
-        </div>
-      </section>
+  const productCount = extras.houseCount ?? products.length
+  const stats: SellerShopRecord["stats"] = [
+    { value: productCount.toLocaleString(), label: isHouse ? "Products in the shop" : "Products" },
+  ]
+  if (ratingAvg != null) {
+    stats.push({ value: `${ratingAvg.toFixed(1)} / 5`, label: "Shop rating" })
+    stats.push({ value: ratingCount.toLocaleString(), label: "Reviews" })
+  }
+  if (extras.positivePct != null) {
+    stats.push({ value: `${extras.positivePct}%`, label: "Positive reviews" })
+  }
+  if (brands.length > 0) {
+    stats.push({ value: String(brands.length), label: brands.length === 1 ? "Brand sold" : "Brands sold" })
+  }
+  if (sinceYear) {
+    stats.push({ value: sinceYear, label: "Selling since" })
+  }
 
-      {/* ---- LIVE NOW — the live layer leads the page while it runs ---- */}
-      {liveFace?.active && (
-        <section className="border-b border-stone-200 py-10">
-          <h2 className="flex items-center gap-2 text-2xl font-black text-red-700">
-            <Radio className="h-6 w-6" aria-hidden="true" />
-            Live now: {liveFace.active.title}
-          </h2>
-          <p className="mt-2 text-sm text-stone-600">
-            {seller.displayName} is selling live. Watch here — the products
-            below are the ones being promoted, sold through their normal
-            product pages.
-          </p>
-          <div className="mt-4">
-            <LivePlayer
-              live={liveFace.active}
-              label={`Live: ${liveFace.active.title}`}
-              soldByName={seller.displayName}
-            />
-          </div>
-        </section>
-      )}
+  const record: SellerShopRecord = {
+    name: seller.displayName,
+    slug: seller.slug,
+    isHouse,
+    typeLabel,
+    description: isHouse
+      ? "The All About Pawz house shop — the same team behind the Memphis salon at 699 Waring Rd, selling the platform catalog directly."
+      : `${typeLabel ?? "Marketplace seller"} selling on the All About Pawz marketplace. Every product below is this seller's own listing.`,
+    sinceLabel: since,
+    website: seller.website,
+    websiteLabel,
+    coverImage: products[0]?.image ?? null,
+    coverLabel: isHouse
+      ? "The house shop · All About Pawz"
+      : `${typeLabel ?? "Marketplace seller"} · All About Pawz marketplace`,
+    stats: stats.slice(0, 5),
+    brands,
+    ratingAvg,
+    ratingCount,
+    positivePct: extras.positivePct,
+    distribution: extras.distribution,
+    reviews: extras.reviews,
+    products,
+    productsNote: isHouse
+      ? "The house catalog — platform stock sold by All About Pawz itself, bestsellers first. Every card routes to the product's own page."
+      : null,
+    live: {
+      active: toShopLive(liveFace?.active ?? null, true),
+      replay: toShopLive(liveFace?.replay ?? null, false),
+    },
+  }
 
-      {/* ---- Authorized brands ---- */}
-      <section className="py-10">
-        <h2 className="text-2xl font-black text-stone-950">Brands they sell</h2>
-        {brands.length > 0 ? (
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {brands.map((b) => (
-              <li
-                key={b.id}
-                className="rounded-full bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-900"
-              >
-                {b.name}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-3 text-sm text-stone-600">
-            No brand authorizations on file for this seller yet.
-          </p>
-        )}
-      </section>
-
-      {/* ---- Go-live / upcoming sales + the latest live replay ---- */}
-      <section className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="flex items-center gap-2 text-2xl font-black text-stone-950">
-          <CalendarClock className="h-6 w-6" aria-hidden="true" />
-          Go-live &amp; upcoming sales
-        </h2>
-        {liveFace?.replay ? (
-          <>
-            <p className="mt-2 text-sm text-stone-600">
-              Latest live replay: {liveFace.replay.title}
-              {liveFace.replay.endedAt
-                ? ` — streamed ${new Date(liveFace.replay.endedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}`
-                : ""}
-              . The products it promoted are still sold below it.
-            </p>
-            <div className="mt-4">
-              <LivePlayer
-                live={liveFace.replay}
-                label={`Replay: ${liveFace.replay.title}`}
-                soldByName={seller.displayName}
-              />
-            </div>
-          </>
-        ) : liveFace?.active ? (
-          <p className="mt-2 text-sm text-stone-600">
-            {seller.displayName} is live now — the stream is at the top of
-            this page.
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-stone-600">
-            No upcoming sales scheduled. When {seller.displayName} schedules a
-            sale, its go-live date will be listed here.
-          </p>
-        )}
-      </section>
-
-      {/* ---- Products ---- */}
-      <section className="py-10">
-        <h2 className="text-2xl font-black text-stone-950">
-          Products from {seller.displayName}
-        </h2>
-        {products.length > 0 ? (
-          <ProductGrid products={products} soldByName={seller.displayName} />
-        ) : (
-          <p className="mt-3 text-sm text-stone-600">
-            No products listed yet — check back soon.
-          </p>
-        )}
-      </section>
-
-      <p className="border-t border-stone-200 pt-6 text-sm text-stone-600">
-        Want to sell on All About Pawz?{" "}
-        <Link
-          href="/seller"
-          className="font-semibold text-stone-900 underline-offset-4 decoration-orange-600 decoration-2 hover:underline"
-        >
-          Apply as a partner
-        </Link>
-      </p>
-    </main>
-  )
+  return <SellerShopView record={record} />
 }
