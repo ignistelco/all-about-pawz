@@ -1,43 +1,60 @@
 import Link from "next/link"
-import { PageHeader } from "@/components/site/site-chrome"
+import "./not-found.css"
 
-const ROUTES = [
-  { href: "/", label: "HOME", primary: true },
-  { href: "/pawzsly-u", label: "PAWZSLY U" },
-  { href: "/shop", label: "SHOP" },
-  { href: "/book/appointment", label: "BOOK AN APPOINTMENT" },
-]
-
-const DASHBOARDS = [
-  { href: "/access-customer", label: "Customer dashboard" },
-  { href: "/employee", label: "Employee dashboard" },
-  { href: "/access-seller", label: "Seller dashboard" },
-]
+// ---------------------------------------------------------------------------
+// NotFoundContent — the 404 page, converted from the owner's uploaded
+// 404.html (white canvas, ink/teal/orange, Georgia serif headline).
+// Replaces the old cream/marble/gold theme (bg-cream, btn-gold)
+// outright. Shared by the root not-found (unmatched URLs) and the
+// (site) not-found (notFound() inside the public site), always inside
+// the global site chrome.
+//
+// The reference's support links point at its planned /support pages;
+// until those routes exist they route to the Help Center, where
+// support lives today — the returns link goes to the real returns
+// policy in the Help Center legal library.
+// ---------------------------------------------------------------------------
 
 export function NotFoundContent() {
   return (
-    <>
-      <PageHeader n="404" label="PAGE NOT FOUND" />
-      <section className="marble bg-cream px-8 py-20 lg:px-12 lg:py-28">
-        <div className="mx-auto max-w-2xl">
-          <p className="eyebrow">ALL ABOUT PAWZ</p>
-          <h1 className="mt-3 font-display text-[46px] leading-[1.08] text-ink lg:text-[60px]">Oops — wrong page.</h1>
-          <p className="mt-6 max-w-xl text-[15px] leading-[1.85] text-ink-soft">
-            That page has moved or doesn&apos;t exist. Try one of these instead.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            {ROUTES.map((r) => (
-              <Link key={r.href} href={r.href} className={r.primary ? "btn-gold" : "btn-ghost"}>{r.label}</Link>
-            ))}
+    <main className="pawz-404">
+      <section className="error-wrap" aria-labelledby="error-title">
+        <p className="eyebrow">All About Pawz / 404</p>
+
+        <h1 id="error-title">
+          Oops — wrong <em>page.</em>
+        </h1>
+
+        <p className="intro">
+          That page has moved, doesn&apos;t exist, or the link you followed is no longer
+          available. Try one of these instead.
+        </p>
+
+        <nav className="actions" aria-label="404 navigation">
+          <Link className="button primary" href="/">
+            Home
+          </Link>
+          <Link className="button teal" href="/pawzsly-u">
+            Pawzly U
+          </Link>
+          <Link className="button" href="/shop">
+            Shop
+          </Link>
+          <Link className="button" href="/book/appointment">
+            Book an Appointment
+          </Link>
+        </nav>
+
+        <div className="quick-help">
+          <strong>Looking for support?</strong>
+          <div className="quick-links">
+            <Link href="/docs">Find Help</Link>
+            <Link href="/docs">Open a Ticket</Link>
+            <Link href="/docs/legal/everyone/returns-and-refunds-policy">Start a Return</Link>
+            <Link href="/docs">Leave Feedback</Link>
           </div>
-          <p className="mt-10 text-[11px] font-bold tracking-[0.14em] text-ink">LOOKING FOR YOUR DASHBOARD?</p>
-          <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-[14px] text-ink-soft">
-            {DASHBOARDS.map((d) => (
-              <li key={d.href}><Link href={d.href} className="underline underline-offset-4 hover:text-ink">{d.label}</Link></li>
-            ))}
-          </ul>
         </div>
       </section>
-    </>
+    </main>
   )
 }

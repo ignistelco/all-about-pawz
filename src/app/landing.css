@@ -2263,8 +2263,12 @@ body:has(.pawz-landing) #pawzsly-tab {
 }
 .pawz-landing .global-headstack header {
   position: static;
-  background: transparent;
-  border-bottom: 0;
+  /* Pure white #FFFFFF at ALL times (owner directive 2026-10-20,
+     restated twice): no transparency — a transparent header lets the
+     page's tone (e.g. the old cream 404) show through and reads as a
+     tinted/brown header. White on open, white on scroll. */
+  background: #ffffff;
+  border-bottom: 1px solid #17191614;
   backdrop-filter: none;
   transition: background 0.25s, border-color 0.25s;
 }
