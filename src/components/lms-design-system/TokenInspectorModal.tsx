@@ -28,7 +28,7 @@ export function TokenInspectorModal({ isOpen, onClose }: TokenInspectorModalProp
         {/* Header */}
         <div className="bg-[#131b15] text-white px-6 py-5 flex items-center justify-between border-b border-[#243429]">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-[#d9b589] text-[#131b15] flex items-center justify-center font-extrabold text-sm">
+            <div className="w-8 h-8 rounded-full bg-[#f05a24] text-[#131b15] flex items-center justify-center font-extrabold text-sm">
               L
             </div>
             <div>

@@ -43,7 +43,7 @@ export function StoriesModal({ isOpen, onClose, onEnroll }: StoriesModalProps) {
         {/* Header */}
         <div className="bg-[#131b15] text-white px-6 py-5 flex items-center justify-between border-b border-[#233328]">
           <div className="flex items-center gap-2.5">
-            <Quote className="w-5 h-5 text-[#d9b589]" />
+            <Quote className="w-5 h-5 text-[#f05a24]" />
             <h3 className="font-serif text-xl font-bold text-white">Graduate Success Stories</h3>
           </div>
           <button
@@ -67,7 +67,7 @@ export function StoriesModal({ isOpen, onClose, onEnroll }: StoriesModalProps) {
                   <h4 className="font-sans font-bold text-base text-[#141b16]">{story.name}</h4>
                   <span className="text-xs font-medium text-[#718076]">{story.program}</span>
                 </div>
-                <div className="flex text-[#d9b589]">
+                <div className="flex text-[#f05a24]">
                   {[...Array(5)].map((_, i) => (
                     <Star key={i} className="w-3.5 h-3.5 fill-current" />
                   ))}

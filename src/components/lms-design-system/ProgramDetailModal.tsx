@@ -44,7 +44,7 @@ export function ProgramDetailModal({
 
           {/* Program Header */}
           <div className="absolute bottom-4 left-6 right-6 text-white">
-            <span className="text-[10px] uppercase font-extrabold tracking-widest text-[#d9b589] bg-[#1a2920]/80 px-2.5 py-1 rounded-full border border-[#d9b589]/30">
+            <span className="text-[10px] uppercase font-extrabold tracking-widest text-[#f05a24] bg-[#1a2920]/80 px-2.5 py-1 rounded-full border border-[#f05a24]/30">
               OFFICIAL CERTIFICATION PROGRAM
             </span>
             <h2 className="font-serif text-2xl sm:text-3xl font-bold mt-2 text-white">

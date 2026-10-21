@@ -22,12 +22,12 @@ export function Button({
 }: ButtonProps) {
   // Base classes
   const baseClasses =
-    'inline-flex items-center justify-center font-sans font-medium transition-all duration-200 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b589] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
+    'inline-flex items-center justify-center font-sans font-medium transition-all duration-200 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
 
   // Variant classes
   const variantClasses = {
     'primary-sand':
-      'bg-[#d9b589] text-[#16140e] hover:bg-[#cca272] active:bg-[#be9464] shadow-sm hover:shadow-md hover:translate-y-[-1px] rounded-full',
+      'bg-[#f05a24] text-[#16140e] hover:bg-[#d94817] active:bg-[#c2410c] shadow-sm hover:shadow-md hover:translate-y-[-1px] rounded-full',
     'secondary-dark':
       'bg-[#1f3025] text-white hover:bg-[#17251d] active:bg-[#111c15] shadow-sm hover:shadow-md rounded-full border border-[#2d4233]',
     'outline-dark':

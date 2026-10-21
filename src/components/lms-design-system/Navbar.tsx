@@ -69,7 +69,7 @@ export function Navbar({
           {/* Brand Logo - Navigates Home (Courses) */}
           <Link
             href="/"
-            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b589] rounded-lg shrink-0"
+            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24] rounded-lg shrink-0"
             aria-label="Leashed Academy Home"
           >
             <LeashedLogo variant="light" size="md" />
@@ -86,7 +86,7 @@ export function Navbar({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search courses..."
                   autoFocus
-                  className="bg-[#1e2a21] border border-[#334637] text-white text-xs rounded-full pl-3 pr-8 py-2 w-40 sm:w-56 focus:outline-none focus:border-[#d9b589]"
+                  className="bg-[#1e2a21] border border-[#334637] text-white text-xs rounded-full pl-3 pr-8 py-2 w-40 sm:w-56 focus:outline-none focus:border-[#f05a24]"
                 />
                 <button
                   onClick={() => {
@@ -105,7 +105,7 @@ export function Navbar({
                   setSearchOpen(true);
                   onSearchClick?.();
                 }}
-                className="p-2 text-[#bcc9c0] hover:text-white transition-colors rounded-full hover:bg-[#1f2c22] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b589]"
+                className="p-2 text-[#bcc9c0] hover:text-white transition-colors rounded-full hover:bg-[#1f2c22] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24]"
                 aria-label="Search courses"
               >
                 <Search className="w-4 h-4" />
@@ -115,7 +115,7 @@ export function Navbar({
             {/* Log In Link -> /sign-in */}
             <Link
               href="/learn/sign-in"
-              className="text-[#d5e0d8] hover:text-white font-medium text-xs sm:text-sm px-3.5 py-2 rounded-full hover:bg-white/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b589]"
+              className="text-[#d5e0d8] hover:text-white font-medium text-xs sm:text-sm px-3.5 py-2 rounded-full hover:bg-white/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24]"
               aria-label="Learner Sign In"
             >
               Sign In
@@ -124,7 +124,7 @@ export function Navbar({
             {/* Get Started / Enroll CTA Button */}
             <Link
               href="/learn/enroll"
-              className="inline-flex items-center justify-center font-sans font-semibold rounded-full transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b589] bg-[#e4cfb2] hover:bg-[#ebd9c1] text-[#141b16] px-5 sm:px-6 py-2 sm:py-2.5 text-xs font-bold tracking-wide shadow-sm"
+              className="inline-flex items-center justify-center font-sans font-semibold rounded-full transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24] bg-[#e4cfb2] hover:bg-[#ebd9c1] text-[#141b16] px-5 sm:px-6 py-2 sm:py-2.5 text-xs font-bold tracking-wide shadow-sm"
               aria-label="Get Started with Enrollment"
             >
               Get Started
@@ -145,7 +145,7 @@ export function Navbar({
               ×
             </button>
 
-            <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#d9b589] uppercase mb-2">
+            <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-[#f05a24] uppercase mb-2">
               <Lock className="w-3.5 h-3.5" />
               <span>Learner Portal</span>
             </div>
@@ -193,7 +193,7 @@ export function Navbar({
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="name@example.com"
-                  className="w-full bg-[#111913] border border-[#2d3f32] focus:border-[#d9b589] rounded-xl px-4 py-2.5 text-sm text-white placeholder-[#55695a] focus:outline-none transition-colors"
+                  className="w-full bg-[#111913] border border-[#2d3f32] focus:border-[#f05a24] rounded-xl px-4 py-2.5 text-sm text-white placeholder-[#55695a] focus:outline-none transition-colors"
                 />
               </div>
 
@@ -221,7 +221,7 @@ export function Navbar({
                 <Link
                   href="/learn/enroll"
                   onClick={() => setLoginModalOpen(false)}
-                  className="text-[#d9b589] hover:underline font-semibold inline-flex items-center gap-1"
+                  className="text-[#f05a24] hover:underline font-semibold inline-flex items-center gap-1"
                 >
                   <span>Start the 8-step enrollment process</span>
                   <ArrowRight className="w-3 h-3" />

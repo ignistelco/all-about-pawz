@@ -80,7 +80,7 @@
 .partner-directory .name h3 { margin: 0; font-size: 15px; }
 .partner-directory .name p { font-size: 11px; margin: 3px 0 0; }
 .partner-directory .rating { font-size: 11px; margin: 12px 0; color: #59615b; }
-.partner-directory .rating b { color: #cf8a21; }
+.partner-directory .rating b { color: #c2410c; }
 .partner-directory .desc { font-size: 12px; line-height: 1.65; min-height: 40px; margin: 0 0 12px; }
 .partner-directory .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .partner-directory .tag { font-size: 10px; padding: 5px 7px; border-radius: 5px; background: #f1f5f0; color: #58615a; }

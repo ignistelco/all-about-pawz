@@ -52,7 +52,7 @@ export function EnrollmentModal({
         {/* Modal Top Bar */}
         <div className="bg-[#131b15] text-white px-6 py-5 flex items-center justify-between border-b border-[#233328]">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-full bg-[#d9b589] text-[#131b15] flex items-center justify-center font-bold text-xs">
+            <div className="w-7 h-7 rounded-full bg-[#f05a24] text-[#131b15] flex items-center justify-center font-bold text-xs">
               
             </div>
             <div>
@@ -73,7 +73,7 @@ export function EnrollmentModal({
         <div className="p-6 sm:p-7 overflow-y-auto">
           {submitted ? (
             <div className="py-8 text-center flex flex-col items-center">
-              <div className="w-14 h-14 rounded-full bg-[#1b2921] text-[#d9b589] flex items-center justify-center mb-4">
+              <div className="w-14 h-14 rounded-full bg-[#1b2921] text-[#f05a24] flex items-center justify-center mb-4">
                 <CheckCircle className="w-8 h-8" />
               </div>
               <h4 className="font-serif text-2xl font-bold text-[#141b16] mb-2">
@@ -115,7 +115,7 @@ export function EnrollmentModal({
                 <select
                   value={formData.program}
                   onChange={(e) => setFormData({ ...formData, program: e.target.value })}
-                  className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                  className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                 >
                   <option>Intensive Professional Dog Groomer (16-44 Weeks)</option>
                   <option>Professional Pet Care &amp; Business Ownership (52 Weeks)</option>
@@ -137,7 +137,7 @@ export function EnrollmentModal({
                     placeholder="Jane Doe"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                   />
                 </div>
                 <div>
@@ -150,7 +150,7 @@ export function EnrollmentModal({
                     placeholder="(555) 000-0000"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                   />
                 </div>
               </div>
@@ -165,7 +165,7 @@ export function EnrollmentModal({
                   placeholder="jane@example.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                  className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                 />
               </div>
 
@@ -177,7 +177,7 @@ export function EnrollmentModal({
                   <select
                     value={formData.experience}
                     onChange={(e) => setFormData({ ...formData, experience: e.target.value })}
-                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                   >
                     <option>Beginner / Career Starter</option>
                     <option>Pet Owner / Volunteer</option>
@@ -192,7 +192,7 @@ export function EnrollmentModal({
                   <select
                     value={formData.startDate}
                     onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#d9b589]"
+                    className="w-full bg-white border border-[#d6cfbe] rounded-lg px-3.5 py-2.5 text-sm text-[#141b16] focus:outline-none focus:ring-2 focus:ring-[#f05a24]"
                   >
                     <option>Next Available Cohort</option>
                     <option>Spring Term</option>

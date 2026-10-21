@@ -14,12 +14,12 @@ export const tokens = {
       forest: '#1a2920',      // Deep forest green for feature bar & dark badges
       forestLight: '#24372c',
       forestBorder: '#293a30',
-      sand: '#d9b589',        // Primary warm sand/gold CTA accent
-      sandHover: '#cca272',
-      sandLight: '#f6eee3',
-      sandMuted: '#eeddc7',
-      cream: '#fbf9f5',       // Primary page warm-white / parchment background
-      creamAlt: '#f4efe6',
+      sand: '#f05a24',        // Primary warm sand/gold CTA accent
+      sandHover: '#d94817',
+      sandLight: '#eef2ed',
+      sandMuted: '#dde1d4',
+      cream: '#fafaf9',       // Primary page warm-white / parchment background
+      creamAlt: '#f7f6f1',
     },
     // Surface / Background
     surface: {
@@ -48,7 +48,7 @@ export const tokens = {
       subtle: '#efece4',
       dark: '#26372c',
       darkSubtle: '#1d2a21',
-      accent: '#d9b589',
+      accent: '#f05a24',
     },
     // Semantic
     semantic: {

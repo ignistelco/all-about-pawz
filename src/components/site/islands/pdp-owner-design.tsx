@@ -220,7 +220,7 @@ export function PdpOwnerDesign({
               carry the score; unrated rows show five empty stars with the
               honest "No reviews yet" — never blank space. */}
           <div className="flex items-center gap-2 text-[12px] text-[#344256]">
-            <span aria-hidden="true" className="tracking-[0.08em] text-[#d9953a]">
+            <span aria-hidden="true" className="tracking-[0.08em] text-[#c2410c]">
               {product.ratingAvg != null && product.ratingCount > 0
                 ? "★".repeat(Math.max(0, Math.min(5, Math.round(product.ratingAvg)))) +
                   "☆".repeat(5 - Math.max(0, Math.min(5, Math.round(product.ratingAvg))))
@@ -653,7 +653,7 @@ export function PdpOwnerDesign({
             <div className="space-y-3">
               {product.reviews.slice(0, 3).map((review) => (
                 <div key={review.id} className="flex gap-3 rounded-[8px] border border-[#e7e8eb] p-3">
-                  <div className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[#d5b79b] font-extrabold">
+                  <div className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[#a3ad97] font-extrabold">
                     {(review.authorName || "A")[0].toUpperCase()}
                   </div>
                   <div className="flex-1 text-[11px]">
