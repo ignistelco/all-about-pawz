@@ -26,7 +26,7 @@
   padding:42px 54px;
   display:flex;
   flex-direction:column;
-  justify-content:space-between;
+  justify-content:flex-end;
   background:
     radial-gradient(circle at 82% 20%,rgba(18,109,104,.13),transparent 30%),
     radial-gradient(circle at 12% 84%,rgba(240,90,36,.11),transparent 30%),
@@ -59,7 +59,7 @@
   font-size:13px;font-weight:700;
 }
 .auth-page .back-link:hover{color:var(--ink)}
-.auth-page .brand-copy{position:relative;z-index:2;max-width:610px;padding:50px 0 30px}
+.auth-page .brand-copy{position:relative;z-index:2;max-width:610px;padding:26px 0 34px}
 .auth-page .eyebrow{
   margin:0 0 18px;
   color:var(--teal);
@@ -225,7 +225,7 @@
 .auth-page .auth-shell{grid-template-columns:1fr}
 .auth-page .brand-side{min-height:auto;padding:28px 28px 34px;border-right:0;border-bottom:1px solid var(--line)}
 .auth-page .brand-side:before, .auth-page .brand-side:after{display:none}
-.auth-page .brand-copy{padding:48px 0 15px}
+.auth-page .brand-copy{padding:22px 0 15px}
 .auth-page .brand-copy h1{font-size:54px}
 .auth-page .brand-copy p{font-size:15px}
 .auth-page .form-side{min-height:auto;padding:45px 28px 60px}
@@ -233,7 +233,7 @@
 @media(max-width:560px){
 .auth-page .brand-side{padding:22px 20px 28px}
 .auth-page .logo-lockup img{width:170px}
-.auth-page .brand-copy{padding:36px 0 8px}
+.auth-page .brand-copy{padding:18px 0 8px}
 .auth-page .brand-copy h1{font-size:45px}
 .auth-page .brand-copy p{font-size:14px;line-height:1.65}
 .auth-page .promise-row{padding-top:20px}
