@@ -376,7 +376,7 @@ export function SellerShopExact(props: Props) {
               {props.promo.imageUrl && (
                 <div className="promo-media">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={props.promo.imageUrl} alt="" />
+                  <img loading="lazy" decoding="async" src={props.promo.imageUrl} alt="" />
                 </div>
               )}
               <div className="promo-body">
@@ -455,7 +455,7 @@ export function SellerShopExact(props: Props) {
           <div className={`live-layout${sideReplays.length === 0 && !editorialSide ? " solo" : ""}`}>
             <article className="live-feature">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <img loading="lazy" decoding="async"
                 src={props.liveActive?.posterUrl ?? featureReplay?.posterUrl ?? LIVE_FEATURE_IMG}
                 alt={props.liveActive?.title ?? featureReplay?.title ?? "Seller showing pet products during a live stream"}
               />
@@ -506,7 +506,7 @@ export function SellerShopExact(props: Props) {
                     <div className="stream-thumb">
                       {r.posterUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={r.posterUrl} alt={r.title} />
+                        <img loading="lazy" decoding="async" src={r.posterUrl} alt={r.title} />
                       )}
                     </div>
                     <div className="stream-info">
@@ -529,7 +529,7 @@ export function SellerShopExact(props: Props) {
                     <article className="stream-card" key={r.title}>
                       <div className="stream-thumb">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={REPLAY_IMGS[i]} alt={r.title} />
+                        <img loading="lazy" decoding="async" src={REPLAY_IMGS[i]} alt={r.title} />
                       </div>
                       <div className="stream-info">
                         <span className="meta" style={{ color: "var(--lime)" }}>
@@ -554,7 +554,7 @@ export function SellerShopExact(props: Props) {
                   <div className="stream-thumb">
                     {r.posterUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.posterUrl} alt={r.title} />
+                      <img loading="lazy" decoding="async" src={r.posterUrl} alt={r.title} />
                     )}
                   </div>
                   <div className="stream-info">
@@ -579,7 +579,7 @@ export function SellerShopExact(props: Props) {
                 <article className="stream-card" key={`vid-${v.playbackId}`}>
                   <div className="stream-thumb">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={`https://image.mux.com/${v.playbackId}/thumbnail.jpg?time=1`}
                       alt={v.title}
                     />
@@ -608,7 +608,7 @@ export function SellerShopExact(props: Props) {
                   <article className="stream-card" key={r.title}>
                     <div className="stream-thumb">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={REPLAY_IMGS[i]} alt={r.title} />
+                      <img loading="lazy" decoding="async" src={REPLAY_IMGS[i]} alt={r.title} />
                     </div>
                     <div className="stream-info">
                       <span className="meta" style={{ color: "var(--lime)" }}>
@@ -685,7 +685,7 @@ export function SellerShopExact(props: Props) {
                     <Link href={`/products/${p.slug}`} style={{ display: "block", height: "100%" }}>
                       {p.image && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.image} alt={p.imageAlt ?? title} />
+                        <img loading="lazy" decoding="async" src={p.image} alt={p.imageAlt ?? title} />
                       )}
                     </Link>
                     {p.badge && <span className="product-badge">{p.badge}</span>}
@@ -799,7 +799,7 @@ export function SellerShopExact(props: Props) {
                       <div className="reviewer">
                         <div className="reviewer-avatar">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={initialAvatar(r.author)} alt="" />
+                          <img loading="lazy" decoding="async" src={initialAvatar(r.author)} alt="" />
                         </div>
                         <div>
                           <strong>{r.author}</strong>
