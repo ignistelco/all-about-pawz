@@ -29,7 +29,7 @@ async function withCategories<T extends SearchItem>(items: T[]): Promise<(T & { 
   if (!items.length) return items as (T & { category: string | null })[]
   try {
     const rows = await pgQuery<{ item_id: string; category: string }>(
-      `SELECT ci.id::text AS item_id, n.display_name AS category
+      `SELECT ci.id::text AS item_id, COALESCE(n.display_name, n.name) AS category
          FROM commerce_catalog_items ci
          JOIN erp_product_skus es ON es.id = ci.sku_id
          JOIN product_taxonomy_nodes ptn ON ptn.product_id = es.product_id AND ptn.is_primary
