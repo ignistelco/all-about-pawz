@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server"
-import { AsyncLocalStorage } from "node:async_hooks"
 import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
@@ -66,28 +65,8 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 45
 
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || ""
-// Paid model FIRST (owner fix 2026-10-22): the free tier was the timeout
-// sink — it burned its full 12-15s abort window before the paid model was
-// even tried, and with several gateway calls stacked per chat turn the
-// route blew its 45s function limit and died as a 504, so the drawer
-// showed "currently unavailable" for every question. gpt-4o-mini leads;
-// the free model remains as a last-resort fallback with a short leash.
-const MODELS = ["openai/gpt-4o-mini", "inclusionai/ling-3.1-flash-free"]
-
-// One time budget per chat request. The handler opens a 38s budget
-// (inside the 45s function cap); every gateway attempt clamps its abort
-// signal to whatever budget remains and returns null immediately when
-// the budget is nearly gone, so the deterministic fallbacks (product
-// search, scripted replies) always get their turn INSIDE the limit
-// instead of the platform killing the invocation mid-thought.
-const budgetStore = new AsyncLocalStorage<number>()
-function remainingMs(): number {
-  const d = budgetStore.getStore()
-  return d ? d - Date.now() : Number.POSITIVE_INFINITY
-}
-function budgetTimeout(capMs: number): number {
-  return Math.max(500, Math.min(capMs, remainingMs()))
-}
+// Free model first; the paid model only answers if the free one is down or empty.
+const MODELS = ["inclusionai/ling-3.1-flash-free", "openai/gpt-4o-mini"]
 
 const hits = new Map<string, { n: number; t: number }>()
 function limited(ip: string): boolean {
@@ -103,7 +82,6 @@ function limited(ip: string): boolean {
 async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false, feature = "pawzsly_chat") {
   if (!GATEWAY_KEY) return null
   for (const model of MODELS) {
-    if (remainingMs() < 2_000) return null
     const startedAt = Date.now()
     try {
       const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
@@ -116,7 +94,7 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
           temperature: 0.2,
           ...(json ? { response_format: { type: "json_object" } } : {}),
         }),
-        signal: AbortSignal.timeout(budgetTimeout(model.endsWith("-free") ? 6_000 : 10_000)),
+        signal: AbortSignal.timeout(model.endsWith("-free") ? 12_000 : 20_000),
       })
       if (!r.ok) {
         await logAiInvocation({
@@ -206,7 +184,6 @@ async function gatewayWithTools(args: {
     ]
     let modelFailed = false
     for (let round = 0; round <= 4; round++) {
-      if (remainingMs() < 2_500) { modelFailed = true; break }
       const startedAt = Date.now()
       let j: any = null
       try {
@@ -221,7 +198,7 @@ async function gatewayWithTools(args: {
             max_tokens: model.endsWith("-free") ? 1000 : 600,
             temperature: 0.2,
           }),
-          signal: AbortSignal.timeout(budgetTimeout(model.endsWith("-free") ? 6_000 : 10_000)),
+          signal: AbortSignal.timeout(model.endsWith("-free") ? 15_000 : 25_000),
         })
         if (!r.ok) {
           await logAiInvocation({
@@ -749,13 +726,6 @@ async function openProducts(species: "dog" | "cat" | null) {
 }
 
 export async function POST(req: NextRequest) {
-  // The whole turn runs inside one 38s budget (see budgetStore above):
-  // when the model calls have spent it, the deterministic fallbacks
-  // answer instead of the platform timing the invocation out.
-  return budgetStore.run(Date.now() + 38_000, () => runChat(req))
-}
-
-async function runChat(req: NextRequest) {
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "anon"
   if (limited(ip)) return NextResponse.json({ message: "You're sending messages quickly — give me a moment and try again." }, { status: 429 })
 
