@@ -88,8 +88,12 @@ type IntentData = {
   clientSecret: string
   orderId: string
   totalCents: number
+  dueCents: number
   subtotalCents: number
   discountCents: number
+  giftCardAppliedCents: number
+  giftCardLast4: string | null
+  giftCardOnly: boolean
 }
 
 function CardPayInner({
@@ -192,6 +196,10 @@ export default function CheckoutPage() {
   const [phase, setPhase] = useState<Phase>("details")
   const [promoCode, setPromoCode] = useState("")
   const [promoNote, setPromoNote] = useState<string | null>(null)
+  const [giftCode, setGiftCode] = useState("")
+  const [giftNote, setGiftNote] = useState<string | null>(null)
+  const [giftBalance, setGiftBalance] = useState<{ balanceCents: number; last4: string } | null>(null)
+  const [giftBusy, setGiftBusy] = useState(false)
   const [intentData, setIntentData] = useState<IntentData | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -252,7 +260,36 @@ export default function CheckoutPage() {
     state: state.trim() || undefined,
     postalCode: postalCode.trim() || undefined,
     couponCode: promoCode.trim() || undefined,
+    giftCardCode: giftBalance ? giftCode.trim() || undefined : undefined,
   })
+
+  const applyGiftCard = async () => {
+    const code = giftCode.trim()
+    if (!code) {
+      setGiftNote("Enter a gift card code first.")
+      return
+    }
+    setGiftBusy(true)
+    setGiftNote(null)
+    try {
+      const res = await fetch("/api/gift-cards/balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!data.ok) throw new Error(data.error || "That gift card couldn't be applied.")
+      setGiftBalance({ balanceCents: data.balanceCents, last4: data.last4 })
+      setGiftNote(
+        `Gift card ••${data.last4} has ${formatCents(data.balanceCents)} — it will be applied when you continue, before your card is charged.`,
+      )
+    } catch (e: any) {
+      setGiftBalance(null)
+      setGiftNote(e?.message || "That gift card couldn't be applied.")
+    } finally {
+      setGiftBusy(false)
+    }
+  }
 
   const handleContinue = async () => {
     setError(null)
@@ -287,16 +324,23 @@ export default function CheckoutPage() {
         body: JSON.stringify(payload),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.clientSecret) throw new Error(data.error || "Checkout is unavailable right now.")
+      if (!res.ok || (!data.clientSecret && !data.giftCardOnly)) throw new Error(data.error || "Checkout is unavailable right now.")
       intentFingerprintRef.current = fingerprint
       setIntentData({
-        clientSecret: data.clientSecret,
+        clientSecret: data.clientSecret || "",
         orderId: data.orderId,
         totalCents: data.totalCents,
+        dueCents: data.dueCents ?? data.totalCents,
         subtotalCents: data.subtotalCents,
         discountCents: data.discountCents || 0,
+        giftCardAppliedCents: data.giftCardAppliedCents || 0,
+        giftCardLast4: data.giftCardLast4 || null,
+        giftCardOnly: Boolean(data.giftCardOnly),
       })
-      setPhase("pay")
+      // Gift card covered the whole order — the server already finalized
+      // it (paid by gift card, card debited, receipt sent). No payment
+      // step remains.
+      setPhase(data.giftCardOnly ? "success" : "pay")
     } catch (e: any) {
       setError(e?.message || "Checkout is unavailable right now.")
     } finally {
@@ -440,6 +484,27 @@ export default function CheckoutPage() {
             </div>
           ) : null}
 
+          <div className="co-promo">
+            <input
+              className="co-field"
+              placeholder="Gift card code"
+              aria-label="Gift card code"
+              value={giftCode}
+              onChange={(e) => {
+                setGiftCode(e.target.value)
+                setGiftBalance(null)
+              }}
+            />
+            <button className="co-small-btn" type="button" onClick={applyGiftCard} disabled={giftBusy}>
+              {giftBusy ? "Checking…" : "Apply"}
+            </button>
+          </div>
+          {giftNote ? (
+            <div className="co-status" style={{ marginTop: 0 }}>
+              {giftNote}
+            </div>
+          ) : null}
+
           <div className="co-totals">
             <div className="co-total-row">
               <span>Subtotal</span>
@@ -451,13 +516,32 @@ export default function CheckoutPage() {
                 <strong>-{formatCents(intentData.discountCents)}</strong>
               </div>
             ) : null}
+            {intentData && intentData.giftCardAppliedCents > 0 ? (
+              <div className="co-total-row">
+                <span>Gift card{intentData.giftCardLast4 ? ` (••${intentData.giftCardLast4})` : ""}</span>
+                <strong>-{formatCents(intentData.giftCardAppliedCents)}</strong>
+              </div>
+            ) : !intentData && giftBalance ? (
+              <div className="co-total-row">
+                <span>Gift card (••{giftBalance.last4})</span>
+                <strong>-{formatCents(Math.min(giftBalance.balanceCents, subtotalCents))}</strong>
+              </div>
+            ) : null}
             <div className="co-total-row">
               <span>Tax</span>
               <strong>Included in prices</strong>
             </div>
             <div className="co-total-row grand">
               <span>Total due today</span>
-              <strong>{formatCents(totalCents)}</strong>
+              <strong>
+                {formatCents(
+                  intentData
+                    ? intentData.dueCents
+                    : giftBalance
+                      ? Math.max(0, subtotalCents - Math.min(giftBalance.balanceCents, subtotalCents))
+                      : totalCents,
+                )}
+              </strong>
             </div>
           </div>
         </section>
@@ -507,7 +591,7 @@ export default function CheckoutPage() {
                   options={{ clientSecret: intentData.clientSecret, appearance: { variables: { borderRadius: "10px" } } }}
                 >
                   {method === "card" ? (
-                    <CardPayInner totalCents={intentData.totalCents} onSuccess={() => setPhase("success")} onError={setError} />
+                    <CardPayInner totalCents={intentData.dueCents} onSuccess={() => setPhase("success")} onError={setError} />
                   ) : noWallets ? (
                     <p style={{ fontSize: 13, color: "#68716d", lineHeight: 1.6 }}>
                       No wallets are available on this device — go back and pay by card instead.

@@ -6,7 +6,9 @@ import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
 import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
 import type { PromoLine } from "@/lib/enterprise/promotions"
-import { sendOrderPlacedAlert } from "@/lib/email"
+import { sendOrderPlacedAlert, sendOrderReceipt } from "@/lib/email"
+import { validateGiftCardForCheckout, redeemGiftCardForOrder, type GiftCardRow } from "@/lib/gift-cards"
+import { finalizeQuickOrderPaid } from "@/lib/shop/quick-order"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
@@ -35,6 +37,11 @@ import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 // this surface (the custom checkout page + quick checkout) accepts a
 // guest with a valid email, per the quick-checkout design. A signed-in
 // session still wins attribution when present.
+//
+// GIFT CARDS: body.giftCardCode applies a gift card as a tender after any
+// offer (section 2d). The PI charges only the remainder; when the card
+// covers the whole total the order finalizes in-route (section 4). The
+// debit itself lands at paid time via redeemGiftCardForOrder.
 let _stripe: Stripe | null = null
 function getStripe(): Stripe {
   if (!_stripe) _stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
@@ -69,6 +76,14 @@ export async function POST(req: NextRequest) {
   const couponCode: string | null =
     typeof body?.couponCode === "string" && body.couponCode.trim()
       ? body.couponCode.trim()
+      : null
+  // A gift card code is a TENDER, not a discount: it is validated here,
+  // recorded on the order, and debited only when the order is paid (see
+  // lib/gift-cards redeemGiftCardForOrder). It applies AFTER any offer —
+  // the card covers what the customer still owes.
+  const giftCardCode: string | null =
+    typeof body?.giftCardCode === "string" && body.giftCardCode.trim()
+      ? body.giftCardCode.trim()
       : null
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -182,6 +197,30 @@ export async function POST(req: NextRequest) {
     const totalCents = Math.max(0, subtotalCents - discountCents)
 
     // ------------------------------------------------------------------
+    // 2d. GIFT CARD TENDER — validated against the live card (status +
+    //     balance), never trusted from the client. An invalid card
+    //     REFUSES the checkout with the plain reason, exactly like an
+    //     inapplicable coupon — never a silent full-price charge. The
+    //     application is recorded on the order in 3a; the DEBIT happens
+    //     at paid time. stripeDueCents is what Stripe must still collect.
+    // ------------------------------------------------------------------
+    let giftCard: GiftCardRow | null = null
+    let giftCardAppliedCents = 0
+    if (giftCardCode) {
+      const v = await validateGiftCardForCheckout(giftCardCode)
+      if (!v.ok) {
+        return NextResponse.json({ error: v.error }, { status: 400 })
+      }
+      giftCard = v.card
+      giftCardAppliedCents = Math.min(giftCard.balanceCents, totalCents)
+      if (giftCardAppliedCents <= 0) {
+        return NextResponse.json({ error: "That gift card has no balance left." }, { status: 400 })
+      }
+    }
+    const stripeDueCents = totalCents - giftCardAppliedCents
+    const giftCardOnly = giftCardAppliedCents > 0 && stripeDueCents === 0
+
+    // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
     //     fulfillment surface). status='pending', payment_status='unpaid',
     //     fulfillment_status='pending'. The webhook flips these to
@@ -215,6 +254,16 @@ export async function POST(req: NextRequest) {
               coupon_code: discount.couponCode,
               promotion_id: discount.promotionId,
               promotion_name: discount.promotionName,
+            }
+          : {}),
+        ...(giftCard
+          ? {
+              gift_card: {
+                card_id: giftCard.id,
+                last4: giftCard.cardNumber.slice(-4),
+                applied_cents: giftCardAppliedCents,
+                debited: false,
+              },
             }
           : {}),
       },
@@ -320,34 +369,90 @@ export async function POST(req: NextRequest) {
     //    metadata mirrors the hosted flow (flow_type='shop',
     //    commerceOrderId, cart_items) so the webhook's
     //    payment_intent.succeeded handler runs the same mark-paid path.
-    //    The amount is the order total exactly: prices are final
-    //    (shipping baked in, tax inclusive), and an applied offer is
-    //    already netted into totalCents — no coupon mirror needed.
+    //    The amount is what Stripe must still collect: the order total
+    //    net of any offer AND net of the gift card tender (prices are
+    //    final — shipping baked in, tax inclusive).
+    //
+    //    GIFT CARD COVERS EVERYTHING (stripeDueCents = 0): there is no
+    //    Stripe payment to make, so the order finalizes HERE — the same
+    //    paid-flip + unified-ledger write the webhook-less providers use
+    //    (finalizeQuickOrderPaid), then the card is debited and the
+    //    receipt sent. The client gets giftCardOnly and goes straight to
+    //    the confirmation.
     // ------------------------------------------------------------------
-    const paymentIntent = await getStripe().paymentIntents.create({
-      amount: totalCents,
-      currency: "usd",
-      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
-      ...(stripeCustomerId
-        ? { customer: stripeCustomerId, setup_future_usage: "off_session" }
-        : { receipt_email: String(email).toLowerCase() }),
-      description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
-      metadata: {
-        orderId: order?.id || "",
-        commerceOrderId: commerceOrder?.id || commerceOrderId,
-        customerId: customer?.id || "",
-        flow_type: "shop",
-        deliveryMethod: isPickup ? "pickup" : "ship",
-        cart_items: JSON.stringify(orderItems),
-        customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
-      },
-    })
+    let paymentIntent: Stripe.PaymentIntent | null = null
+    if (giftCardOnly && !commerceOrder?.id) {
+      // No order row, no finalize — never tell the customer a gift-card
+      // order succeeded when nothing was recorded.
+      return NextResponse.json(
+        { error: "We couldn't record your order. You have not been charged — try again." },
+        { status: 500 },
+      )
+    }
+    if (!giftCardOnly) {
+      paymentIntent = await getStripe().paymentIntents.create({
+        amount: stripeDueCents,
+        currency: "usd",
+        automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+        ...(stripeCustomerId
+          ? { customer: stripeCustomerId, setup_future_usage: "off_session" }
+          : { receipt_email: String(email).toLowerCase() }),
+        description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
+        metadata: {
+          orderId: order?.id || "",
+          commerceOrderId: commerceOrder?.id || commerceOrderId,
+          customerId: customer?.id || "",
+          flow_type: "shop",
+          deliveryMethod: isPickup ? "pickup" : "ship",
+          cart_items: JSON.stringify(orderItems),
+          customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
+          ...(giftCard
+            ? {
+                gift_card_applied_cents: String(giftCardAppliedCents),
+                gift_card_last4: giftCard.cardNumber.slice(-4),
+              }
+            : {}),
+        },
+      })
 
-    // Persist the PaymentIntent id back onto the commerce_orders row.
-    if (commerceOrder?.id) {
-      await repo.update("commerce_orders", commerceOrder.id, {
-        stripe_payment_intent_id: paymentIntent.id,
-      } as any)
+      // Persist the PaymentIntent id back onto the commerce_orders row.
+      if (commerceOrder?.id) {
+        await repo.update("commerce_orders", commerceOrder.id, {
+          stripe_payment_intent_id: paymentIntent.id,
+        } as any)
+      }
+    } else if (commerceOrder?.id) {
+      try {
+        await finalizeQuickOrderPaid({
+          orderId: commerceOrder.id,
+          provider: "gift_card",
+          providerRef: `giftcard_${commerceOrder.id}`,
+        })
+        await redeemGiftCardForOrder(commerceOrder.id)
+        try {
+          const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
+          await enrollCustomer({ email: String(email).toLowerCase(), source: "purchase" })
+        } catch { /* CRM enrollment is best-effort, same as the webhook */ }
+        await sendOrderReceipt({
+          customerId: customer?.id || undefined,
+          email: String(email).toLowerCase(),
+          firstName: [customer?.firstName].filter(Boolean).join(" ") || String(email).split("@")[0],
+          orderNumber: `ORD-${String(commerceOrder.id).replace(/-/g, "").slice(0, 8).toUpperCase()}`,
+          items: orderItems.map((oi) => ({ name: oi.name, qty: oi.quantity, price: oi.unitPrice })),
+          subtotal: fmt(subtotalCents),
+          shipping: isPickup ? "Pickup at the salon" : "Complimentary standard shipping",
+          tax: "Included",
+          total: fmt(totalCents),
+          ...(shippingAddress ? { shipTo: shippingAddress } : {}),
+          orderId: commerceOrder.id,
+        }).catch((e: any) => console.error("[shop/checkout] gift-card receipt failed:", e?.message))
+      } catch (e: any) {
+        console.error("[shop/checkout] gift-card-only finalize failed:", e?.message)
+        return NextResponse.json(
+          { error: "Your gift card covers this order, but we couldn't complete it. You have not been charged — try again." },
+          { status: 500 },
+        )
+      }
     }
 
     // Activity log (non-fatal)
@@ -398,13 +503,18 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({
-      clientSecret: paymentIntent.client_secret,
+      clientSecret: paymentIntent?.client_secret || null,
+      giftCardOnly,
       orderId: commerceOrder?.id || commerceOrderId,
       commerceOrderId: commerceOrder?.id || commerceOrderId,
       totalCents,
+      dueCents: stripeDueCents,
       subtotalCents,
       ...(discount.applied
         ? { discount: fmt(discountCents), discountCents, couponCode: discount.couponCode }
+        : {}),
+      ...(giftCard
+        ? { giftCardAppliedCents, giftCardLast4: giftCard.cardNumber.slice(-4) }
         : {}),
     })
   } catch (e: any) {

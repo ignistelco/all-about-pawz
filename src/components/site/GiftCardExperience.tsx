@@ -39,6 +39,7 @@ export function GiftCardExperience({ designs = [] }: { designs?: GiftCardDesignO
   const [err, setErr] = useState("")
   const [clientSecret, setClientSecret] = useState("")
   const [thanks, setThanks] = useState(false)
+  const [confirming, setConfirming] = useState(false)
 
   const value = custom !== "" ? clampAmount(Number(custom)) : preset
   const money = `$${value}`
@@ -54,7 +55,28 @@ export function GiftCardExperience({ designs = [] }: { designs?: GiftCardDesignO
   }, [])
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("purchased") === "1") setThanks(true)
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("purchased") !== "1") return
+    const sessionId = params.get("session_id") || ""
+    if (!sessionId) {
+      setThanks(true)
+      return
+    }
+    // Verify-on-return: ask the server to confirm the Stripe session paid
+    // and issue the card from it (idempotent; the webhook is the backstop,
+    // not the only path). The thanks panel waits for the answer so
+    // "your card is on its way" is true when it renders.
+    setConfirming(true)
+    fetch("/api/gift-cards/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    })
+      .catch(() => null)
+      .finally(() => {
+        setConfirming(false)
+        setThanks(true)
+      })
   }, [])
 
   useEffect(() => {
@@ -121,7 +143,15 @@ export function GiftCardExperience({ designs = [] }: { designs?: GiftCardDesignO
             <div><p className="eyebrow">Make it personal</p><h2>Choose the amount.<br />Choose the feeling.</h2></div>
             <p>Pick a preset or enter a custom amount. Then give the card a color that feels right for the person receiving it.</p>
           </div>
-          {thanks ? (
+          {confirming ? (
+            <div className="panel" style={{ textAlign: "center", padding: "54px 30px" }}>
+              <p className="eyebrow">One moment</p>
+              <h3 style={{ fontSize: 40 }}>Confirming your payment…</h3>
+              <p style={{ color: "var(--muted)", maxWidth: 520, margin: "14px auto 0" }}>
+                We&rsquo;re issuing your gift card now — this takes a few seconds.
+              </p>
+            </div>
+          ) : thanks ? (
             <div className="panel" style={{ textAlign: "center", padding: "54px 30px" }}>
               <p className="eyebrow">Payment received</p>
               <h3 style={{ fontSize: 40 }}>Your gift card is on its way</h3>

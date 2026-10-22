@@ -479,6 +479,22 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         updated_at: new Date().toISOString(),
       }).eq("id", commerceOrderId)
 
+      // 2a. GIFT CARD TENDER — if the order recorded a gift card
+      //     application at checkout, debit the card now that the order
+      //     is paid. Idempotent (the lib flips the order's debited flag
+      //     in the same transaction as the balance write), so webhook
+      //     retries never debit twice. Failure-isolated like the other
+      //     steps, but logged loudly — an undebited card is money.
+      try {
+        const { redeemGiftCardForOrder } = await import("@/lib/gift-cards")
+        const gc = await redeemGiftCardForOrder(String(commerceOrderId))
+        if (gc.debitedCents > 0) {
+          console.log(`[stripe/webhook] gift card debited $${(gc.debitedCents / 100).toFixed(2)}: order=${commerceOrderId}`)
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] gift card debit failed:", e?.message)
+      }
+
       // 2b. Seller attribution backfill (tree §5): converge any shop
       // order that reached payment without its seller stamp — created
       // before the writer existed, or by a path that missed it — in the
@@ -609,6 +625,9 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
           0,
         )
         const fmtRcpt = (cents: number) => `$${(cents / 100).toFixed(2)}`
+        // The receipt total is the ORDER total: what Stripe collected
+        // (amountTotal) plus any gift card tender applied at checkout.
+        const giftAppliedRcpt = Number(session?.metadata?.gift_card_applied_cents || 0) / 100
         await sendOrderReceipt({
           email: customerEmail,
           firstName: String(session?.metadata?.customer_name || "").split(" ")[0] || undefined,
@@ -617,7 +636,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
           subtotal: fmtRcpt(subtotalCentsRcpt),
           shipping: session?.metadata?.deliveryMethod === "pickup" ? "Pickup at the salon" : "Complimentary standard shipping",
           tax: "Included",
-          total: `$${amountTotal.toFixed(2)}`,
+          total: `$${(amountTotal + (Number.isFinite(giftAppliedRcpt) ? giftAppliedRcpt : 0)).toFixed(2)}`,
           orderId: commerceOrderId || undefined,
         })
       } catch (e: any) {
