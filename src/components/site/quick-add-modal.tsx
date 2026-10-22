@@ -108,10 +108,12 @@ function Stars({ avg, count }: { avg?: number | null; count?: number }) {
 
 function CardPayInner({
   totalCents,
+  email,
   onSuccess,
   onError,
 }: {
   totalCents: number
+  email: string
   onSuccess: () => void
   onError: (msg: string) => void
 }) {
@@ -147,7 +149,23 @@ function CardPayInner({
         }
       }}
     >
-      <PaymentElement options={{ layout: "tabs" }} />
+      {/* Same billing-defaults rule as /checkout: the guest email the
+          shopper just typed pre-fills the form (and Link), and the
+          billing country pins to US instead of Stripe's locale/IP
+          heuristic (which preselected Brazil on a US order in testing).
+          The modal collects no street address, so country + email are
+          the defaults it can honestly supply. */}
+      <PaymentElement
+        options={{
+          layout: "tabs",
+          defaultValues: {
+            billingDetails: {
+              email: email || undefined,
+              address: { country: "US" },
+            },
+          },
+        }}
+      />
       <button className="qa-pay-now" type="submit" disabled={!stripe || busy} style={{ marginTop: 14 }}>
         {busy ? "Processing…" : `Pay ${money(totalCents)}`}
       </button>
@@ -513,7 +531,7 @@ export function QuickAddModal() {
                   options={{ clientSecret: intent.clientSecret, appearance: { variables: { borderRadius: "8px" } } }}
                 >
                   {method === "card" ? (
-                    <CardPayInner totalCents={totalCents ?? 0} onSuccess={() => handleSuccess(intent.orderId)} onError={setError} />
+                    <CardPayInner totalCents={totalCents ?? 0} email={email.trim()} onSuccess={() => handleSuccess(intent.orderId)} onError={setError} />
                   ) : noWallets ? (
                     <p className="qa-lede">No wallets are available on this device — pay by card or PayPal instead.</p>
                   ) : (

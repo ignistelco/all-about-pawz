@@ -382,26 +382,43 @@ export function GlobalSiteHeader({
                   <p>{MEGA_DATA[activeMega].p}</p>
                 </div>
                 <div className="megalinks">
-                  {MEGA_DATA[activeMega].links.map(([label, val]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className="border-0 bg-transparent cursor-pointer"
-                      onClick={() => {
-                        // Real routes — 'pawzsly' opens the real chat drawer.
-                        const href = MEGA_HREF[val]
-                        if (href === "pawzsly") {
-                          openPawzsly()
-                        } else if (href) {
-                          router.push(href)
-                        }
-                        setActiveMega(null)
-                      }}
-                    >
-                      {label}
-                      <span>↗</span>
-                    </button>
-                  ))}
+                  {MEGA_DATA[activeMega].links.map(([label, val]) => {
+                    // Real routes render as TRUE ANCHORS — a <button> with
+                    // a router.push onClick is a dead click whenever JS
+                    // hasn't hydrated (or errors), which is exactly how
+                    // "Browse all products" failed in live click-throughs.
+                    // Only the 'pawzsly' sentinel stays a button: it opens
+                    // the chat drawer rather than navigating.
+                    const href = MEGA_HREF[val]
+                    if (href === "pawzsly") {
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className="border-0 bg-transparent cursor-pointer"
+                          onClick={() => {
+                            openPawzsly()
+                            setActiveMega(null)
+                          }}
+                        >
+                          {label}
+                          <span>↗</span>
+                        </button>
+                      )
+                    }
+                    if (!href) return null
+                    return (
+                      <Link
+                        key={label}
+                        href={href}
+                        className="border-0 bg-transparent cursor-pointer"
+                        onClick={() => setActiveMega(null)}
+                      >
+                        {label}
+                        <span>↗</span>
+                      </Link>
+                    )
+                  })}
                 </div>
                 <div className="megafeature">
                   <span className="micro">

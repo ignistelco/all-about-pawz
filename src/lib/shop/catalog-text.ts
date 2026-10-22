@@ -146,6 +146,34 @@ const SCAFFOLD_LABELS = [
   "Color",
 ]
 
+/** Strip broken-tag residue that survives as literal text in supplier
+ *  copy. cleanText decodes entities once and strips WELL-FORMED tags;
+ *  what reaches here is the orphaned tail of a tag whose "<" was lost
+ *  in the feed — observed live on PDPs as "br/&gt;" (a <br/> reduced to
+ *  its tail, ">" still entity-encoded), "br/>" attached mid-token to the
+ *  previous word or punctuation, and lone "/>" fragments. Mechanical
+ *  cleanup only: fragments are removed or their entity decoded — lost
+ *  characters (the "?" mojibake in e.g. "won?t") are NOT reconstructed;
+ *  that damage belongs to the data layer, not the render. */
+export function stripTagResidue(s: string): string {
+  let out = s
+  // "br/&gt;" exactly as observed — before the generic entity pass turns
+  // it into a second form to chase.
+  out = out.replace(/\bbr\s*\/?&gt;/gi, " ")
+  // Double-encoded leftovers cleanText's single decode pass can't reach
+  // ("&amp;gt;" decodes once to a literal "&gt;"). The output is React
+  // text, escaped at render — decoding here can never create live markup.
+  out = out.replace(/&gt;/gi, ">").replace(/&lt;/gi, "<")
+  // Orphaned "br/>" tails: at a boundary (the original rule) and
+  // mid-token ("warm.br/>Safe", "warm<br/>" with the "<" already gone).
+  out = out.replace(/(^|\s)br\s*\/?>/gi, "$1 ")
+  out = out.replace(/([^\s])br\s*\/?>/gi, "$1 ")
+  // Lone "/>" fragments.
+  out = out.replace(/\s\/>/g, " ")
+  out = out.replace(/([A-Za-z0-9])\/>/g, "$1")
+  return out
+}
+
 /** Readable plain-English description prose, or null when the stored text
  *  carries no real prose (empty, or only the product-name echo — the
  *  product-clean gate decides that). Built on cleanText for entity/tag
@@ -159,9 +187,8 @@ export function normalizeProductDescription(
   let s = cleanText(gated)
   // Fulfillment boilerplate: "Sold in Qty of: 1", "Sold In Quantity of: 1."
   s = s.replace(/\s*Sold\s+in\s+(?:Qty|Quantity)\s+of:?\s*\d+\.?\s*/gi, " ")
-  // Broken tag residue that survives as literal text ("br/>", "/>").
-  s = s.replace(/(^|\s)br\s*\/?>/gi, "$1 ")
-  s = s.replace(/\s\/>/g, " ")
+  // Broken tag residue that survives as literal text ("br/>", "br/&gt;", "/>").
+  s = stripTagResidue(s)
   // Empty scaffolding labels, in a loop (labels chain: "Ingredients:
   // Flavor(s): Featured Bullets:" — each is followed by the next label).
   const labelAlt = SCAFFOLD_LABELS.map((l) => l.replace(/[()]/g, "\\$&")).join("|")

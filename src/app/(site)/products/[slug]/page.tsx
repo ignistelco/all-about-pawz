@@ -3,7 +3,9 @@ import type { Metadata } from "next"
 import { loadPdpData, loadPdpDataResult } from "@/lib/shop/pdp"
 import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
-import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
+import { cleanProductTitle } from "@/lib/shop/product-clean"
+import { normalizeProductDescription, stripTagResidue } from "@/lib/shop/catalog-text"
+import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
 import { AdSlot } from "@/components/ads/ad-slot"
@@ -48,8 +50,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!product) return { title: "Product — All About Pawz Shop" }
   const cleanName = cleanProductTitle(product.name)
   const desc =
-    cleanProductDescription(product.description, product.name) ??
-    cleanProductDescription(product.shortDescription, product.name) ??
+    normalizeProductDescription(product.description, product.name) ??
+    normalizeProductDescription(product.shortDescription, product.name) ??
     cleanName
   return {
     title: `${cleanName} — All About Pawz Shop`,
@@ -100,12 +102,22 @@ export default async function ProductPage({ params }: Params) {
   const categoryLabel =
     breadcrumb.length > 0 ? breadcrumb[breadcrumb.length - 1].name : null
 
-  // REAL description only — cleanProductDescription nulls supplier rows
-  // whose "description" is just the name echoed back (owner: no placeholder
-  // text, no name-echo under the title).
+  // REAL description only — the catalog-text normalizer nulls supplier
+  // rows whose "description" is just the name echoed back (owner: no
+  // placeholder text, no name-echo under the title) and strips the
+  // markup residue (entities, broken-tag tails like "br/&gt;") that the
+  // old echo-only gate let through to the rendered page.
   const description =
-    cleanProductDescription(product.description, product.name) ??
-    cleanProductDescription(product.shortDescription, product.name)
+    normalizeProductDescription(product.description, product.name) ??
+    normalizeProductDescription(product.shortDescription, product.name)
+
+  // The remaining prose fields render verbatim in the details
+  // accordions — give them the same entity/tag hygiene at this single
+  // composition point (both loader sources pass through here).
+  const prose = (v: string | null): string | null => {
+    const t = v ? stripTagResidue(cleanText(v)).replace(/ {2,}/g, " ").trim() : ""
+    return t ? t : null
+  }
 
   // Related — the record's real "customers also bought" rail (same
   // category), clean titles, real prices.
@@ -128,9 +140,9 @@ export default async function ProductPage({ params }: Params) {
     priceCents: product.priceCents,
     compareAtPriceCents: product.compareAtPriceCents,
     description,
-    specifications: product.specifications,
-    ingredients: product.ingredients,
-    directions: product.directions,
+    specifications: prose(product.specifications),
+    ingredients: prose(product.ingredients),
+    directions: prose(product.directions),
     media: product.media.slice(0, 6).map((m) => ({ url: m.url, alt: m.alt || cleanProductTitle(product.name) })),
     breadcrumb,
     ratingAvg: product.ratingAvg,

@@ -96,12 +96,25 @@ type IntentData = {
   giftCardOnly: boolean
 }
 
+type CheckoutBilling = {
+  name: string
+  email: string
+  phone: string
+  line1: string
+  line2: string
+  city: string
+  state: string
+  postalCode: string
+}
+
 function CardPayInner({
   totalCents,
+  billing,
   onSuccess,
   onError,
 }: {
   totalCents: number
+  billing: CheckoutBilling
   onSuccess: () => void
   onError: (m: string) => void
 }) {
@@ -133,7 +146,32 @@ function CardPayInner({
         }
       }}
     >
-      <PaymentElement options={{ layout: "tabs" }} />
+      {/* Billing defaults come from the details the shopper just entered
+          (previous step) — with NO defaults, Stripe falls back to its own
+          locale/IP heuristics for the billing country, which preselected
+          "Brazil" (and a +55 Link phone) on a Memphis TN order in live
+          testing. Country pins to US: this checkout ships US orders and
+          its address form is US-shaped (city/state/ZIP). */}
+      <PaymentElement
+        options={{
+          layout: "tabs",
+          defaultValues: {
+            billingDetails: {
+              name: billing.name || undefined,
+              email: billing.email || undefined,
+              phone: billing.phone || undefined,
+              address: {
+                line1: billing.line1 || undefined,
+                line2: billing.line2 || undefined,
+                city: billing.city || undefined,
+                state: billing.state || undefined,
+                postal_code: billing.postalCode || undefined,
+                country: "US",
+              },
+            },
+          },
+        }}
+      />
       <button className="co-pay-submit" type="submit" disabled={!stripe || busy} style={{ marginTop: 16 }}>
         {busy ? "Processing…" : `Pay ${formatCents(totalCents)}`}
       </button>
@@ -411,6 +449,56 @@ export default function CheckoutPage() {
     )
   }
 
+  // ---- pre-hydration ----
+  // The bag lives in a localStorage-persisted store: during SSR and the
+  // first client paint `items` is still empty, and rendering the order
+  // panel in that state flashes a WRONG order — an empty list with
+  // Subtotal $0.00 and Total $0.00 — for a beat before the real bag
+  // lands (observed live 2026-10-22). Never render a total that isn't
+  // known yet: hold this loading shell until hydration completes; the
+  // empty-bag gate above and the real checkout below take it from there.
+  if (!hydrated) {
+    const bar = (w: string, h = 14) => (
+      <div style={{ width: w, height: h, borderRadius: 6, background: "#e8ecea" }} />
+    )
+    return (
+      <section className="co-wrap" aria-busy="true">
+        <style>{CO_CSS}</style>
+        <div className="co-intro">
+          <div className="co-crumbs">
+            Cart <span>/ Checkout</span>
+          </div>
+          <div className="co-eyebrow">Simple. Secure. PawzOS.</div>
+          <h1>Checkout, made easy.</h1>
+          <p>Loading your order…</p>
+        </div>
+        <div className="co-grid">
+          <section className="co-panel" aria-label="Loading your order">
+            <div className="co-panel-head">
+              <h2 id="co-order-title">Your order</h2>
+              <span className="co-secure">Secure checkout</span>
+            </div>
+            <div style={{ display: "grid", gap: 14, padding: "6px 0 4px" }}>
+              {bar("82%")}
+              {bar("64%")}
+              {bar("74%")}
+            </div>
+            <div className="co-totals">
+              <div className="co-total-row">
+                <span>Subtotal</span>
+                {bar("72px")}
+              </div>
+              <div className="co-total-row grand">
+                <span>Total due today</span>
+                {bar("72px")}
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className="co-wrap">
       <style>{CO_CSS}</style>
@@ -591,7 +679,21 @@ export default function CheckoutPage() {
                   options={{ clientSecret: intentData.clientSecret, appearance: { variables: { borderRadius: "10px" } } }}
                 >
                   {method === "card" ? (
-                    <CardPayInner totalCents={intentData.dueCents} onSuccess={() => setPhase("success")} onError={setError} />
+                    <CardPayInner
+                      totalCents={intentData.dueCents}
+                      billing={{
+                        name: `${firstName} ${lastName}`.trim(),
+                        email: email.trim(),
+                        phone: phone.trim(),
+                        line1: address.trim(),
+                        line2: addressLine2.trim(),
+                        city: city.trim(),
+                        state: state.trim(),
+                        postalCode: postalCode.trim(),
+                      }}
+                      onSuccess={() => setPhase("success")}
+                      onError={setError}
+                    />
                   ) : noWallets ? (
                     <p style={{ fontSize: 13, color: "#68716d", lineHeight: 1.6 }}>
                       No wallets are available on this device — go back and pay by card instead.

@@ -19,7 +19,7 @@ import type { PdpData, MiniRec, PdpReview } from "@/lib/shop/taxonomy-db"
 import { getTaxPdpData } from "@/lib/shop/taxonomy-db"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
-import { getCatalogProductBySlug, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
+import { getCatalogProductBySlug, getCatalogProductBySlugStrict, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { pgQuery } from "@/lib/pg"
 import { subtreeNodeIds } from "@/lib/shop/taxonomy-db"
 import { repo } from "@/lib/repo"
@@ -118,10 +118,15 @@ async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> 
     if (!clean) return { status: "missing" }
     let sawError = false
 
-    // 1 — ENTERPRISE catalog
-    const legacy = await getCatalogProductBySlug(clean).catch((err) => {
+    // 1 — ENTERPRISE catalog. STRICT lookup: the lenient
+    // getCatalogProductBySlug reads every DB failure as "no such
+    // product" (withPg swallows errors into null), which collapsed
+    // transient failures into a cached-404 "missing" verdict. The
+    // strict twin throws; the catch below turns that into the "error"
+    // verdict this loader was built to report.
+    const legacy = await getCatalogProductBySlugStrict(clean).catch((err) => {
       sawError = true
-      console.error("[pdp] getCatalogProductBySlug failed:", err)
+      console.error("[pdp] getCatalogProductBySlugStrict failed:", err)
       return null
     })
     if (legacy) {
@@ -145,7 +150,13 @@ async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> 
     if (clean.includes("-")) {
       const stripped = clean.replace(/-[a-z0-9]{4,8}$/, "")
       if (stripped && stripped !== clean) {
-        const feedStripped = await getTaxPdpData(stripped).catch(() => null)
+        const feedStripped = await getTaxPdpData(stripped).catch((err) => {
+          // A failed fallback read must not certify the original slug
+          // as missing — record it so the verdict is "error".
+          sawError = true
+          console.error("[pdp] stripped-slug fallback failed:", err)
+          return null
+        })
         if (feedStripped) return { status: "ok", data: feedStripped }
       }
     }

@@ -23,15 +23,34 @@ export async function generateStaticParams() {
   return []
 }
 
+// Tenant/template resolution must never 500 this route: it is the
+// catch-all for every single-segment URL, so a resolver throw turns
+// EVERY unknown slug into a 500 instead of a 404 (observed live
+// 2026-10-22: /foo, /12345, /zzz.html all 500 while two-segment
+// unknowns 404'd correctly). On any failure the route falls back to
+// the platform behavior — footer destination, else notFound(). The
+// master site has no tenant template pages, so the fallback loses
+// nothing there; a tenant domain under DB pressure degrades to the
+// same fallback instead of an error page.
+async function resolveTenantPageSafe(slug: string) {
+  try {
+    const tenant = await resolveSiteTenant()
+    const tenantPage = await resolveTenantTemplatePage(tenant, slug)
+    return { tenant, tenantPage }
+  } catch (err) {
+    console.error("[slug] tenant template resolution failed:", err)
+    return null
+  }
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
   // Tenant template page first: on a franchise tenant's domain, a page
   // of their applied multi-page template owns its slug.
-  const tenant = await resolveSiteTenant()
-  const tenantPage = await resolveTenantTemplatePage(tenant, slug)
-  if (tenantPage) {
+  const resolved = await resolveTenantPageSafe(slug)
+  if (resolved?.tenantPage) {
     return {
-      title: `${tenantPage.page.title} | ${tenant.name}`,
+      title: `${resolved.tenantPage.page.title} | ${resolved.tenant.name}`,
       alternates: { canonical: `${SITE_URL}/${slug}` },
     }
   }
@@ -52,14 +71,13 @@ export default async function FooterDestinationPage({ params }: PageProps) {
   // this slug renders that page's composition here — this is how a
   // template's extra pages (team, reviews, visit…) live on the tenant's
   // domain. Everything else keeps the platform behavior below exactly.
-  const tenant = await resolveSiteTenant()
-  const tenantPage = await resolveTenantTemplatePage(tenant, slug)
-  if (tenantPage) {
+  const resolved = await resolveTenantPageSafe(slug)
+  if (resolved?.tenantPage) {
     return (
       <TemplateComposition
-        tenant={tenant}
-        template={tenantPage.template}
-        blocks={tenantPage.page.blocks}
+        tenant={resolved.tenant}
+        template={resolved.tenantPage.template}
+        blocks={resolved.tenantPage.page.blocks}
       />
     )
   }

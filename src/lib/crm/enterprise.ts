@@ -58,6 +58,39 @@ export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<
   }
 }
 
+/**
+ * withPg, but failures THROW instead of returning null. For callers where
+ * "no result" and "the database failed" must not be confused — e.g. the
+ * PDP loader's existence check, where reading a transient failure as a
+ * miss makes the route cache a 404 for a real product. Connection setup
+ * keeps withPg's 5-attempt backoff; a query error propagates as thrown.
+ * A successful run that finds nothing still resolves normally (the
+ * caller's own null/empty handling decides what "missing" means).
+ */
+export async function withPgStrict<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
+  if (!cs) throw new Error("[withPgStrict] no connection string configured")
+  let client: pg.Client | null = null
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 5 && !client; attempt++) {
+    const c = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } })
+    try {
+      await c.connect()
+      client = c
+    } catch (e) {
+      lastErr = e
+      await c.end().catch(() => {})
+      if (attempt < 4) await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2))
+    }
+  }
+  if (!client) throw lastErr instanceof Error ? lastErr : new Error("[withPgStrict] connection failed after 5 attempts")
+  try {
+    return await fn(client)
+  } finally {
+    await client.end().catch(() => {})
+  }
+}
+
 // "$25.00" | "$15 – $35" | 25 → 25 | 15 (FIRST number only — ranges never concatenate)
 export function parseMoney(v: any): number {
   const m = String(v ?? "").match(/\d+(\.\d+)?/)
