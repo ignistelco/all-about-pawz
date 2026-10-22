@@ -4,6 +4,13 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
 import {
+  prefilledBrandGate,
+  sellerHasVerifiedBrandAuthorization,
+  markListingBrandHeld,
+  hardBanMessage,
+  brandHoldMessage,
+} from "@/lib/sellers/brand-registry"
+import {
   ensureSellerListingRow,
   ensureSellerInventoryRow,
 } from "@/lib/sellers/inventory-entrance"
@@ -190,6 +197,48 @@ export async function POST(req: NextRequest) {
           return { error: "That product is already your own listing", status: 409 }
         }
         const itemBrand = String(item.brand || itemMeta.brand || "")
+        // Prefilled brand registry (2026-10-22): a hard-ban brand is
+        // blocked outright; an authorized-only brand without a
+        // verified authorization attaches as a HELD offer.
+        const tier = await prefilledBrandGate(c, itemBrand)
+        if (tier?.tier === "hard_ban") {
+          return { error: hardBanMessage(tier.brand), status: 403, code: "brand_hard_ban" }
+        }
+        if (tier?.tier === "authorized_only") {
+          const verified = await sellerHasVerifiedBrandAuthorization(c, tenant, String(seller.id), tier.brand)
+          if (!verified) {
+            const q: SellerQueryFn = async (sql, params) =>
+              (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+            const offerPriceCents =
+              typeof price_cents === "number" && price_cents > 0
+                ? Math.round(price_cents)
+                : Number(item.price_cents ?? 0)
+            const listing = await ensureSellerListingRow(q, {
+              tenantId: tenant,
+              sellerId: String(seller.id),
+              productId: String(item.id),
+              sku: String(item.sku || itemMeta.sku || ""),
+              title: String(item.name || ""),
+              description: typeof itemMeta.description === "string" ? itemMeta.description : null,
+              brand: itemBrand || null,
+              priceDollars: offerPriceCents > 0 ? offerPriceCents / 100 : null,
+              stock: 0,
+              status: "pending_review",
+            })
+            await ensureSellerInventoryRow(q, {
+              tenantId: tenant,
+              sellerId: String(seller.id),
+              listingId: listing.listingId,
+              sku: String(item.sku || itemMeta.sku || ""),
+              initialAvailable: 0,
+            })
+            await markListingBrandHeld(c, tenant, String(seller.id), listing.listingId, tier.brand)
+            return {
+              id: String(item.id), matched: true, listing_id: listing.listingId,
+              held: true, brand: tier.brand, message: brandHoldMessage(tier.brand),
+            }
+          }
+        }
         const gate = await brandGate(c, tenant, String(seller.id), itemBrand)
         if (gate.optOut && !gate.allowed) {
           return {
@@ -231,6 +280,58 @@ export async function POST(req: NextRequest) {
           initialAvailable: 0,
         })
         return { id: String(item.id), matched: true, listing_id: listing.listingId }
+      }
+
+      // Prefilled brand registry (2026-10-22) — consulted FIRST:
+      // hard-ban brands are blocked outright (nothing is written);
+      // authorized-only brands without a verified authorization are
+      // saved as a HELD draft (the bare shape, parked at
+      // pending_review with the hold marker) and release when the desk
+      // verifies the seller's proof.
+      const tier = await prefilledBrandGate(c, brand)
+      if (tier?.tier === "hard_ban") {
+        return { error: hardBanMessage(tier.brand), status: 403, code: "brand_hard_ban" }
+      }
+      if (tier?.tier === "authorized_only") {
+        const verified = await sellerHasVerifiedBrandAuthorization(c, tenant, String(seller.id), tier.brand)
+        if (!verified) {
+          const q: SellerQueryFn = async (sql, params) =>
+            (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+          const heldProvision = await provisionSellerListing(q, {
+            tenantId: tenant,
+            sellerId: String(seller.id),
+            sellerApproved: false,
+            title: name.trim(),
+            brand: brand || null,
+            sku: typeof sku === "string" ? sku : null,
+            gtin: typeof body.gtin === "string" ? body.gtin : null,
+            description: description || null,
+            priceDollars:
+              typeof price_cents === "number" && price_cents > 0 ? price_cents / 100 : null,
+            compareAtDollars:
+              typeof body.compare_at_cents === "number" && body.compare_at_cents > 0
+                ? body.compare_at_cents / 100
+                : null,
+            taxonomyNodeIds: Array.isArray(body.taxonomy_node_ids)
+              ? body.taxonomy_node_ids.filter((x: unknown): x is string => typeof x === "string")
+              : null,
+            stock: 0,
+          })
+          if ("conflict" in heldProvision) {
+            return { error: heldProvision.conflict, status: 409 }
+          }
+          await markListingBrandHeld(c, tenant, String(seller.id), heldProvision.listingId, tier.brand)
+          const existingGate = await brandGate(c, tenant, String(seller.id), tier.brand)
+          return {
+            id: heldProvision.catalogItemId,
+            slug: heldProvision.slug,
+            listing_id: heldProvision.listingId,
+            held: true,
+            brand: tier.brand,
+            authorization_status: existingGate.authorizationStatus,
+            message: brandHoldMessage(tier.brand),
+          }
+        }
       }
 
       // Brand gate: a brand in the platform registry may only be

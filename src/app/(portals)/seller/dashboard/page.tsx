@@ -32,6 +32,7 @@ import {
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 import { onboardingProgress, type SellerShellData } from "@/lib/sellers/nav"
+import { SelfServePrompts } from "@/components/pawz/seller/SelfServePrompts"
 import { ONBOARDING_STEPS } from "@/components/pawz/seller/OnboardingWizard"
 
 interface DashboardData {
@@ -121,6 +122,10 @@ export default function SellerDashboardPage() {
           {status}
         </Badge>
       </div>
+
+      {/* Self-serve standing prompts (payout setup, name match, the
+          deferred tax form) — renders only when something is due. */}
+      <SelfServePrompts />
 
       {/* Onboarding progress — shown until activation. */}
       {status !== "approved" && status !== "closed" && (
