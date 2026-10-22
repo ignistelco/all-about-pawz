@@ -138,7 +138,18 @@ const ACCOUNT_LINKS: {
 
 export type DesignSessionUser = PortalSessionUser | null
 
-export function DesignChrome({ children }: { children: ReactNode }) {
+export function DesignChrome({
+  children,
+  subNav,
+}: {
+  children: ReactNode
+  /** Surface sub-navigation rendered DIRECTLY UNDER the header — the
+   *  slot the Help Center passes its portal mega-menu band through.
+   *  Renders OUTSIDE the .pawz-landing scope so the band keeps its own
+   *  styles. Restored 2026-10-22 on the owner's order: the doc-portal
+   *  mega menus stay in place. */
+  subNav?: ReactNode
+}) {
   const router = useRouter()
 
   // ---- REAL bag (the shared cart store — hydration-gated so SSR markup
@@ -246,11 +257,11 @@ export function DesignChrome({ children }: { children: ReactNode }) {
           header + search + nav + zip strip + mobile bar) ============ */}
       <GlobalSiteHeader sessionUser={sessionUser} onOpenAccount={openAccount} />
 
-      {/* ============ NO SUBNAV SLOT (owner directive 2026-10-21):
-          secondary navigation strips under the header are abolished
-          globally — those destinations live in the header's hamburger
-          site-navigation drawer. Nothing renders between the header
-          and the page content. ============ */}
+      {/* ============ SUBNAV — renders DIRECTLY UNDER the header (the
+          Help Center band rides here). Kept OUTSIDE the .pawz-landing
+          scope so the band keeps its own hc-scope/Tailwind styles —
+          zero bleed either way. ============ */}
+      {subNav ? subNav : null}
 
       {/* ============ PAGE CONTENT — byte-identical below the chrome ============ */}
       <main className="pawz-site-main flex-1">{children}</main>
