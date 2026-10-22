@@ -1,0 +1,91 @@
+/* Partner Hub — exact conversion of partner-Hub.html (2026-10-21).
+   Mockup chrome (announcement/header/footer) replaced by the repo
+   DesignChrome; body sections, copy, classes and in-page anchors carried
+   over exactly. Warm paper/line/muted tokens mapped to the site palette
+   per the standing brown-purge mapping (paper → sage surface). */
+.phub-scope{
+  --orange:#f05a24;
+  --ink:#171717;
+  --paper:#eef2ed;
+  --white:#fff;
+  --line:#dfe4de;
+  --muted:#687068;
+  --dark:#181818;
+  background:var(--paper);
+  color:var(--ink);
+  font-family:Arial,Helvetica,sans-serif;
+  line-height:1.5;
+  overflow:hidden;
+}
+.phub-scope *{box-sizing:border-box}
+.phub-scope a{color:inherit;text-decoration:none}
+.phub-scope .eyebrow,.phub-scope .kicker{font:700 11px "Courier New",monospace;text-transform:uppercase;letter-spacing:.14em}
+.phub-scope .eyebrow{color:var(--orange);margin-bottom:20px}
+.phub-scope h1,.phub-scope h2,.phub-scope h3{margin:0;font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em}
+.phub-scope h1{font-size:clamp(58px,7vw,104px);line-height:.92;max-width:780px}
+.phub-scope h2{font-size:clamp(42px,5vw,70px);line-height:.96}
+.phub-scope h3{font-size:28px;line-height:1.05}
+.phub-scope .buttons{display:flex;gap:12px;flex-wrap:wrap}
+.phub-scope .btn{display:inline-flex;align-items:center;justify-content:center;padding:15px 22px;border-radius:999px;font-weight:700;font-size:13px}
+.phub-scope .btn.primary{background:var(--orange);color:#fff}
+.phub-scope .btn.secondary{border:1px solid var(--ink)}
+.phub-scope .wrap{max-width:1184px;margin:auto}
+.phub-scope .section-head{display:grid;grid-template-columns:.85fr 1.15fr;gap:60px;margin-bottom:55px}
+.phub-scope .section-head p{margin:0;color:var(--muted);font-size:18px;max-width:590px}
+.phub-scope .number{font:700 11px "Courier New",monospace;letter-spacing:.12em;color:var(--orange);margin-bottom:60px}
+.phub-scope .ad-footer{margin-top:20px;display:flex;justify-content:space-between;align-items:center;font:700 10px "Courier New",monospace;text-transform:uppercase;letter-spacing:.1em}
+.phub-scope .dot{width:12px;height:12px;border-radius:50%;background:var(--orange)}
+.phub-scope .partner-hero{max-width:1240px;margin:auto;padding:88px 28px 95px;display:grid;grid-template-columns:1.05fr .95fr;gap:70px;align-items:center}
+.phub-scope .partner-hero h1{max-width:720px}
+.phub-scope .partner-hero p{font-size:19px;max-width:610px;color:#4f4b46;margin:28px 0 30px}
+.phub-scope .partner-art{min-height:460px;border-radius:34px;background:var(--ink);color:#fff;position:relative;overflow:hidden;padding:34px;display:flex;align-items:flex-end}
+.phub-scope .partner-art:before{content:"";position:absolute;width:340px;height:340px;right:-75px;top:-90px;border-radius:50%;background:var(--orange)}
+.phub-scope .partner-art:after{content:"";position:absolute;width:210px;height:210px;left:-70px;bottom:-70px;border:1px solid rgba(255,255,255,.35);border-radius:50%}
+.phub-scope .partner-panel{position:relative;z-index:1;background:#fff;color:var(--ink);border-radius:24px;padding:28px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.18)}
+.phub-scope .partner-panel .kicker{color:var(--orange)}
+.phub-scope .partner-panel h3{font-size:35px;margin:14px 0}
+.phub-scope .partner-panel p{font-size:14px;color:var(--muted);margin:0}
+.phub-scope .path-section{padding:100px 28px;background:#fff}
+.phub-scope .path-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.phub-scope .path-card{padding:32px;border:1px solid var(--line);border-radius:24px;background:var(--paper);display:flex;flex-direction:column;min-height:300px}
+.phub-scope .path-card.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.phub-scope .path-card.orange{background:var(--orange);border-color:var(--orange);color:#fff}
+.phub-scope .path-card .number{margin-bottom:38px}
+.phub-scope .path-card.dark .number,.phub-scope .path-card.orange .number{color:#fff}
+.phub-scope .path-card h3{font-size:31px;max-width:420px}
+.phub-scope .path-card p{font-size:15px;color:var(--muted);margin:15px 0 24px;max-width:530px}
+.phub-scope .path-card.dark p,.phub-scope .path-card.orange p{color:rgba(255,255,255,.82)}
+.phub-scope .path-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:8px}
+.phub-scope .path-link{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:12px 16px;background:var(--orange);color:#fff;font-size:12px;font-weight:700;line-height:1.3}
+.phub-scope .path-card.dark .path-link,.phub-scope .path-card.orange .path-link{background:#fff;color:var(--ink)}
+.phub-scope .path-link.secondary{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.phub-scope .path-card.dark .path-link.secondary,.phub-scope .path-card.orange .path-link.secondary{color:#fff;border-color:rgba(255,255,255,.65);background:transparent}
+.phub-scope .process{padding:95px 28px}
+.phub-scope .process-grid{display:grid;grid-template-columns:.85fr 1.15fr;gap:60px;align-items:start}
+.phub-scope .process-copy p{font-size:18px;color:var(--muted);max-width:500px}
+.phub-scope .process-steps{border-top:1px solid var(--line)}
+.phub-scope .process-step{display:grid;grid-template-columns:55px 1fr;gap:18px;padding:23px 0;border-bottom:1px solid var(--line)}
+.phub-scope .process-step .step-no{font:700 11px "Courier New",monospace;color:var(--orange);padding-top:4px}
+.phub-scope .process-step h3{font-size:23px}
+.phub-scope .process-step p{color:var(--muted);margin:8px 0 0;font-size:14px}
+.phub-scope .optout{background:#fff;padding:70px 28px}
+.phub-scope .optout-inner{max-width:1184px;margin:auto;border:1px solid var(--line);border-radius:28px;padding:38px 42px;display:flex;justify-content:space-between;gap:45px;align-items:center}
+.phub-scope .optout-copy{max-width:760px}
+.phub-scope .optout-copy p{color:var(--muted);margin:14px 0 0;font-size:16px}
+@media(max-width:900px){
+  .phub-scope .partner-hero,.phub-scope .process-grid{grid-template-columns:1fr}
+  .phub-scope .partner-hero{padding-top:65px}
+  .phub-scope .partner-art{min-height:380px}
+  .phub-scope .path-grid{grid-template-columns:1fr 1fr}
+  .phub-scope .section-head{grid-template-columns:1fr}
+  .phub-scope .optout-inner{align-items:flex-start;flex-direction:column}
+}
+@media(max-width:600px){
+  .phub-scope .partner-hero{padding:60px 20px 75px}
+  .phub-scope .path-section,.phub-scope .process,.phub-scope .optout{padding-left:20px;padding-right:20px}
+  .phub-scope .path-grid{grid-template-columns:1fr}
+  .phub-scope .partner-hero h1{font-size:58px}
+  .phub-scope .partner-art{min-height:350px}
+  .phub-scope .partner-panel{padding:23px}
+  .phub-scope .optout-inner{padding:28px 24px}
+}
