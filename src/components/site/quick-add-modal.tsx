@@ -71,6 +71,8 @@ const QA_CSS = `
 .qa-field{width:100%;border:1px solid #d8dfdb;border-radius:8px;padding:12px;font:13px Inter,system-ui,sans-serif;color:#111;margin-bottom:11px;background:#fff}
 .qa-field:focus{outline:2px solid #b8d9d2;border-color:#087f80}
 .qa-pay-now{width:100%;padding:15px;border:0;border-radius:5px;background:#f05a24;color:#fff;font-weight:800;cursor:pointer;font-size:14px}
+.qa-modal .qa-add-btn{color:#fff}
+.qa-modal .qa-pay-now{color:#fff}
 .qa-pay-now:disabled{opacity:.65;cursor:wait}
 .qa-status{margin-top:12px;padding:11px;background:#edf7f2;color:#155e4a;font-size:12px;line-height:1.5}
 .qa-status.err{background:#fdecea;color:#8c2b1d}
@@ -393,7 +395,7 @@ export function QuickAddModal() {
                 {unitCents != null ? (
                   <button
                     type="button"
-                    className="qa-add-btn"
+                    className="qa-add-btn" style={{ color: "#fff" }}
                     onClick={() => {
                       setError(null)
                       setView("payment")
