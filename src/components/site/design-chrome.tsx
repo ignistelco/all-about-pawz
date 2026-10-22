@@ -106,7 +106,7 @@ const ACCOUNT_LINKS: {
     items: [
       { label: "Grooming Appointments", icon: CalendarCheck, href: "/customer/appointments" },
       { label: "Vet Appointments", icon: Stethoscope, href: "/customer/appointments/vet" },
-      { label: "Learn Courses", icon: GraduationCap, href: "/customer/learn" },
+      { label: "Learn Courses", icon: GraduationCap, href: "/learn/classroom" },
     ],
   },
   {

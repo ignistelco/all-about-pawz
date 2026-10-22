@@ -356,7 +356,7 @@ const ACCOUNT_NAV: { category?: string; items: { label: string; icon: React.Elem
       { label: "Vet Appointments", icon: Stethoscope, href: "/customer/appointments/vet" },
     ],
   },
-  { items: [{ label: "Learn Courses", icon: GraduationCap, href: "/customer/learn" }] },
+  { items: [{ label: "Learn Courses", icon: GraduationCap, href: "/learn/classroom" }] },
   {
     category: "My Pet Health",
     items: [
