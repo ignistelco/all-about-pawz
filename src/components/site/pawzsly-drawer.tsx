@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useCart } from "@/lib/wizard/cart-store"
+import { usePetProfile } from "@/lib/pet-store"
 
 // ---------------------------------------------------------------------------
 // PawzslyDrawer — the AI drawer, ported EXACTLY from the owner's reference
@@ -20,37 +21,45 @@ import { useCart } from "@/lib/wizard/cart-store"
 //   drawerhead — "YOUR PET-CARE COMPANION" micro (teal) +
 //                "Hello from Pawzsly." (Inter, "Pawzsly." teal) +
 //                39px round × close
-//   tabs — ASK PAWZSLY / BOOK CARE / START TRIAGE (active = teal text +
-//          orange underline)
-//   drawerbody — the three tabpanels with the reference's fields, black
-//                "FIND MY NEXT STEP ↗"-style submit buttons, the
-//                .response confirmation boxes, and the .note disclaimers.
+//   tabs — ASK PAWZSLY / BOOK CARE / START TRIAGE / SHOP (active = teal
+//          text + orange underline)
+//   drawerbody — the tabpanels with the reference's fields, black
+//                "FIND MY NEXT STEP ↗"-style submit buttons, and the
+//                .note disclaimers.
+//
+// WIRING (2026-10-22, owner: "FIX THE AI DRAWER — add the context box"):
+// the port shipped with prototype submit handlers that returned canned
+// text ("AI responses are not connected"). Every panel now talks to the
+// real engine at POST /api/pawzly/chat (Vercel AI Gateway — the key is
+// AI_GATEWAY_API_KEY, set for Production in Vercel; the route falls back
+// to grounded non-AI answers when the gateway is down, and this drawer
+// shows a plain unavailable message when the route itself can't be
+// reached — never a dead panel):
+//   Ask    → context "shop"  (triage screen + product picks + grounding)
+//   Book   → context "book"  (the booking capture machine + real services)
+//   Triage → context "triage" (the tele-triage engine; session id carried
+//            across turns so follow-ups update the same intake row)
+//   Shop   → picks on open from /api/pawzly/recommendations (as before)
+//            PLUS a context box: type "I need a leash for a large dog"
+//            and the chat returns real product cards with Add buttons.
+// Replies render as threads in-panel: message bubbles, product cards
+// (same shape as the open picks), link chips, and context actions
+// (e.g. "Start tele-triage" switches the drawer to the Triage tab).
 //
 // OPEN SOURCES (all dispatch the "pawzsly:open" window event): the design
 // header's hamburger, the market header's hamburger, the mobile bar's
 // Pawzsly button, the hero's "Ask Pawzsly", the story "Meet Pawzsly", and
 // every OpenPawzslyButton. A CustomEvent may pass detail.tab to preselect
-// a panel ("ask" | "book" | "triage"); the plain Event opens "ask".
+// a panel ("ask" | "book" | "triage" | "shop"); the plain Event opens
+// "ask".
 // ---------------------------------------------------------------------------
 
 type PawzslyTab = "ask" | "book" | "triage" | "shop"
 
-interface SubmitResponse {
-  ask: string
-  book: string
-  triage: string
-}
-
-const TABS: { id: PawzslyTab; label: string }[] = [
-  { id: "ask", label: "Ask Pawzsly" },
-  { id: "book", label: "Book care" },
-  { id: "triage", label: "Start triage" },
-  { id: "shop", label: "Shop" },
-]
-
 // A shop suggestion — the shape POST /api/pawzly/recommendations returns
 // (the SAME endpoint the previous drawer's "picks to get you started" used;
-// real Algolia products + catalog stock truth).
+// real Algolia products + catalog stock truth). The chat route's product
+// cards (POST /api/pawzly/chat) carry this exact shape too.
 type ShopPick = {
   id: string
   name: string
@@ -62,12 +71,49 @@ type ShopPick = {
   inStock?: boolean
 }
 
+type ChatLink = { label: string; href: string }
+type ChatAction =
+  | { type: "context"; context: string; label: string }
+  | { type: "add_to_bag"; productId: string; label: string }
+
+type ChatMsg = {
+  role: "user" | "pawzsly"
+  content: string
+  products?: ShopPick[]
+  links?: ChatLink[]
+  actions?: ChatAction[]
+  urgent?: boolean
+  error?: boolean
+}
+
+type Threads = Record<PawzslyTab, ChatMsg[]>
+const EMPTY_THREADS: Threads = { ask: [], book: [], triage: [], shop: [] }
+
+const PANEL_CONTEXT: Record<PawzslyTab, string> = {
+  ask: "shop",
+  book: "book",
+  triage: "triage",
+  shop: "shop",
+}
+
+// A route "context" action switches the drawer to the matching tab.
+const CONTEXT_TAB: Record<string, PawzslyTab> = {
+  shop: "shop",
+  book: "book",
+  triage: "triage",
+  telemedicine: "triage",
+  learn: "ask",
+  manage: "ask",
+}
+
+const UNAVAILABLE = "Pawzsly AI is currently unavailable. Please try again."
+
 export function PawzslyDrawer() {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<PawzslyTab>("ask")
-  const [response, setResponse] = useState<SubmitResponse>({ ask: "", book: "", triage: "" })
   const lastFocusRef = useRef<HTMLElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
+  const { activePet } = usePetProfile()
 
   // SHOP SUGGESTIONS (owner directive 2026-10-22: "add shop to the nav —
   // that's where the shop suggestions show up, the same as before"): the
@@ -97,12 +143,20 @@ export function PawzslyDrawer() {
     return () => {
       alive = false
     }
-  }, [open])
+  }, [open ])
+
+  // LIVE CHAT — one thread per panel, the chat session id + tele-triage
+  // session id carried across turns (the route persists signed-in
+  // conversations and updates one triage intake row per conversation).
+  const [threads, setThreads] = useState<Threads>(EMPTY_THREADS)
+  const [busyPanel, setBusyPanel] = useState<PawzslyTab | null>(null)
+  const [shopInput, setShopInput] = useState("")
+  const sessionRef = useRef<string | null>(null)
+  const triageSessionRef = useRef<string | null>(null)
 
   const openDrawer = useCallback((nextTab: PawzslyTab = "ask") => {
     lastFocusRef.current = document.activeElement as HTMLElement | null
     setTab(nextTab)
-    setResponse({ ask: "", book: "", triage: "" })
     setAddedIds([])
     setOpen(true)
   }, [])
@@ -141,33 +195,7 @@ export function PawzslyDrawer() {
     }
   }, [open, closeDrawer])
 
-  // The reference submit handlers, verbatim copy.
-  const submitAsk = (animal: string, question: string) => {
-    const q = question.trim()
-    setResponse({
-      ...response,
-      ask: q
-        ? `Thanks for sharing that about your ${animal.toLowerCase()}. In the connected experience, Pawzsly would use this context to suggest relevant learning, products, or care options. For diagnosis or treatment, contact a veterinarian.`
-        : "Add a question first so we can help you choose a next step.",
-    })
-  }
-  const submitBook = (type: string, pet: string, location: string) => {
-    const loc = location.trim()
-    setResponse({
-      ...response,
-      book: loc
-        ? `Your search is set for ${type.toLowerCase()} for a ${pet.toLowerCase()} near ${loc}. Live provider listings and appointment availability need to be connected to return real results.`
-        : "Enter a city or ZIP code to continue.",
-    })
-  }
-  const submitTriage = (animal: string, concern: string) => {
-    setResponse({
-      ...response,
-      triage: `You've selected "${concern}" for your ${animal.toLowerCase()}. This prototype cannot assess symptoms or determine urgency. Contact your veterinarian for medical advice; if symptoms are severe or rapidly worsening, seek emergency veterinary care now.`,
-    })
-  }
-
-  // Shop tab: add a pick to the REAL shared bag (the same store the
+  // Shop tab + chat cards: add to the REAL shared bag (the same store the
   // product cards, PDP, and bag page use).
   const addToBag = useCart((s) => s.add)
   const money = (cents: number | null) =>
@@ -184,6 +212,172 @@ export function PawzslyDrawer() {
     })
     setAddedIds((ids) => [...ids, p.id])
   }
+
+  // One send path for every panel's context box. Appends the user turn,
+  // POSTs the panel's context + thread history, and renders the reply
+  // with its product cards / links / actions. Any failure — network,
+  // non-200, empty reply — lands as a visible unavailable message in the
+  // thread, never a silent dead panel.
+  const sendChat = async (panel: PawzslyTab, text: string, speciesHint?: string | null) => {
+    const q = text.trim()
+    if (!q || busyPanel) return
+    const history = threads[panel]
+      .filter((m) => !m.error)
+      .slice(-12)
+      .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }))
+    setThreads((t) => ({ ...t, [panel]: [...t[panel], { role: "user", content: q }] }))
+    setBusyPanel(panel)
+    try {
+      const pet = activePet
+        ? activePet
+        : speciesHint
+          ? { name: "", species: speciesHint }
+          : undefined
+      const res = await fetch("/api/pawzly/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: q,
+          history,
+          context: PANEL_CONTEXT[panel],
+          ...(pet ? { activePet: pet } : {}),
+          ...(sessionRef.current ? { sessionId: sessionRef.current } : {}),
+          ...(triageSessionRef.current ? { triageSessionId: triageSessionRef.current } : {}),
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data || typeof data.message !== "string" || !data.message.trim()) {
+        const rateLimited = res.status === 429 && typeof data?.message === "string" && data.message
+        setThreads((t) => ({
+          ...t,
+          [panel]: [
+            ...t[panel],
+            { role: "pawzsly", content: rateLimited ? data.message : UNAVAILABLE, error: true },
+          ],
+        }))
+        return
+      }
+      if (typeof data.session_id === "string" && data.session_id) sessionRef.current = data.session_id
+      if (typeof data.triage_session_id === "string" && data.triage_session_id) {
+        triageSessionRef.current = data.triage_session_id
+      }
+      setThreads((t) => ({
+        ...t,
+        [panel]: [
+          ...t[panel],
+          {
+            role: "pawzsly",
+            content: data.message,
+            products: Array.isArray(data.products) && data.products.length ? data.products : undefined,
+            links: Array.isArray(data.links) && data.links.length ? data.links : undefined,
+            actions: Array.isArray(data.actions) && data.actions.length ? data.actions : undefined,
+            urgent: data.urgency === "EMERGENCY" || data.escalate_to_vet === true,
+          },
+        ],
+      }))
+    } catch {
+      setThreads((t) => ({
+        ...t,
+        [panel]: [...t[panel], { role: "pawzsly", content: UNAVAILABLE, error: true }],
+      }))
+    } finally {
+      setBusyPanel(null)
+    }
+  }
+
+  const runAction = (msg: ChatMsg, a: ChatAction) => {
+    if (a.type === "context") {
+      const next = CONTEXT_TAB[a.context]
+      if (next) setTab(next)
+      return
+    }
+    if (a.type === "add_to_bag") {
+      const card = (msg.products || []).find((p) => p.id === a.productId)
+      if (card) handlePickAdd(card)
+    }
+  }
+
+  // The thread renderer shared by all four panels: bubbles, the reply's
+  // product cards (Add to the real bag), link chips, and context actions.
+  const renderThread = (panel: PawzslyTab) => {
+    const msgs = threads[panel]
+    if (!msgs.length && busyPanel !== panel) return null
+    return (
+      <div className="pawzsly-thread" aria-live="polite">
+        {msgs.map((m, i) => (
+          <div key={i}>
+            <div
+              className={`pawzsly-msg ${m.role === "user" ? "user" : "ai"}${m.urgent ? " urgent" : ""}${
+                m.error ? " error" : ""
+              }`}
+            >
+              {m.content}
+            </div>
+            {m.products && m.products.length > 0 && (
+              <div className="pawzsly-picks">
+                {m.products.map((p) => {
+                  const added = addedIds.includes(p.id)
+                  const soldOut = p.inStock === false
+                  return (
+                    <div className="pawzsly-pick" key={p.id}>
+                      <img src={p.image} alt={p.name} loading="lazy" referrerPolicy="no-referrer" />
+                      <div className="pawzsly-pickinfo">
+                        <strong>{p.name}</strong>
+                        <span>
+                          {p.brand || "All About Pawz"} · {money(p.price)}
+                        </span>
+                        <em>{p.reason}</em>
+                      </div>
+                      <button
+                        type="button"
+                        className="pawzsly-pickadd"
+                        onClick={() => handlePickAdd(p)}
+                        disabled={added || soldOut}
+                      >
+                        {added ? "Added ✓" : soldOut ? "Sold out" : "Add"}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {((m.links && m.links.length > 0) || (m.actions && m.actions.length > 0)) && (
+              <div className="pawzsly-chips">
+                {(m.links || []).map((l) => (
+                  <a key={l.href + l.label} className="pawzsly-chip" href={l.href} onClick={closeDrawer}>
+                    {l.label} <span>↗</span>
+                  </a>
+                ))}
+                {(m.actions || []).map((a, j) =>
+                  a.type === "context" ? (
+                    <button key={j} type="button" className="pawzsly-chip" onClick={() => runAction(m, a)}>
+                      {a.label} <span>↗</span>
+                    </button>
+                  ) : (
+                    <button key={j} type="button" className="pawzsly-chip" onClick={() => runAction(m, a)}>
+                      {a.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {busyPanel === panel && (
+          <div className="pawzsly-msg ai" role="status">
+            Pawzsly is thinking…
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const TABS: { id: PawzslyTab; label: string }[] = [
+    { id: "ask", label: "Ask Pawzsly" },
+    { id: "book", label: "Book care" },
+    { id: "triage", label: "Start triage" },
+    { id: "shop", label: "Shop" },
+  ]
 
   return (
     <>
@@ -230,7 +424,11 @@ export function PawzslyDrawer() {
               onSubmit={(e) => {
                 e.preventDefault()
                 const data = new FormData(e.currentTarget)
-                submitAsk(String(data.get("askAnimal") ?? "Dog"), String(data.get("askQuestion") ?? ""))
+                const animal = String(data.get("askAnimal") ?? "Dog")
+                const q = String(data.get("askQuestion") ?? "")
+                if (!q.trim()) return
+                e.currentTarget.reset()
+                void sendChat("ask", q, animal === "Dog" ? "dog" : animal === "Cat" ? "cat" : null)
               }}
             >
               <label className="pawzsly-label" htmlFor="askAnimal">
@@ -253,18 +451,14 @@ export function PawzslyDrawer() {
                 id="askQuestion"
                 placeholder="Tell Pawzsly what you're trying to figure out…"
               />
-              <button type="submit" className="pawzsly-submit">
-                Find my next step <span>↗</span>
+              <button type="submit" className="pawzsly-submit" disabled={busyPanel === "ask"}>
+                {busyPanel === "ask" ? "Thinking…" : <>Find my next step <span>↗</span></>}
               </button>
             </form>
-            {response.ask && (
-              <div className="pawzsly-response show" aria-live="polite">
-                {response.ask}
-              </div>
-            )}
+            {renderThread("ask")}
             <p className="pawzsly-note">
-              Prototype only: AI responses are not connected. This experience is designed to connect questions to
-              relevant resources and services.
+              Pawzsly answers live — from the marketplace catalog, the salon&apos;s real services, and the
+              Pawzsly U library. For diagnosis or treatment, contact a veterinarian.
             </p>
           </section>
 
@@ -272,16 +466,19 @@ export function PawzslyDrawer() {
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "book"}>
             <div className="pawzsly-eyebrow">Book · Find · Connect</div>
             <h2>Let&apos;s find the right care.</h2>
-            <p>Choose the kind of help you&apos;re looking for and where you need it.</p>
+            <p>Choose the kind of help you&apos;re looking for and where you need it — Pawzsly checks the real book in this chat.</p>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 const data = new FormData(e.currentTarget)
-                submitBook(
-                  String(data.get("bookType") ?? "Grooming appointment"),
-                  String(data.get("bookPet") ?? "Dog"),
-                  String(data.get("bookLocation") ?? ""),
-                )
+                const type = String(data.get("bookType") ?? "Grooming appointment")
+                const pet = String(data.get("bookPet") ?? "Dog")
+                const loc = String(data.get("bookLocation") ?? "").trim()
+                const details = String(data.get("bookDetails") ?? "").trim()
+                const composed =
+                  `I need ${type.toLowerCase()} for my ${pet.toLowerCase()}${loc ? ` near ${loc}` : ""}.` +
+                  (details ? ` ${details}` : "")
+                void sendChat("book", composed, pet === "Dog" ? "dog" : pet === "Cat" ? "cat" : null)
               }}
             >
               <label className="pawzsly-label" htmlFor="bookType">
@@ -313,17 +510,23 @@ export function PawzslyDrawer() {
                 defaultValue="Memphis, TN"
                 autoComplete="postal-code"
               />
-              <button type="submit" className="pawzsly-submit">
-                Find care options <span>↗</span>
+              <label className="pawzsly-label" htmlFor="bookDetails">
+                Anything Pawzsly should know? (optional)
+              </label>
+              <textarea
+                className="pawzsly-field"
+                name="bookDetails"
+                id="bookDetails"
+                placeholder="Day you're hoping for, your pet's size, anything special…"
+              />
+              <button type="submit" className="pawzsly-submit" disabled={busyPanel === "book"}>
+                {busyPanel === "book" ? "Checking…" : <>Find care options <span>↗</span></>}
               </button>
             </form>
-            {response.book && (
-              <div className="pawzsly-response show" aria-live="polite">
-                {response.book}
-              </div>
-            )}
+            {renderThread("book")}
             <p className="pawzsly-note">
-              Prototype only: live provider listings and appointment availability are not connected.
+              Pawzsly works from the salon&apos;s real services and availability. The booking itself is
+              confirmed in the booking flow — Pawzsly never claims a booking that isn&apos;t made.
             </p>
           </section>
 
@@ -336,7 +539,13 @@ export function PawzslyDrawer() {
               onSubmit={(e) => {
                 e.preventDefault()
                 const data = new FormData(e.currentTarget)
-                submitTriage(String(data.get("triageAnimal") ?? "Dog"), String(data.get("triageConcern") ?? ""))
+                const animal = String(data.get("triageAnimal") ?? "Dog")
+                const concern = String(data.get("triageConcern") ?? "Change in behavior")
+                const details = String(data.get("triageDetails") ?? "").trim()
+                const text = details
+                  ? `Concern: ${concern}. ${details}`
+                  : `My ${animal.toLowerCase()} has a concern: ${concern.toLowerCase()}.`
+                void sendChat("triage", text, animal === "Dog" ? "dog" : animal === "Cat" ? "cat" : null)
               }}
             >
               <label className="pawzsly-label" htmlFor="triageAnimal">
@@ -369,15 +578,11 @@ export function PawzslyDrawer() {
                 id="triageDetails"
                 placeholder="When did it start? What have you noticed?"
               />
-              <button type="submit" className="pawzsly-submit">
-                Review next steps <span>↗</span>
+              <button type="submit" className="pawzsly-submit" disabled={busyPanel === "triage"}>
+                {busyPanel === "triage" ? "Reviewing…" : <>Review next steps <span>↗</span></>}
               </button>
             </form>
-            {response.triage && (
-              <div className="pawzsly-response show" aria-live="polite">
-                {response.triage}
-              </div>
-            )}
+            {renderThread("triage")}
             <p className="pawzsly-note">
               <strong>Urgent:</strong> If your pet is struggling to breathe, collapsing, having seizures, experiencing
               severe bleeding, or may have ingested a toxin, contact an emergency veterinarian or animal poison-control
@@ -388,7 +593,9 @@ export function PawzslyDrawer() {
               Owner directive 2026-10-22: "add shop to the nav — that's where
               the shop suggestions show up, the same as before." Real picks
               from /api/pawzly/recommendations (Algolia + catalog stock),
-              real Add-to-bag, and the marketplace browse link. */}
+              real Add-to-bag, the marketplace browse link — and (owner,
+              same day) a context box: type what you need and the chat
+              returns real product cards right here. */}
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "shop"}>
             <div className="pawzsly-eyebrow">Shop · Discover · Fill the basket</div>
             <h2>Some picks to get you started.</h2>
@@ -430,12 +637,35 @@ export function PawzslyDrawer() {
                 })}
               </div>
             )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const q = shopInput
+                if (!q.trim()) return
+                setShopInput("")
+                void sendChat("shop", q)
+              }}
+            >
+              <div className="pawzsly-chatrow">
+                <input
+                  className="pawzsly-field"
+                  value={shopInput}
+                  onChange={(e) => setShopInput(e.target.value)}
+                  placeholder="I need a leash for a large dog…"
+                  aria-label="Ask Pawzsly to find a product"
+                />
+                <button type="submit" className="pawzsly-send" disabled={busyPanel === "shop"}>
+                  {busyPanel === "shop" ? "…" : "Ask"}
+                </button>
+              </div>
+            </form>
+            {renderThread("shop")}
             <a className="pawzsly-submit pawzsly-shopall" href="/shop" onClick={closeDrawer}>
               Browse the whole marketplace <span>↗</span>
             </a>
             <p className="pawzsly-note">
-              Picks come from the live marketplace catalog. Ask Pawzsly for care guidance; Shop is
-              for filling the basket.
+              Picks come from the live marketplace catalog. Ask above and Pawzsly searches the shop
+              for you — or use Ask Pawzsly for care guidance.
             </p>
           </section>
         </div>

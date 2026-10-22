@@ -1234,6 +1234,27 @@ export async function POST(req: NextRequest) {
       const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
       products = await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about")))
     }
+    // Deterministic backstop (owner report 2026-10-22: conversational
+    // shopping returned advice with products: []): the picker is an LLM
+    // call — it can decline a symptom-led food question ("senior dog,
+    // sensitive stomach — what should I feed?") or time out, and the
+    // shopper gets no products either way. When the shopper's own words
+    // name a product category outright, search it directly; the LLM
+    // picker stays the primary path, this only fills its gaps.
+    if (!products.length) {
+      const noun = message.match(
+        /\b(food|kibble|treats?|toys?|leash|lead|collar|harness|bed|crate|carrier|bowl|litter|shampoo|brush|chews?|supplements?|flea|tick|scratcher|stroller|gate|sweater|coat|jacket)\b/i,
+      )?.[1]
+      if (noun) {
+        const sp =
+          species ?? (/\b(cat|kitten|kitty)\b/i.test(message) ? "cat" : /\b(dog|puppy|labrador|retriever|poodle|bulldog|shepherd|corgi|dachshund)\b/i.test(message) ? "dog" : null)
+        const q = `${sp ? `${sp} ` : ""}${noun.toLowerCase()}`
+        const hits = await searchAlgoliaProducts(q, 4).catch(() => [])
+        if (hits.length) {
+          products = await attachStock(hits.map((p) => toProductCard(p, "Matches what you asked about")))
+        }
+      }
+    }
   }
 
   // 2b) Ground the final wording on the real products so the reply never
@@ -1259,6 +1280,33 @@ export async function POST(req: NextRequest) {
       "pawzsly_grounding",
     )
     if (grounded) reply = grounded.trim()
+  }
+
+  // 2c) Handoffs out of a symptom conversation in Shop context (owner
+  // report 2026-10-22: the chat emitted no Book / triage / vet actions
+  // at all). The triage engine answered above; give the shopper the real
+  // doors next to its words — the tele-triage context switch, the vet
+  // booking, the salon booking. Emergencies get the emergency doors
+  // instead. Never duplicates what the tool loop already supplied.
+  if (context === "shop" && triageMsg) {
+    if (urgency === "EMERGENCY") {
+      if (!links.length) {
+        links = [
+          { label: "Find emergency vet near you", href: EMERGENCY_VET_HREF },
+          { label: "Book a Dr", href: BOOK_DOCTOR_HREF },
+        ]
+      }
+    } else {
+      if (!actions.some((a) => a.type === "context")) {
+        actions = [...actions, { type: "context", context: "triage", label: "Start tele-triage" }]
+      }
+      if (!links.length) {
+        links = [
+          { label: "Book a vet", href: "/book/vet" },
+          { label: "Book an appointment", href: "/book/appointment" },
+        ]
+      }
+    }
   }
 
   // triageId is the in-repo triage session's id — assigned after the

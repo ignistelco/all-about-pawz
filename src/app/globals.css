@@ -1331,6 +1331,95 @@ textarea.pawzsly-field {
   display: block;
   animation: pawzsly-drop 0.2s cubic-bezier(0.2, 0.75, 0.2, 1);
 }
+/* Live chat thread inside the drawer panels (wired to /api/pawzly/chat
+   2026-10-22 — replaces the prototype canned responses). */
+.pawzsly-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+.pawzsly-msg {
+  max-width: 92%;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #171916;
+  white-space: pre-wrap;
+  word-break: break-word;
+  animation: pawzsly-drop 0.2s cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+.pawzsly-msg.user {
+  align-self: flex-end;
+  background: #171916;
+  color: #ffffff;
+}
+.pawzsly-msg.ai {
+  align-self: flex-start;
+  background: #f4f6f3;
+  border: 1px solid #dedfd7;
+  border-left: 3px solid #126e68;
+}
+.pawzsly-msg.urgent {
+  border-left-color: #b3261e;
+  background: #fdf1f0;
+}
+.pawzsly-msg.error {
+  align-self: stretch;
+  max-width: 100%;
+  background: #fdf1f0;
+  border: 1px solid #e5b6b2;
+  border-left: 3px solid #b3261e;
+  color: #7a1f1a;
+}
+.pawzsly-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.pawzsly-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  background: #ffffff;
+  border: 1px solid #126e68;
+  color: #126e68;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.pawzsly-chip:hover {
+  background: #dcebe6;
+}
+.pawzsly-chatrow {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.pawzsly-chatrow .pawzsly-field {
+  flex: 1;
+  min-width: 0;
+}
+.pawzsly-send {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1px solid #171916;
+  background: #171916;
+  color: #ffffff;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  cursor: pointer;
+}
+.pawzsly-send:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
 .pawzsly-note {
   font-size: 10px !important;
   color: #6c726b;
