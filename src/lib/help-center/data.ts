@@ -13,8 +13,9 @@
 //   Developer Platform (/developers)  -> its own surface, own adapter
 //     (src/lib/devdocs). Nothing developer renders here.
 //
-//   Customer portal guides -> inside the customer portal's Support docs
-//     (/customer/support/docs). Never exposed in the public center.
+//   Customer portal guides -> buyer guides, rendered in the public Help
+//     Center (/help/customer-portal). The customer portal also carries
+//     its own internal reader over the same corpus.
 //
 //   Admin guides -> inside the admin portal (/admin/docs/guides).
 //
@@ -128,8 +129,9 @@ const STAFF_AUDIENCES = new Set(["employee", "internal"]);
 const DEV_AUDIENCES = new Set(["developer"]);
 const ADMIN_AUDIENCES = new Set(["admin"]);
 
-/** Sections that moved inside their audience's portal (never public). */
-const CUSTOMER_PORTAL_SECTIONS = new Set(["help/customer-portal"]);
+/** Sections that live inside their audience's portal (never public).
+ *  Admin guides are staff ops and stay behind /admin. Buyer guides —
+ *  including the customer-portal section — are public Help content. */
 const ADMIN_PORTAL_SECTIONS = new Set(["help/admin-portal"]);
 
 /**
@@ -194,14 +196,12 @@ function meta(a: HCArticle): HCArticleMeta {
 
 /**
  * Search index for the public Help Center header: public + staff slices
- * only. Developer (own portal), customer-portal and admin docs never
- * surface here.
+ * only. Developer (own portal) and admin docs never surface here.
  */
 export function hcUnionIndex(): HCArticleMeta[] {
   return ALL.filter(
     (a) =>
       !DEV_AUDIENCES.has(a.audience) &&
-      !CUSTOMER_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`) &&
       !ADMIN_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`) &&
       !ADMIN_AUDIENCES.has(a.audience),
   )
@@ -214,7 +214,6 @@ export function hcCenterSections(mode: HCMode): HCSectionMeta[] {
   const sections = new Map<string, HCSectionMeta & { order: number }>();
   for (const a of ALL) {
     if (!CENTER_DOMAINS[mode].has(a.domainSlug) || !inCenter(a.audience, mode)) continue;
-    if (CUSTOMER_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`)) continue;
     if (ADMIN_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`)) continue;
     const key = `${a.domainSlug}/${a.sectionSlug}`;
     const order = SORT_KEYS.get(a.slug) ?? 0;
@@ -238,7 +237,6 @@ export function hcCenterSections(mode: HCMode): HCSectionMeta[] {
 export function hcCenterArticles(mode: HCMode): HCArticleMeta[] {
   return ALL.filter((a) => {
     if (!CENTER_DOMAINS[mode].has(a.domainSlug) || !inCenter(a.audience, mode)) return false;
-    if (CUSTOMER_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`)) return false;
     if (ADMIN_PORTAL_SECTIONS.has(`${a.domainSlug}/${a.sectionSlug}`)) return false;
     return true;
   })
@@ -400,13 +398,14 @@ export function legalCenterData(): PortalCenterData {
   return { sections: sectionsOf(articles), articles };
 }
 
-/** Help slice: buyer-facing help domain (public website + learning).
- *  Partner sections live in Partner U; portal-internal sections keep
- *  their existing homes (customer portal, admin portal). */
+/** Help slice: buyer-facing help domain (public website, learning, and
+ *  the customer-portal account & orders guides). Partner sections live
+ *  in Partner U; the admin-portal section is staff ops and stays behind
+ *  /admin. */
 export function helpCenterData(): PortalCenterData {
   const articles = ALL.filter((a) => {
     if (a.domainSlug !== "help") return false;
-    if (a.sectionSlug !== "public-website" && a.sectionSlug !== "learning-portal") return false;
+    if (a.sectionSlug !== "public-website" && a.sectionSlug !== "learning-portal" && a.sectionSlug !== "customer-portal") return false;
     return a.audience === "buyer" || a.audience === "everyone";
   })
     .map(meta)

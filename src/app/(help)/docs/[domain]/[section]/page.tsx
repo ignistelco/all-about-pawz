@@ -12,7 +12,7 @@ export default async function SectionRedirect({ params }: { params: Promise<Para
 
   if (domain === "api") redirect(devdocsHref(domain, section, ""));
   if (domain === "operations") redirect("/admin/docs");
-  if (domain === "help" && section === "customer-portal") redirect("/customer/support/docs");
+  if (domain === "help" && section === "customer-portal") redirect("/help/customer-portal");
   if (domain === "help" && section === "admin-portal") redirect("/admin/docs/guides");
   if (domain === "legal" && section === "internal") redirect("/employee");
 

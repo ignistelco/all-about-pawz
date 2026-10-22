@@ -12,7 +12,7 @@
 //
 // This module is the single source of truth for doc -> surface routing:
 //   developer corpus  -> /developers/…        (the Developer Portal)
-//   customer guides   -> /customer/support/docs/… (inside the customer portal)
+//   customer guides   -> /help/customer-portal/… (buyer guides live in Help)
 //   admin guides      -> /admin/docs/guides/… (inside the admin portal)
 //   everything else   -> /docs/…              (the public Help Center)
 //
@@ -98,10 +98,10 @@ export function docHref(e: {
       ? `/developers/getting-started/${e.slug}`
       : `/developers/guides/${e.slug}`;
   }
-  // Customer portal guides live inside the customer portal's Support docs.
-  if (e.domain === "help" && e.sectionSlug === "customer-portal") {
-    return `/customer/support/docs/${e.slug}`;
-  }
+  // Customer-portal guides are BUYER guides (account & orders how-tos):
+  // they live in the public Help Center like every other buyer guide.
+  // The customer portal keeps its own internal reader over the same
+  // corpus, but no public link routes a reader into the signed-in portal.
   // Admin guides live inside the admin portal's guides reader.
   if (
     (e.domain === "help" && e.sectionSlug === "admin-portal") ||

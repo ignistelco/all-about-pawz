@@ -118,7 +118,7 @@ export function SupportFindHelp() {
               <span className="card-link">Partner U</span>
             </Link>
 
-            <Link className="help-card" href="/customer/orders/returns">
+            <Link className="help-card" href="/legal/everyone/returns-and-refunds-policy">
               <span className="card-num">05 / ORDERS</span>
               <div>
                 <h3>Returns &amp; Refunds</h3>
@@ -179,7 +179,7 @@ export function SupportFindHelp() {
               </div>
               <span className="topic-arrow">↗</span>
             </Link>
-            <Link className="topic" href="/customer/orders/returns">
+            <Link className="topic" href="/legal/everyone/returns-and-refunds-policy">
               <span>02</span>
               <div>
                 <h3>Returns &amp; refunds</h3>
