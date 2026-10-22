@@ -82,7 +82,11 @@ const nextConfig: NextConfig = {
       { source: "/product/:slug", destination: "/products/:slug", permanent: true },
       { source: "/bag", destination: "/shop/bag", permanent: true },
       { source: "/cart", destination: "/shop/bag", permanent: true },
-      { source: "/checkout", destination: "/shop/checkout", permanent: true },
+      // /checkout IS the custom on-site checkout page (src/app/checkout) —
+      // a stale permanent redirect once sent it to /shop/checkout, a route
+      // that does not exist, 404ing every bag checkout (found live
+      // 2026-10-21 evening). The inverse heal below rescues the dead URL.
+      { source: "/shop/checkout", destination: "/checkout", permanent: false },
       { source: "/booking", destination: "/book", permanent: true },
       { source: "/grooming", destination: "/services", permanent: true },
       // The training department's live hub slug is training-behavior
