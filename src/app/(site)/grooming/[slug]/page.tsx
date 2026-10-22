@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound } from "next/navigation"
 import { CalendarDays, MapPin, Phone, Clock } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { Divider } from "@/components/site/brand"
 import { BUSINESS, CITY_LANDINGS, SHELBY_HUB, localBusinessSchema, faqSchema, breadcrumbSchema } from "@/lib/business"
 import { SITE_URL } from "@/lib/site-url"
@@ -38,7 +38,13 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const city = CITY_LANDINGS.find(c => c.slug === slug)
   const isHub = slug === SHELBY_HUB.slug
 
-  if (!city && !isHub) return { title: "Location Not Found | All About Pawz" }
+  if (!city && !isHub) {
+    const terms = queryFromSegments([slug])
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
 
   const title = isHub ? SHELBY_HUB.titleLong : city!.titleLong
   const description = isHub ? SHELBY_HUB.metaDescription : city!.metaDescription
@@ -81,7 +87,9 @@ export default async function GroomingLocationPage({ params }: Params) {
   const city = CITY_LANDINGS.find(c => c.slug === slug)
   const isHub = slug === SHELBY_HUB.slug
 
-  if (!city && !isHub) notFound()
+  // Not a grooming city page: the address serves the shop search for
+  // the slug's words in place (owner doctrine 2026-10-22: no 404 pages).
+  if (!city && !isHub) return <SearchHome query={queryFromSegments([slug])} />
 
   const cityName = isHub ? "Shelby County" : city!.city
   const titleShort = isHub ? SHELBY_HUB.titleShort : city!.titleShort

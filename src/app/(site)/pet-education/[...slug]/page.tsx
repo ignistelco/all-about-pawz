@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
-import { notFound, permanentRedirect } from "next/navigation"
+import { permanentRedirect } from "next/navigation"
 import { SeoPageTemplate } from "@/components/seopages/SeoPageTemplate"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/pawzsly-u/taxonomy-data"
 import { applyWrittenGuideBody } from "@/lib/seopages/written-guides"
 import { getCatalogEntries } from "@/lib/seopages/catalog"
@@ -23,14 +24,19 @@ function isKnownPath(slug: string[]) {
     : KNOWN_CATEGORY_PATHS.has(`/${slug.join("/")}`)
 }
 
-async function sourceData(params: PageProps["params"]) {
+// Resolves the article for a path, or null when the path matches
+// nothing in the library — the callers serve the search home for the
+// path's words then (owner doctrine 2026-10-22: no 404 pages). The
+// two retired section roots still 308 to the library home (a true
+// move to a canonical address, per the same doctrine).
+async function sourceData(params: PageProps["params"]): Promise<GuidePageData | null> {
   const { slug } = await params
   if (slug.length === 1 && (slug[0] === "guides" || slug[0] === "dog-breeds")) {
     permanentRedirect("/pet-education")
   }
-  if (!slug.length || !isKnownPath(slug)) notFound()
+  if (!slug.length || !isKnownPath(slug)) return null
   const resolved = getGuideDataBySlug(slug[slug.length - 1], slug)
-  if (!resolved) notFound()
+  if (!resolved) return null
   // Guide topics with a written SEO body render that body as the article;
   // everything else (the other guides, all category pages) is unchanged.
   const data = slug.length === 1 ? applyWrittenGuideBody(resolved, slug[0]) : resolved
@@ -52,6 +58,14 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const data = await sourceData(params)
+  if (!data) {
+    const { slug } = await params
+    const terms = queryFromSegments(slug)
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
   return {
     title: data.metaTitle,
     description: data.metaDescription,
@@ -236,6 +250,9 @@ function siblingArticles(routePath: string, dataPath: string): {
 export default async function PetEducationArticlePage({ params }: PageProps) {
   const { slug } = await params
   const data = await sourceData(params)
+  // No such article or category path: the address serves the shop
+  // search for the path's words in place (owner doctrine 2026-10-22).
+  if (!data) return <SearchHome query={queryFromSegments(slug)} />
   const routePath = `/pet-education/${slug.join("/")}`
 
   const [shopProducts, siblings] = await Promise.all([

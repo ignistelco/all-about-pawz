@@ -1,7 +1,7 @@
-import { notFound } from 'next/navigation';
 import { getProgramBySlug, COURSES_PROGRAMS } from '@/lib/courses-data';
 import { CoursePageBody } from '@/components/site/CoursePageBody';
 import { DesignChrome } from '@/components/site/design-chrome';
+import { SearchHome, queryFromSegments } from '@/components/site/shop/search-home';
 import '../course.css';
 
 export function generateStaticParams() {
@@ -16,7 +16,15 @@ export function generateStaticParams() {
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const program = getProgramBySlug(slug);
-  if (!program) notFound();
+  // No such course: the address serves the shop search for the slug's
+  // words in place (owner doctrine 2026-10-22: no 404 pages).
+  if (!program) {
+    return (
+      <DesignChrome>
+        <SearchHome query={queryFromSegments([slug])} />
+      </DesignChrome>
+    );
+  }
   return (
     <DesignChrome>
       <CoursePageBody program={program} />

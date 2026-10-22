@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { resolveShopSeller, loadShopGridPage } from "@/lib/sellers/shop-grid"
 import { loadSellerLiveFace, type PublicLive } from "@/lib/sellers/live"
@@ -6,6 +5,7 @@ import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { SITE_URL } from "@/lib/site-url"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { unstable_cache } from "next/cache"
 import {
   SellerShopExact,
@@ -38,7 +38,8 @@ import "./seller-shop.css"
 //   More pulls /api/shop/seller-products — one paginated read
 //   (lib/sellers/shop-grid) behind both.
 //
-// Only APPROVED sellers are public; anything else is a real 404.
+// Only APPROVED sellers are public; anything else serves the search
+// home for the slug's words (owner doctrine 2026-10-22: no 404 pages).
 // This is NOT the partner landing (/seller — recruitment) and NOT
 // the seller portal.
 // ---------------------------------------------------------------------------
@@ -81,7 +82,15 @@ function dayLabel(iso: string | null): string | null {
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const { isPublic, seller } = await resolveShopSeller(slug)
-  if (!isPublic || !seller) return { title: "Seller — All About Pawz" }
+  if (!isPublic || !seller) {
+    // Not a public seller: the page body serves the search home for
+    // the slug's words (owner doctrine 2026-10-22 — no 404 pages).
+    const terms = queryFromSegments([slug])
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
   return {
     title: `${seller.displayName} — Seller on All About Pawz`,
     description: `Shop products from ${seller.displayName} on All About Pawz.`,
@@ -284,7 +293,10 @@ function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {
 export default async function SellerShopPage({ params }: Params) {
   const { slug } = await params
   const { isPublic, seller } = await resolveShopSeller(slug)
-  if (!isPublic || !seller) notFound()
+  // Unknown or non-public seller: no dead end — the address serves the
+  // shop search for the slug's words in place (owner doctrine
+  // 2026-10-22: everything routes and has a home; no 404 pages).
+  if (!isPublic || !seller) return <SearchHome query={queryFromSegments([slug])} />
 
   const isHouse = seller.sellerType === "first_party"
 
