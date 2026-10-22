@@ -57,6 +57,24 @@ export type CategoryPageProps = {
   params: Promise<{ slug: string[] }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }
+
+// First segments the live taxonomy can ever resolve: the animal roots
+// plus their aliases (taxonomy-db ANIMAL_ALIASES). resolveTaxPath looks
+// the first segment up in the taxonomy tree by slug and returns null
+// for anything else — so for any other first segment the call is pure
+// cost (the full tree + node-index SQL) with a foreordained answer.
+// Unknown /shop/* URLs (dead links, bots, typos) skip it entirely and
+// reach their 404 through the cheap resolvers only.
+const ANIMAL_SEGMENTS = new Set([
+  "dog",
+  "cat",
+  "fish",
+  "bird",
+  "reptile",
+  "small-animal",
+  "small-pet",
+  "fish-aquatics",
+])
 type PageProps = CategoryPageProps
 
 export async function categoryMetadata({ params }: PageProps): Promise<Metadata> {
@@ -64,7 +82,9 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
 
   // ---- LIVE taxonomy resolution (Supabase taxonomy_nodes — every animal,
   // department and subcategory in the feed tree) ----
-  const resolved = await resolveTaxPath(slug || [])
+  const resolved = ANIMAL_SEGMENTS.has(slug?.[0] ?? "")
+    ? await resolveTaxPath(slug || [])
+    : null
   const requestedPath = `/shop/${(slug || []).join("/")}`
   if (resolved) {
     if (resolved.notFound || (segmentsRedirect(resolved, slug || []))) return { title: "Page not found | All About Pawz" }
@@ -405,7 +425,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   // dog/cat departments and supplier-tree groups — resolves here. Legacy
   // slugs 301 to their canonical path; unknown segments under a known
   // animal 404.
-  const resolved = await resolveTaxPath(segments)
+  const resolved = ANIMAL_SEGMENTS.has(segments[0] ?? "")
+    ? await resolveTaxPath(segments)
+    : null
   if (resolved) {
     if (resolved.notFound) notFound()
     if (segmentsRedirect(resolved, segments)) notFound()
