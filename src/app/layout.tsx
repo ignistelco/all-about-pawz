@@ -80,10 +80,10 @@ const BASE_METADATA: Metadata = {
     // convention request can never resurrect the old paw icon. Cache-buster
     // d forces the swap past every cached variant.
     icon: [
-      { url: "/icons/android-chrome-512x512.png?v=2026-10-21e", sizes: "512x512", type: "image/png" },
+      { url: "/icons/android-chrome-512x512.png?v=2026-10-21d", sizes: "512x512", type: "image/png" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-21e", sizes: "180x180", type: "image/png" },
-    shortcut: "/favicon.ico?v=2026-10-21e",
+    apple: { url: "/icons/apple-touch-icon.png?v=2026-10-21d", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.ico?v=2026-10-21d",
   },
   openGraph: {
     type: "website",
