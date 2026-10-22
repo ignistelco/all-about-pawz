@@ -7,8 +7,13 @@ import { paypalConfig } from "@/lib/paypal"
 // when enabled is false.
 export async function GET() {
   const cfg = paypalConfig()
+  // Shopper surfaces key off this flag alone: configured AND released.
+  // While the live account is restricted, checkoutEnabled is false and
+  // every PayPal surface (checkout tile, quick-add modal, PDP) stays
+  // hidden instead of rendering a button that errors mid-checkout.
+  const enabled = cfg.enabled && cfg.checkoutEnabled
   return NextResponse.json({
-    enabled: cfg.enabled,
-    clientId: cfg.enabled ? cfg.clientId : null,
+    enabled,
+    clientId: enabled ? cfg.clientId : null,
   })
 }

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
@@ -371,23 +371,31 @@ export async function POST(req: NextRequest) {
     const customerName =
       [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() ||
       String(email).split("@")[0]
-    // Awaited (still failure-isolated by .catch): on serverless the
-    // response returning can freeze the invocation before a
-    // fire-and-forget send finishes, leaving the alert stuck QUEUED.
-    await sendOrderPlacedAlert({
-      customerId: customer?.id,
-      customerName,
-      email: String(email),
-      phone: phone ? String(phone) : "",
-      orderNumber,
-      items: orderItems.map((oi) => ({ name: oi.name, qty: oi.quantity, price: oi.unitPrice })),
-      subtotal: fmt(subtotalCents),
-      shipping: isPickup ? "Pickup at the salon" : "Complimentary standard shipping",
-      tax: "Calculated at checkout",
-      total: fmt(totalCents),
-      ...(shippingAddress ? { shipTo: shippingAddress } : {}),
-      orderId: commerceOrder?.id || commerceOrderId,
-    }).catch((e: any) => console.error("[shop/checkout] order alert failed:", e?.message))
+    // Sent via after(): the response returns as soon as the PaymentIntent
+    // exists, and Vercel keeps the invocation alive until the callback
+    // settles — the supported replacement for both failure modes this
+    // block has had (bare fire-and-forget can be frozen mid-send on
+    // serverless, leaving the alert stuck QUEUED; awaiting it inline put
+    // a Resend round trip on the shopper's "Continue to payment" wait —
+    // measured live 2026-10-22: this route answered in 6.6–10.4s while
+    // the same pipeline minus the alert answers in ~4.4s). The alert is
+    // an internal notification; it must never gate the payment step.
+    after(async () => {
+      await sendOrderPlacedAlert({
+        customerId: customer?.id,
+        customerName,
+        email: String(email),
+        phone: phone ? String(phone) : "",
+        orderNumber,
+        items: orderItems.map((oi) => ({ name: oi.name, qty: oi.quantity, price: oi.unitPrice })),
+        subtotal: fmt(subtotalCents),
+        shipping: isPickup ? "Pickup at the salon" : "Complimentary standard shipping",
+        tax: "Calculated at checkout",
+        total: fmt(totalCents),
+        ...(shippingAddress ? { shipTo: shippingAddress } : {}),
+        orderId: commerceOrder?.id || commerceOrderId,
+      }).catch((e: any) => console.error("[shop/checkout] order alert failed:", e?.message))
+    })
 
     return NextResponse.json({
       clientSecret: paymentIntent.client_secret,

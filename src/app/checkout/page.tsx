@@ -203,6 +203,26 @@ export default function CheckoutPage() {
     if (appliedOffer?.code) setPromoCode((cur) => cur || appliedOffer.code)
   }, [appliedOffer])
 
+  // Prefill the ZIP from the shopper's saved delivery zip (header strip /
+  // PDP estimate — stored as "NNNNN", "NNNNN:m" or "NNNNN:a"). A shopper
+  // who already told us their zip shouldn't have to retype it here; until
+  // now checkout ignored the saved zip entirely. Runs once, and only when
+  // the form's ZIP is still empty.
+  const zipPrefilledRef = useRef(false)
+  useEffect(() => {
+    if (zipPrefilledRef.current || postalCode.trim()) return
+    zipPrefilledRef.current = true
+    try {
+      const raw =
+        document.cookie.split("; ").find((x) => x.startsWith("aapawz_zip="))?.split("=")[1] ||
+        localStorage.getItem("aapawz_zip") ||
+        ""
+      const m = /^(\d{5})(?::[ma])?$/.exec(raw)
+      if (m) patch({ postalCode: m[1] })
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const subtotalCents = useMemo(
     () => items.reduce((sum, i) => sum + (parsePriceToCents(i.price) || 0) * i.quantity, 0),
     [items],
@@ -246,6 +266,10 @@ export default function CheckoutPage() {
     }
     if (!isPickup && (!address.trim() || !city.trim() || !state.trim() || !postalCode.trim())) {
       setError("Please complete your shipping address.")
+      return
+    }
+    if (!isPickup && !/^\d{5}(-\d{4})?$/.test(postalCode.trim())) {
+      setError("Please enter a valid 5-digit ZIP code.")
       return
     }
     const payload = buildPayload()
@@ -622,6 +646,7 @@ export default function CheckoutPage() {
                           type="text"
                           id="co-zip"
                           autoComplete="postal-code"
+                          inputMode="numeric"
                           required
                           value={postalCode}
                           onChange={(e) => patch({ postalCode: e.target.value })}

@@ -17,6 +17,16 @@ export function paypalConfig() {
     env,
     base: env === "sandbox" ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com",
     enabled: Boolean(clientId && secret),
+    // Shopper-facing kill switch (2026-10-22): the live merchant account
+    // is restricted (PayPal answers PAYEE_ACCOUNT_RESTRICTED), so every
+    // shopper-started PayPal order fails AFTER the shopper has chosen
+    // PayPal — the button renders, the checkout errors. Credentials alone
+    // no longer turn the shopper surfaces on: /api/paypal/config reports
+    // enabled only when PAYPAL_CHECKOUT_ENABLED="true" is also set in the
+    // environment. Set it when the account restriction lifts. The webhook
+    // and capture routes stay armed on `enabled` so in-flight events keep
+    // reconciling either way.
+    checkoutEnabled: process.env.PAYPAL_CHECKOUT_ENABLED === "true",
   }
 }
 
