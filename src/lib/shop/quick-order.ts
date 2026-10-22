@@ -287,6 +287,17 @@ export async function finalizeQuickOrderPaid(input: {
     console.error("[shop/quick-order] ledger write failed:", e?.message)
   }
 
+  // Gift card tender — an order paid through a webhook-less provider may
+  // still carry a gift card application recorded at checkout; debit it
+  // here so EVERY paid path settles the card exactly once (the lib is
+  // idempotent on the order's debited flag). Failure-isolated.
+  try {
+    const { redeemGiftCardForOrder } = await import("@/lib/gift-cards")
+    await redeemGiftCardForOrder(order.id)
+  } catch (e: any) {
+    console.error("[shop/quick-order] gift card debit failed:", e?.message)
+  }
+
   // Seller attribution backfill — converge an order that reached payment
   // without its stamp (the webhook runs the same backfill). Failure-isolated.
   if (order.cartItems.length > 0) {
