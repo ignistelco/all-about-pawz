@@ -45,6 +45,7 @@ export const SECTION_MODULE: Record<string, string> = {
   'purchase-orders': 'purchasing',
   'supplier-orders': 'purchasing',
   promotions: 'marketing',
+  newsletter: 'marketing',
   books: 'accounting',
   invoices: 'invoices',
   payments: 'payments',

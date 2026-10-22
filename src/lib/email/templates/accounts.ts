@@ -31,6 +31,36 @@ export function customerWelcomeHtml(d: WelcomeData): string {
   })
 }
 
+// ---- Signup confirmation (self-serve account creation, password set) -------------
+//
+// The confirmation a new signup receives through the platform's own
+// Resend path. Accounts created at /api/auth/signup are confirmed at
+// creation (email_confirmed_at is stamped by the insert — the Supabase
+// click-to-confirm flow is not used), so this email confirms the
+// account exists and points at the one door. Sent via sendEmail and
+// recorded in email_messages (template: signup_confirmation).
+
+export interface SignupConfirmationData {
+  firstName?: string
+}
+
+export function signupConfirmationHtml(d: SignupConfirmationData): string {
+  const hello = d.firstName ? `, ${esc(d.firstName)}` : ""
+  return frame({
+    preheader: `Your All About Pawz account is ready — sign in any time.`,
+    body: [
+      eyebrow("Account created"),
+      h1(`Welcome to the family${hello}`),
+      taglineFlourish(),
+      p(`Your All About Pawz account is confirmed and ready. It's the one place where your pets, appointments, orders, and grooming history live together — and it fills itself in as you book and shop.`),
+      button(BRAND.portalUrl, "Sign in to your account"),
+      linkFallback(BRAND.portalUrl),
+      noteBox(`Didn't create an account with All About Pawz? You can safely ignore this email — write to support@aapawz.com and we'll look into it.`),
+    ].join(""),
+    reason: `You're receiving this because an All About Pawz account was created with this email address.`,
+  })
+}
+
 // ---- New account created (owner-provisioned, password already set) -----------------
 
 export interface ProvisionedAccountData {

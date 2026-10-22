@@ -29,6 +29,7 @@ export type DawgNavSection =
   | "brands"
   | "filters"
   | "promotions"
+  | "newsletter"
   | "books"
   | "invoices"
   | "payments"

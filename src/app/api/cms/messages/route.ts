@@ -4,11 +4,15 @@ import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 import { notifyCapture } from "@/lib/notify"
 import { contactReceivedHtml } from "@/lib/email/templates/support"
 import { esc, simpleEmail } from "@/lib/email/design"
+import { pgQueryStrict } from "@/lib/pg"
+import { captureCrmContact } from "@/lib/crm/capture-contact"
 
 // POST /api/cms/messages — public contact form (Help Center → Contact Us)
 // Writes to contact_messages via the repo lib (adds tenant_id, which the
 // catch-all was missing — that was the 500). Also creates a crm_leads row
-// (best-effort) so the submission appears in the admin CRM pipeline.
+// (best-effort) so the submission appears in the admin CRM pipeline, and
+// a crm_customers CONTACT (captureCrmContact) so the person exists in
+// the admin CRM — the lead links to it via crm_leads.customer_id.
 // Follow-up rides the alerts pattern (src/lib/notify.ts): the sender
 // gets a receipt and the operator inbox gets the alert — both awaited
 // and recorded in email_messages. This path previously sent neither.
@@ -85,6 +89,23 @@ export async function POST(req: NextRequest) {
     console.error("[cms/messages] crm_leads insert failed (non-fatal):", (e as Error).message)
   }
 
+  // 2b. CRM contact: the person record the admin CRM customers path
+  // reads (crm_customers). Deduped by (tenant, email) inside
+  // captureCrmContact; the lead above links to it so the pipeline and
+  // the contact agree on who this is.
+  const contact = await captureCrmContact({ tenantId, name, email })
+  if (contact && leadId) {
+    try {
+      await pgQueryStrict(
+        `update public.crm_leads set customer_id = $1
+          where id = $2 and tenant_id = $3 and customer_id is null`,
+        [contact.id, leadId, tenantId],
+      )
+    } catch (e) {
+      console.error("[cms/messages] lead→contact link failed:", (e as Error).message)
+    }
+  }
+
   // 3. Alerts pattern: receipt to the sender + alert to the salon inbox.
   const firstName = name.split(/\s+/)[0] || undefined
   const notice = await notifyCapture({
@@ -116,6 +137,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     leadId,
+    contactId: contact?.id ?? null,
     confirmation: notice.user.ok ? "sent" : "failed",
   })
 }

@@ -1,33 +1,45 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { pgPool } from "@/lib/adportal-pg";
-import { requireSupabase } from "@/lib/adportal-supabase/guard";
+import { NextResponse, type NextRequest } from "next/server"
+import { pgQueryStrict } from "@/lib/pg"
+import { sendEmail } from "@/lib/email"
+import { signupConfirmationHtml } from "@/lib/email/templates/accounts"
 
 /**
  * POST /api/auth/signup
- * Body: { email: string, password: string }
- * Returns: { ok: true } on success
+ * Body: { email: string, password: string, name?: string }
+ * Returns: { ok: true, confirmation: "sent" | "failed" } on success
  *
  * Creates a new Supabase auth user by inserting directly into auth.users
  * with:
- *   - encrypted_password = crypt($password, gen_salt('bf'))  (bcrypt via pgcrypto)
- *   - email_confirmed_at = now()  (treated as verified — no confirmation email)
+ *   - encrypted_password = crypt(password, gen_salt('bf')) (bcrypt via pgcrypto)
+ *   - email_confirmed_at = now()  (the account is confirmed at creation)
  *
- * Why this approach instead of supabase.auth.admin.createUser()?
+ * Why this approach instead of supabase.auth signUp() / admin.createUser()?
  *  - The Supabase project's "Confirm email" setting is ON, so public
- *    signUp() sends a confirmation email and refuses to issue a session
- *    until the user clicks the link. Hitting that path repeatedly trips
- *    Supabase's email rate limit (default ~3-4 emails/hour).
- *  - admin.createUser({ email_confirm: true }) would bypass the email,
- *    BUT requires the real service_role key. The key currently configured
- *    is actually the anon key (project was provisioned incorrectly), so
- *    admin.createUser returns "User not allowed".
- *  - Direct INSERT into auth.users with crypt() and email_confirmed_at
- *    sidesteps both issues: no email is sent, no service_role key needed,
- *    and the resulting user can immediately sign in via the public
- *    signInWithPassword() endpoint.
+ *    signUp() sends a Supabase confirmation email and refuses to issue a
+ *    session until the user clicks the link. Hitting that path repeatedly
+ *    trips Supabase's email rate limit (default ~3-4 emails/hour).
+ *  - admin.createUser({ email_confirm: true }) would bypass that, BUT
+ *    requires the real service_role key; the key configured when this
+ *    route was written was actually the anon key, so it returned
+ *    "User not allowed".
+ *  - Direct INSERT into auth.users sidesteps both: the user can sign in
+ *    immediately via signInWithPassword(). The client still has to call
+ *    /api/auth/login afterwards — INSERT does NOT issue session tokens.
  *
- * The client still has to call signInWithPassword() afterwards to obtain
- * a session — INSERT does NOT issue session tokens.
+ * THE CONFIRMATION EMAIL is ours, not Supabase's: after the insert, the
+ * new account holder gets the platform's signup confirmation through
+ * sendEmail (Resend, design.ts template), AWAITED and recorded in
+ * email_messages (template: signup_confirmation) like every other
+ * platform send. Before 2026-10-22 this route sent nothing at all — a
+ * signup produced no email of any kind. A failed send never un-creates
+ * the account; the response reports it as confirmation: "failed".
+ *
+ * DB ACCESS goes through lib/pg — the pooler env (SUPABASE_TX_POOLER /
+ * SUPABASE_SESSION_POOLER / SUPABASE_DIRECT_CONNECTION) the whole app
+ * runs on. The previous version gated on the dev-portal guard's
+ * SUPABASE_DB_POOLER_URL / DATABASE_URL check; neither var exists in
+ * production, so the door returned 503 for EVERY signup while the rest
+ * of the app worked (verified live 2026-10-22).
  *
  * Security: this endpoint is callable by anyone (no auth required) since
  * it's the sign-up endpoint. It's protected by:
@@ -37,20 +49,24 @@ import { requireSupabase } from "@/lib/adportal-supabase/guard";
  *     409 conflict, we can't accidentally overwrite accounts
  */
 export async function POST(request: NextRequest) {
-  const __sb = requireSupabase({ requirePostgres: true }); if (__sb) return __sb;
-  const body = await request.json().catch(() => ({}));
-  const email = (body.email as string | undefined)?.trim().toLowerCase();
-  const password = body.password as string | undefined;
+  const body = await request.json().catch(() => ({}))
+  const email = (body.email as string | undefined)?.trim().toLowerCase()
+  const password = body.password as string | undefined
+  const name =
+    typeof body.name === "string" ? body.name.trim().slice(0, 120) : ""
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "invalid email" }, { status: 400 });
+    return NextResponse.json({ error: "invalid email" }, { status: 400 })
   }
   if (!password || password.length < 8) {
-    return NextResponse.json({ error: "password must be at least 8 characters" }, { status: 400 });
+    return NextResponse.json(
+      { error: "password must be at least 8 characters" },
+      { status: 400 },
+    )
   }
 
   try {
-    await pgPool.query(
+    await pgQueryStrict(
       `
       INSERT INTO auth.users (
         instance_id, id, aud, role, email,
@@ -77,18 +93,32 @@ export async function POST(request: NextRequest) {
       )
       `,
       [email, password],
-    );
+    )
   } catch (err: unknown) {
-    const msg = (err as Error)?.message || "";
+    const code = (err as { code?: string } | null)?.code
+    const msg = (err as Error)?.message || ""
     // Postgres unique violation on auth.users.email
-    if (msg.includes("duplicate key") || msg.includes("users_email_key")) {
+    if (code === "23505" || msg.includes("duplicate key") || msg.includes("users_email_key")) {
       return NextResponse.json(
         { error: "An account with this email already exists. Sign in instead." },
         { status: 409 },
-      );
+      )
     }
-    return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 });
+    return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 })
   }
 
-  return NextResponse.json({ ok: true });
+  // The confirmation email — awaited, recorded in email_messages by
+  // sendEmail itself. A failed send never un-creates the account.
+  const firstName = name ? name.split(/\s+/)[0] : undefined
+  const sent = await sendEmail({
+    to: email,
+    template: "signup_confirmation",
+    subject: "Your All About Pawz account is ready",
+    html: signupConfirmationHtml({ firstName }),
+  }).catch(() => ({ ok: false }))
+
+  return NextResponse.json({
+    ok: true,
+    confirmation: sent.ok ? "sent" : "failed",
+  })
 }

@@ -3,13 +3,16 @@ import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 import { withPg } from "@/lib/crm/enterprise"
 import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
 import { notifyTicketReceived } from "@/lib/support/notify"
+import { captureCrmContact } from "@/lib/crm/capture-contact"
 
 // POST /api/support/tickets — the public Open a Ticket intake
 // (Jaizon's support templates, 2026-10-21). Files a REAL Support Desk
 // ticket through the desk's own intake (createTicket + first message),
 // then sends the desk's received-confirmation (threaded Reply-To via
 // notifyTicketReceived). The ticket lands in the same queue the admin
-// support console works — no separate silo.
+// support console works — no separate silo. The submitter also becomes
+// a CRM contact (crm_customers, deduped by email) so everyone who
+// writes in exists in the admin CRM, ticket or not.
 
 export const dynamic = "force-dynamic"
 
@@ -83,8 +86,10 @@ export async function POST(req: NextRequest) {
     if (!ticket) throw new Error("ticket filing unavailable")
 
     const sent = await notifyTicketReceived(ticket).catch(() => false)
+    // CRM contact beside the ticket (never blocks the filing).
+    const contact = await captureCrmContact({ tenantId, name, email })
     return NextResponse.json(
-      { ok: true, ticketId: ticket.id, ticketRef: ticket.ticketRef, confirmation: sent ? "sent" : "failed" },
+      { ok: true, ticketId: ticket.id, ticketRef: ticket.ticketRef, confirmation: sent ? "sent" : "failed", contactId: contact?.id ?? null },
       { status: 201 },
     )
   } catch (e) {
