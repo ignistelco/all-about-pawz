@@ -32,6 +32,7 @@ import {
 } from "@/lib/pawzly/tools"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import { pgQuery } from "@/lib/pg"
+import { getPawzslyGrounding } from "@/lib/rag/grounding"
 import {
   BOOK_DOCTOR_HREF,
   EMERGENCY_VET_HREF,
@@ -65,8 +66,23 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 45
 
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || ""
-// Free model first; the paid model only answers if the free one is down or empty.
-const MODELS = ["inclusionai/ling-3.1-flash-free", "openai/gpt-4o-mini"]
+// FREE-MODEL ROTATION (owner direction, 2026-10-22): every entry is a
+// $0-priced model on the gateway that supports tool calls (verified against
+// the gateway catalog 2026-10-22) — the route walks the list until one
+// answers, which is the rotation he ordered across the free models. Two
+// things are deliberately GONE from the old chain: the paid gpt-4o-mini
+// entry (it entered history unlabeled inside the 2026-10-11 gift-cards bulk
+// commit 5a47a8c2 — per the owner there was never an authorized paid
+// fallback, and model spend is the client's call) and inclusionai/
+// ling-3.1-flash-free (no longer listed in the gateway catalog at all,
+// which is consistent with the timeouts that began after it disappeared).
+const MODELS = [
+  "minimax/minimax-m3.1-flash",
+  "nvidia/nemotron-3.5-lightning-free",
+  "poolside/laguna-s-2.1-free",
+  "reflection/beam-free",
+  "stealth/glyph-cluster",
+]
 
 const hits = new Map<string, { n: number; t: number }>()
 function limited(ip: string): boolean {
@@ -90,11 +106,11 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
         body: JSON.stringify({
           model,
           messages,
-          max_tokens: model.endsWith("-free") ? maxTokens + 600 : maxTokens,
+          max_tokens: maxTokens + 600,
           temperature: 0.2,
           ...(json ? { response_format: { type: "json_object" } } : {}),
         }),
-        signal: AbortSignal.timeout(model.endsWith("-free") ? 12_000 : 20_000),
+        signal: AbortSignal.timeout(15_000),
       })
       if (!r.ok) {
         await logAiInvocation({
@@ -195,10 +211,10 @@ async function gatewayWithTools(args: {
             messages: convo,
             tools: PAWZSLY_TOOLS,
             tool_choice: "auto",
-            max_tokens: model.endsWith("-free") ? 1000 : 600,
+            max_tokens: 1000,
             temperature: 0.2,
           }),
-          signal: AbortSignal.timeout(model.endsWith("-free") ? 15_000 : 25_000),
+          signal: AbortSignal.timeout(15_000),
         })
         if (!r.ok) {
           await logAiInvocation({
@@ -749,6 +765,14 @@ export async function POST(req: NextRequest) {
 
   const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
   const mode = body?.mode === "general" ? "general" : "pet"
+  // pgvector grounding (owner direction, 2026-10-22): retrieve the closest
+  // chunks from the platform's own catalog / policies / help library / vet
+  // knowledge base and hand them to the model as verified facts, extending
+  // its context instead of stacking more calls. Fail-open — null when the
+  // store is empty or slow, and the conversation proceeds ungrounded
+  // exactly as before. Skipped for the drawer-open greeting (no message).
+  const ragBlock = message ? await getPawzslyGrounding(message).catch(() => null) : null
+  const ragSuffix = ragBlock ? `\n\n${ragBlock}` : ""
   // Pet context: prefer the activePet from the frontend store (header dropdown,
   // works for guests), fall back to database lookup for logged-in users.
   // In "general" mode (shopping for someone else), don't include pet context.
@@ -871,7 +895,7 @@ export async function POST(req: NextRequest) {
               (svcLines
                 ? `The salon's real services (name — listed price):\n${svcLines}\n`
                 : "The service list could not be loaded; do not name services or prices, just guide them to the booking page. ") +
-              "Rules: quote ONLY services and prices from that list; never invent open times or prices; never claim you booked, held, or confirmed anything — booking happens in the booking flow at /book/appointment, which takes about a minute (sign in, pet details, pick services, choose a time). You CAN check real appointment availability: if the visitor asks about openings and hasn't named a specific day, ask which day they want and say you'll check the book for it — never say you can't check availability. If asked about a deposit, say the booking flow shows the exact deposit before they confirm — never state a deposit amount yourself. Keep it brief and practical. Never mention suppliers or internal sourcing.",
+              "Rules: quote ONLY services and prices from that list; never invent open times or prices; never claim you booked, held, or confirmed anything — booking happens in the booking flow at /book/appointment, which takes about a minute (sign in, pet details, pick services, choose a time). You CAN check real appointment availability: if the visitor asks about openings and hasn't named a specific day, ask which day they want and say you'll check the book for it — never say you can't check availability. If asked about a deposit, say the booking flow shows the exact deposit before they confirm — never state a deposit amount yourself. Keep it brief and practical. Never mention suppliers or internal sourcing." + ragSuffix,
           },
           ...history,
           { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1005,7 +1029,8 @@ export async function POST(req: NextRequest) {
                 ? `Pawzsly U articles matched to this question (title — topic):\n${matched.map((e) => `- "${e.title}" (${e.group})`).join("\n")}\nAnswer the question in your own words, briefly and practically, and point them to the matched article(s) for the full guide. You may ONLY name those articles — never invent other articles, guides, or content. `
                 : `No Pawzsly U article matched this question. The library's topics are: ${topicNames}. Say plainly that Pawzsly U doesn't have a guide on that yet, name the closest topic area from that list, and offer the library link. Never invent an article. `) +
               "You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact a vet." +
-              programGrounding,
+              programGrounding +
+              ragSuffix,
           },
           ...history,
           { role: "user", content: message },
@@ -1210,7 +1235,8 @@ export async function POST(req: NextRequest) {
     const loop = await gatewayWithTools({
       system:
         "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis, working through tools. Use search_products whenever the shopper wants a product, add_to_bag only with an id from search results and only when they asked to add it, list_my_pets / create_pet for pet questions and new pets (new-pet owners are a primary path — gather name, species, breed, weight), lookup_orders for order questions, get_breed_info for breed facts. Final answers may ONLY use facts from tool results — never invent products, prices, pets, orders, or outcomes. You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact an emergency vet immediately. Never mention suppliers or internal sourcing." +
-        (pets ? `\nPets on file: ${pets}` : ""),
+        (pets ? `\nPets on file: ${pets}` : "") +
+        ragSuffix,
       history,
       message,
       user,
@@ -1271,7 +1297,7 @@ export async function POST(req: NextRequest) {
             (products.length
               ? "You may mention ONLY these store products by name, and only when relevant:\n" + list
               : "Do not name any specific product or brand; describe the type of product instead.") +
-            " You are not a veterinarian and must not diagnose.",
+            " You are not a veterinarian and must not diagnose." + ragSuffix,
         },
         { role: "user", content: `Shopper: ${message}\nPets on file: ${pets || "none"}\nDraft answer: ${reply}` },
       ],
