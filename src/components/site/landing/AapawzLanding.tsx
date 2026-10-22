@@ -57,35 +57,8 @@ import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chr
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
 
-type IntentKey = 'care' | 'shop' | 'question' | 'learn';
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
 type FilterKey = 'All' | AnimalKey;
-
-const INTENT_DATA: Record<
-  IntentKey,
-  { title: string; text: string; action: string }
-> = {
-  care: {
-    title: "Let's find the right care.",
-    text: "Choose a service and we'll help you find a sensible next step for your pet.",
-    action: 'Explore care',
-  },
-  shop: {
-    title: "Let's shop for your animal.",
-    text: 'Choose an animal first, then explore products selected for their everyday needs.',
-    action: 'Choose an animal',
-  },
-  question: {
-    title: "Start with what you've noticed.",
-    text: 'Pawzsly can guide you through a few questions and help identify an appropriate next step.',
-    action: 'Start a triage',
-  },
-  learn: {
-    title: 'Find a useful place to begin.',
-    text: 'Explore lessons, quick explainers, and pet-care education built around your questions.',
-    action: 'Explore learning',
-  },
-};
 
 const ANIMAL_SHOP_HREF: Record<AnimalKey, string> = {
   Dog: '/shop/dog',
@@ -147,28 +120,6 @@ const ACCOUNT_LINKS: {
   },
 ];
 
-const ANIMAL_DATA: Record<AnimalKey, { title: string; text: string }> = {
-  Dog: {
-    title: 'Dog essentials, thoughtfully chosen.',
-    text: 'Browse everyday nutrition, grooming, play, and wellness.',
-  },
-  Cat: {
-    title: 'A better world for curious cats.',
-    text: 'Find nutrition, litter, enrichment, grooming, and wellness essentials.',
-  },
-  Bird: {
-    title: 'Good care takes the right environment.',
-    text: 'Explore feed, habitat, enrichment, and accessories for birds.',
-  },
-  Reptiles: {
-    title: 'Build the right habitat.',
-    text: 'Explore habitat, heating, lighting, nutrition, and essential supplies.',
-  },
-  'Small Animal': {
-    title: 'Small companions, considered care.',
-    text: 'Browse bedding, habitat, nutrition, and enrichment essentials.',
-  },
-};
 
 
 export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }) {
@@ -219,11 +170,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Intent selection
-  const [selectedIntent, setSelectedIntent] = useState<IntentKey>('care');
 
   // Animal selection — the Shop-by-animal cards (they route to the real
   // department pages via ANIMAL_SHOP_HREF)
-  const [selectedAnimal, setSelectedAnimal] = useState<AnimalKey>('Dog');
 
   // Product grid — REAL catalog products passed from the server page
   // (landing-products.ts loads them from the live taxonomy + enterprise
@@ -297,31 +246,12 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAccountOpen, closeAccount]);
 
-  const handleAnimalSelect = (animal: AnimalKey) => {
-    setSelectedAnimal(animal);
-    setActiveFilter(animal);
-  };
-
   // Quick-look is retired — cards are REAL /products/<slug> links now.
 
   // The bag icon opens the REAL bag page — same route the site chrome's
   // bag link targets, with the real shared cart count above.
   const handleCartClick = () => {
     router.push('/shop/bag');
-  };
-
-  const handleIntentAction = () => {
-    if (selectedIntent === 'care') {
-      // The REAL five-step booking flow.
-      router.push('/book/appointment');
-    } else if (selectedIntent === 'question') {
-      // The REAL Pawzsly chat (tele-triage lives inside it).
-      openPawzsly();
-    } else if (selectedIntent === 'shop') {
-      document.querySelector('#shop')?.scrollIntoView({ behavior: 'smooth' });
-    } else if (selectedIntent === 'learn') {
-      document.querySelector('#learn')?.scrollIntoView({ behavior: 'smooth' });
-    }
   };
 
   // Filtered + sorted products — REAL catalog items grouped by animal,
@@ -427,8 +357,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="intentcard"
                 data-intent="care"
-                aria-pressed={selectedIntent === 'care'}
-                onClick={() => setSelectedIntent('care')}
+                onClick={() => router.push('/book/appointment')}
               >
                 <span className="intentnum">01</span>
                 <span>
@@ -440,8 +369,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="intentcard"
                 data-intent="shop"
-                aria-pressed={selectedIntent === 'shop'}
-                onClick={() => setSelectedIntent('shop')}
+                onClick={() => router.push('/shop')}
               >
                 <span className="intentnum">02</span>
                 <span>
@@ -453,8 +381,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="intentcard"
                 data-intent="question"
-                aria-pressed={selectedIntent === 'question'}
-                onClick={() => setSelectedIntent('question')}
+                onClick={() => router.push('/e-triage/onboard')}
               >
                 <span className="intentnum">03</span>
                 <span>
@@ -466,8 +393,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="intentcard"
                 data-intent="learn"
-                aria-pressed={selectedIntent === 'learn'}
-                onClick={() => setSelectedIntent('learn')}
+                onClick={() => router.push('/learn')}
               >
                 <span className="intentnum">04</span>
                 <span>
@@ -478,21 +404,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </button>
             </div>
 
-            <div className="intentresult" aria-live="polite">
-              <div>
-                <strong id="intentTitle">
-                  {INTENT_DATA[selectedIntent].title}
-                </strong>
-                <p id="intentText">{INTENT_DATA[selectedIntent].text}</p>
-              </div>
-              <button
-                className="btn"
-                id="intentAction"
-                onClick={handleIntentAction}
-              >
-                {INTENT_DATA[selectedIntent].action} <span>↗</span>
-              </button>
-            </div>
           </div>
         </section>
 
@@ -520,8 +431,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="animal"
                 data-animal="Dog"
-                aria-pressed={selectedAnimal === 'Dog'}
-                onClick={() => handleAnimalSelect('Dog')}
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Dog'])}
               >
                 <div className="animalimg">
                   <img
@@ -540,8 +450,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="animal"
                 data-animal="Cat"
-                aria-pressed={selectedAnimal === 'Cat'}
-                onClick={() => handleAnimalSelect('Cat')}
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Cat'])}
               >
                 <div className="animalimg">
                   <img
@@ -562,8 +471,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="animal"
                 data-animal="Bird"
-                aria-pressed={selectedAnimal === 'Bird'}
-                onClick={() => handleAnimalSelect('Bird')}
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Bird'])}
               >
                 <div className="animalimg">
                   <img
@@ -582,8 +490,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="animal"
                 data-animal="Reptiles"
-                aria-pressed={selectedAnimal === 'Reptiles'}
-                onClick={() => handleAnimalSelect('Reptiles')}
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Reptiles'])}
               >
                 <div className="animalimg">
                   <img
@@ -602,8 +509,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               <button
                 className="animal"
                 data-animal="Small Animal"
-                aria-pressed={selectedAnimal === 'Small Animal'}
-                onClick={() => handleAnimalSelect('Small Animal')}
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Small Animal'])}
               >
                 <div className="animalimg">
                   <img
@@ -620,20 +526,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </button>
             </div>
 
-            <div className="animalfeedback" aria-live="polite">
-              <div>
-                <strong id="animalTitle">
-                  {ANIMAL_DATA[selectedAnimal].title}
-                </strong>{' '}
-                <span id="animalText">{ANIMAL_DATA[selectedAnimal].text}</span>
-              </div>
-              {/* Owner rule 2026-10-20: clicking an animal ROUTES to that
-                  animal's shop department — the in-page anchor scroll is
-                  gone; this is a real navigation to the live shop pages. */}
-              <Link href={ANIMAL_SHOP_HREF[selectedAnimal] ?? '/shop'} id="animalLink">
-                Explore {selectedAnimal.toLowerCase()} →
-              </Link>
-            </div>
           </div>
         </section>
 
