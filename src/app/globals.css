@@ -987,8 +987,12 @@ body {
    under .devdocs-scope so neither the main site (Playfair/Lato) nor the
    Help Center (Bebas/Barlow) bleed in: the Developer Portal is its own
    surface with its own type system. Fonts arrive as --font-inter,
-   --font-jetbrains-mono, --font-space-grotesk from next/font in the
-   (devdocs)/developers layout.
+   --font-jetbrains-mono, --font-space-grotesk, pinned as inline CSS
+   variables by the (devdocs)/(devportal) developers layouts — Inter
+   loads via a stylesheet <link> there; next/font/google was removed
+   2026-10-22 (build-time font fetches fail cold builds) and the
+   JetBrains Mono / Space Grotesk variables carry generic fallbacks
+   per the Inter-only ruling.
    --------------------------------------------------------------------------- */
 .devdocs-scope {
   --radius: 0.3rem;

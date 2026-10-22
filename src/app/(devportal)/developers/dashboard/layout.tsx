@@ -1,34 +1,32 @@
 import type { Metadata } from "next";
+import type { CSSProperties } from "react";
 import { redirect } from "next/navigation";
-import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import { DesignChrome } from "@/components/site/design-chrome";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { getCurrentUser } from "@/lib/auth/server";
 import "../../devportal.css";
 
-// The dashboard renders in the Developer Portal type system (Inter /
-// JetBrains Mono / Space Grotesk), scoped under .devdocs-scope — the same
-// scope the docs surface uses — so its tokens and utilities resolve.
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
+// The dashboard renders in the Developer Portal type system, scoped
+// under .devdocs-scope — the same scope the docs surface uses — so its
+// tokens and utilities resolve.
+//
+// FONTS (owner ruling 2026-10-22, build-critical): the next/font/google
+// loaders that lived here are REMOVED — build-time font fetches fail
+// cold builds (Turbopack/Next 16.1.3, see the (portals)/layout.tsx
+// precedent). Inter — the one approved typeface — loads via a plain
+// Google Fonts stylesheet <link> (the portals pattern) and is pinned
+// into --font-inter via inline style. NOT re-linked, flagged for the
+// owner: JetBrains Mono and Space Grotesk are not Inter, so per the
+// Inter-only law they are not loaded; their variables are pinned to
+// deterministic fallbacks (generic mono stack; Inter for display).
+const DEVPORTAL_FONT_CSS =
+  "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap";
 
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  display: "swap",
-});
-
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
+const fontVars = {
+  "--font-inter": "'Inter'",
+  "--font-jetbrains-mono": "ui-monospace, SFMono-Regular, Menlo, monospace",
+  "--font-space-grotesk": "'Inter'",
+} as CSSProperties;
 
 export const metadata: Metadata = {
   title: "Developer Dashboard · All About Pawz",
@@ -58,9 +56,8 @@ export default async function DashboardLayout({
   }
   return (
     <DesignChrome>
-      <div
-        className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} devdocs-scope w-full`}
-      >
+      <div className="devdocs-scope w-full" style={fontVars}>
+        <link rel="stylesheet" href={DEVPORTAL_FONT_CSS} />
         <DashboardShell>{children}</DashboardShell>
       </div>
     </DesignChrome>

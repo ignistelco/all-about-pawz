@@ -225,12 +225,12 @@ export default function RootLayout({
             the blocking consent gate. gtag.js above stays in <head> per
             Google's install contract (consent-denied = cookie-less). */}
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_MODE_PHONE_SCRIPT }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..800;1,400..600&family=Lato:ital,wght@0,300;0,400;0,700;0,900;1,400&family=Great+Vibes&display=swap"
-        />
+        {/* Google Fonts stylesheet REMOVED (owner ruling 2026-10-22,
+            build-critical): the Playfair Display / Lato / Great Vibes
+            stylesheet link that lived here loaded on every page and the
+            Google Fonts machinery was failing builds. The site's type
+            system is Inter only (globals.css tokens name Inter with
+            system fallbacks); no font stylesheet is loaded here. */}
       </head>
       <body className="antialiased">
         {/* Google Tag Manager (noscript) — the standard no-JS fallback from
