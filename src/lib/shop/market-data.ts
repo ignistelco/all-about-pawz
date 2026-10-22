@@ -44,9 +44,6 @@ export type MarketProduct = {
   /** REAL /shop/{animal}/{group} href when the item came from a live group
    *  query (feeds the PDP breadcrumbs' category crumb); null otherwise. */
   groupHref: string | null
-  /** REAL /shop/{animal}/{group} href when the item came from a live group
-   *  query (feeds the PDP breadcrumbs' category crumb); null otherwise. */
-  groupHref: string | null
   /** Mapped owner intent labels ("Food & Treats", …) for cross-animal
    *  intent filtering; empty when no live group is known. */
   intents: string[]
@@ -348,7 +345,7 @@ export function eyebrowKind(animal: string, group: string | null, name: string):
   return short ? `${animal} · ${short}` : animal
 }
 
-function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean }): string | null {
+function badgeFor(p: { isOnSale?: boolean; isBestseller?: boolean; isNew?: boolean }): string | null {
   if (p.isOnSale) return "Sale"
   if (p.isBestseller) return "Bestseller"
   if (p.isNew) return "New"
@@ -430,7 +427,7 @@ async function getMarketPoolFresh(): Promise<MarketProduct[]> {
           perPage: Math.max(per, 4),
         }).catch(() => null)
         const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, per)
-        return items.map((item) => ({ item, animal: label, group: null })) satisfies PoolRow[]
+        return items.map((item) => ({ item, animal: label, group: null, groupHref: null })) satisfies PoolRow[]
       }),
     )
 

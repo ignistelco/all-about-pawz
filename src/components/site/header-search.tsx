@@ -739,7 +739,7 @@ export function HeaderSearch() {
         setMobileOpen(true)
       }
     }
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         openSearch()

@@ -117,6 +117,9 @@ export function PdpOwnerDesign({
   const unitCents = selectedVariant?.priceCents ?? baseCents
   const priceStr =
     unitCents != null && unitCents > 0 ? `$${(unitCents / 100).toFixed(2)}` : product.price
+  /** Review count for the star row: an absent count is zero reviews —
+   *  the same verdict the comparisons below already reach. */
+  const ratingCount = product.ratingCount ?? 0
 
   // Stock truth follows the EFFECTIVE selection: a selected variant is
   // governed by its OWN record (explicit inStock=false gates; an explicit
@@ -221,17 +224,17 @@ export function PdpOwnerDesign({
               honest "No reviews yet" — never blank space. */}
           <div className="flex items-center gap-2 text-[12px] text-[#344256]">
             <span aria-hidden="true" className="tracking-[0.08em] text-[#c2410c]">
-              {product.ratingAvg != null && product.ratingCount > 0
+              {product.ratingAvg != null && ratingCount > 0
                 ? "★".repeat(Math.max(0, Math.min(5, Math.round(product.ratingAvg)))) +
                   "☆".repeat(5 - Math.max(0, Math.min(5, Math.round(product.ratingAvg))))
                 : "☆☆☆☆☆"}
             </span>
-            {product.ratingAvg != null && product.ratingCount > 0 ? (
+            {product.ratingAvg != null && ratingCount > 0 ? (
               <span className="font-semibold">{product.ratingAvg.toFixed(1)}</span>
             ) : null}
             <span className="text-[#77808d]">
-              {product.ratingCount > 0
-                ? `(${product.ratingCount.toLocaleString()} reviews)`
+              {ratingCount > 0
+                ? `(${ratingCount.toLocaleString()} reviews)`
                 : "No reviews yet"}
             </span>
           </div>

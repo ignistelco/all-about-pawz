@@ -7,7 +7,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: any;
-  saveSettingsToDb?: (updates: any) => Promise<void>;
+  saveSettingsToDb?: (updates: any) => Promise<boolean>;
 }
 
 // Tax & Legal Entity — a READ surface over real stores:

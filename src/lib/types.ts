@@ -31,6 +31,8 @@ export type DawgNavSection =
   | "promotions"
   | "newsletter"
   | "books"
+  | "bills"
+  | "banking"
   | "invoices"
   | "payments"
   | "deposits"
@@ -178,6 +180,17 @@ export type AppointmentStatus =
 
 export interface AppointmentItem {
   id: string;
+  /** Raw start instant (ISO) from the enriched appointments API — the
+   *  calendar/timeline surfaces sort and bucket on it. */
+  startsAt?: string;
+  appointmentNumber?: string;
+  customerId?: string;
+  customerEmail?: string;
+  petId?: string;
+  amountPaid?: number;
+  taxTotal?: number;
+  outstandingAmount?: number;
+  assignedGroomerId?: string | null;
   date?: string; // e.g. '2025-05-16' or 'May 16, 2025'
   time?: string; // e.g. '8:30 AM' or '8:30 AM (2.5 hrs)'
   duration?: string; // e.g. '2.5 hrs'

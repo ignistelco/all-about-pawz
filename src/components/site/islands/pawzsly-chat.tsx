@@ -1416,12 +1416,12 @@ export default function PawzslyChat() {
           <button
             type="button"
             role="tab"
-            aria-selected={context === "ask"}
-            onClick={() => switchPawzslyContext("ask")}
+            aria-selected={context === "shop"}
+            onClick={() => switchPawzslyContext("shop")}
             className="cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-1 py-3.5 font-mono text-[9px] uppercase tracking-[0.05em] transition-colors"
             style={{
-              color: context === "ask" ? "#126e68" : "#6c726b",
-              borderBottomColor: context === "ask" ? "#f05a24" : "transparent",
+              color: context === "shop" ? "#126e68" : "#6c726b",
+              borderBottomColor: context === "shop" ? "#f05a24" : "transparent",
             }}
           >
             Ask Pawzsly

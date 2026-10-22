@@ -188,7 +188,9 @@ export interface ResolvedPortalUser {
   email: string;
   name: string;
   role: PortalRole;
-  stationName?: string;
+  stationName?: string | null;
+  tenantId?: string | null;
+  displayName?: string | null;
   avatarUrl?: string;
   scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy";
   /** raw membership role, e.g. owner | admin | manager | groomer | seller | staff */
@@ -321,8 +323,23 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
               (GRANT_SOURCE_RANK[b.source ?? "legacy_cascade"] ?? 6),
           );
         const primary = grants[0];
+        // email/name live on the auth user, not the grant rows — fetch
+        // them the way the legacy cascade does. A miss here falls through
+        // to the cascade (the surrounding catch), never a half-identity.
+        const { data: authUserData } = await admin.auth.admin.getUserById(authUserId);
+        const authUser: any = authUserData?.user;
+        const email = (authUser?.email || "").toLowerCase();
+        if (!email) throw new Error("grants resolution: auth user has no email");
+        const name =
+          authUser?.user_metadata?.full_name ||
+          authUser?.user_metadata?.name ||
+          (authUser?.user_metadata as any)?.firstName ||
+          primary.displayName ||
+          email.split("@")[0];
         return {
           authUserId,
+          email,
+          name,
           scope: primary.scope,
           role: primary.role,
           membershipRole: primary.membershipRole,
@@ -649,9 +666,6 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
 
   switch (portal) {
     case "admin": {
-      if (user.scope === "admin" && user.role === "admin" && user.membershipRole !== "seller") {
-        return { ok: true, user, redirectTo: def.destination };
-      }
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) {
         return { ok: false, error: "This account is registered for Seller access. Use the Seller sign-in page." };
       }
@@ -667,9 +681,6 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) {
         return { ok: false, error: "This account is registered for Seller access. Use the Seller sign-in page." };
       }
-      if (user.scope === "admin") {
-        return { ok: false, error: "This email is an admin account. Use the Admin sign-in page." };
-      }
       return { ok: false, error: "No employee account found for this email. Contact your admin." };
     }
     case "seller": {
@@ -678,9 +689,6 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       }
       if (user.scope === "employee") {
         return { ok: false, error: "This account is registered for the Employee portal. Use the Employee sign-in page." };
-      }
-      if (user.scope === "admin") {
-        return { ok: false, error: "This email is an admin account. Use the Admin sign-in page." };
       }
       return { ok: false, error: "No seller account found for this email. Contact your admin." };
     }
@@ -701,7 +709,6 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       if (user.role === "customer") return { ok: true, user, redirectTo: def.destination };
       if (user.scope === "employee" && user.role === "groomer") return { ok: true, user, redirectTo: def.destination };
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) return { ok: true, user, redirectTo: def.destination };
-      if (user.scope === "admin") return { ok: true, user, redirectTo: def.destination };
       return { ok: false, error: "No account found for this email." };
     }
   }
@@ -727,7 +734,7 @@ export interface SessionPayload {
   email: string;
   name: string;
   role: PortalRole;
-  stationName?: string;
+  stationName?: string | null;
   avatarUrl?: string;
   scope: string;
   /** raw membership role — owner | admin | platform_admin | manager |

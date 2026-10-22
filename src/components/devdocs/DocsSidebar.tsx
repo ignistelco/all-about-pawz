@@ -25,20 +25,22 @@ export function DocsSidebar({
   const pathname = usePathname() ?? "";
 
   // Which group the current route implies (recomputed every render, so the
-  // active section auto-expands on client-side navigation).
+  // active section auto-expands on client-side navigation). Groups carry
+  // no href of their own — a group matches when one of its articles does.
   const matchesRoute: Record<string, boolean> = {};
   groups.forEach((group, i) => {
-    matchesRoute[group.slug] =
+    matchesRoute[group.label] =
       (pathname === "/developers" && i === 0) ||
-      pathname === group.href ||
-      pathname.startsWith(group.href + "/");
+      group.items.some(
+        (item) => pathname === item.href || pathname.startsWith(item.href + "/"),
+      );
   });
 
   // Manual overrides from chevron clicks persist across navigations.
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
-  const isOpen = (slug: string) => overrides[slug] ?? matchesRoute[slug] ?? false;
-  const toggle = (slug: string) =>
-    setOverrides((s) => ({ ...s, [slug]: !isOpen(slug) }));
+  const isOpen = (label: string) => overrides[label] ?? matchesRoute[label] ?? false;
+  const toggle = (label: string) =>
+    setOverrides((s) => ({ ...s, [label]: !isOpen(label) }));
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(href + "/");
@@ -46,25 +48,23 @@ export function DocsSidebar({
   return (
     <nav className="space-y-7 pb-8" aria-label="Developer docs">
       {groups.map((group) => {
-        const open = isOpen(group.slug);
-        const active = isActive(group.href);
+        const open = isOpen(group.label);
+        const active = group.items.some((item) => isActive(item.href));
         return (
-          <div key={group.slug}>
+          <div key={group.label}>
             <div className="flex items-center">
-              <Link
-                href={group.href}
-                onClick={onNavigate}
+              <span
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.12em] transition-colors hover:text-foreground",
+                  "min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.12em] transition-colors",
                   active ? "bg-accent text-foreground" : "text-muted-foreground",
                 )}
               >
                 {group.label}
-              </Link>
+              </span>
               <button
                 type="button"
-                onClick={() => toggle(group.slug)}
+                onClick={() => toggle(group.label)}
                 aria-expanded={open}
                 aria-label={open ? `Collapse ${group.label}` : `Expand ${group.label}`}
                 className="rounded-sm p-1 text-muted-foreground transition-colors hover:text-foreground"
@@ -93,7 +93,7 @@ export function DocsSidebar({
                             "border-foreground bg-accent font-medium text-foreground",
                         )}
                       >
-                        {item.title}
+                        {item.label}
                       </Link>
                     </li>
                   );

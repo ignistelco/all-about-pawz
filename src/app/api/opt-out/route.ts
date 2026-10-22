@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 import { withPg } from "@/lib/crm/enterprise"
-import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
+import { appendTicketMessage, createTicket, type SupportCategory } from "@/lib/support/tickets"
 import { notifyTicketReceived } from "@/lib/support/notify"
 import { OPT_OUT_FORMS, type OptOutFormConfig } from "@/lib/opt-out/config"
 
@@ -26,7 +26,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 // The service-directory form is the hub's seventh card; the brief's
 // map does not name it — directory corrections route to the general
 // queue with the form type carried in subject + metadata.
-const TYPE_CATEGORY: Record<string, string> = {
+const TYPE_CATEGORY: Record<string, SupportCategory> = {
   "privacy-personal-data-request": "privacy_request",
   "seller-business-account": "seller_support",
   "report-seller-or-listing": "trust_safety",

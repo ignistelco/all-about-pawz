@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+import { Pool, type QueryResultRow } from "pg";
 
 /**
  * Direct PostgreSQL connection pool — bypasses Prisma entirely.
@@ -64,6 +64,6 @@ function getPool(): Pool {
 }
 
 export const pgPool = {
-  query: <T = unknown>(text: string, params?: unknown[]) => getPool().query<T>(text, params),
+  query: <T extends QueryResultRow>(text: string, params?: unknown[]) => getPool().query<T>(text, params),
   end: () => _pool?.end(),
 };

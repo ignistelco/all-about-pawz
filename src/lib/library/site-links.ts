@@ -245,13 +245,14 @@ export function linkSitePages(body: string): string {
       if (line.startsWith("#")) continue;
       const m = line.match(rule.re);
       if (!m || m.index === undefined) continue;
+      const mIndex = m.index;
 
       // Never inside another link's text: collect link spans on the line.
       const spans: Array<[number, number]> = [];
       let lm: RegExpExecArray | null;
       MD_LINK.lastIndex = 0;
       while ((lm = MD_LINK.exec(line))) spans.push([lm.index, lm.index + lm[0].length]);
-      if (spans.some(([s, e]) => m.index >= s && m.index < e)) continue;
+      if (spans.some(([s, e]) => mIndex >= s && mIndex < e)) continue;
 
       // The line already deep links this page (code span pass): it stands.
       if (line.includes(`](${rule.href})`)) {
