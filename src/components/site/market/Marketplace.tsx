@@ -225,12 +225,19 @@ export function Marketplace({
 
           {/* Search — Enter submits to the real catalog search (/shop?q=…).
               The grid itself is server-paged, so typing does not filter it:
-              a filter over one loaded page would misrepresent the catalog. */}
-          <form className="marketplace-search" onSubmit={handleSearchSubmit} role="search">
+              a filter over one loaded page would misrepresent the catalog.
+              The form ALSO carries a native GET path (action + named input):
+              before hydration — or if JS fails — Enter performs a real
+              navigation to /shop?q=… instead of a no-op reload of /shop
+              (the input had no name, so the native submit carried no
+              query at all and the page appeared not to respond). Once
+              hydrated, handleSearchSubmit takes over with router.push. */}
+          <form className="marketplace-search" onSubmit={handleSearchSubmit} role="search" action="/shop" method="get">
             <span aria-hidden="true">⌕</span>
             <input
               type="search"
               id="marketplaceSearch"
+              name="q"
               placeholder="Search for products, brands and more…"
               aria-label="Search products, brands and categories"
               value={marketSearch}
