@@ -241,67 +241,6 @@ export async function getCatalogProductBySlug(slug: string): Promise<CatalogProd
   })) ?? null
 }
 
-/**
- * The bounded build-time pre-render set for /products/[slug]: the
- * sellable listings with the strongest REAL demand over the last 60
- * days (analytics_events weighted purchase 5 / add_to_cart 2 /
- * view_item 1 — the same weights lib/shop/pdp uses for its "best"
- * rail), catalog name order as the tiebreak. Everything outside the
- * set still renders on first request and caches via ISR
- * (dynamicParams) — the pre-render is a head start for the pages that
- * actually get traffic, NOT a build of the full ~11.5k catalog: a
- * full build is what throttled Supabase and took production down on
- * 2026-10-21. ONE slug-only query; fail-soft to [] so a data hiccup
- * can never fail the build — the build simply pre-renders nothing.
- */
-export async function listTopPrerenderSlugs(limit = 200): Promise<string[]> {
-  try {
-    const rows = await withPg(async (client) => {
-      const { rows } = await client.query(
-        `WITH ev AS (
-           SELECT (it->>'item_id') AS item,
-                  sum(CASE e.event_name
-                        WHEN 'purchase' THEN 5
-                        WHEN 'add_to_cart' THEN 2
-                        WHEN 'view_item' THEN 1
-                        ELSE 0 END) AS score
-             FROM public.analytics_events e,
-                  jsonb_array_elements(
-                    CASE WHEN jsonb_typeof(e.event_data->'items') = 'array'
-                         THEN e.event_data->'items' ELSE '[]'::jsonb END) it
-            WHERE e.created_at > now() - interval '60 days'
-              AND e.event_name IN ('purchase', 'add_to_cart', 'view_item')
-            GROUP BY 1
-         )
-         SELECT ci.metadata->>'slug' AS slug
-           FROM public.commerce_catalog_items ci
-           LEFT JOIN ev ON ev.item = ci.id::text
-          WHERE ci.tenant_id = $1
-            AND ci.ecommerce_enabled = true
-            AND ci.active = true
-            AND ci.metadata->>'slug' IS NOT NULL
-            AND ci.metadata->>'slug' <> ''
-          ORDER BY ev.score DESC NULLS LAST, ci.name ASC
-          LIMIT $2`,
-        [DEFAULT_TENANT(), limit],
-      )
-      return rows as { slug: string }[]
-    })
-    const seen = new Set<string>()
-    const slugs: string[] = []
-    for (const r of rows ?? []) {
-      const slug = String(r.slug ?? "").trim()
-      if (slug && !seen.has(slug)) {
-        seen.add(slug)
-        slugs.push(slug)
-      }
-    }
-    return slugs
-  } catch {
-    return []
-  }
-}
-
 export async function getCatalogProductById(id: string): Promise<CatalogProduct | null> {
   return (await withPg(async (client) => {
     const { rows } = await client.query(`${LIST_SQL} AND ci.id = $2 ${LIST_ORDER} LIMIT 1`, [DEFAULT_TENANT(), id])

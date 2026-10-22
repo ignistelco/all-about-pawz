@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData, loadPdpDataResult } from "@/lib/shop/pdp"
-import { listTopPrerenderSlugs } from "@/lib/enterprise/catalog"
 import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
@@ -22,20 +21,23 @@ import { AdSlot } from "@/components/ads/ad-slot"
 // JSON-LD in the first paint); the interactive buy box rides in the client
 // view fed by this record.
 //
-// ISR: cache for a day, edge-served — the database is out of the
-// per-view path. The build pre-renders a BOUNDED head of the catalog
-// (the 200 listings with the strongest real demand — see
-// listTopPrerenderSlugs); every other product renders on first
-// request and caches the same way (dynamicParams). NOT a full-catalog
-// build: ~11.5k pages × queries at build time is what throttled
-// Supabase and took production down on 2026-10-21.
+// ISR: render on-demand on first request, cache for a day,
+// edge-served — the database is out of the per-view path. Build ZERO
+// product pages, and that now carries fresh evidence, not just the
+// 2026-10-21 incident: on 2026-10-22 a bounded experiment (top-200
+// by real demand) was tried on this branch and the preview build
+// saturated the Supabase session pooler (EMAXCONN, 200-connection
+// limit) alongside the baseline ~1,100-page static set — a PDP
+// pre-render exhausted its attempts and the build died at page
+// 1224/1310. Until the pooler ceiling or the build's DB footprint
+// changes, build-time PDP pre-render stays off; on-demand ISR is
+// the mechanism.
 // ---------------------------------------------------------------------------
 
 type Params = { params: Promise<{ slug: string }> }
 
 export async function generateStaticParams() {
-  const slugs = await listTopPrerenderSlugs(200)
-  return slugs.map((slug) => ({ slug }))
+  return []
 }
 export const dynamicParams = true
 export const revalidate = 86400
