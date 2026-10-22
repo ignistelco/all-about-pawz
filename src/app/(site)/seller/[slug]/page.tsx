@@ -47,24 +47,19 @@ export const revalidate = 86400
 export const dynamicParams = true
 
 export async function generateStaticParams() {
-  // Pre-render every APPROVED seller shop at build — the public set is
-  // tiny (the house shop plus any approved sellers) — so a shop page
-  // never waits on the database to render, and the daily ISR cache
-  // keeps the DB out of the per-view path. Freshness inside the day is
-  // event-driven, not TTL-driven: catalog/promotion writes bust this
-  // route via revalidateShopPaths, and live-status flips bust the
-  // seller's own page from lib/sellers/live. Fail-soft: any error
-  // yields no pre-renders and shops fall back to on-demand ISR.
-  try {
-    const rows = await pgQuery<{ slug: string }>(
-      `SELECT slug FROM public.sellers
-        WHERE status = 'approved' AND slug IS NOT NULL AND slug <> ''
-        ORDER BY slug`,
-    )
-    return rows.map((r) => ({ slug: r.slug }))
-  } catch {
-    return []
-  }
+  // Build ZERO seller shops (owner architecture ruling 2026-10-22 —
+  // the same build-zero doctrine as products and categories). The
+  // build-time pre-render added 2026-10-22 queried public.sellers and
+  // rendered each shop's full data path during static generation;
+  // under build contention that render exceeded 60s, retried, and
+  // burned the shared pooler to EMAXCONN, failing three consecutive
+  // production builds (93c12abe attempts 1–3). Shops render on first
+  // visit instead (dynamicParams = true) and then live in the daily
+  // ISR cache; freshness inside the day stays event-driven —
+  // catalog/promotion writes bust this route via revalidateShopPaths,
+  // and live-status flips bust the seller's own page from
+  // lib/sellers/live.
+  return []
 }
 
 const loadLiveFaceShared = unstable_cache(
