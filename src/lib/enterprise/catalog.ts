@@ -879,12 +879,12 @@ export async function searchEnterpriseProducts(opts: {
          LEFT JOIN (
            SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
              FROM product_reviews rr
-            WHERE rr.visible = true
+            WHERE rr.visible = true AND rr."productId" = ANY($2::text[])
             GROUP BY rr."productId"
          ) review ON review.pid = ci.id::text
         WHERE ci.id = ANY($1::uuid[]) AND COALESCE(ci.metadata->>'slug','') <> ''
           AND COALESCE(cp.price, es.unit_price) > 0`,
-      [ids],
+      [ids, ids],
     )
     const byId = new Map(rows.map((r: any) => [String(r.id), r]))
     const seen = new Set<string>()

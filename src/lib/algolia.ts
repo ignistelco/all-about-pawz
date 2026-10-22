@@ -113,7 +113,13 @@ export async function searchAlgoliaProducts(
     indexName: ALGOLIA_PRODUCTS_INDEX,
     searchParams: {
       query: q,
-      hitsPerPage: Math.max(1, Math.min(12, limit)),
+      // Over-fetch raw hits 2x: mapAlgoliaHit drops zero-price and
+      // duplicate-slug records AFTER Algolia's page cut, so asking for
+      // exactly `limit` raw hits yielded as few as 2 displayable products
+      // for the dropdown's 6 slots (live probe 2026-10-22: "dog food"
+      // limit 6 → 2 items, limit 8 → 4; "leash" limit 12 → 4). The map
+      // loop below still caps the output at `limit`.
+      hitsPerPage: Math.max(1, Math.min(12, limit * 2)),
       attributesToRetrieve: [
         "name",
         "slug",
