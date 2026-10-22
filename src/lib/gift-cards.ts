@@ -80,8 +80,11 @@ export async function redeemGiftCardForOrder(orderId: string): Promise<{ debited
   const result = await withPg(async (client) => {
     await client.query("BEGIN")
     try {
+      // commerce_orders.id is TEXT (verified against the live schema) —
+      // a $1::uuid cast makes the comparison throw "operator does not
+      // exist: text = uuid". Compare as text.
       const ord = await client.query(
-        `SELECT id, metadata FROM public.commerce_orders WHERE id = $1::uuid FOR UPDATE`,
+        `SELECT id, metadata FROM public.commerce_orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       )
       const order = ord.rows[0]

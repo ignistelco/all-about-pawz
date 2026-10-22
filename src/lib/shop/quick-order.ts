@@ -207,7 +207,7 @@ export async function getCommerceOrder(orderId: string): Promise<CommerceOrderSn
   const rows = await pgQueryStrict<Record<string, unknown>>(
     `SELECT id::text AS id, payment_status, total_amount, customer_id::text AS customer_id,
             customer_email, email, metadata
-       FROM commerce_orders WHERE id = $1::uuid LIMIT 1`,
+       FROM commerce_orders WHERE id = $1::text LIMIT 1`,
     [orderId],
   )
   const row = rows[0]
