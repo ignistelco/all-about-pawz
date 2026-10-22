@@ -11,9 +11,28 @@ export const brandSlug = (name: string) =>
 /** Every brand with at least one sellable product, from the enterprise
  *  catalog. SHARED Next data cache (owner directive 2026-10-21): the
  *  GROUP BY scan behind this must run once for the whole fleet, not per
- *  instance per request — it previously ran UNCACHED on every call. */
+ *  instance per request — it previously ran UNCACHED on every call.
+ *
+ *  Failure semantics (the landing-products pattern, 2026-10-22): the
+ *  shared read is strict (pgQueryStrict) and rejections are never
+ *  cached — but a rejection used to propagate straight out of the
+ *  /shop/brands prerender and kill the whole static build over one
+ *  query timeout (v1 build failure, 2026-10-22). Now a failed read
+ *  serves the last good list this process has seen; with no last-good
+ *  anywhere it rethrows — fail loud, never bake an empty brands page.
+ *  A successful read returns exactly what it found ([] only when the
+ *  catalog genuinely has no brands). */
+let lastGoodBrands: ShopBrand[] | null = null
+
 export async function listShopBrands(): Promise<ShopBrand[]> {
-  return listShopBrandsShared()
+  try {
+    const brands = await listShopBrandsShared()
+    if (brands.length > 0) lastGoodBrands = brands
+    return brands
+  } catch (e) {
+    if (lastGoodBrands) return lastGoodBrands
+    throw e
+  }
 }
 
 const listShopBrandsShared = unstable_cache(
