@@ -2,14 +2,21 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Oct 21: three consecutive production builds died because DB-reading
-  // pages exceeded the 60s static-generation default while pooler
-  // connections were taking 15s+ to authenticate — the pages are slow,
-  // not broken (the failing page differed per build: /pet-insurance,
-  // then /book). 300s lets a slow prerender finish instead of failing
-  // the entire deploy.
-  staticPageGenerationTimeout: 300,
+  // The 300s timeout that stood here was a crutch: builds were dying in
+  // static generation because DB-reading pages were being pre-rendered
+  // against the same small database pool the live site uses, and let-
+  // ting each dying prerender hold a worker for five minutes made the
+  // pile-up worse. The fix is architectural (2026-10-22): NO database-
+  // backed page family pre-renders at build anymore (product pages and
+  // shop category pages both generate zero static params and render on
+  // demand under ISR), so what remains in static generation is shells
+  // and static data that finish in seconds. Back to the 60s default,
+  // where a slow static page fails loudly instead of strangling a
+  // deploy, and static generation is capped at 4 concurrent pages so
+  // the remaining set can never fan out 29-wide again.
+  staticPageGenerationTimeout: 60,
   experimental: {
+    staticGenerationMaxConcurrency: 4,
     // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
     // server mid-session (hard crash, every route 404s until the keeper
     // respawns). With this limit the dev server GRACEFULLY restarts at

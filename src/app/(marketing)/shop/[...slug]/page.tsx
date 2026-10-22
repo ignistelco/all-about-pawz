@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import { allPublishedTaxonomyPaths } from "@/lib/shop/taxonomy-db"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "@/components/site/market/category-view"
 
 // ---------------------------------------------------------------------------
@@ -18,15 +17,16 @@ export const revalidate = 86400
 export const dynamicParams = true
 
 export async function generateStaticParams() {
-  try {
-    const paths = await allPublishedTaxonomyPaths()
-    return paths
-      .map((p) => p.replace(/^\/shop\//, "").split("/"))
-      .filter((slug) => slug.length === 1 && slug[0])
-      .map((slug) => ({ slug }))
-  } catch {
-    return []
-  }
+  // Build ZERO category pages (owner architecture ruling 2026-10-22).
+  // These are the heaviest pages on the site — a category landing runs
+  // the full taxonomy tree + node index + grid queries — and pre-render-
+  // ing them at build put the build's parallel static-generation work-
+  // ers in direct contention with the live site for the same database
+  // pool: builds died mid-export (e.g. /shop/bird) and took production
+  // down with them. Like the product pages, categories now render on
+  // first request and cache via ISR (revalidate below); the build never
+  // touches the database for them.
+  return []
 }
 
 export async function generateMetadata(props: CategoryPageProps): Promise<Metadata> {
