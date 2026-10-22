@@ -2,7 +2,7 @@ import "server-only"
 import pg from "pg"
 import { revalidatePath, unstable_cache } from "next/cache"
 import { cached } from "@/lib/cache"
-import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { TENANT_ID, withPg, withPgStrict } from "@/lib/crm/enterprise"
 import { enqueueCatalogItemSync } from "@/lib/sync/handlers"
 import { parseVariantAttributes } from "@/lib/shop/catalog-text"
 
@@ -240,6 +240,25 @@ export async function getCatalogProductBySlug(slug: string): Promise<CatalogProd
     )
     return rows[0] ? rowToCatalogProduct(rows[0]) : null
   })) ?? null
+}
+
+/**
+ * getCatalogProductBySlug with failure visibility: a database failure
+ * THROWS instead of reading as "no such product". The PDP route's
+ * tracked loader uses this so a transient failure becomes an "error"
+ * verdict (retry, never cached) rather than a "missing" verdict (a
+ * 404 cached by ISR for a real product).
+ */
+export async function getCatalogProductBySlugStrict(slug: string): Promise<CatalogProduct | null> {
+  const clean = slug.trim().toLowerCase()
+  if (!clean) return null
+  return withPgStrict(async (client) => {
+    const { rows } = await client.query(
+      `${LIST_SQL} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
+      [DEFAULT_TENANT(), clean],
+    )
+    return rows[0] ? rowToCatalogProduct(rows[0]) : null
+  })
 }
 
 export async function getCatalogProductById(id: string): Promise<CatalogProduct | null> {

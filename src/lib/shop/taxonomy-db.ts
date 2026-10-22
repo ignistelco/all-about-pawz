@@ -1856,7 +1856,15 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
   if (!clean) return null
 
   // 1 — the product row (case-insensitive slug / ID match).
-  let rows = await pgQuery<Record<string, unknown>>(
+  // STRICT: this query decides whether the product EXISTS. pgQuery's
+  // never-throw contract returns [] on any DB failure, which the PDP
+  // route cannot tell apart from a true miss — a transient pool/timeout
+  // blip became a "missing" verdict and ISR cached the 404 for 24h
+  // (real product links 404ing in every DB slow spell). pgQueryStrict
+  // throws instead; the route's loader reads the throw as "error",
+  // retries, and never caches it. A completed query with no rows is
+  // still a true miss.
+  let rows = await pgQueryStrict<Record<string, unknown>>(
     `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
             p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
             p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
@@ -1872,7 +1880,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
     // Exact slug without hyphens/underscores match
     const normalized = clean.replace(/[^a-z0-9]/g, "")
     if (normalized.length >= 5) {
-      rows = await pgQuery<Record<string, unknown>>(
+      rows = await pgQueryStrict<Record<string, unknown>>(
         `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
                 p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
                 p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
@@ -1896,7 +1904,10 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
   // serializes at most 5 at a time (session-pooler budget).
   const [variantRows, mediaRows, siblingRows, catRows, reviewAgg, reviewRows, railRows] =
     await Promise.all([
-      pgQuery<{ id: string; name_suffix: string | null; variant_title: string | null; option_size: string | null; option_color: string | null; price: unknown; compare_at_price: unknown; in_stock: boolean | null; stock_quantity: number | null }>(
+      // STRICT (same reasoning as the product row): a silently-empty
+      // variant read would render — and ISR-cache — a PDP with no price
+      // and no buy options for a sellable product.
+      pgQueryStrict<{ id: string; name_suffix: string | null; variant_title: string | null; option_size: string | null; option_color: string | null; price: unknown; compare_at_price: unknown; in_stock: boolean | null; stock_quantity: number | null }>(
         `SELECT id, name_suffix, variant_title, option_size, option_color, price, compare_at_price, in_stock, stock_quantity
            FROM product_variants
           WHERE product_id = $1 AND status = 'active'
