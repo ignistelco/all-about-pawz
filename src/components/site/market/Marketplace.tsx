@@ -20,19 +20,22 @@
 //     │                     never emoji) routing to the live taxonomy
 //     └─ catalog-layout    — sticky 270px category sidebar (the REAL live
 //                           taxonomy tree) + toolbar (animal pills + sort +
-//                           count) + the 8-card #productGrid
+//                           count) + the ALL-PRODUCTS #productGrid
+//                           (48 per page; Load More appends — owner spec
+//                           2026-10-22: /shop lists the whole catalog)
 //
 // EVERY control is wired to the REAL application:
 //   • products/sellers/ratings/media come from the LIVE Supabase catalog
-//     (pool + taxonomy passed in as props from the server page — never fake)
+//     (first all-products page + taxonomy passed in as props from the
+//     server page — never fake; further pages via /api/shop/products)
 //   • the PDP quick-look overlay upgrades itself from /api/shop/pdp and
-//     always falls back to the pool data
+//     always falls back to the card's own catalog data
 //   • live subcategories route to the REAL /shop/{animal}/{group} pages
 //   • search submits to /shop?q=… (the real catalog search)
 //   • Quick add / cart / guest checkout live in the shared overlay + chrome
 // ---------------------------------------------------------------------------
 
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { MarketProduct, MarketUnifiedNode } from "@/lib/shop/market-data"
@@ -41,10 +44,6 @@ import { MarketProductCard } from "./MarketProductCard"
 import { MarketUnifiedSidebar } from "./MarketUnifiedSidebar"
 
 // ------------------------------- constants ---------------------------------
-
-/** The marketplace landing renders EXACTLY 8 cards (4 × 2) — the comp's own
- *  count. Deep browsing happens on the live category pages. */
-const LANDING_GRID_CAP = 8
 
 /** The toolbar's animal pills (owner's written task doc: the pills stay
  *  visible; the first one reads "All products"). */
@@ -86,10 +85,13 @@ const SHORTCUTS: Shortcut[] = [
 // ===========================================================================
 
 export function Marketplace({
-  pool,
+  initialItems,
+  initialTotal,
   unifiedTree,
 }: {
-  pool: MarketProduct[]
+  /** Page 1 of the ALL PRODUCTS grid, server-rendered (getAllProductsPage). */
+  initialItems: MarketProduct[]
+  initialTotal: number
   /** The unified 7-category market tree (getUnifiedMarketTree). */
   unifiedTree: MarketUnifiedNode[]
 }) {
@@ -100,39 +102,79 @@ export function Marketplace({
   const [marketSearch, setMarketSearch] = useState("")
   const [sort, setSort] = useState("featured")
 
-  // ---- derived: the visible grid (capped at the landing's 8) ----
-  const visible = useMemo(() => {
-    let list = pool
-    if (animalPill !== "All") {
-      list = list.filter((p) => p.animal === animalPill)
+  // ---- THE ALL-PRODUCTS GRID (owner spec, 2026-10-22): /shop lists the
+  //      whole catalog in pages of 48 served by /api/shop/products. The
+  //      pills + sort re-fetch page 1 from the server; Load More appends
+  //      the next page to what's already on screen. ----
+  const [items, setItems] = useState<MarketProduct[]>(initialItems)
+  const [total, setTotal] = useState(initialTotal)
+  const [page, setPage] = useState(1)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [switching, setSwitching] = useState(false)
+
+  const fetchPage = async (animal: string, sortKey: string, pageNum: number) => {
+    const r = await fetch(
+      `/api/shop/products?animal=${encodeURIComponent(animal)}&sort=${encodeURIComponent(sortKey)}&page=${pageNum}`,
+    )
+    if (!r.ok) throw new Error(`products page ${pageNum} failed`)
+    return (await r.json()) as { items: MarketProduct[]; total: number }
+  }
+
+  // Pill / sort changes re-fetch page 1 (the server owns filtering + order —
+  // a client filter over one loaded page would misrepresent the catalog).
+  const firstRun = useRef(true)
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false
+      return
     }
-    const q = marketSearch.trim().toLowerCase()
-    if (q) {
-      list = list.filter((p) =>
-        `${p.name} ${p.kind} ${p.group ?? ""} ${p.sellerName}`.toLowerCase().includes(q),
-      )
+    let cancelled = false
+    setSwitching(true)
+    fetchPage(animalPill, sort, 1)
+      .then((d) => {
+        if (cancelled) return
+        setItems(d.items ?? [])
+        setTotal(d.total ?? 0)
+        setPage(1)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setItems([])
+        setTotal(0)
+      })
+      .finally(() => {
+        if (!cancelled) setSwitching(false)
+      })
+    return () => {
+      cancelled = true
     }
-    let sorted = list
-    switch (sort) {
-      case "price-low":
-        sorted = [...list].sort((a, b) => a.priceCents - b.priceCents)
-        break
-      case "price-high":
-        sorted = [...list].sort((a, b) => b.priceCents - a.priceCents)
-        break
-      case "rating":
-        sorted = [...list].sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
-        break
-      default:
-        break
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animalPill, sort])
+
+  const loadMore = async () => {
+    if (loadingMore || switching || items.length >= total) return
+    setLoadingMore(true)
+    try {
+      const next = page + 1
+      const d = await fetchPage(animalPill, sort, next)
+      const more = d.items ?? []
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => `${p.id}-${p.slug}`))
+        return [...prev, ...more.filter((p) => !seen.has(`${p.id}-${p.slug}`))]
+      })
+      setPage(next)
+      if (typeof d.total === "number") setTotal(d.total)
+    } catch {
+      // Keep what's loaded — the button stays put so the user can retry.
+    } finally {
+      setLoadingMore(false)
     }
-    return sorted.slice(0, LANDING_GRID_CAP)
-  }, [pool, animalPill, marketSearch, sort])
+  }
 
   // #product-{slug} deep links are migrated to the REAL product page by
   // <HashProductRedirect /> (path-based routing — the SPA overlay is dead).
 
-  // ---- search: live filter while typing; Enter submits to the REAL
+  // ---- search: Enter submits to the REAL
   //      catalog search (/shop?q=… — the SearchResults branch) ----
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -181,8 +223,9 @@ export function Marketplace({
             </div>
           </div>
 
-          {/* Search — live client-side filter of the loaded pool; Enter
-              submits to the real catalog search (/shop?q=…) */}
+          {/* Search — Enter submits to the real catalog search (/shop?q=…).
+              The grid itself is server-paged, so typing does not filter it:
+              a filter over one loaded page would misrepresent the catalog. */}
           <form className="marketplace-search" onSubmit={handleSearchSubmit} role="search">
             <span aria-hidden="true">⌕</span>
             <input
@@ -259,23 +302,38 @@ export function Marketplace({
                   </select>
                 </label>
                 <span className="productcount" id="productCount" aria-live="polite">
-                  {String(visible.length).padStart(2, "0")} product
-                  {visible.length === 1 ? "" : "s"}
+                  {total.toLocaleString("en-US")} product
+                  {total === 1 ? "" : "s"}
                   {animalPill !== "All" ? ` · ${animalPill}` : ""}
                 </span>
               </div>
 
-              {visible.length > 0 ? (
-                <div className="products marketgrid" id="productGrid">
-                  {visible.map((p) => (
-                    <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
-                  ))}
-                </div>
+              {items.length > 0 ? (
+                <>
+                  <div className="products marketgrid" id="productGrid">
+                    {items.map((p) => (
+                      <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
+                    ))}
+                  </div>
+                  {items.length < total ? (
+                    <div
+                      className="marketloadmore"
+                      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 28 }}
+                    >
+                      <button type="button" className="btn" onClick={loadMore} disabled={loadingMore || switching}>
+                        {loadingMore ? "Loading…" : "Load more products"}
+                      </button>
+                      <span aria-live="polite">
+                        Showing {items.length.toLocaleString("en-US")} of {total.toLocaleString("en-US")}
+                      </span>
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <div className="marketempty" role="status">
-                  {pool.length === 0 ? (
+                  {total === 0 && !switching ? (
                     <>
-                      <p>The marketplace catalog is loading its first picks.</p>
+                      <p>The marketplace catalog could not be loaded just now.</p>
                       <p>
                         Explore the departments:{" "}
                         <Link href="/shop/dog">Dogs</Link> · <Link href="/shop/cat">Cats</Link> ·{" "}

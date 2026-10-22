@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { Marketplace } from "@/components/site/market/Marketplace"
-import { getMarketPool, getUnifiedMarketTree } from "@/lib/shop/market-data"
+import { getAllProductsPage, getUnifiedMarketTree } from "@/lib/shop/market-data"
 
 const baseMetadata: Metadata = {
   title: "Shop the Marketplace — Pet Products for Every Animal | All About Pawz",
@@ -37,10 +37,12 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 // wizard entry (?checkout=1) keep working: the SearchResults branch and the
 // CheckoutIsland Suspense mount are preserved from the previous page.
 //
-// The product pool + taxonomy sidebar come from the LIVE Supabase catalog
-// (getMarketPool / getMarketTaxonomy — best-sellers per animal department
-// plus group-tagged picks, real sellers via loadSoldByForItems). Fail-soft:
-// a DB hiccup renders the honest empty state, never fake products.
+// /shop is the ALL PRODUCTS page (owner spec, 2026-10-22): page 1 of the
+// whole sellable catalog server-renders here (getAllProductsPage — every
+// animal department's subtree, real sellers via loadSoldByForItems), the
+// taxonomy sidebar comes from the LIVE Supabase catalog, and the grid's
+// Load More button appends further pages from /api/shop/products.
+// Fail-soft: a DB hiccup renders the honest empty state, never fake products.
 // ---------------------------------------------------------------------------
 
 type PageProps = {
@@ -52,7 +54,10 @@ export default async function ShopPage({ searchParams }: PageProps) {
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim()
   if (q) return <SearchResults searchParams={sp} />
 
-  const [pool, unifiedTree] = await Promise.all([getMarketPool(), getUnifiedMarketTree()])
+  const [firstPage, unifiedTree] = await Promise.all([
+    getAllProductsPage({ page: 1 }).catch(() => ({ items: [], total: 0, page: 1, pages: 0 })),
+    getUnifiedMarketTree(),
+  ])
 
   return (
     <article className="bg-white">
@@ -84,7 +89,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
           strip down the page. Ads return later on the RIGHT rail and
           between cards — never above the content. */}
 
-      <Marketplace pool={pool} unifiedTree={unifiedTree} />
+      <Marketplace initialItems={firstPage.items} initialTotal={firstPage.total} unifiedTree={unifiedTree} />
 
       {/* SEO block — hidden for crawlers. The marketplace page renders its
           own honest copy (the salon-era SEO corpus entry for /shop — grooming

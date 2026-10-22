@@ -521,6 +521,153 @@ async function getMarketPoolFresh(): Promise<MarketProduct[]> {
   }
 }
 
+// ------------------------- all-products pages ------------------------------
+// /shop = the ALL PRODUCTS page (owner spec, 2026-10-22): the grid lists the
+// whole sellable catalog in pages of 48 (queryEnterpriseTaxProducts over the
+// union of every animal department's subtree), and the client appends pages
+// through /api/shop/products — the Load More button. The item mapping below
+// is the pool's own (same card, same sold-by + media bulk reads), so a card
+// on /shop is identical to a card anywhere else in the market skin.
+
+export const ALL_PRODUCTS_PER_PAGE = 48
+
+const ALL_SCOPE_DEPARTMENTS: { slug: string; label: string }[] = [
+  { slug: "dog", label: "Dog" },
+  { slug: "cat", label: "Cat" },
+  { slug: "bird", label: "Bird" },
+  { slug: "reptile", label: "Reptiles" },
+  { slug: "small-pet", label: "Small Animal" },
+  { slug: "fish", label: "Fish" },
+]
+
+const ALL_PRODUCTS_SORTS: Record<string, string> = {
+  featured: "best-selling",
+  "best-selling": "best-selling",
+  "price-low": "price-asc",
+  "price-asc": "price-asc",
+  "price-high": "price-desc",
+  "price-desc": "price-desc",
+  rating: "top-rated",
+  "top-rated": "top-rated",
+  newest: "newest",
+}
+
+export type AllProductsPage = {
+  items: MarketProduct[]
+  total: number
+  page: number
+  pages: number
+}
+
+export async function getAllProductsPage(opts: {
+  /** Toolbar pill key or department slug; anything else = the whole catalog. */
+  animal?: string
+  sort?: string
+  page?: number
+  perPage?: number
+}): Promise<AllProductsPage> {
+  const page = Math.max(1, opts.page ?? 1)
+  const perPage = Math.min(96, Math.max(1, opts.perPage ?? ALL_PRODUCTS_PER_PAGE))
+  const sort = ALL_PRODUCTS_SORTS[opts.sort ?? "featured"] ?? "best-selling"
+  const wanted = (opts.animal ?? "All").trim().toLowerCase()
+  const single = ALL_SCOPE_DEPARTMENTS.find(
+    (d) => d.label.toLowerCase() === wanted || d.slug === wanted,
+  )
+  const departments = single ? [single] : ALL_SCOPE_DEPARTMENTS
+
+  try {
+    const resolved = await Promise.all(
+      departments.map((d) => resolveTaxPath([d.slug]).catch(() => null)),
+    )
+    const nodeIds = [...new Set(resolved.flatMap((r) => r?.nodeIds ?? []))]
+    if (nodeIds.length === 0) return { items: [], total: 0, page, pages: 0 }
+
+    const res = await queryEnterpriseTaxProducts({ nodeIds, sort, page, perPage })
+    const entItems = res.items ?? []
+    if (entItems.length === 0) {
+      return { items: [], total: res.total ?? 0, page, pages: res.pages ?? 0 }
+    }
+
+    // Animal label per item: the scope itself for a single department; for
+    // the whole-catalog scope, each item's PRIMARY taxonomy link walked to
+    // its tree root (one bulk read + the cached tree).
+    let animalByItem = new Map<string, string>()
+    if (single) {
+      animalByItem = new Map(entItems.map((i) => [i.id, single.label]))
+    } else {
+      const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+      const labelBySlug = new Map(ALL_SCOPE_DEPARTMENTS.map((d) => [d.slug, d.label]))
+      labelBySlug.set("small-animal", "Small Animal")
+      const rootLabelByNode = new Map<string, string>()
+      for (const a of tree) {
+        const label = labelBySlug.get(a.slug) ?? a.name
+        rootLabelByNode.set(a.id, label)
+        for (const g of a.groups) {
+          rootLabelByNode.set(g.id, label)
+          for (const s of g.subcategories) {
+            rootLabelByNode.set(s.id, label)
+            for (const l4 of s.children) rootLabelByNode.set(l4.id, label)
+          }
+        }
+      }
+      const links = await pgQuery<{ item_id: string; node_id: string }>(
+        `SELECT ci.id::text AS item_id, ptn.taxonomy_node_id::text AS node_id
+           FROM commerce_catalog_items ci
+           JOIN erp_product_skus es ON es.id = ci.sku_id
+           JOIN product_taxonomy_nodes ptn ON ptn.product_id = es.product_id AND ptn.is_primary
+          WHERE ci.id = ANY($1::uuid[])`,
+        [entItems.map((i) => i.id)],
+      ).catch(() => [] as { item_id: string; node_id: string }[])
+      for (const row of links) {
+        const label = rootLabelByNode.get(row.node_id)
+        if (label) animalByItem.set(row.item_id, label)
+      }
+    }
+
+    const [soldByMap, mediaMap] = await Promise.all([
+      loadSoldByForItems(entItems.map((i) => i.id)).catch(
+        () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+      ),
+      loadMediaForItems(entItems.map((i) => i.id)).catch(
+        () => new Map<string, { url: string; alt: string | null }[]>(),
+      ),
+    ])
+
+    const items = entItems.map((item) => {
+      const soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
+      const images = (mediaMap.get(item.id) ?? []).slice(0, 5)
+      const animal = animalByItem.get(item.id) ?? "Pet Supplies"
+      return {
+        id: item.id,
+        slug: item.slug,
+        name: item.name,
+        kind: eyebrowKind(animal, null, item.name),
+        animal,
+        group: null,
+        groupHref: null,
+        intents: intentsForName(item.name),
+        priceCents: item.priceCents,
+        compareAtPriceCents: item.compareAtPriceCents,
+        image: item.image,
+        images,
+        alt: item.name,
+        badge: badgeFor(item),
+        ratingAvg: item.ratingAvg,
+        ratingCount: item.ratingCount,
+        description: item.shortDescription,
+        inStock: item.inStock,
+        sellerName: soldBy.name,
+        sellerHref: soldBy.href,
+      } satisfies MarketProduct
+    })
+
+    return { items, total: res.total ?? items.length, page, pages: res.pages ?? 0 }
+  } catch {
+    // Fail-soft like the pool: a DB hiccup renders the honest empty state.
+    return { items: [], total: 0, page, pages: 0 }
+  }
+}
+
 // ---------------------------- taxonomy -------------------------------------
 
 const ANIMAL_NODE_META: Record<
