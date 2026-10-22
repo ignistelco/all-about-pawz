@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { MapPin, Truck } from "lucide-react"
+// One saved-zip store for the whole shop (lib/shop/saved-zip): writes
+// broadcast a change event so the header strip updates the moment a
+// zip is set here, and this box hears a zip set in the strip.
+import { readSavedZip, saveSavedZip, onSavedZipChange } from "@/lib/shop/saved-zip"
 
-const COOKIE = "aapawz_zip"
 const DECLINE_KEY = "aapawz_geo_declined"
 const DAY = 86_400_000
 
@@ -19,38 +22,27 @@ type Eta = {
 const fmt = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
 
-// The saved-zip format is shared with the header ShopUtilityStrip:
-// "NNNNN:m" (typed by the shopper — pinned) or "NNNNN:a" (auto-detected),
-// with legacy bare "NNNNN" values still readable. This component used to
-// test the raw stored value against /^\d{5}$/, so a zip the shopper set
-// in the header strip ("NNNNN:m") never parsed here — the PDP estimate
-// silently fell back to IP detection and showed the wrong zip.
-function parseSavedZip(raw: string): string {
-  const m = /^(\d{5})(?::[ma])?$/.exec(raw || "")
-  return m ? m[1] : ""
-}
-
+// The saved-zip format is shared with the header ShopUtilityStrip via
+// lib/shop/saved-zip: "NNNNN:m" (typed by the shopper — pinned) or
+// "NNNNN:a" (auto-detected), with legacy bare "NNNNN" values still
+// readable. (This component used to test the raw stored value against
+// /^\d{5}$/, so a zip the shopper set in the header strip ("NNNNN:m")
+// never parsed here — the PDP estimate silently fell back to IP
+// detection and showed the wrong zip.)
 function readZip(): string {
   try {
     const q = new URLSearchParams(window.location.search).get("zip") || ""
     if (/^\d{5}$/.test(q)) return q
-    const c = document.cookie.split("; ").find((x) => x.startsWith(`${COOKIE}=`))?.split("=")[1] || ""
-    const fromCookie = parseSavedZip(c)
-    if (fromCookie) return fromCookie
-    return parseSavedZip(localStorage.getItem(COOKIE) || "")
+    return readSavedZip()?.zip || ""
   } catch {}
   return ""
 }
 
 function saveZip(zip: string) {
-  try {
-    // A zip typed here is a manual entry: store it in the strip's format
-    // with the :m pin, or the strip treats it as a placeholder and
-    // overwrites it with the next IP detection.
-    const v = `${zip}:m`
-    document.cookie = `${COOKIE}=${v}; path=/; max-age=${60 * 60 * 24 * 180}; samesite=lax`
-    localStorage.setItem(COOKIE, v)
-  } catch {}
+  // A zip typed here is a manual entry: saveSavedZip stores it with the
+  // :m pin (or the strip treats it as a placeholder and overwrites it
+  // with the next IP detection) and notifies the strip immediately.
+  saveSavedZip(zip, true)
 }
 
 /** Delivery window + zip capture. Detection order: URL → cookie → localStorage →
@@ -69,6 +61,15 @@ export function DeliveryEstimate({ slug }: { slug: string }) {
     setZip(z)
     setEditing(false)
     setErr("")
+  }, [])
+
+  // Stay in sync with the header strip: a zip changed there (or in
+  // another tab) re-prices this estimate without a reload.
+  useEffect(() => {
+    return onSavedZipChange(() => {
+      const s = readSavedZip()
+      if (s) setZip(s.zip)
+    })
   }, [])
 
   useEffect(() => {

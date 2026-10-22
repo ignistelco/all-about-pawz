@@ -2,38 +2,15 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { MapPin, Truck } from "lucide-react"
-
-const COOKIE = "aapawz_zip"
-
-type SavedZip = { zip: string; manual: boolean }
-
-function parseSaved(raw: string): SavedZip | null {
-  const m = /^(\d{5})(?::(m|a))?$/.exec(raw || "")
-  if (!m) return null
-  // Only an explicitly manual entry pins. Auto-detected and legacy bare
-  // values are placeholders that re-detect on every visit.
-  return { zip: m[1], manual: m[2] === "m" }
-}
-
-function readZip(): SavedZip | null {
-  try {
-    const c = document.cookie.split("; ").find((x) => x.startsWith(`${COOKIE}=`))?.split("=")[1] || ""
-    const fromCookie = parseSaved(c)
-    if (fromCookie) return fromCookie
-    return parseSaved(localStorage.getItem(COOKIE) || "")
-  } catch {}
-  return null
-}
-
-function saveZip(zip: string, manual: boolean) {
-  try {
-    const v = `${zip}:${manual ? "m" : "a"}`
-    const age = manual ? `; max-age=${60 * 60 * 24 * 180}` : ""
-    document.cookie = `${COOKIE}=${v}; path=/${age}; samesite=lax`
-    localStorage.setItem(COOKIE, v)
-  } catch {}
-}
+// The saved zip lives in ONE module (lib/shop/saved-zip): this strip,
+// the PDP delivery box, and checkout's prefill all read/write the same
+// store, and writes broadcast a change event. (Previously each component
+// kept a private copy of the helpers and read once on mount — a zip set
+// in the PDP box never reached this already-mounted strip, which kept
+// showing the IP-detected zip.)
+import { readSavedZip, saveSavedZip, onSavedZipChange } from "@/lib/shop/saved-zip"
 
 /** Shop-wide strip: delivery zip on the left (persisted, shared with the PDP estimate), member links on the right. */
 export function ShopUtilityStrip() {
@@ -43,20 +20,47 @@ export function ShopUtilityStrip() {
   const [draft, setDraft] = useState("")
   const [err, setErr] = useState("")
 
+  // A manual pin set ANYWHERE (the PDP delivery box, another tab, this
+  // strip on a previous page) is adopted the moment it lands — the strip
+  // re-reads on the saved-zip change event and on every navigation,
+  // instead of only once on mount.
+  const pathname = usePathname()
   useEffect(() => {
-    const saved = readZip()
+    const s = readSavedZip()
+    if (s?.manual) setZip(s.zip)
+  }, [pathname])
+
+  useEffect(() => {
+    let done = false
+    const off = onSavedZipChange(() => {
+      const s = readSavedZip()
+      if (s?.manual) {
+        done = true // a manual pin ends any in-flight detection race
+        setZip(s.zip)
+        setPlace("")
+      }
+    })
+    const saved = readSavedZip()
     if (saved?.manual) {
       setZip(saved.zip)
-      return
+      return off
     }
     if (saved) setZip(saved.zip) // placeholder while detection runs
-    let done = false
     const apply = (z: string, city?: string) => {
+      // Detection must never overwrite a manual pin saved after this
+      // effect started (the shopper set their zip in the PDP box while
+      // the IP lookup was still in flight).
+      const now = readSavedZip()
+      if (now?.manual) {
+        done = true
+        setZip(now.zip)
+        return
+      }
       if (done || !/^\d{5}$/.test(z)) return
       done = true
       setZip(z)
       if (city) setPlace(city)
-      saveZip(z, false)
+      saveSavedZip(z, false)
     }
     // Best source first: if the visitor already granted this site location
     // permission, use their real position — no prompt is triggered here
@@ -89,12 +93,13 @@ export function ShopUtilityStrip() {
         if (j?.zip) apply(j.zip, j?.city || undefined)
       })
       .catch(() => {})
+    return off
   }, [])
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!/^\d{5}$/.test(draft)) return setErr("Enter a 5-digit zip")
-    saveZip(draft, true)
+    saveSavedZip(draft, true)
     setZip(draft)
     setPlace("")
     setEditing(false)
