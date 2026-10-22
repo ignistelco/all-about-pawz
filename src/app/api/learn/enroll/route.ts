@@ -11,8 +11,9 @@ import { getProgramBySlug } from "@/lib/courses-data"
 //   2. Writes ONE real lms.enrollments row — the same write the
 //      customer portal's POST /api/customer/learn performs (published
 //      course + published curriculum version required, idempotent).
-// The client then redirects to /customer/learn, where the enrollment
-// and the module they're on show on their Learn home.
+// The client then redirects to /learn/classroom — the classroom
+// canvas, the platform's Learn door (owner's ruling 2026-10-22) —
+// where the enrollment opens as their course.
 export const dynamic = "force-dynamic"
 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "")

@@ -65,7 +65,7 @@ export function EnrollCard({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.message || data?.error || "Enrollment failed")
-      router.push("/customer/learn")
+      router.push("/learn/classroom")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Enrollment failed")
       setBusy(false)

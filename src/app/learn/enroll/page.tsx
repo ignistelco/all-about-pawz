@@ -1,16 +1,14 @@
 import { redirect } from "next/navigation";
 
 // This route used to render an EnrollingSoon placeholder. The
-// platform's real Learn experience — the learner's enrolled courses,
-// lessons, quizzes, grades and progress over the lms.* stores — lives
-// in the customer portal at /customer/learn, and that is where this
-// route sends learners now. (The designed canvas in
-// src/components/classroom.tsx is NOT the platform's classroom: it
-// drives a separate visitor-workspace data model — lib/db.ts reads a
-// singular `course` table with companion JSON, keyed by visitor
-// cookie — disconnected from lms enrollments, courses and progress.
-// Mounting it here would show learners a parallel universe. See the
-// header note on classroom.tsx.)
+// platform's Learn door is the classroom canvas at /learn/classroom
+// (owner's ruling 2026-10-22): the canvas is lms-backed (courses,
+// modules, lessons, enrollments) and portal-session authenticated,
+// and that is where this route sends learners now. (An earlier
+// version of this note sent learners to /customer/learn on the
+// island-verdict reasoning that the canvas was disconnected from
+// lms — that verdict was superseded; see the header on
+// src/components/classroom.tsx.)
 export default function Page() {
-  redirect("/customer/learn");
+  redirect("/learn/classroom");
 }
