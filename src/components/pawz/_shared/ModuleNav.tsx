@@ -6,7 +6,7 @@ import {
   ArrowDownLeft, Inbox, BookOpen, CreditCard, Repeat, Coins, RotateCcw,
   Gift, Scale, BarChart3, Terminal, LineChart,
   Tags, Filter, Boxes, Percent, Award, Send, Layers,
-  Store, LayoutList, FileCheck, DollarSign, ShieldCheck,
+  Store, LayoutList, FileCheck, DollarSign, ShieldCheck, Mail,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DawgNavSection } from '@/lib/types';
@@ -37,6 +37,7 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
     { id: 'purchase-orders', label: 'POs', icon: Inbox },
     { id: 'supplier-orders', label: 'Supplier Orders', icon: Send },
     { id: 'promotions', label: 'Promotions', icon: Percent },
+    { id: 'newsletter', label: 'Newsletter', icon: Mail },
   ],
   ACCOUNTING: [
     { id: 'books', label: 'Books', icon: BookOpen },

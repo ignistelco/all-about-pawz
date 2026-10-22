@@ -135,7 +135,7 @@ export function AuthExperience({
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, name: name.trim() || undefined }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) {
