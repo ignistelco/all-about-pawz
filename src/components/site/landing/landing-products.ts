@@ -64,10 +64,33 @@ function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean 
   return null
 }
 
+// LAST-GOOD snapshot (in-process): the most recent payload the shared
+// read returned. A failed read serves this instead of an empty grid —
+// the storefront window must never go silently empty because the
+// catalog hiccuped (owner evidence 2026-10-22: the homepage returned
+// 200 with the section's empty state and zero product links during a
+// database episode).
+let lastGoodLandingProducts: LandingProduct[] | null = null
+
 export async function getLandingProducts(): Promise<LandingProduct[]> {
   // SHARED Next data cache, 10 min (owner directive 2026-10-21): the
   // landing grid's catalog picks are computed once for the whole fleet.
-  return getLandingProductsShared()
+  // The cached read THROWS when the catalog read fails (see
+  // getLandingProductsFresh), so the data cache never parks a failure:
+  // its last-good entry keeps serving stale while revalidation retries.
+  try {
+    const products = await getLandingProductsShared()
+    lastGoodLandingProducts = products
+    return products
+  } catch (e) {
+    // No cached entry to serve stale (cold cache) and the live read just
+    // failed — serve this process's last-good snapshot. Only a process
+    // that has never read the catalog successfully rethrows: an errored
+    // render caches nothing and retries on the next request, which beats
+    // parking a silently-empty storefront in the homepage's ISR output.
+    if (lastGoodLandingProducts) return lastGoodLandingProducts
+    throw e
+  }
 }
 
 const getLandingProductsShared = unstable_cache(
@@ -77,70 +100,96 @@ const getLandingProductsShared = unstable_cache(
 )
 
 async function getLandingProductsFresh(): Promise<LandingProduct[]> {
-  try {
-    // Warm the tree first (resolveTaxPath needs it; both share one cache).
-    await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  // FAILURE SEMANTICS (2026-10-22): the layers below already refuse to
+  // cache failures — taxonomy reads throw on a failed fill
+  // (taxonomy-db.ts), the enterprise grid throws rather than park an
+  // empty result (catalog.ts buildGridResult), and lib/cache never
+  // caches rejections. This function used to undo all of that: every
+  // throw was caught into [], and the [] was then parked in the shared
+  // data cache above for the full 600s — one slow read emptied the
+  // homepage grid fleet-wide while the page returned 200. Now a failed
+  // read THROWS out of the cached function (nothing is cached; the
+  // last-good entry keeps serving), and [] is returned ONLY by a
+  // genuinely successful read that found zero sellable products.
+  //
+  // Warm the tree first (resolveTaxPath needs it; both share one cache).
+  // Strict: a failed tree read is a failed catalog read.
+  await getTaxonomyTree()
 
-    const perAnimal = await Promise.all(
-      ANIMAL_TARGETS.map(async ({ slug, label, per }) => {
-        const resolved = await resolveTaxPath([slug]).catch(() => null)
-        const nodeIds = resolved?.nodeIds ?? []
-        if (nodeIds.length === 0) return []
-        const res = await queryEnterpriseTaxProducts({
-          nodeIds,
-          sort: "best-selling",
-          perPage: Math.max(per, 4),
-        }).catch(() => null)
-        const items = (res?.items ?? [])
-          .filter((p) => p.image && p.priceCents > 0)
-          .slice(0, per)
-        // REAL seller attribution + REAL multi-image media — house shop
-        // (ALL About Pawz) today, each seller's own designation the moment
-        // they onboard.
-        const [soldByMap, mediaMap] = await Promise.all([
-          loadSoldByForItems(items.map((p) => p.id)).catch(
-            () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-          ),
-          loadMediaForItems(items.map((p) => p.id)).catch(
-            () => new Map<string, { url: string; alt: string | null }[]>(),
-          ),
-        ])
-        return items.map((p) => {
-          const soldBy = soldByMap.get(p.id) ?? soldByAttribution([])
-          // Same white-ground pipeline as the primary image, so the swipe
-          // strip's first frame is exactly the image the card leads with.
-          const images = (mediaMap.get(p.id) ?? [])
-            .slice(0, 5)
-            .map((m) => ({ url: whiteImageFor(m.url) ?? m.url, alt: m.alt }))
-          return {
-            id: p.id,
-            slug: p.slug,
-            name: p.name,
-            kind: eyebrowKind(label, null, p.name),
-            animal: label,
-            priceCents: p.priceCents,
-            compareAtPriceCents: p.compareAtPriceCents,
-            // White-background processed copy when the pipeline has one
-            // (scripts/whiten-product-images.mjs); the feed URL otherwise.
-            image: whiteImageFor(p.image) ?? p.image,
-            images,
-            alt: p.name,
-            badge: badgeFor(p),
-            ratingAvg: p.ratingAvg,
-            ratingCount: p.ratingCount,
-            description: cleanDescription(p.shortDescription, p.name),
-            inStock: p.inStock,
-            sellerName: soldBy.name,
-            sellerHref: soldBy.href,
-          } satisfies LandingProduct
-        })
+  // Per-department reads keep their partial-degradation shape (a failed
+  // department contributes nothing, exactly as before) — but a rejection
+  // is RECORDED, so an all-departments-failed read can never pose as a
+  // genuinely empty catalog at the end.
+  let readFailed = false
+  const perAnimal = await Promise.all(
+    ANIMAL_TARGETS.map(async ({ slug, label, per }) => {
+      const resolved = await resolveTaxPath([slug]).catch(() => {
+        readFailed = true
+        return null
       })
-    )
+      const nodeIds = resolved?.nodeIds ?? []
+      if (nodeIds.length === 0) return []
+      const res = await queryEnterpriseTaxProducts({
+        nodeIds,
+        sort: "best-selling",
+        perPage: Math.max(per, 4),
+      }).catch(() => {
+        readFailed = true
+        return null
+      })
+      const items = (res?.items ?? [])
+        .filter((p) => p.image && p.priceCents > 0)
+        .slice(0, per)
+      // REAL seller attribution + REAL multi-image media — house shop
+      // (ALL About Pawz) today, each seller's own designation the moment
+      // they onboard.
+      const [soldByMap, mediaMap] = await Promise.all([
+        loadSoldByForItems(items.map((p) => p.id)).catch(
+          () => new Map<string, ReturnType<typeof soldByAttribution>>(),
+        ),
+        loadMediaForItems(items.map((p) => p.id)).catch(
+          () => new Map<string, { url: string; alt: string | null }[]>(),
+        ),
+      ])
+      return items.map((p) => {
+        const soldBy = soldByMap.get(p.id) ?? soldByAttribution([])
+        // Same white-ground pipeline as the primary image, so the swipe
+        // strip's first frame is exactly the image the card leads with.
+        const images = (mediaMap.get(p.id) ?? [])
+          .slice(0, 5)
+          .map((m) => ({ url: whiteImageFor(m.url) ?? m.url, alt: m.alt }))
+        return {
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          kind: eyebrowKind(label, null, p.name),
+          animal: label,
+          priceCents: p.priceCents,
+          compareAtPriceCents: p.compareAtPriceCents,
+          // White-background processed copy when the pipeline has one
+          // (scripts/whiten-product-images.mjs); the feed URL otherwise.
+          image: whiteImageFor(p.image) ?? p.image,
+          images,
+          alt: p.name,
+          badge: badgeFor(p),
+          ratingAvg: p.ratingAvg,
+          ratingCount: p.ratingCount,
+          description: cleanDescription(p.shortDescription, p.name),
+          inStock: p.inStock,
+          sellerName: soldBy.name,
+          sellerHref: soldBy.href,
+        } satisfies LandingProduct
+      })
+    })
+  )
 
-    return perAnimal.flat().slice(0, 8)
-  } catch {
-    // The home page must never fail because the catalog is slow — the
-    // grid renders its empty state and the marketplace CTA stays.
-    return []
+  const products = perAnimal.flat().slice(0, 8)
+  if (products.length === 0 && readFailed) {
+    // Every department's read failed — this is NOT a genuinely empty
+    // catalog. Throw so the shared data cache parks nothing and keeps
+    // serving its last-good entry (and getLandingProducts falls back to
+    // its in-process last-good snapshot).
+    throw new Error("[landing] catalog read failed — refusing to cache or serve an empty grid")
   }
+  return products
 }

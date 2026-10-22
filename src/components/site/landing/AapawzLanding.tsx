@@ -817,7 +817,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </div>
             ) : (
               <div className="findempty" role="status">
-                <p>The marketplace catalog is loading its first picks.</p>
                 <p>
                   Browse every department in the{' '}
                   <Link href="/shop">full marketplace</Link>.
