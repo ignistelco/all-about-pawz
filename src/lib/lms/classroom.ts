@@ -170,6 +170,57 @@ export async function resolveCourse(
 }
 
 // ---------------------------------------------------------------------------
+// Published catalog (courses the caller is NOT enrolled in)
+// ---------------------------------------------------------------------------
+
+export interface CatalogCourse {
+  uuid: string;
+  numericId: number;
+  title: string;
+  code: string | null;
+  category: string | null;
+  courseType: string | null;
+  difficultyLevel: string | null;
+  description: string | null;
+  modules: number;
+  enrollable: boolean;
+}
+
+// The published catalog a signed-in learner can start from — the canvas
+// presents these inside the Courses tool for a learner who is not enrolled
+// (owner's ruling 2026-10-22). `enrollable` mirrors the enroll write's own
+// gate (a published curriculum version must exist); the enrollment itself
+// runs through POST /api/customer/learn, the same write the portal uses.
+export async function publishedCatalog(userId: string): Promise<CatalogCourse[]> {
+  const rows = await pgQuery<Record<string, any>>(
+    `SELECT c.id AS course_id, c.title, c.code, c.category, c.course_type,
+            c.difficulty_level, c.description,
+            (SELECT count(*) FROM lms.modules m WHERE m.course_id = c.id) AS module_count,
+            EXISTS (SELECT 1 FROM lms.course_versions v
+                     WHERE v.course_id = c.id AND v.status = 'published') AS enrollable
+       FROM lms.courses c
+      WHERE c.is_published = true
+        AND NOT EXISTS (SELECT 1 FROM lms.enrollments e
+                         WHERE e.course_id = c.id AND e.learner_user_id = $1
+                           AND e.status NOT IN ('dropped', 'withdrawn', 'cancelled'))
+      ORDER BY c.sort_order, c.title`,
+    [userId],
+  ).catch(() => [] as Record<string, any>[]);
+  return rows.map((r) => ({
+    uuid: String(r.course_id),
+    numericId: numericCourseId(String(r.course_id)),
+    title: String(r.title || ""),
+    code: str(r.code),
+    category: str(r.category),
+    courseType: str(r.course_type),
+    difficultyLevel: str(r.difficulty_level),
+    description: str(r.description),
+    modules: Number(r.module_count || 0),
+    enrollable: Boolean(r.enrollable),
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Companion + work items (ONE loader, so /api/courses, /api/day,
 // /api/workspace and /api/school derive identical keys)
 // ---------------------------------------------------------------------------

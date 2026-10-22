@@ -1,26 +1,24 @@
 "use client";
 // ============================================================================
-// DO NOT MOUNT — ISLAND COMPONENT (verdict recorded 2026-10-16, §6.16).
+// THE CLASSROOM CANVAS — MOUNTED, LMS-BACKED (verdict updated 2026-10-22;
+// this header replaces the 2026-10-16 "DO NOT MOUNT / island" verdict,
+// whose facts no longer hold).
 //
-// This canvas and its API family (/api/identity, /api/courses,
-// /api/school, /api/day, /api/workspace, /api/classroom) implement a
-// SEPARATE demo classroom product, not the platform's Learning Center:
-//   · Its data layer (src/lib/db.ts) reads a singular `course` table
-//     (camelCase ownerId / companionJson columns, NUMERIC ids) through
-//     the Supabase JS client — not lms.courses / lms.modules /
-//     lms.lessons (uuid ids) that every platform surface uses.
-//   · Identity is a visitor cookie (lib/visitor getVisitor), not the
-//     portal learner session; enrollments, progress and grades here
-//     never touch lms.enrollments / lms.lesson_progress / lms.grade_book.
-//   · It hardcodes demonstration content (a named demo learner,
-//     "Sample gradebook", "Sample support plan") — shipping it would
-//     put fabricated data in front of real learners.
-// The platform's classroom is the customer Learn section
-// ((portals)/customer/learn/*, fed by /api/customer/learn/* over the
-// lms.* stores). The former /learn/classroom and
-// /learn/learner-classroom-canvas routes now redirect there. This
-// file is retained unmounted for the owner's disposition — deleting
-// designed code is the owner's call, not a build crew's.
+//   · Data layer: src/lib/lms/classroom.ts over lms.* (courses, modules,
+//     lessons, enrollments) — the island `course` table is out of this
+//     canvas's path.
+//   · Identity: the portal session via /api/identity (classroomLearner:
+//     learner_profiles.preferred_name → account name) — the island
+//     visitor cookie no longer keys this component, and the learner
+//     nameplate renders the signed-in person's name.
+//   · The door: the customer portal's Learn entry opens THIS canvas
+//     (owner's ruling 2026-10-22) — enrolled → your course inside the
+//     canvas; not enrolled → the published catalog is presented inside
+//     the canvas to start learning.
+//   · Known island residue in the wider family (tracked in the deep
+//     dive, not hidden): /api/professor, /api/learner-professor and
+//     /api/knowledge still run on the island store, and the Atlas→Press
+//     generate save lands outside lms.*.
 // ============================================================================
 import {useEffect,useRef,useState, type ReactNode} from "react";
 import {BookOpen,GraduationCap,CalendarDays,MessageSquare,FolderOpen,StickyNote,ClipboardList,House,Video,Library,ChevronRight,ChevronLeft,ArrowUpRight,ArrowRight,ArrowLeft,Volume2,VolumeX,Hand,Search,Send,Check,CheckCheck,Clock3,Pause,Play,X,FileText,Target,HelpCircle,Headphones,ExternalLink,Upload,Plus,Mic,Square,RefreshCw,Layers,NotebookPen,Link2,ShieldCheck,ChevronDown,Bell,LogOut} from "lucide-react";
@@ -33,6 +31,7 @@ const TOOLS:[Tool,string,any][]=[["lesson","Classroom",House],["courses","My cou
 const EMPTY={notes:[],events:[],files:[],assignments:[],messages:[],evidence:[]};
 const EMPTY_SCHOOL={enrollments:[],schedule:[],grades:[],submissions:[],meetings:[],inbox:[],resources:[],events:[],schoolDate:""};
 function short(c:any){return c?.title||"Course"}
+function initialsOf(name:any){const parts=String(name||"Learner").trim().split(/\s+/).filter(Boolean);return ((parts[0]?.[0]||"L")+(parts.length>1?parts[parts.length-1][0]:"")).toUpperCase()}
 function clock(value:string){if(!value)return"—";return new Date(value).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"})}
 function subjectColor(c:any){const s=short(c);return /Bio/i.test(s)?"#187b65":/Algebra/i.test(s)?"#0e7490":/English/i.test(s)?"#7761a6":/History/i.test(s)?"#c2410c":"#547590"}
 function workItems(c:Course){return [
@@ -59,6 +58,7 @@ function Empty({title,children}:{title:string;children?:ReactNode}){return <div 
 export default function Classroom(){
  const [courses,setCourses]=useState<Course[]>([]),[active,setActive]=useState<number>(0),[snap,setSnap]=useState<any>(null),[messages,setMessages]=useState<any[]>([]);
  const [ws,setWs]=useState<any>(EMPTY),[school,setSchool]=useState<any>(EMPTY_SCHOOL),[identity,setIdentity]=useState<any>(null);
+ const [catalog,setCatalog]=useState<any[]>([]);
  const [tool,setTool]=useState<Tool>("lesson"),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[loaded,setLoaded]=useState(false);
  const [question,setQuestion]=useState(""),[draft,setDraft]=useState(""),[note,setNote]=useState(""),[savedNote,setSavedNote]=useState(false);
  const [voice,setVoice]=useState(false),[speaking,setSpeaking]=useState(false),[transcript,setTranscript]=useState(false),[now,setNow]=useState(Date.now());
@@ -99,10 +99,11 @@ export default function Classroom(){
   try{const ir=await api("/api/identity");setIdentity(ir);
    if(!ir.id){setLoaded(true);return}
    const [cr,wr,sr]=await Promise.all([api("/api/courses"),api("/api/workspace"),api("/api/school")]);
-   setCourses(cr.courses||[]);setWs(wr);setSchool(sr);setIdentity(ir);
+   setCourses(cr.courses||[]);setCatalog(cr.catalog||[]);setWs(wr);setSchool(sr);setIdentity(ir);
    const cached=Number(localStorage.getItem(`classroom-${ir.id}-course`));
    const id=sr.breakCourseId|| (cr.courses.some((c:Course)=>c.id===cached)?cached:cr.courses.find((c:Course)=>/Biology/i.test(c.title))?.id||cr.courses[0]?.id);
    if(id){const d=await api(`/api/day?courseId=${id}`);setActive(id);setSnap(d.day);setMessages(d.messages||[]);restoreDraft(id,ir.id)}
+   else if((cr.catalog||[]).length)setTool("courses");
   }catch(e:any){setError(e.message)}finally{setLoaded(true)}
  }
  async function refreshShared(){const [w,s]=await Promise.all([api("/api/workspace"),api("/api/school")]);setWs(w);setSchool(s)}
@@ -119,6 +120,18 @@ export default function Classroom(){
    if(block){setSchool(await api("/api/school",{action:"schedule-status",id:block.id,status:"CURRENT"}))}
    setActive(id);setSnap(d.day);setMessages(d.messages||[]);setTool("lesson");setFocusTab("learn");restoreDraft(id);setBookPage(d.day?.day?.currentLesson||0);setMobilePanel("work");
    window.speechSynthesis?.cancel();setSpeaking(false);localStorage.setItem(`${saveKey}-course`,String(id));
+  }catch(e:any){setError(e.message)}finally{setBusy("");lock.current=false}
+ }
+ async function enrollIn(c:any){
+  if(lock.current)return;lock.current=true;setBusy("Enrolling");setError("");
+  try{
+   const r=await fetch("/api/customer/learn",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({courseId:c.uuid})});
+   const j=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(j.message||j.error||"Enrollment did not complete.");
+   const cr=await api("/api/courses");setCourses(cr.courses||[]);setCatalog(cr.catalog||[]);
+   const nc=(cr.courses||[]).find((x:any)=>x.uuid===c.uuid);
+   setNotice("You're enrolled in "+(c.title||"your course")+".");
+   if(nc){lock.current=false;await changeCourse(nc.id)}
   }catch(e:any){setError(e.message)}finally{setBusy("");lock.current=false}
  }
  async function cmd(command:string,extra:any={}){
@@ -190,7 +203,7 @@ export default function Classroom(){
  function Center(){
   if(cohost)return <><div className="surface-title"><span className="eyebrow">CO-HOST REVIEW · DEMONSTRATION ROLE</span><h2>Intervention queue</h2><p>These are this signed-in user’s classroom records, not a enrolled learners.</p></div><div className="surface-padding">{classrooms.flatMap(c=>(c.queue||[]).filter((q:any)=>q.status==="OPEN").map((q:any)=><article className="intervention" key={q.id}><small>{short({title:c.courseTitle})} · {q.status}</small><h3>{q.reason}</h3><p>{q.context?.item}</p><details><summary>Review attempts and context</summary><pre>{JSON.stringify(q.context,null,2)}</pre></details><textarea aria-label="Intervention resolution" value={resolution} onChange={e=>setResolution(e.target.value)} placeholder="Describe the support provided."/><div className="row"><button className="secondary" onClick={()=>cohostAction(c,q,"CHECK_IN")}>Check in</button><button className="primary" disabled={!resolution.trim()} onClick={()=>cohostAction(c,q,"RESOLVE_AND_CHECK_OUT")}>Resolve & return to Professor</button></div></article>))}{!classrooms.some(c=>c.queue?.some((q:any)=>q.status==="OPEN"))&&<Empty title="No open hands">Requests will appear here with their instructional context.</Empty>}<button className="text-button" onClick={()=>setCohost(false)}>Return to learning</button></div></>;
   if(tool==="lesson")return LessonView();
-  if(tool==="courses")return <div className="surface-padding"><div className="intro-row"><div><span className="eyebrow">ONE SCHOOL DAY, MANY STARTING POINTS</span><h2>Your courses</h2><p>Each subject keeps its own place, companion and learning record.</p></div><span className="pill">{courses.length} enrolled</span></div><p className="demo-note">Sample enrollment levels and support targets — not measured diagnoses.</p><div className="course-list">{courses.map(c=>{const e=school.enrollments.find((x:any)=>x.courseId===c.id);return <button key={c.id} className={active===c.id?"active":""} onClick={()=>changeCourse(c.id)} disabled={!!busy||locked}><span className="subject-icon" style={{color:subjectColor(c),background:subjectColor(c)+"12"}}><BookOpen size={23}/></span><span><b>{short(c)}</b><small>{c.companion?.sections?.length||0} lessons · Grade {c.grade}</small><em>{e?.deficiencyFocus||"No support target recorded"}</em></span><span className="course-level">{e?.level||"Not assessed"}<small>{c.id===active?"Current course":"Open course"} <ArrowRight size={13}/></small></span></button>})}</div><CourseBuilder onCreated={async c=>{setCourses(v=>[...v,c]);await refreshShared();setNotice("Companion saved. Open the course when you are ready.");}}/></div>;
+  if(tool==="courses")return <div className="surface-padding"><div className="intro-row"><div><span className="eyebrow">ONE SCHOOL DAY, MANY STARTING POINTS</span><h2>Your courses</h2><p>Each subject keeps its own place, companion and learning record.</p></div><span className="pill">{courses.length} enrolled</span></div><p className="demo-note">Sample enrollment levels and support targets — not measured diagnoses.</p><div className="course-list">{courses.map(c=>{const e=school.enrollments.find((x:any)=>x.courseId===c.id);return <button key={c.id} className={active===c.id?"active":""} onClick={()=>changeCourse(c.id)} disabled={!!busy||locked}><span className="subject-icon" style={{color:subjectColor(c),background:subjectColor(c)+"12"}}><BookOpen size={23}/></span><span><b>{short(c)}</b><small>{c.companion?.sections?.length||0} lessons · Grade {c.grade}</small><em>{e?.deficiencyFocus||"No support target recorded"}</em></span><span className="course-level">{e?.level||"Not assessed"}<small>{c.id===active?"Current course":"Open course"} <ArrowRight size={13}/></small></span></button>})}</div>{catalog.length>0&&<><h3>Start learning</h3><p className="subtle">Published programs, ready when you are — enrolling opens the course right here in your classroom.</p><div className="course-list">{catalog.map((c:any)=><button key={c.uuid} onClick={()=>enrollIn(c)} disabled={!!busy||locked||!c.enrollable}><span className="subject-icon" style={{color:subjectColor(c),background:subjectColor(c)+"12"}}><BookOpen size={23}/></span><span><b>{short(c)}</b><small>{c.modules||0} modules · {c.grade||"Program"}</small><em>{c.enrollable?"Enrollment open":"Curriculum publishing soon"}</em></span><span className="course-level">Start<small>Enroll &amp; open <ArrowRight size={13}/></small></span></button>)}</div></>}<CourseBuilder onCreated={async c=>{setCourses(v=>[...v,c]);await refreshShared();setNotice("Companion saved. Open the course when you are ready.");}}/></div>;
   if(tool==="companion"){const s=lessons[bookPage]||lessons[0];return <div className="book-layout"><nav aria-label="Companion chapters"><span className="eyebrow">CONTENTS</span>{lessons.map((s:any,i:number)=><button className={i===bookPage?"selected":""} onClick={()=>setBookPage(i)} key={i}><span>{i+1}</span>{s.title}</button>)}</nav><article className="reading"><span className="eyebrow">COURSE COMPANION · {bookPage+1} / {lessons.length}</span><h2>{s?.title||course?.title}</h2><p className="lead-reading">{s?.lesson}</p><h3>A worked example</h3><blockquote>{s?.workedExample}</blockquote><h3>Think about it</h3>{s?.checks?.map((q:string,i:number)=><p key={i}><b>{i+1}.</b> {q}</p>)}<div className="row"><button className="secondary" disabled={bookPage===0} onClick={()=>setBookPage(v=>v-1)}><ArrowLeft size={15}/> Previous</button><button className="secondary" disabled={bookPage>=lessons.length-1} onClick={()=>setBookPage(v=>v+1)}>Next chapter <ArrowRight size={15}/></button></div><div className="source-disclosure"><b>Source and review status</b><p>{course?.companion?.alignment?.note||"This generated companion needs curriculum review before classroom use."}</p>{course?.companion?.sources?.map((s:string,i:number)=><small key={i}>{s}</small>)}</div></article></div>}
   if(tool==="assignments"||tool==="quizzes"){const items=(allWork?allItems:allItems.filter(i=>i.course.id===active)).filter(i=>tool==="quizzes"?i.kind==="Quiz":i.kind!=="Quiz");return <><div className="list-toolbar"><span>{items.length} {tool} across {allWork?"your school":"this course"}</span><select aria-label="Work scope" value={allWork?"all":"current"} onChange={e=>setAllWork(e.target.value==="all")}><option value="all">All enrolled courses</option><option value="current">Current course</option></select></div><div className="work-list">{items.map(i=>{const status=ws.assignments.find((s:any)=>s.courseId===i.course.id&&s.assignmentKey===i.key)?.status||"Not started";return <div className="work-row" key={i.course.id+i.key}><span className="work-marker" style={{background:subjectColor(i.course)}}/><div><small>{short(i.course)} · {i.kind}</small><b>{i.title}</b></div><span className={`status ${status==="Submitted"?"good":""}`}>{status}</span><button className="secondary" disabled={!!busy||locked} onClick={()=>startWork(i)}>{status==="Submitted"?"Review again":"Open"}<ArrowRight size={13}/></button></div>})}</div></>}
   if(tool==="submissions")return <div className="surface-padding"><p className="subtle">Saved submissions from all your courses. Submission is not a grade.</p>{school.submissions.length?school.submissions.map((s:any)=><div className="work-row" key={`${s.courseId}-${s.assignmentKey}`}><FileText size={20}/><div><small>{short({title:s.courseTitle})} · {s.kind}</small><b>{s.title}</b></div><span className="status good">{s.status}</span></div>):<Empty title="Your next submission starts here">Complete an assignment or quiz with Professor.</Empty>}</div>;
@@ -209,7 +222,7 @@ export default function Classroom(){
   <header className="top-rail">
    <button className="wordmark" aria-label="All About Pawz Academy" onClick={()=>navigate("lesson")}><span className="brand-academy">All About Pawz Academy</span><img src="/unleashe-logo.png" alt="UnLeashe" className="brand-logo"/></button>
    <span className="brand-divider"/>
-   <div className="learner-id"><span className="avatar">AJ</span><div><b>Avery Johnson</b><small>{course?.grade||"Diploma"} <span>· Leashed learner</span></small></div></div>
+   <div className="learner-id"><span className="avatar">{initialsOf(identity?.name)}</span><div><b>{identity?.name||"Learner"}</b><small>{course?.grade||"Diploma"} <span>· Leashed learner</span></small></div></div>
    <label className="course-switch"><BookOpen size={17}/><select aria-label="Active course" value={active} disabled={!!busy||locked||!courses.length} onChange={e=>changeCourse(Number(e.target.value))}>{!courses.length&&<option value={0}>Your classroom</option>}{courses.map(c=><option key={c.id} value={c.id}>{short(c)}</option>)}</select></label>
    <div className="search-wrap"><Search size={16}/><input aria-label="Search classroom" placeholder="Find a lesson, course or task" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button aria-label="Close search" onClick={()=>setSearch("")}><X size={15}/></button>}{search&&<div className="search-results">{filteredCourses.map(c=><button key={c.id} onClick={()=>{setSearch("");void changeCourse(c.id)}}><BookOpen size={15}/><span>{short(c)}<small>Enrolled course</small></span></button>)}{searchItems.map(i=><button key={i.course.id+i.key} onClick={()=>{setSearch("");void startWork(i)}}><FileText size={15}/><span>{i.title}<small>{short(i.course)} · {i.kind}</small></span></button>)}{!filteredCourses.length&&!searchItems.length&&<p>No matching courses or tasks.</p>}</div>}</div>
    <button className="icon-btn notifications" aria-label="Open inbox" onClick={()=>navigate("inbox")}><Bell size={19}/>{ws.messages.length>0&&<i/>}</button>

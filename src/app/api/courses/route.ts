@@ -3,6 +3,7 @@ import {
   classroomLearner,
   companionOf,
   loadCourseWork,
+  publishedCatalog,
   visibleCourses,
 } from "@/lib/lms/classroom";
 
@@ -35,7 +36,21 @@ export async function GET() {
         companion: companionOf(work),
       });
     }
-    return NextResponse.json({ courses: out });
+    const catalog = await publishedCatalog(learner.userId);
+    return NextResponse.json({
+      courses: out,
+      catalog: catalog.map((c) => ({
+        id: c.numericId,
+        uuid: c.uuid,
+        title: c.title,
+        grade: c.difficultyLevel || "",
+        area: c.category || c.courseType || "",
+        statute: c.code || "",
+        description: c.description || "",
+        modules: c.modules,
+        enrollable: c.enrollable,
+      })),
+    });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Unable to load courses." },

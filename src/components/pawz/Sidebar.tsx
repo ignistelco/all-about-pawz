@@ -491,8 +491,11 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
   {
     // Learning Center at its tree position (canonical §6.16) — deep inside
     // the portal, after Profile/Messages, never a top-level rail peer.
+    // The door opens the classroom CANVAS (owner's ruling 2026-10-22):
+    // enrolled → your course inside the canvas; not enrolled → the
+    // published catalog presented inside the canvas to start learning.
     category: 'Learning Center',
-    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
+    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/learn/classroom' }],
   },
   {
     items: [{ label: 'Support', icon: LifeBuoy, href: '/customer/support' }],
