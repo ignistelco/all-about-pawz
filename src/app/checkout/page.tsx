@@ -676,7 +676,7 @@ export default function CheckoutPage() {
 
           <div className="co-payment-foot">
             <span>🔒 SECURE CHECKOUT</span>
-            <span>STRIPE + PAYPAL READY</span>
+            <span>POWERED BY STRIPE</span>
           </div>
         </section>
       </div>
