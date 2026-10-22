@@ -334,6 +334,7 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     inStock: v.inStock,
     isCurrent: v.id === String(legacy.id),
     stockQuantity: v.stockQuantity,
+    attributes: v.attributes,
   }))
 
   return {

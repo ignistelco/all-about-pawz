@@ -40,6 +40,11 @@
 // ---------------------------------------------------------------------------
 
 import { prohibitedCopyHits } from "./listing-quality";
+import {
+  normalizeProductDescription,
+  normalizeProductName,
+  parseVariantAttributes,
+} from "@/lib/shop/catalog-text";
 
 // ---------------------------------------------------------------------------
 // Column contract
@@ -681,14 +686,22 @@ export function translateImportRows(
     const statusRaw = pv("status").toLowerCase();
     products.push({
       parentKey,
-      title: pv("title"),
+      // Supplier text is normalized to plain English at translation time
+      // (lib/shop/catalog-text): titles lose their keyword stuffing,
+      // descriptions lose fulfillment boilerplate and scaffolding, so
+      // what validates here is exactly what shoppers will read.
+      title: normalizeProductName(pv("title")),
       brand: pv("brand"),
       categoryPath: pv("category"),
       categoryNodeId: categoryNodeId ?? "",
       status: statusRaw === "draft" ? "draft" : "live",
       condition: pv("condition").toLowerCase() || "new",
-      shortDescription: pv("short_description") || null,
-      description: pv("description") || null,
+      shortDescription: pv("short_description")
+        ? normalizeProductDescription(pv("short_description"), pv("title"))
+        : null,
+      description: pv("description")
+        ? normalizeProductDescription(pv("description"), pv("title"))
+        : null,
       keyFeatures: pv("key_features") || null,
       ingredients: pv("ingredients") || null,
       directions: pv("directions") || null,
@@ -705,10 +718,17 @@ export function translateImportRows(
         gtin: val(m.rec, "gtin").replace(/[\s-]/g, ""),
         axes: m.axes,
         axisSignature: m.axisSignature,
-        variantLabel:
-          val(m.rec, "variant_label") ||
-          m.axes.map((a) => a.value).join(" · ") ||
-          m.sku,
+        variantLabel: (() => {
+          const explicit = val(m.rec, "variant_label");
+          // A free-text variant string with no declared axes is parsed
+          // into its named attributes (Color / Size / Count / …) and the
+          // label recomposed from them in canonical order.
+          if (explicit && m.axes.length === 0) {
+            const parsed = parseVariantAttributes(explicit);
+            if (parsed.attributes.length > 0) return parsed.label;
+          }
+          return explicit || m.axes.map((a) => a.value).join(" · ") || m.sku;
+        })(),
         price: parseDollars(val(m.rec, "price")) ?? 0,
         compareAtPrice: val(m.rec, "compare_at_price") ? parseDollars(val(m.rec, "compare_at_price")) : null,
         costPrice: val(m.rec, "cost_price") ? parseDollars(val(m.rec, "cost_price")) : null,

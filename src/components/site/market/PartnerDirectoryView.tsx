@@ -19,6 +19,16 @@ import { useMemo, useRef, useState } from "react"
 
 export type DirectoryKind = "seller" | "vet" | "groomer"
 
+/** The complete contact record every listed partner carries (the
+ *  directory's listing rule — lib/partners/completeness). Present on
+ *  every card: a partner without all four fields never reaches the view. */
+export type DirectoryContact = {
+  email: string
+  website: string
+  phone: string
+  address: string
+}
+
 export type DirectoryCard = {
   id: string
   kind: DirectoryKind
@@ -36,6 +46,7 @@ export type DirectoryCard = {
   href: string
   coverImage: string | null
   verified: boolean
+  contact?: DirectoryContact | null
 }
 
 const KIND_LABEL: Record<DirectoryKind, string> = {
@@ -292,6 +303,26 @@ export function PartnerDirectoryView({ cards }: { cards: DirectoryCard[] }) {
                         </div>
                       )}
                       <p className="desc">{c.desc}</p>
+                      {c.contact && (
+                        <div className="contact">
+                          <span>{c.contact.address}</span>
+                          <a href={`tel:${c.contact.phone.replace(/[^+\d]/g, "")}`}>
+                            {c.contact.phone}
+                          </a>
+                          <a href={`mailto:${c.contact.email}`}>{c.contact.email}</a>
+                          <a
+                            href={
+                              /^https?:\/\//i.test(c.contact.website)
+                                ? c.contact.website
+                                : `https://${c.contact.website}`
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {c.contact.website.replace(/^https?:\/\//i, "").replace(/\/$/, "")}
+                          </a>
+                        </div>
+                      )}
                       {c.tags.length > 0 && (
                         <div className="tags">
                           {c.tags.map((t) => (

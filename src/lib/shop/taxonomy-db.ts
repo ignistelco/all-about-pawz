@@ -18,6 +18,7 @@
 // ---------------------------------------------------------------------------
 
 import { canonicalGroups } from "./nav-groups"
+import { parseVariantAttributes } from "./catalog-text"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { cached, invalidate } from "@/lib/cache"
 import { unstable_cache } from "next/cache"
@@ -1673,6 +1674,11 @@ export type PdpOption = {
   /** Supplier-reported units for this option's own record (null = unknown;
    *  only an explicit 0 — like an explicit inStock=false — gates buying). */
   stockQuantity?: number | null
+  /** The option's named attributes (Color / Size / Dimensions / Count /
+   *  Style), parsed from the supplier's flat variant string by
+   *  lib/shop/catalog-text; the label above is composed from these in
+   *  canonical order when any were found. */
+  attributes?: { name: string; value: string }[]
 }
 
 export type PdpReview = {
@@ -2045,15 +2051,33 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
   const labelFor = (r: { name_suffix: string | null; variant_title: string | null; option_size: string | null; option_color: string | null; price: unknown }) =>
     (r.variant_title || r.name_suffix || [r.option_color, r.option_size].filter(Boolean).join(" · ") || "").trim() ||
     (r.price != null ? `$${Number(r.price).toFixed(2)}` : "Option")
-  const ownVariants: PdpOption[] = variantRows.slice(0, 12).map((v) => ({
-    productId: uuid,
-    slug,
-    label: labelFor(v),
-    priceCents: Number.isFinite(Number(v.price)) && Number(v.price) > 0 ? Math.round(Number(v.price) * 100) : null,
-    image: null,
-    inStock: v.in_stock !== false,
-    isCurrent: false,
-  }))
+  const ownVariants: PdpOption[] = variantRows.slice(0, 12).map((v) => {
+    // Structured option columns win when the feed populated them; the
+    // flat variant string is parsed into named attributes otherwise
+    // (lib/shop/catalog-text), and the picker label is composed from the
+    // attributes in canonical order.
+    const structured: { name: string; value: string }[] = [
+      ...(v.option_color ? [{ name: "Color", value: String(v.option_color) }] : []),
+      ...(v.option_size ? [{ name: "Size", value: String(v.option_size) }] : []),
+    ]
+    const rawLabel = labelFor(v)
+    const parsed =
+      structured.length > 0
+        ? { attributes: structured, label: structured.map((a) => a.value).join(" · ") }
+        : /^\$/.test(rawLabel) || rawLabel === "Option"
+          ? { attributes: [] as { name: string; value: string }[], label: rawLabel }
+          : parseVariantAttributes(rawLabel)
+    return {
+      productId: uuid,
+      slug,
+      label: parsed.attributes.length > 0 ? parsed.label : rawLabel,
+      priceCents: Number.isFinite(Number(v.price)) && Number(v.price) > 0 ? Math.round(Number(v.price) * 100) : null,
+      image: null,
+      inStock: v.in_stock !== false,
+      isCurrent: false,
+      attributes: parsed.attributes,
+    }
+  })
   const siblingOptions: PdpOption[] = siblingRows.slice(0, 11).map((r) => {
     const rec = toMini(r)
     return {

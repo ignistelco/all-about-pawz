@@ -4,6 +4,7 @@ import { revalidatePath, unstable_cache } from "next/cache"
 import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { enqueueCatalogItemSync } from "@/lib/sync/handlers"
+import { parseVariantAttributes } from "@/lib/shop/catalog-text"
 
 // ============================================================================
 // enterprise/catalog.ts — the read/write layer for the NORMALIZED catalog.
@@ -261,6 +262,10 @@ export type ProductVariantOption = {
    *  unknown availability is not zero stock and never gates buying). */
   stockQuantity: number | null
   cjVid: string | null
+  /** Named attributes parsed from the flat variant label (Color / Size /
+   *  Dimensions / Count / Style) by lib/shop/catalog-text; the label is
+   *  composed from these in canonical order when any were found. */
+  attributes: { name: string; value: string }[]
 }
 
 /**
@@ -317,18 +322,23 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
       const rest = name.slice(prefix.length).replace(/^[\s\-–—:,]+/, "").trim()
       return rest.length >= 2 && rest.length <= 48 ? rest : null
     }
-    return rows.map((r: Record<string, unknown>) => ({
-      id: String(r.id),
-      slug: r.slug ? String(r.slug) : null,
-      label: familyLabel(String(r.name)) ?? extractVariantLabel(String(r.name)),
-      priceCents: r.price_cents ? Number(r.price_cents) : null,
-      compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
-      image: r.image ? String(r.image) : null,
-      inStock: Boolean(r.in_stock),
-      isActive: Boolean(r.active),
-      stockQuantity: r.stock_quantity != null && Number.isFinite(Number(r.stock_quantity)) ? Number(r.stock_quantity) : null,
-      cjVid: r.cj_vid ? String(r.cj_vid) : null,
-    }))
+    return rows.map((r: Record<string, unknown>) => {
+      const baseLabel = familyLabel(String(r.name)) ?? extractVariantLabel(String(r.name))
+      const parsed = parseVariantAttributes(baseLabel)
+      return {
+        id: String(r.id),
+        slug: r.slug ? String(r.slug) : null,
+        label: parsed.attributes.length > 0 ? parsed.label : baseLabel,
+        priceCents: r.price_cents ? Number(r.price_cents) : null,
+        compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
+        image: r.image ? String(r.image) : null,
+        inStock: Boolean(r.in_stock),
+        isActive: Boolean(r.active),
+        stockQuantity: r.stock_quantity != null && Number.isFinite(Number(r.stock_quantity)) ? Number(r.stock_quantity) : null,
+        cjVid: r.cj_vid ? String(r.cj_vid) : null,
+        attributes: parsed.attributes,
+      }
+    })
   })) ?? []
 }
 
