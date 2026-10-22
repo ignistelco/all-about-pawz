@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
 
   try {
     // ---- 1. Server-side price verification (feed catalog first) ----
-    const rows = await pgQuery<Record<string, unknown>>(
+    const rows = await pgQueryStrict<Record<string, unknown>>(
       `SELECT ep.id::text AS id, ci.name AS name,
               COALESCE(cp.price, es.unit_price) AS price,
               COALESCE((ep.metadata->>'autoship_eligible')::bool, false) AS reship_eligible
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     // the family-variant bridge in lib/shop/checkout-lines).
     const ciRows = rows.length
       ? []
-      : await pgQuery<Record<string, unknown>>(
+      : await pgQueryStrict<Record<string, unknown>>(
           `SELECT ci.id::text AS id, ci.name AS name,
                   COALESCE(cp.price, es.unit_price) AS price,
                   COALESCE((epx.metadata->>'autoship_eligible')::bool, false) AS reship_eligible
