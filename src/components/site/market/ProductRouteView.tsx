@@ -19,7 +19,9 @@ import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
 //
 //   crumbs → .pdp grid (.gallery | .pdpinfo)
 //     LEFT  .gallery — .mainimage (1:1) + .thumbs + .galleryhint +
-//            .media-slots (the video / community boxes) + .review-panel
+//            .review-panel (the old video/community .media-slots were
+//            removed 2026-10-22: no media source exists for them, and
+//            empty placeholder boxes are scaffolding — owner's rule)
 //     RIGHT .pdpinfo — eyebrow · h1 (bold Inter clamp(32px,3.5vw,45px)) ·
 //            price · REAL description only · .social · .seller · REAL
 //            variants · qty + Add to bag (real cart) · Checkout as guest →
@@ -265,33 +267,14 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           )}
           <div className="galleryhint">Product photography · Select a thumbnail to explore more</div>
 
-          {/* The media slots — seller video + community media boxes */}
-          <div className="media-slots" aria-label="Product video and customer community media">
-            <button
-              className="media-slot"
-              type="button"
-              onClick={() => toast("Seller video appears here when supplied.")}
-            >
-              <span className="media-symbol" aria-hidden="true">▶</span>
-              <span className="media-title">Product video slot</span>
-              <span>
-                Seller video appears here when<br />supplied
-              </span>
-              <span className="media-label">VIDEO</span>
-            </button>
-            <button
-              className="media-slot"
-              type="button"
-              onClick={() => toast("Customer photos and clips appear here when uploaded.")}
-            >
-              <span className="media-symbol" aria-hidden="true">▧</span>
-              <span className="media-title">Customer photos and clips</span>
-              <span>
-                Community media appears here when<br />customers upload
-              </span>
-              <span className="media-label">COMMUNITY</span>
-            </button>
-          </div>
+          {/* No media slots: the record carries no seller-video or
+              community-media source, so the old placeholder boxes
+              ("Product video slot / Seller video appears here when
+              supplied", "Customer photos and clips / Community media
+              appears here when customers upload") rendered on EVERY
+              product as pure scaffolding. Removed per the owner's
+              no-scaffolding rule — a slot returns only with a real
+              media source behind it. */}
 
           {/* Review panel — "No reviews yet" is allowed HERE */}
           <div className="review-panel" id="reviews">
