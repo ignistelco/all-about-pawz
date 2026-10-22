@@ -176,6 +176,30 @@
   color: color-mix(in oklab, var(--ink) 55%, transparent);
 }
 
+/* Thin custom scrollbar — the class the header-search dropdown and the
+   admin shells have referenced all along without a definition existing
+   (owner report 2026-10-21: the search dropdown fell back to the fat
+   native scrollbar sitting over the results). 6px, quiet gray thumb,
+   transparent track. */
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #c6ccc6 transparent;
+}
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #c6ccc6;
+  border-radius: 999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #a9b2a9;
+}
+
 /* Hide the horizontal scrollbar on the Petco-style department carousels —
    the carousel still scrolls (mouse drag, trackpad, keyboard), the visible
    scrollbar would just look ugly next to the edge fade gradient. */

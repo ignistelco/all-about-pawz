@@ -93,6 +93,7 @@ type ProductResult = {
   brand: string | null
   image: string | null
   priceCents: number
+  category?: string | null
 }
 
 type SearchResults = {
@@ -481,7 +482,7 @@ function SearchField({
         <div
           id={`${inputId}-listbox`}
           role="listbox"
-          className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto rounded-none border border-[#e5e8ea] bg-white shadow-lg"
+          className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border border-[#e5e8ea] bg-white pb-1.5 shadow-xl"
         >
           {!results.hasAny && productsLoading && (
             <div className="px-3 py-3 text-[11px] leading-relaxed text-ink-soft" role="status">
@@ -510,32 +511,42 @@ function SearchField({
                     onClick={() => navigateTo(`/products/${p.slug}`)}
                     onMouseEnter={() => setActiveIndex(idx)}
                   >
-                    {p.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={p.image}
-                        alt=""
-                        loading="lazy"
-                        className="h-14 w-14 shrink-0 rounded-sm border border-ink/10 object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-sm border border-[#e5e8ea] bg-[#f5f7f7]">
-                        <PawPrint className="h-6 w-6 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
-                      </span>
-                    )}
-                    <span className="flex-1 truncate">
-                      <span className="font-semibold">{p.name}</span>
-                      {p.brand && (
-                        <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-ink-soft">
-                          {p.brand}
+                    {/* Fixed 56px square thumb. The inline size is load-
+                        bearing: .pawz-landing img { width: 100% } in
+                        landing.css is un-layered and crushes the layered
+                        w-14 utility — the image blew out to full row
+                        width and the name/price columns collapsed to
+                        zero (owner report 2026-10-21). The wrapper owns
+                        the box; the img fills it proportionally. */}
+                    <span className="block h-14 w-14 shrink-0 overflow-hidden rounded-md border border-ink/10 bg-[#f7f8f7]">
+                      {p.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={p.image}
+                          alt=""
+                          loading="lazy"
+                          draggable={false}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center">
+                          <PawPrint className="h-6 w-6 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-[12px] font-bold text-ink">
-                      {p.priceCents > 0 ? (
-                        <span className="text-[12px] font-semibold text-ink">${(p.priceCents / 100).toFixed(2)}</span>
-                      ) : null}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12.5px] font-semibold leading-snug text-ink">{p.name}</span>
+                      {(p.brand || p.category) && (
+                        <span className="mt-0.5 block truncate text-[10px] uppercase tracking-[0.12em] text-ink-soft">
+                          {[p.brand, p.category].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
                     </span>
+                    {p.priceCents > 0 && (
+                      <span className="shrink-0 text-[12.5px] font-bold text-ink">
+                        ${(p.priceCents / 100).toFixed(2)}
+                      </span>
+                    )}
                   </SearchRow>
                 )
               })}
@@ -654,7 +665,7 @@ function SearchField({
 function SearchSection({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="border-b border-[#e5e8ea] last:border-0">
-      <div className="px-3 pt-2.5 pb-1 text-[9.5px] font-bold uppercase tracking-[0.16em] text-ink-soft">
+      <div className="px-3 pt-3 pb-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-ink-soft">
         {label}
       </div>
       <div>{children}</div>

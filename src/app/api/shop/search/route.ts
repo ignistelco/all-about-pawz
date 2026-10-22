@@ -16,6 +16,33 @@ import { NextRequest, NextResponse } from "next/server"
 import { searchAlgoliaProducts } from "@/lib/algolia"
 import { searchEnterpriseSuggestions } from "@/lib/enterprise/catalog"
 import { algoliaConfigured, searchAlgoliaSuggestions } from "@/lib/shop/algolia-search"
+import { pgQuery } from "@/lib/pg"
+
+// Category enrichment (owner directive 2026-10-21: every search result
+// renders name, price AND category). One indexed join per response:
+// catalog item → its SKU → the ERP product → its PRIMARY taxonomy link →
+// the node's display name. Fail-soft by construction (pgQuery returns []
+// on error): a missing category degrades the row to brand-only, it never
+// breaks the dropdown.
+type SearchItem = { id: string; slug: string; name: string; brand: string | null; image: string | null; priceCents: number }
+async function withCategories<T extends SearchItem>(items: T[]): Promise<(T & { category: string | null })[]> {
+  if (!items.length) return items as (T & { category: string | null })[]
+  try {
+    const rows = await pgQuery<{ item_id: string; category: string }>(
+      `SELECT ci.id::text AS item_id, n.display_name AS category
+         FROM commerce_catalog_items ci
+         JOIN erp_product_skus es ON es.id = ci.sku_id
+         JOIN product_taxonomy_nodes ptn ON ptn.product_id = es.product_id AND ptn.is_primary
+         JOIN taxonomy_nodes n ON n.id = ptn.taxonomy_node_id
+        WHERE ci.id = ANY($1::uuid[])`,
+      [items.map((i) => i.id)],
+    )
+    const byId = new Map(rows.map((r) => [r.item_id, r.category]))
+    return items.map((i) => ({ ...i, category: byId.get(i.id) ?? null }))
+  } catch {
+    return items.map((i) => ({ ...i, category: null }))
+  }
+}
 
 export const dynamic = "force-dynamic"
 
@@ -43,7 +70,7 @@ export async function GET(req: NextRequest) {
 
   // 1) Algolia first — the search-bar index of record.
   try {
-    const items = await searchAlgoliaProducts(q, limit)
+    const items = await withCategories(await searchAlgoliaProducts(q, limit))
     if (items.length > 0) {
       if (CACHE.size > 200) CACHE.clear()
       CACHE.set(key, { items, source: "algolia", at: Date.now() })
@@ -65,7 +92,7 @@ export async function GET(req: NextRequest) {
         const algoliaItems = await searchAlgoliaSuggestions(q, limit)
         if (algoliaItems.length > 0) {
           return NextResponse.json(
-            { q, items: algoliaItems },
+            { q, items: await withCategories(algoliaItems) },
             { headers: { "Cache-Control": "no-store" } },
           )
         }
@@ -75,7 +102,7 @@ export async function GET(req: NextRequest) {
         console.error("[api/shop/search] algolia failed, falling back:", e instanceof Error ? e.message : String(e))
       }
     }
-    const items = await searchEnterpriseSuggestions(q, limit)
+    const items = await withCategories(await searchEnterpriseSuggestions(q, limit))
     if (CACHE.size > 200) CACHE.clear()
     CACHE.set(key, { items, source: "db", at: Date.now() })
     return NextResponse.json(
