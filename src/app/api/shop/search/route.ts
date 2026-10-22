@@ -44,6 +44,31 @@ async function withCategories<T extends SearchItem>(items: T[]): Promise<(T & { 
   }
 }
 
+// The category line is decoration on the product row (line 2, under the
+// name) — it must NEVER gate the products. Algolia answers in ~100ms, but
+// the enrichment join rides the shared Supabase pooler (15s statement
+// timeout): under load the join queues for seconds and the whole response
+// waits on it, so the dropdown shows only its instant taxonomy sections
+// and looks product-less for the entire wait (owner report 2026-10-22:
+// "the products don't render in the search"). Enrichment gets a short
+// budget; past it, rows ship without a category instead of not shipping.
+const CATEGORY_BUDGET_MS = 600
+async function enrichFast<T extends SearchItem>(items: T[]): Promise<(T & { category: string | null })[]> {
+  if (!items.length) return items as (T & { category: string | null })[]
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const budget = new Promise<(T & { category: string | null })[]>((resolve) => {
+    timer = setTimeout(
+      () => resolve(items.map((i) => ({ ...i, category: null }))),
+      CATEGORY_BUDGET_MS,
+    )
+  })
+  try {
+    return await Promise.race([withCategories(items), budget])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 export const dynamic = "force-dynamic"
 
 // Simple in-process cache: term → { items, source, at }
@@ -70,7 +95,7 @@ export async function GET(req: NextRequest) {
 
   // 1) Algolia first — the search-bar index of record.
   try {
-    const items = await withCategories(await searchAlgoliaProducts(q, limit))
+    const items = await enrichFast(await searchAlgoliaProducts(q, limit))
     if (items.length > 0) {
       if (CACHE.size > 200) CACHE.clear()
       CACHE.set(key, { items, source: "algolia", at: Date.now() })
@@ -92,7 +117,7 @@ export async function GET(req: NextRequest) {
         const algoliaItems = await searchAlgoliaSuggestions(q, limit)
         if (algoliaItems.length > 0) {
           return NextResponse.json(
-            { q, items: await withCategories(algoliaItems) },
+            { q, items: await enrichFast(algoliaItems) },
             { headers: { "Cache-Control": "no-store" } },
           )
         }
@@ -102,7 +127,7 @@ export async function GET(req: NextRequest) {
         console.error("[api/shop/search] algolia failed, falling back:", e instanceof Error ? e.message : String(e))
       }
     }
-    const items = await withCategories(await searchEnterpriseSuggestions(q, limit))
+    const items = await enrichFast(await searchEnterpriseSuggestions(q, limit))
     if (CACHE.size > 200) CACHE.clear()
     CACHE.set(key, { items, source: "db", at: Date.now() })
     return NextResponse.json(

@@ -56,7 +56,9 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
           <span className="text-ink">Search{q ? `: “${q}”` : ""}</span>
         </nav>
         <h1 className="font-display text-[26px] font-bold text-[#0A0A0A] lg:text-[32px]">
-          {res.total > 0 ? (res.total >= 240 ? `Results for “${q}”` : `${res.total} result${res.total === 1 ? "" : "s"} for “${q}”`) : `Search results for “${q}”`}
+          {res.total > 0
+            ? `${res.total}${res.total >= 240 ? "+" : ""} result${res.total === 1 ? "" : "s"} for “${q}”`
+            : `Search results for “${q}”`}
         </h1>
 
         <div className="mt-6 grid gap-8 lg:grid-cols-[240px_1fr]">

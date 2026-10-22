@@ -484,7 +484,14 @@ function SearchField({
           role="listbox"
           className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border border-[#e5e8ea] bg-white pb-1.5 shadow-xl"
         >
-          {!results.hasAny && productsLoading && (
+          {/* The wait must be VISIBLE whenever products are in flight —
+              not only when taxonomy found nothing. Taxonomy rows render
+              instantly (client-side), products ride the API; gating this
+              row on !hasAny made the dropdown look final — categories,
+              subcategories, popular searches, no products — for the whole
+              fetch (owner report 2026-10-22: "the products don't render
+              in the search"). The row sits where Products will land. */}
+          {productsLoading && (
             <div className="px-3 py-3 text-[11px] leading-relaxed text-ink-soft" role="status">
               Searching products…
             </div>
