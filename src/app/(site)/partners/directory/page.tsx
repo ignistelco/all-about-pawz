@@ -240,9 +240,11 @@ async function vetCards(): Promise<DirectoryCard[]> {
   try {
     // clinical.vet_referrals — the referral directory. The SQL prefilter
     // bounds the read to records that could pass on phone / website /
-    // address; the shared predicate then applies the full rule in code.
-    // The table stores no email column, so the email leg of the rule is
-    // NULL here and no practice lists until its record carries one.
+    // address (the phone leg is a cheap length superset — any 10+-digit
+    // number is 10+ raw characters; the shared predicate then enforces
+    // the exact digit count in code). The table stores no email column,
+    // so the email leg of the rule is NULL here and no practice lists
+    // until its record carries one.
     const rows = await pgQuery<{
       id: string
       practice_name: string
@@ -261,7 +263,7 @@ async function vetCards(): Promise<DirectoryCard[]> {
               specialties::text AS specialties_text, is_emergency, is_24hr
          FROM clinical.vet_referrals
         WHERE tenant_id = $1 AND is_active = true
-          AND COALESCE(regexp_replace(phone, '\D', '', 'g'), '') ~ '^[0-9]{10,}$'
+          AND phone IS NOT NULL AND length(phone) >= 10
           AND COALESCE(TRIM(website), '') <> ''
           AND COALESCE(TRIM(address_street), '') <> ''
           AND COALESCE(TRIM(address_city), '') <> ''
