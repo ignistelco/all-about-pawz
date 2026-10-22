@@ -82,6 +82,9 @@
 .partner-directory .rating { font-size: 11px; margin: 12px 0; color: #59615b; }
 .partner-directory .rating b { color: #c2410c; }
 .partner-directory .desc { font-size: 12px; line-height: 1.65; min-height: 40px; margin: 0 0 12px; }
+.partner-directory .contact { display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.5; margin: 0 0 12px; color: #59615b; }
+.partner-directory .contact a { color: var(--teal); text-decoration: none; }
+.partner-directory .contact a:hover { text-decoration: underline; }
 .partner-directory .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .partner-directory .tag { font-size: 10px; padding: 5px 7px; border-radius: 5px; background: #f1f5f0; color: #58615a; }
 .partner-directory .foot { border-top: 1px solid #eff0ed; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }

@@ -4,8 +4,14 @@ import { TENANT_ID } from "@/lib/crm/enterprise"
 import { SELLER_TYPE_LABELS, loadSellerStorefront } from "@/lib/sellers/storefront"
 import { SITE_URL } from "@/lib/site-url"
 import {
+  formatPartnerAddress,
+  isPartnerContactComplete,
+  type PartnerContact,
+} from "@/lib/partners/completeness"
+import {
   PartnerDirectoryView,
   type DirectoryCard,
+  type DirectoryContact,
 } from "@/components/site/market/PartnerDirectoryView"
 import "./partner-directory.css"
 
@@ -13,18 +19,43 @@ import "./partner-directory.css"
 // /partners/directory — the Partner Discovery page, converted from the
 // uploaded partner_discovery.html ("Go Live & Discover"). Real data
 // only — the reference's demo profiles were illustrative and none of
-// them ship:
+// them ship.
+//
+// THE LISTING RULE (owner, 2026-10-22): the directory lists ONLY
+// partners whose record carries complete contact data — full email,
+// full website, full phone number, full address
+// (lib/partners/completeness is the one definition). A partner missing
+// any of the four does not appear; the rule is never loosened to fill
+// the page and contact data is never invented to complete a record.
+// Every card below passed the rule and renders its contact block from
+// the record itself. Sources:
 //   SELLERS  — approved sellers with a public storefront (the same
 //              public rule /seller/[slug] enforces), live pill while
-//              the seller has an active Mux stream.
+//              the seller has an active Mux stream. A seller's address
+//              is its linked location's address (locations.seller_id).
 //   GROOMERS — the platform's grooming locations (locations rows).
-//   VETS     — no public veterinary directory source exists yet
-//              (partners are onboarding through /veterinary-partners);
-//              the view carries an honest join/book card on the vet
-//              tab rather than invented clinics.
+//              Locations carry no website field today, so the rule
+//              holds them until one is on the record.
+//   VETS     — clinical.vet_referrals, the referral directory (the
+//              customer telemedicine directory reads the same table).
+//              vet_referrals stores NO email column today, so the rule
+//              currently yields no vet cards; the moment a practice's
+//              record carries a full email (a claimed profile, partner
+//              onboarding) it lists here with no code change. The view
+//              keeps its honest join/book card on the vet tab meanwhile.
 // Every read is fail-soft: a failed read empties its kind, never the
 // page.
 // ---------------------------------------------------------------------------
+
+/** The card contact block, built only from a COMPLETE record. */
+function cardContact(contact: PartnerContact): DirectoryContact {
+  return {
+    email: String(contact.email).trim(),
+    website: String(contact.website).trim(),
+    phone: String(contact.phone).trim(),
+    address: formatPartnerAddress(contact.address ?? {}),
+  }
+}
 
 export const revalidate = 3600
 
@@ -39,11 +70,34 @@ async function sellerCards(): Promise<DirectoryCard[]> {
   try {
     const tenant = TENANT_ID()
     const [sellers, liveRows, houseRating, houseCover] = await Promise.all([
-      pgQuery<{ id: string; display_name: string; slug: string; seller_type: string | null }>(
-        `SELECT id::text AS id, display_name, slug, seller_type
-           FROM public.sellers
-          WHERE tenant_id = $1 AND status = 'approved' AND COALESCE(slug, '') <> ''
-          ORDER BY (seller_type = 'first_party') DESC, display_name ASC`,
+      pgQuery<{
+        id: string
+        display_name: string
+        slug: string
+        seller_type: string | null
+        email: string | null
+        phone: string | null
+        website: string | null
+        street: string | null
+        city: string | null
+        state: string | null
+        zip: string | null
+      }>(
+        `SELECT s.id::text AS id, s.display_name, s.slug, s.seller_type,
+                s.email, s.phone, s.website,
+                la.street, la.city, la.state, la.zip
+           FROM public.sellers s
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
+                    city, state,
+                    COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
+               FROM public.locations
+              WHERE seller_id = s.id
+              ORDER BY created_at ASC
+              LIMIT 1
+           ) la ON true
+          WHERE s.tenant_id = $1 AND s.status = 'approved' AND COALESCE(s.slug, '') <> ''
+          ORDER BY (s.seller_type = 'first_party') DESC, s.display_name ASC`,
         [tenant],
       ),
       pgQuery<{ seller_id: string }>(
@@ -77,6 +131,15 @@ async function sellerCards(): Promise<DirectoryCard[]> {
 
     const cards: DirectoryCard[] = []
     for (const s of sellers) {
+      // The listing rule: complete contact data on the record, or the
+      // seller does not appear in the directory.
+      const contact: PartnerContact = {
+        email: s.email,
+        website: s.website,
+        phone: s.phone,
+        address: { street: s.street, city: s.city, state: s.state, zip: s.zip },
+      }
+      if (!isPartnerContactComplete(contact)) continue
       const isHouse = s.seller_type === "first_party"
       const storefront = await loadSellerStorefront(s.slug).catch(() => null)
       const brands = storefront?.storefront?.brands ?? []
@@ -104,6 +167,7 @@ async function sellerCards(): Promise<DirectoryCard[]> {
         href: `/seller/${s.slug}`,
         coverImage: cover,
         verified: true,
+        contact: cardContact(contact),
       })
     }
     return cards
@@ -120,17 +184,33 @@ async function groomerCards(): Promise<DirectoryCard[]> {
       state: string | null
       type: string | null
       location_type: string | null
+      email: string | null
+      phone: string | null
+      street: string | null
+      zip: string | null
     }>(
-      `SELECT name, city, state, type, location_type
+      `SELECT name, city, state, type, location_type, email, phone,
+              COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
+              COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
          FROM public.locations
         WHERE tenant_id = $1
         ORDER BY name ASC`,
       [TENANT_ID()],
     )
-    return rows.map((r, i) => {
+    const cards: DirectoryCard[] = []
+    rows.forEach((r, i) => {
+      // The listing rule: locations carry no website field today, so
+      // every location is held until its record is complete.
+      const contact: PartnerContact = {
+        email: r.email,
+        website: null,
+        phone: r.phone,
+        address: { street: r.street, city: r.city, state: r.state, zip: r.zip },
+      }
+      if (!isPartnerContactComplete(contact)) return
       const cityLabel = [r.city, r.state].filter(Boolean).join(", ")
       const typeLabel = r.type ?? "Grooming location"
-      return {
+      cards.push({
         id: `groomer-${i}-${r.name}`,
         kind: "groomer" as const,
         name: String(r.name),
@@ -147,19 +227,115 @@ async function groomerCards(): Promise<DirectoryCard[]> {
         href: "/book",
         coverImage: null,
         verified: true,
-      }
+        contact: cardContact(contact),
+      })
     })
+    return cards
+  } catch {
+    return []
+  }
+}
+
+async function vetCards(): Promise<DirectoryCard[]> {
+  try {
+    // clinical.vet_referrals — the referral directory. The SQL prefilter
+    // bounds the read to records that could pass on phone / website /
+    // address; the shared predicate then applies the full rule in code.
+    // The table stores no email column, so the email leg of the rule is
+    // NULL here and no practice lists until its record carries one.
+    const rows = await pgQuery<{
+      id: string
+      practice_name: string
+      address_street: string
+      address_city: string
+      address_state: string
+      address_zip: string
+      phone: string
+      website: string
+      specialties_text: string | null
+      is_emergency: boolean
+      is_24hr: boolean
+    }>(
+      `SELECT id::text AS id, practice_name, address_street, address_city,
+              address_state, address_zip, phone, website,
+              specialties::text AS specialties_text, is_emergency, is_24hr
+         FROM clinical.vet_referrals
+        WHERE tenant_id = $1 AND is_active = true
+          AND COALESCE(regexp_replace(phone, '\D', '', 'g'), '') ~ '^[0-9]{10,}$'
+          AND COALESCE(TRIM(website), '') <> ''
+          AND COALESCE(TRIM(address_street), '') <> ''
+          AND COALESCE(TRIM(address_city), '') <> ''
+          AND COALESCE(TRIM(address_state), '') <> ''
+          AND COALESCE(TRIM(address_zip), '') <> ''
+        ORDER BY data_score DESC NULLS LAST, practice_name ASC
+        LIMIT 500`,
+      [TENANT_ID()],
+    )
+    const cards: DirectoryCard[] = []
+    for (const r of rows) {
+      const contact: PartnerContact = {
+        email: null, // vet_referrals stores no email today — see header.
+        website: r.website,
+        phone: r.phone,
+        address: {
+          street: r.address_street,
+          city: r.address_city,
+          state: r.address_state,
+          zip: r.address_zip,
+        },
+      }
+      if (!isPartnerContactComplete(contact)) continue
+      const specialties: string[] = (() => {
+        const raw = (r.specialties_text ?? "").trim()
+        if (!raw) return []
+        try {
+          const parsed: unknown = JSON.parse(raw)
+          if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean)
+        } catch {
+          /* not JSON — fall through to a comma split */
+        }
+        return raw.split(",").map((x) => x.trim()).filter(Boolean)
+      })()
+      const urgent = r.is_emergency || r.is_24hr
+      cards.push({
+        id: `vet-${r.id}`,
+        kind: "vet" as const,
+        name: String(r.practice_name),
+        sub: `Veterinary practice · ${r.address_city}, ${r.address_state}`,
+        city: `${r.address_city} ${r.address_state}`,
+        desc: urgent
+          ? "Veterinary practice listed in the All About Pawz referral directory, with emergency or 24-hour care."
+          : "Veterinary practice listed in the All About Pawz referral directory.",
+        tags: [...specialties.slice(0, 3), ...(r.is_24hr ? ["24 hr"] : [])],
+        pill: urgent ? "Emergency care" : "Veterinary practice",
+        live: false,
+        rating: null,
+        ratingCount: 0,
+        footNote: "Referral directory",
+        cta: "Book a vet visit ↗",
+        href: "/book/vet",
+        coverImage: null,
+        verified: false,
+        contact: cardContact(contact),
+      })
+    }
+    return cards
   } catch {
     return []
   }
 }
 
 export default async function PartnerDirectoryPage() {
-  const [sellers, groomers] = await Promise.all([sellerCards(), groomerCards()])
+  const [sellers, groomers, vets] = await Promise.all([
+    sellerCards(),
+    groomerCards(),
+    vetCards(),
+  ])
   const cards = [
     ...sellers.filter((c) => c.live),
     ...sellers.filter((c) => !c.live),
     ...groomers,
+    ...vets,
   ]
   return <PartnerDirectoryView cards={cards} />
 }
