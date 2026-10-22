@@ -60,6 +60,26 @@ import {
   type ProvisionedStream,
 } from "@/lib/streaming/mux"
 import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
+import { revalidatePath } from "next/cache"
+
+/** Bust the public shop page's ISR entry when a seller's live state
+ *  flips. /seller/[slug] carries a daily revalidate (long-lived edge
+ *  cache, DB out of the per-view path); without this hook a go-live
+ *  would wait on that TTL before the shop's LIVE billboard noticed.
+ *  Best-effort: any failure leaves the daily TTL as the backstop —
+ *  the same freshness floor every other shop surface lives with. */
+async function bustSellerShopPage(c: any, sellerId: string) {
+  try {
+    const { rows } = await c.query(
+      `SELECT slug FROM public.sellers WHERE id = $1::uuid LIMIT 1`,
+      [sellerId],
+    )
+    const slug = rows[0]?.slug
+    if (slug) revalidatePath(`/seller/${slug}`, "page")
+  } catch {
+    /* non-fatal */
+  }
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -460,6 +480,7 @@ export async function endLive(
       entityId: stream.id,
       afterState: { status: "ended", endedBy: "seller" },
     })
+    await bustSellerShopPage(c, sellerId)
   }
   return stream
 }
@@ -477,7 +498,7 @@ export async function applyMuxEvent(c: any, event: MuxEvent): Promise<ApplyEvent
   const muxId = event.muxLiveStreamId
   if (!muxId) return { matched: false }
   const found = await c.query(
-    `SELECT id::text AS id, status FROM public.seller_live_streams
+    `SELECT id::text AS id, status, seller_id::text AS seller_id FROM public.seller_live_streams
       WHERE mux_live_stream_id = $1 LIMIT 1`,
     [muxId],
   )
@@ -498,22 +519,19 @@ export async function applyMuxEvent(c: any, event: MuxEvent): Promise<ApplyEvent
   }
 
   switch (event.type) {
-    case "live_stream.active":
-      return {
-        matched: true,
-        streamId: id,
-        status: await stamp(
-          `status = 'active', started_at = COALESCE(started_at, now()), ended_at = NULL`,
-          [],
-        ),
-      }
+    case "live_stream.active": {
+      const status = await stamp(
+        `status = 'active', started_at = COALESCE(started_at, now()), ended_at = NULL`,
+        [],
+      )
+      await bustSellerShopPage(c, String(stream.seller_id))
+      return { matched: true, streamId: id, status }
+    }
     case "live_stream.idle":
       if (current === "active") {
-        return {
-          matched: true,
-          streamId: id,
-          status: await stamp(`status = 'ended', ended_at = now()`, []),
-        }
+        const status = await stamp(`status = 'ended', ended_at = now()`, [])
+        await bustSellerShopPage(c, String(stream.seller_id))
+        return { matched: true, streamId: id, status }
       }
       return { matched: true, streamId: id, status: await stamp(`status = status`, []) }
     case "live_stream.disconnected":
@@ -521,11 +539,9 @@ export async function applyMuxEvent(c: any, event: MuxEvent): Promise<ApplyEvent
       return { matched: true, streamId: id, status: await stamp(`status = status`, []) }
     case "live_stream.deleted":
       if (current !== "ended") {
-        return {
-          matched: true,
-          streamId: id,
-          status: await stamp(`status = 'ended', ended_at = now()`, []),
-        }
+        const status = await stamp(`status = 'ended', ended_at = now()`, [])
+        await bustSellerShopPage(c, String(stream.seller_id))
+        return { matched: true, streamId: id, status }
       }
       return { matched: true, streamId: id, status: current }
     case "asset.ready": {

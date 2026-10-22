@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData, loadPdpDataResult } from "@/lib/shop/pdp"
+import { listTopPrerenderSlugs } from "@/lib/enterprise/catalog"
 import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { cleanProductTitle, cleanProductDescription } from "@/lib/shop/product-clean"
@@ -21,14 +22,20 @@ import { AdSlot } from "@/components/ads/ad-slot"
 // JSON-LD in the first paint); the interactive buy box rides in the client
 // view fed by this record.
 //
-// ISR: render on-demand on first request, cache for a day. Build ZERO
-// product pages (18k pages × queries = throttled Supabase).
+// ISR: cache for a day, edge-served — the database is out of the
+// per-view path. The build pre-renders a BOUNDED head of the catalog
+// (the 200 listings with the strongest real demand — see
+// listTopPrerenderSlugs); every other product renders on first
+// request and caches the same way (dynamicParams). NOT a full-catalog
+// build: ~11.5k pages × queries at build time is what throttled
+// Supabase and took production down on 2026-10-21.
 // ---------------------------------------------------------------------------
 
 type Params = { params: Promise<{ slug: string }> }
 
 export async function generateStaticParams() {
-  return []
+  const slugs = await listTopPrerenderSlugs(200)
+  return slugs.map((slug) => ({ slug }))
 }
 export const dynamicParams = true
 export const revalidate = 86400

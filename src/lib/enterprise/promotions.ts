@@ -934,6 +934,7 @@ function revalidateShopPaths() {
     revalidatePath("/shop/bag", "page")
     revalidatePath("/offers", "page")
     revalidatePath("/products/[slug]", "page")
+    revalidatePath("/seller/[slug]", "page")
     revalidatePath("/", "page")
   } catch {
     /* non-fatal during build */

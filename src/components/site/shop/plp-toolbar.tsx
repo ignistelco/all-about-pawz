@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { SlidersHorizontal } from "lucide-react"
 import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { SORT_OPTIONS, type SortKey } from "@/lib/shop/types"
@@ -26,7 +26,6 @@ export function PlpToolbar({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   const appliedCount =
@@ -49,7 +48,10 @@ export function PlpToolbar({
   }, [drawerOpen])
 
   const setSort = (value: string) => {
-    const params = new URLSearchParams(searchParams.toString())
+    // Params read from the live URL at click time, NOT useSearchParams():
+    // that hook bails statically rendered PLP pages out of prerendering
+    // (see MarketToolbar). The handler only runs in the browser.
+    const params = new URLSearchParams(window.location.search)
     params.set("sort", value)
     params.delete("page")
     router.push(`${pathname}?${params.toString()}`, { scroll: false })

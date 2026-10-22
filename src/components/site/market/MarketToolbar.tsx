@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { SORT_OPTIONS, type SortKey } from "@/lib/shop/types"
 
 // ---------------------------------------------------------------------------
@@ -22,10 +22,15 @@ export function MarketToolbar({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
 
   const setSort = (value: string) => {
-    const params = new URLSearchParams(searchParams.toString())
+    // Params are read from the live URL at click time, NOT via
+    // useSearchParams(): that hook, with no Suspense boundary above it,
+    // bails the whole ISR category page out of static rendering — the
+    // grid shipped as a loading skeleton and only resolved in the
+    // browser. The handler only ever runs client-side, so
+    // window.location is the same source of truth.
+    const params = new URLSearchParams(window.location.search)
     params.set("sort", value)
     params.delete("page")
     router.push(`${pathname}?${params.toString()}`, { scroll: false })
