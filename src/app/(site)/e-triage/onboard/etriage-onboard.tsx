@@ -17,6 +17,19 @@ import { useRouter } from "next/navigation"
 //     triage engine and writes the clinical.triage_sessions row (guests
 //     included; signed-in users get their CRM identity + pet attached by
 //     the route). The returned triage_session_id is held for the handoff.
+//   • THE DISPOSITION IS THE ENGINE'S VERDICT (2026-10-22): which of the
+//     three disposition screens renders is decided ONLY by the response —
+//     urgency (INFO|ROUTINE|URGENT|EMERGENCY), escalate_to_vet, and
+//     triage_unavailable — mirroring triageActionFor (EMERGENCY → the
+//     emergency route; escalated/ROUTINE/URGENT → the veterinary
+//     pathway; INFO → comfort & guidance). No client-side keyword list
+//     and no intent mapping makes this decision anymore. When the engine
+//     reports triage_unavailable (or the submission fails), NO
+//     disposition is shown: an honest unavailable screen renders
+//     instead of a guessed verdict, with the real doors still offered.
+//     The one client-side exception is the rail's "This is an emergency"
+//     button — the visitor's own declaration, not a client inference —
+//     which renders Disposition 3 immediately.
 //   • Disposition 2 "Continue to vet visit" routes to the real booking
 //     surface with the session attached — /customer/health/telemedicine/
 //     book?triage=<id> (the §2.1 handoff parameter the book page consumes;
@@ -28,8 +41,8 @@ import { useRouter } from "next/navigation"
 //     emergency (EMERGENCY_VET_HREF in the same lib).
 //   • Disposition 1 "Continue workup" opens the real Pawzsly drawer
 //     ("pawzsly:open"), the follow-up question flow the session continues
-//     in. If the submission failed, the buttons still route to the real
-//     surfaces without the session parameter — no dead end, no fake submit.
+//     in. The side rail's "Talk to a vet" routes to the public
+//     veterinary booking intake (/book/vet/book).
 // ---------------------------------------------------------------------------
 
 const BOOK_DOCTOR_HREF = "/customer/health/telemedicine/book"
@@ -64,16 +77,6 @@ const INTENT_OPTIONS: [string, string, string][] = [
   ["behavior", "Behavior or anxiety", "Fear, aggression, house-soiling or a behavior change."],
 ]
 
-const EMERGENCY_FLAGS = [
-  "difficulty breathing", "can’t breathe", "cant breathe", "collapse", "unresponsive",
-  "seizure", "suspected toxin", "poison", "chocolate", "xylitol", "grapes",
-  "rodenticide", "human medication", "swollen abdomen", "pale gums", "blue gums",
-  "white gums", "severe bleeding", "hit by a car", "black stool", "vomiting blood",
-  "heat stroke", "straining with no urine", "trouble giving birth", "not eating",
-  "no droppings", "unable to rise", "colic", "bloat", "animal down", "sudden deaths",
-  "injured wildlife", "orphaned wildlife",
-]
-
 type Fields = {
   species: string
   intent: string
@@ -93,12 +96,24 @@ const EMPTY: Fields = {
   concern: "", duration: "", history: "", urgent: false, emergency: false,
 }
 
+// The engine's verdict, exactly as POST /api/pawzly/chat returns it.
+// The disposition step renders from this and nothing else.
+type Verdict = {
+  urgency: string | null
+  redFlags: string[]
+  escalateToVet: boolean
+  unavailable: boolean
+  message: string | null
+}
+
 export function ETriageOnboard() {
   const router = useRouter()
   const [step, setStep] = useState(0)
   const [f, setF] = useState<Fields>(EMPTY)
   const [modalOpen, setModalOpen] = useState(false)
   const [triageSessionId, setTriageSessionId] = useState<string | null>(null)
+  const [verdict, setVerdict] = useState<Verdict | null>(null)
+  const [verdictPending, setVerdictPending] = useState(false)
   const submittedForRef = useRef<string | null>(null)
 
   const set = (patch: Partial<Fields>) => setF((prev) => ({ ...prev, ...patch }))
@@ -125,6 +140,8 @@ export function ETriageOnboard() {
     const message = parts.join(". ")
     if (!message || submittedForRef.current === message) return
     submittedForRef.current = message
+    setVerdict(null)
+    setVerdictPending(true)
     fetch("/api/pawzly/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -138,8 +155,26 @@ export function ETriageOnboard() {
       .then((d) => {
         const sid = d?.triage_session_id || d?.triage_id
         if (typeof sid === "string" && sid) setTriageSessionId(sid)
+        if (!d) {
+          // No usable response: no verdict exists, and none is invented.
+          setVerdict({ urgency: null, redFlags: [], escalateToVet: false, unavailable: true, message: null })
+          return
+        }
+        setVerdict({
+          urgency: typeof d.urgency === "string" ? d.urgency : null,
+          redFlags: Array.isArray(d.red_flags) ? d.red_flags.map(String) : [],
+          escalateToVet: d.escalate_to_vet === true,
+          // triage_unavailable is checked FIRST by the disposition: when
+          // the engine couldn't classify, the payload's urgency is a
+          // default, not a verdict, and is never rendered as one.
+          unavailable: d.triage_unavailable === true,
+          message: typeof d.message === "string" ? d.message : null,
+        })
       })
-      .catch(() => {})
+      .catch(() => {
+        setVerdict({ urgency: null, redFlags: [], escalateToVet: false, unavailable: true, message: null })
+      })
+      .finally(() => setVerdictPending(false))
   }, [step, f])
 
   const goBook = () =>
@@ -355,12 +390,7 @@ export function ETriageOnboard() {
             interrupts the normal flow.
           </span>
         </div>
-        {btns(true, "Continue", () => {
-          const text = f.concern.toLowerCase()
-          const emergency = EMERGENCY_FLAGS.some((flag) => text.includes(flag))
-          set({ emergency })
-          setStep(emergency ? 7 : 6)
-        })}
+        {btns(true, "Continue", next)}
       </>
     ),
 
@@ -417,9 +447,49 @@ export function ETriageOnboard() {
       </>
     ),
 
-    // 08 — Next step (disposition)
+    // 08 — Next step (disposition) — the ENGINE'S verdict decides which
+    // screen renders (see the wiring note at the top of this file).
     () => {
-      if (f.emergency) {
+      if (!f.emergency && (verdictPending || !verdict)) {
+        return (
+          <>
+            <p className="eyebrow">Next step</p>
+            <h2>Checking your workup…</h2>
+            <div className="disclosure">
+              <strong>Important:</strong> e-Triage is an AI-assisted information and navigation tool. It
+              does not diagnose, prescribe, interpret lab results as a verdict, or replace a
+              veterinarian. If your pet may be experiencing an emergency, use the emergency control at
+              any time.
+            </div>
+          </>
+        )
+      }
+      if (!f.emergency && verdict?.unavailable) {
+        return (
+          <>
+            <p className="eyebrow">Next step</p>
+            <h2>We couldn&apos;t complete the check.</h2>
+            <div className="result">
+              <p>
+                {verdict.message ||
+                  "The triage check didn't return a verdict, so we won't guess at a next step for your pet."}
+              </p>
+            </div>
+            <div className="actions">
+              <button className="btn ghost" onClick={() => window.location.reload()}>
+                Start over
+              </button>
+              <button className="btn" onClick={goBook}>
+                Continue to vet visit →
+              </button>
+              <button className="btn danger" onClick={goEmergency}>
+                Find emergency care →
+              </button>
+            </div>
+          </>
+        )
+      }
+      if (f.emergency || verdict?.urgency === "EMERGENCY") {
         return (
           <>
             <p className="eyebrow">Disposition 3 · Emergency</p>
@@ -434,6 +504,14 @@ export function ETriageOnboard() {
                 consent, to find a verified partner or nearby emergency clinics that treat your
                 species.
               </p>
+              {verdict?.redFlags.length ? (
+                <div className="review">
+                  <div className="reviewrow">
+                    <span>Safety flags</span>
+                    <strong>{verdict.redFlags.join(", ")}</strong>
+                  </div>
+                </div>
+              ) : null}
               <div className="clinics">
                 <div className="clinic">
                   <div>
@@ -462,8 +540,7 @@ export function ETriageOnboard() {
           </>
         )
       }
-      const vetNeed = ["persistent", "concern", "behavior"].includes(f.intent)
-      if (vetNeed) {
+      if (verdict && (verdict.escalateToVet || verdict.urgency === "URGENT" || verdict.urgency === "ROUTINE")) {
         return (
           <>
             <p className="eyebrow">Disposition 2 · Veterinary pathway</p>
@@ -486,6 +563,12 @@ export function ETriageOnboard() {
                   <span>Workup</span>
                   <strong>Attached to the veterinary handoff</strong>
                 </div>
+                {verdict?.redFlags.length ? (
+                  <div className="reviewrow">
+                    <span>Safety flags</span>
+                    <strong>{verdict.redFlags.join(", ")}</strong>
+                  </div>
+                ) : null}
               </div>
             </div>
             <div className="actions">
@@ -572,10 +655,7 @@ export function ETriageOnboard() {
               <div className="mini">Always available</div>
               <button
                 id="vetJump"
-                onClick={() => {
-                  set({ intent: "concern", emergency: false })
-                  setStep(3)
-                }}
+                onClick={() => router.push("/book/vet/book")}
               >
                 Talk to a vet
               </button>

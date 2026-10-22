@@ -8,6 +8,26 @@ import { useEffect, useState } from "react"
 // same guards and alerts, same transitions (including the step cap of
 // 7 in next()). The side rail's e-Triage button points at the real
 // /e-triage route (the mockup linked e-triage.html).
+//
+// Wiring (2026-10-22): the Review step now collects the contact +
+// consent every real write path in this codebase requires, and "Find
+// appointments" SUBMITS — POST /api/book/vet-intake files the request
+// as a clinical.vet_leads row and runs the VCPR gate server-side off
+// clinical.state_vcpr_rules. Step 8 ("Book") renders the route the
+// gate decided: telemedicine (the §19 "Book a Dr" surface is the next
+// door), in_person (the state's rule bars a virtual VCPR — the
+// response carries the consult door's own refusal language, and the
+// lead routes to practices instead), or referral. The rail's
+// emergency button goes to the real emergency directory — the same
+// EMERGENCY_VET_HREF triageActionFor routes EMERGENCY verdicts to.
+
+const EMERGENCY_VET_HREF = "/customer/health/telemedicine/directory?intent=emergency"
+const BOOK_DOCTOR_HREF = "/customer/health/telemedicine/book"
+
+type IntakeOutcome = {
+  route: "telemedicine" | "in_person" | "referral"
+  vcprMessage: string | null
+}
 
 const STEPS: [string, string][] = [
   ["01", "Start"],
@@ -62,11 +82,63 @@ export function VetBookStepper() {
   const [pet, setPet] = useState("")
   const [age, setAge] = useState("")
   const [concern, setConcern] = useState("")
-  const [, setDuration] = useState("")
+  const [duration, setDuration] = useState("")
   const [service, setService] = useState("")
+  const [ownerName, setOwnerName] = useState("")
+  const [ownerEmail, setOwnerEmail] = useState("")
+  const [ownerPhone, setOwnerPhone] = useState("")
+  const [consent, setConsent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<IntakeOutcome | null>(null)
 
   const next = () => setStep((s) => Math.min(7, s + 1))
   const back = () => setStep((s) => Math.max(0, s - 1))
+
+  // The real submit: the intake + contact + consent go to
+  // /api/book/vet-intake, which files the vet lead and runs the VCPR
+  // gate for the chosen state. Step 8 renders what the gate decided.
+  const submit = async () => {
+    if (busy) return
+    if (!ownerName.trim()) return window.alert("Add your name.")
+    if (!ownerEmail.trim() && !ownerPhone.trim()) return window.alert("Add an email or phone.")
+    if (!consent) return window.alert("Agree to be contacted to continue.")
+    setBusy(true)
+    try {
+      const res = await fetch("/api/book/vet-intake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          species,
+          reason,
+          state,
+          location,
+          petName: pet,
+          petAge: age,
+          concern,
+          duration,
+          service,
+          serviceLabel: SERVICES.find(([v]) => v === service)?.[1] ?? service,
+          petSpecies: SPECIES.find(([v]) => v === species)?.[1] ?? species,
+          reasonLabel: REASONS.find(([v]) => v === reason)?.[1] ?? reason,
+          ownerName,
+          ownerEmail,
+          ownerPhone,
+          consent,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        window.alert(data?.error || "Could not submit right now. Please call (901) 722-1114.")
+        return
+      }
+      setOutcome({ route: data.route, vcprMessage: data.vcprMessage ?? null })
+      setStep(8)
+    } catch {
+      window.alert("Could not submit right now. Please call (901) 722-1114.")
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" })
@@ -190,7 +262,7 @@ export function VetBookStepper() {
         </div>
         <div className="field">
           <label>When did it start?</label>
-          <select id="duration" defaultValue="" onChange={(e) => setDuration(e.target.value)}>
+          <select id="duration" value={duration} onChange={(e) => setDuration(e.target.value)}>
             <option value="">Choose one</option>
             <option>Today</option>
             <option>1–2 days ago</option>
@@ -227,28 +299,68 @@ export function VetBookStepper() {
           <div className="row"><span>Service</span><strong>{service}</strong></div>
           <div className="row"><span>Concern</span><strong>{concern}</strong></div>
         </div>
-        <div className="notice">The production system connects this step to live provider availability, licensing, appointment times, consent, coverage, and booking confirmation.</div>
-        {nav(true, "Find appointments", () => setStep(7))}
+        <div className="notice">Submitting files this request with the care team: availability, clinician licensing, and coverage are checked against your state — including whether a telemedicine consult can start virtually there.</div>
+        <div className="field">
+          <label>Your name</label>
+          <input id="ownerName" value={ownerName} placeholder="Your name" autoComplete="name" onChange={(e) => setOwnerName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label>Email</label>
+          <input id="ownerEmail" type="email" value={ownerEmail} placeholder="Email" autoComplete="email" onChange={(e) => setOwnerEmail(e.target.value)} />
+        </div>
+        <div className="field">
+          <label>Phone</label>
+          <input id="ownerPhone" type="tel" value={ownerPhone} placeholder="Phone" autoComplete="tel" onChange={(e) => setOwnerPhone(e.target.value)} />
+        </div>
+        <label style={{ display: "flex", gap: "8px", alignItems: "flex-start", marginTop: "14px", fontSize: "13px", lineHeight: 1.6, cursor: "pointer" }}>
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: "3px" }} />
+          <span>I agree to be contacted by a licensed partner veterinarian about this request. This is not for emergencies.</span>
+        </label>
+        {nav(true, busy ? "Sending…" : "Find appointments", submit)}
       </>
     )
   } else {
-    // Step 8 ("Book") — present in the mockup's view list; unreachable
-    // there because next() caps the step at 7. Kept for parity.
+    // Step 8 ("Book") — reached only by a real submit. What renders is
+    // the route /api/book/vet-intake decided: the request is filed as a
+    // vet lead either way; telemedicine-eligible states also get the
+    // §19 "Book a Dr" door, and a state whose VCPR rule bars a virtual
+    // start gets that rule's own language, not a telemedicine promise.
+    const serviceLabel = SERVICES.find(([v]) => v === service)?.[1] ?? service
     screen = (
       <>
         <div className="eyebrow">Booking</div>
-        <h2>You’re ready to find care.</h2>
+        <h2>Request received.</h2>
         <div className="result">
-          <h3>Appointment search</h3>
-          <p>Your structured request is ready. Live availability, clinician licensing, service coverage, and appointment booking connect here in the production platform.</p>
           <div className="row"><span>Pet</span><strong>{pet}</strong></div>
-          <div className="row"><span>Requested care</span><strong>{service}</strong></div>
+          <div className="row"><span>Requested care</span><strong>{serviceLabel}</strong></div>
           <div className="row"><span>Location</span><strong>{location}, {state}</strong></div>
         </div>
-        <div className="actions">
-          <button type="button" className="ghost" onClick={() => window.location.reload()}>Start over</button>
-          <button type="button" className="btn" onClick={() => window.alert("Live provider search and booking connect here in production.")}>Search appointments →</button>
-        </div>
+        {outcome?.route === "in_person" ? (
+          <>
+            <div className="notice">{outcome?.vcprMessage}</div>
+            <p className="lead">Your request is on file as an in-person referral — a partner veterinarian will reach out using the contact details you gave.</p>
+            <div className="actions">
+              <button type="button" className="ghost" onClick={() => window.location.reload()}>Start over</button>
+              <button type="button" className="btn" onClick={() => { window.location.href = "/partners/directory" }}>Vet directory →</button>
+            </div>
+          </>
+        ) : outcome?.route === "telemedicine" ? (
+          <>
+            <p className="lead">A partner veterinarian will reach out using the contact details you gave. Your state allows a telemedicine consult to start virtually, so you can also book a doctor now — sign-in carries this request with you.</p>
+            <div className="actions">
+              <button type="button" className="ghost" onClick={() => window.location.reload()}>Start over</button>
+              <button type="button" className="btn" onClick={() => { window.location.href = BOOK_DOCTOR_HREF }}>Book a Dr →</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="lead">A partner veterinarian will reach out using the contact details you gave. If your pet is in distress right now, go to the nearest emergency clinic.</p>
+            <div className="actions">
+              <button type="button" className="ghost" onClick={() => window.location.reload()}>Start over</button>
+              <span></span>
+            </div>
+          </>
+        )}
       </>
     )
   }
@@ -271,15 +383,15 @@ export function VetBookStepper() {
           </div>
         </aside>
         <section className="main">
-          <div className="bar"><i id="bar" style={{ width: `${(step / 7) * 100}%` }}></i></div>
-          <div className="top"><span id="label">{STEPS[step][1]}</span><span id="count">{STEPS[step][0]} / 08</span></div>
+          <div className="bar"><i id="bar" style={{ width: `${(Math.min(step, 7) / 7) * 100}%` }}></i></div>
+          <div className="top"><span id="label">{STEPS[Math.min(step, 7)][1]}</span><span id="count">{STEPS[Math.min(step, 7)][0]} / 08</span></div>
           <div className="screen" id="screen">{screen}</div>
         </section>
         <aside className="side">
           <div className="always">
             <div className="mini">Always available</div>
             <button type="button" id="triage" onClick={() => { window.location.href = "/e-triage" }}>Start e-Triage</button>
-            <button type="button" className="em" id="emergency" onClick={() => window.alert("For an emergency, seek local emergency veterinary care now. Live emergency routing connects here in production.")}>This is an emergency</button>
+            <button type="button" className="em" id="emergency" onClick={() => { window.location.href = EMERGENCY_VET_HREF }}>This is an emergency</button>
           </div>
           <div className="sidecard">
             <div className="mini">Before you book</div>
