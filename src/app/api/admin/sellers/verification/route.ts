@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
     const brands = (
       await c.query(
         `SELECT a.id, a.brand_id, a.authorization_type, a.evidence_url, a.status,
+                a.proof_type, a.ticket_ref,
                 a.created_at, b.name AS brand_name, ${SELLER_SNIPPET}
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id
@@ -96,6 +97,7 @@ export async function GET(req: NextRequest) {
     const decidedBrands = (
       await c.query(
         `SELECT a.id, a.brand_id, a.authorization_type, a.status, a.reviewed_at,
+                a.proof_type, a.ticket_ref,
                 a.created_at, b.name AS brand_name, ${SELLER_SNIPPET}
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id
