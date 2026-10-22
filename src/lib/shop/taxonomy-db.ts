@@ -19,6 +19,12 @@
 
 import { canonicalGroups } from "./nav-groups"
 import { parseVariantAttributes } from "./catalog-text"
+import {
+  buildSnapshotActive,
+  loadBuildSnapshot,
+  snapshotFacetSections,
+  snapshotNodeCounts,
+} from "@/lib/shop/build-snapshot"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { cached, invalidate } from "@/lib/cache"
 import { unstable_cache } from "next/cache"
@@ -140,6 +146,10 @@ const fetchNodeCountsShared = unstable_cache(
 )
 
 async function enterpriseNodeCounts(): Promise<Map<string, number>> {
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation the counts come from the prebuild snapshot file — zero
+  // statements per worker.
+  if (buildSnapshotActive()) return snapshotNodeCounts()
   try {
     return new Map(await fetchNodeCountsShared(DEFAULT_TENANT()))
   } catch {
@@ -157,12 +167,21 @@ async function entNodeProductCount(nodeId: string): Promise<number> {
   return counts.get(nodeId) ?? 0
 }
 
+type TaxNodeDbRow = {
+  id: string; parent_id: string | null; node_type: string; name: string;
+  display_name: string | null; slug: string; depth: number; sort_order: number;
+  hero_image_url: string | null;
+}
+
 async function fetchTree(): Promise<TaxAnimal[]> {
-  const nodeRows = await pgQueryStrict<{
-    id: string; parent_id: string | null; node_type: string; name: string;
-    display_name: string | null; slug: string; depth: number; sort_order: number;
-    hero_image_url: string | null;
-  }>(
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation the tree is shaped from the prebuild snapshot's node
+  // rows + counts — the same shaping code, zero database statements.
+  if (buildSnapshotActive()) {
+    const snap = loadBuildSnapshot()
+    return shapeTree(snap.nodes, snapshotNodeCounts())
+  }
+  const nodeRows = await pgQueryStrict<TaxNodeDbRow>(
     `SELECT id, parent_id, node_type, name, display_name, slug, depth, sort_order, hero_image_url
        FROM taxonomy_nodes
       WHERE status = 'published'
@@ -174,6 +193,10 @@ async function fetchTree(): Promise<TaxAnimal[]> {
   // nothing and every count would render as zero).
   const countByNode = await enterpriseNodeCounts()
 
+  return shapeTree(nodeRows, countByNode)
+}
+
+function shapeTree(nodeRows: TaxNodeDbRow[], countByNode: Map<string, number>): TaxAnimal[] {
   const byId = new Map<string, NodeRec>()
   for (const r of nodeRows) {
     byId.set(r.id, {
@@ -781,8 +804,31 @@ type NodeIndex = {
 let nodeIndexCache: NodeIndex | null = null
 let nodeIndexAt = 0
 
+type NodeIndexRow = { id: string; parent_id: string | null; name: string; display_name: string | null; slug: string; hero_image_url: string | null }
+
+function buildNodeIndex(rows: NodeIndexRow[]): NodeIndex {
+  const byId = new Map<string, { id: string; slug: string; name: string; display_name: string | null; parentId: string | null; heroImageUrl: string | null }>()
+  const childrenMap = new Map<string, string[]>()
+  for (const r of rows) {
+    byId.set(r.id, { id: r.id, slug: r.slug, name: r.display_name || r.name, display_name: r.display_name, parentId: r.parent_id, heroImageUrl: r.hero_image_url })
+    if (r.parent_id) {
+      if (!childrenMap.has(r.parent_id)) childrenMap.set(r.parent_id, [])
+      childrenMap.get(r.parent_id)!.push(r.id)
+    }
+  }
+  return { byId, childrenMap }
+}
+
 async function getNodeIndex(): Promise<NodeIndex> {
   if (nodeIndexCache && Date.now() - nodeIndexAt < TREE_TTL_MS) return nodeIndexCache
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation the index is built from the prebuild snapshot's
+  // published node rows — zero statements per build worker.
+  if (buildSnapshotActive()) {
+    nodeIndexCache = buildNodeIndex(loadBuildSnapshot().nodes)
+    nodeIndexAt = Date.now()
+    return nodeIndexCache
+  }
   // STRICT (2026-10-21): pgQuery's error-to-empty semantics let a DB wave
   // cache an EMPTY node index for the whole TTL — every scope resolution
   // then returned nothing and category pages rendered empty shelves. A
@@ -801,16 +847,7 @@ async function getNodeIndex(): Promise<NodeIndex> {
     if (nodeIndexCache) return nodeIndexCache
     throw new Error("[taxonomy] node index returned zero rows")
   }
-  const byId = new Map<string, { id: string; slug: string; name: string; display_name: string | null; parentId: string | null; heroImageUrl: string | null }>()
-  const childrenMap = new Map<string, string[]>()
-  for (const r of rows) {
-    byId.set(r.id, { id: r.id, slug: r.slug, name: r.display_name || r.name, display_name: r.display_name, parentId: r.parent_id, heroImageUrl: r.hero_image_url })
-    if (r.parent_id) {
-      if (!childrenMap.has(r.parent_id)) childrenMap.set(r.parent_id, [])
-      childrenMap.get(r.parent_id)!.push(r.id)
-    }
-  }
-  nodeIndexCache = { byId, childrenMap }
+  nodeIndexCache = buildNodeIndex(rows)
   nodeIndexAt = Date.now()
   return nodeIndexCache
 }
@@ -1416,6 +1453,10 @@ const GENERIC_ATTR_SLUGS = new Set(["brand", "price", "customer-rating"])
 
 export async function getNodeFacetSections(rootId: string): Promise<NodeFacetSection[]> {
   if (!rootId) return []
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation the sections resolve from the prebuild snapshot (the
+  // whole v_node_filter_spec + the ancestor walk, in memory).
+  if (buildSnapshotActive()) return snapshotFacetSections(rootId)
   // The owner's node_filters view is edited rarely — 5 min TTL per root.
   return cached(`tax:nodesections:${rootId}`, FACET_TTL_MS, async () => {
 

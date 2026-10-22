@@ -5,6 +5,12 @@ import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg, withPgStrict } from "@/lib/crm/enterprise"
 import { enqueueCatalogItemSync } from "@/lib/sync/handlers"
 import { parseVariantAttributes } from "@/lib/shop/catalog-text"
+import {
+  buildSnapshotActive,
+  gridFiltersAreEmpty,
+  snapshotFacetRows,
+  snapshotGridResult,
+} from "@/lib/shop/build-snapshot"
 
 // ============================================================================
 // enterprise/catalog.ts — the read/write layer for the NORMALIZED catalog.
@@ -692,6 +698,14 @@ export async function queryEnterpriseTaxProducts(opts: {
   perPage?: number
   filters?: EntGridFilters
 }): Promise<EntGridResult> {
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation, UNFILTERED grids (the only shape prerendering ever
+  // requests — category pages render with empty searchParams) slice
+  // from the prebuild snapshot in memory: zero database statements,
+  // in every build worker. Filtered calls keep the live path.
+  if (buildSnapshotActive() && gridFiltersAreEmpty(opts.filters)) {
+    return snapshotGridResult(opts)
+  }
   // v2 — price-bounds units fix (gridFilterWhere now compares DOLLAR bounds
   // against the dollar price column): bumped so entries parked by the
   // pre-fix code can never shadow the corrected query.
@@ -927,6 +941,9 @@ export async function searchEnterpriseProducts(opts: {
 export async function queryEnterpriseFacetRows(nodeIds: string[]): Promise<
   { brand: string | null; priceCents: number; inStock: boolean }[]
 > {
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation the facet rows slice from the prebuild snapshot.
+  if (buildSnapshotActive()) return snapshotFacetRows(nodeIds)
   const tenant = DEFAULT_TENANT()
   return (await withPg(async (client) => {
     const scopeIds = await expandScopeIds(client, nodeIds)

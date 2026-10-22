@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
-    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
+    "build": "node scripts/build-catalog-snapshot.mjs && AAP_BUILD_SNAPSHOT=1 next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
     "dev:stop": "bash -c 'test -f .next/dev-daemon.pid && kill $(cat .next/dev-daemon.pid) 2>/dev/null; sleep 1; true'",

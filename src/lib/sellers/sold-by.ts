@@ -25,6 +25,7 @@ import "server-only"
 // ---------------------------------------------------------------------------
 
 import { pgQuery } from "@/lib/pg"
+import { buildSnapshotActive, snapshotSoldBy } from "@/lib/shop/build-snapshot"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 import {
   soldByAttribution,
@@ -62,6 +63,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function loadSoldByForItems(
   itemIds: string[],
 ): Promise<Map<string, SoldByAttribution>> {
+  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
+  // generation attribution resolves from the prebuild snapshot.
+  if (buildSnapshotActive()) return snapshotSoldBy(itemIds)
   const out = new Map<string, SoldByAttribution>()
   const ids = [...new Set(itemIds.filter((id) => id && UUID_RE.test(id)))]
   if (ids.length === 0) return out
