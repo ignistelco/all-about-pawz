@@ -7,6 +7,7 @@ import { useCart } from "@/lib/wizard/cart-store"
 import { useWishlist } from "@/lib/wishlist-store"
 import { displayTitle, money } from "./market-ui"
 import { useMarketChrome } from "./chrome"
+import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
 
 // ---------------------------------------------------------------------------
 // ProductRouteView — the /products/[slug] ROUTE page body (owner spec
@@ -401,6 +402,14 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
             <span>✓</span> Delivery terms shown before payment<br />
             <span>✓</span> Secure checkout when connected
           </div>
+
+          {/* The delivery estimate + zip capture (components/site/shop/
+              delivery-estimate): built against /api/pdp-delivery and
+              /api/shipping/quote but never mounted — product pages had
+              no zip entry and no delivery window at all. It renders the
+              real "get it by" window for the saved zip and carries the
+              zip form when none is saved. */}
+          <DeliveryEstimate slug={record.slug} />
 
           <div className="delivery">
             <strong>Delivery &amp; returns</strong>
