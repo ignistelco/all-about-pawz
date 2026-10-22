@@ -106,19 +106,21 @@ export async function getOnboardingCase(caseId: string): Promise<any | null> {
 /** Category choices for step 2: the published taxonomy — animal roots
  *  with their product-category children. */
 export async function listSellerCategoryChoices(tenant: string): Promise<any[]> {
+  // Live taxonomy is 1-based (verified against production 2026-10-22):
+  // animal roots sit at depth 1, their category children at depth 2.
   const rows = await pgQuery<any>(
     `SELECT id::text AS id, parent_id::text AS parent_id, name, depth
        FROM public.taxonomy_nodes
-      WHERE tenant_id = $1 AND status = 'published' AND depth IN (0, 1)
+      WHERE tenant_id = $1 AND status = 'published' AND depth IN (1, 2)
       ORDER BY depth ASC, sort_order ASC, name ASC`,
     [tenant],
   ).catch(() => [] as any[]);
-  const roots = rows.filter((r) => Number(r.depth) === 0);
+  const roots = rows.filter((r) => Number(r.depth) === 1);
   return roots.map((root) => ({
     id: root.id,
     name: root.name,
     children: rows
-      .filter((r) => Number(r.depth) === 1 && r.parent_id === root.id)
+      .filter((r) => Number(r.depth) === 2 && r.parent_id === root.id)
       .map((r) => ({ id: r.id, name: r.name })),
   }));
 }
