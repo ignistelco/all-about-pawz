@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound } from "next/navigation"
 import { ArrowRight } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
 import TemplateComposition from "@/components/site/template-composition"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { footerDestination } from "@/lib/footer-destinations"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
@@ -25,10 +25,10 @@ export async function generateStaticParams() {
 
 // Tenant/template resolution must never 500 this route: it is the
 // catch-all for every single-segment URL, so a resolver throw turns
-// EVERY unknown slug into a 500 instead of a 404 (observed live
+// EVERY unknown slug into a 500 instead of its home (observed live
 // 2026-10-22: /foo, /12345, /zzz.html all 500 while two-segment
-// unknowns 404'd correctly). On any failure the route falls back to
-// the platform behavior — footer destination, else notFound(). The
+// unknowns 404'd). On any failure the route falls back to the
+// platform behavior — footer destination, else the search home. The
 // master site has no tenant template pages, so the fallback loses
 // nothing there; a tenant domain under DB pressure degrades to the
 // same fallback instead of an error page.
@@ -55,7 +55,16 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
   }
   const destination = footerDestination(slug)
-  if (!destination) return {}
+  if (!destination) {
+    // Unmatched slug → the search home (owner doctrine 2026-10-22: no
+    // 404 pages; the path's words become the search query). Metadata
+    // mirrors /shop?q= — named for the terms, kept out of the index.
+    const terms = queryFromSegments([slug])
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
   return {
     title: `${destination.title} | All About Pawz`,
     description: destination.description,
@@ -83,7 +92,10 @@ export default async function FooterDestinationPage({ params }: PageProps) {
   }
 
   const destination = footerDestination(slug)
-  if (!destination) notFound()
+  // No destination and no tenant page: this address matches nothing.
+  // It still gets a home, served HERE (200, no redirect, no error page):
+  // the shop search for the slug's own words (owner doctrine 2026-10-22).
+  if (!destination) return <SearchHome query={queryFromSegments([slug])} />
 
   return (
     <>

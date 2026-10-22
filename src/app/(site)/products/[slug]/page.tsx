@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData, loadPdpDataResult } from "@/lib/shop/pdp"
 import { loadSoldByForItems, loadHouseShopSlug } from "@/lib/sellers/sold-by"
@@ -8,6 +7,7 @@ import { normalizeProductDescription, stripTagResidue } from "@/lib/shop/catalog
 import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { AdSlot } from "@/components/ads/ad-slot"
 
 // ---------------------------------------------------------------------------
@@ -47,7 +47,16 @@ export const revalidate = 86400
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const product = await loadPdpData(slug)
-  if (!product) return { title: "Product — All About Pawz Shop" }
+  if (!product) {
+    // No such product: the page body serves the search home for the
+    // slug's words (owner doctrine 2026-10-22 — no 404 pages). Metadata
+    // mirrors /shop?q=: named for the terms, kept out of the index.
+    const terms = queryFromSegments([slug])
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
   const cleanName = cleanProductTitle(product.name)
   const desc =
     normalizeProductDescription(product.description, product.name) ??
@@ -80,7 +89,14 @@ export default async function ProductPage({ params }: Params) {
     result = await loadPdpDataResult(slug)
   }
   if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)
-  if (result.status === "missing") notFound()
+  // "missing" is a DETERMINED verdict (the load succeeded; no such
+  // product): the address gets a home in place — the shop search for
+  // the slug's own words (owner doctrine 2026-10-22: no 404 pages; a
+  // stale or garbled product address lands on its closest products).
+  // The "error" path above still throws on purpose: a transient load
+  // failure must never be ISR-cached as a wrong render for a real
+  // product (the Oops-page regression this retry loop exists to kill).
+  if (result.status === "missing") return <SearchHome query={queryFromSegments([slug])} />
   const product = result.data
 
   // REAL seller attribution (sold-by map; house shop when unassigned —

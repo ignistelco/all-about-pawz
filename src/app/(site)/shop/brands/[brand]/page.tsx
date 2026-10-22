@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound } from "next/navigation"
 import { PageHeader } from "@/components/site/site-chrome"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { Plp } from "@/components/site/shop/plp"
 import { SITE_URL } from "@/lib/site-url"
 import { findShopBrand } from "@/lib/shop/brands"
@@ -15,7 +15,15 @@ type PageProps = {
 export async function generateMetadata({ params }: Pick<PageProps, "params">): Promise<Metadata> {
   const { brand: slug } = await params
   const brand = await findShopBrand(slug)
-  if (!brand) return { title: "Brand | All About Pawz" }
+  if (!brand) {
+    // Unknown brand: the page body serves the search home for the
+    // slug's words (owner doctrine 2026-10-22 — no 404 pages).
+    const terms = queryFromSegments([slug])
+    return {
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
+    }
+  }
   return {
     title: `${brand.name} | Shop by Brand | All About Pawz`,
     description: `Shop ${brand.name} at All About Pawz — ${brand.count} products for dogs, cats, and more.`,
@@ -26,7 +34,10 @@ export async function generateMetadata({ params }: Pick<PageProps, "params">): P
 export default async function BrandPage({ params, searchParams }: PageProps) {
   const { brand: slug } = await params
   const [brand, tree, sp] = await Promise.all([findShopBrand(slug), getTaxonomyTree(), searchParams])
-  if (!brand || tree.length === 0) notFound()
+  // Unknown brand (or an empty taxonomy): the address serves the shop
+  // search for the slug's words in place (owner doctrine 2026-10-22:
+  // everything routes and has a home; no 404 pages).
+  if (!brand || tree.length === 0) return <SearchHome query={queryFromSegments([slug])} />
 
   return (
     <>

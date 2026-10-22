@@ -1,6 +1,7 @@
 import Link from "next/link"
-import { redirect, notFound, permanentRedirect } from "next/navigation"
+import { permanentRedirect } from "next/navigation"
 import type { Metadata } from "next"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 
 import { Plp } from "@/components/site/shop/plp"
 import { MarketCategoryShell } from "@/components/site/market/MarketCategoryShell"
@@ -87,7 +88,7 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
     : null
   const requestedPath = `/shop/${(slug || []).join("/")}`
   if (resolved) {
-    if (resolved.notFound || (segmentsRedirect(resolved, slug || []))) return { title: "Page not found | All About Pawz" }
+    if (resolved.notFound || (segmentsRedirect(resolved, slug || []))) return { title: "Search | All About Pawz", robots: { index: false, follow: true } }
     if (!resolved.group) {
       const a = resolved.animal
       const path = requestedPath
@@ -357,10 +358,12 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   const segments = (await params).slug || []
   const sp = await searchParams
 
-  if (segments.length === 0) notFound()
+  if (segments.length === 0) return <SearchHome query={queryFromSegments(segments)} />
 
-  // The old /shop/category/... URL shape is retired — it 404s.
-  if (segments[0] === "category") notFound()
+  // The old /shop/category/... URL shape is retired. Like every
+  // unmatched path it gets a home in place — the shop search for the
+  // path's words (owner doctrine 2026-10-22: no 404 pages).
+  if (segments[0] === "category") return <SearchHome query={queryFromSegments(segments)} />
 
   // ---- UNIFIED taxonomy routes (owner directive 2026-10-21) ----
   // /shop/<category> and /shop/<category>/<sub> — the cross-animal hubs of
@@ -424,13 +427,22 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   // fish/bird/reptile/small-animal (the 12/9/13/16 spec subcategories),
   // dog/cat departments and supplier-tree groups — resolves here. Legacy
   // slugs 301 to their canonical path; unknown segments under a known
-  // animal 404.
+  // animal serve the search home (owner doctrine 2026-10-22).
   const resolved = ANIMAL_SEGMENTS.has(segments[0] ?? "")
     ? await resolveTaxPath(segments)
     : null
   if (resolved) {
-    if (resolved.notFound) notFound()
-    if (segmentsRedirect(resolved, segments)) notFound()
+    // A legacy slug with a canonical path is a true move: forward
+    // PERMANENTLY (308) to the canonical address — the behavior this
+    // section's header comment always described ("Legacy slugs 301 to
+    // their canonical path"); the code 404'd it instead. Checked
+    // first: a resolution can carry both flags, and the canonical
+    // address is the useful destination.
+    if (segmentsRedirect(resolved, segments)) permanentRedirect(resolved.canonicalPath as string)
+    // Unknown segment under a known animal: no dead end — the address
+    // serves the shop search for the path's words (owner doctrine
+    // 2026-10-22: no 404 pages).
+    if (resolved.notFound) return <SearchHome query={queryFromSegments(segments)} />
 
     const animalName = resolved.animal.name.replace(" Supplies", "")
     const animalPath = `/shop/${resolved.animal.slug}`
@@ -713,17 +725,21 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   const resolvedLegacy = await resolveCategory(segments)
 
   if (!resolvedLegacy) {
-    // Flat single-segment alias (/shop/grooming) → canonical nested path.
+    // Flat single-segment alias (/shop/grooming) → canonical nested
+    // path: a true move, forwarded PERMANENTLY (308) — never a 307.
     if (segments.length === 1) {
       const alias = await resolveFlatAlias(segments[0])
-      if (alias) redirect(alias)
-      // Legacy product URL (/shop/pawz-signature-shampoo) → /products/<slug>.
+      if (alias) permanentRedirect(alias)
+      // Legacy product URL (/shop/pawz-signature-shampoo) → /products/<slug>:
+      // the product's true home — a permanent (308) forward.
       const products = await getProducts()
       if (products.some((p) => p.slug === segments[0])) {
-        redirect(`/products/${segments[0]}`)
+        permanentRedirect(`/products/${segments[0]}`)
       }
     }
-    notFound()
+    // Nothing resolved: the address serves the shop search for the
+    // path's words in place (owner doctrine 2026-10-22: no 404 pages).
+    return <SearchHome query={queryFromSegments(segments)} />
   }
 
   const { node, chain } = resolvedLegacy
