@@ -43,8 +43,29 @@ import "./seller-shop.css"
 // the seller portal.
 // ---------------------------------------------------------------------------
 
-export const revalidate = 600
+export const revalidate = 86400
 export const dynamicParams = true
+
+export async function generateStaticParams() {
+  // Pre-render every APPROVED seller shop at build — the public set is
+  // tiny (the house shop plus any approved sellers) — so a shop page
+  // never waits on the database to render, and the daily ISR cache
+  // keeps the DB out of the per-view path. Freshness inside the day is
+  // event-driven, not TTL-driven: catalog/promotion writes bust this
+  // route via revalidateShopPaths, and live-status flips bust the
+  // seller's own page from lib/sellers/live. Fail-soft: any error
+  // yields no pre-renders and shops fall back to on-demand ISR.
+  try {
+    const rows = await pgQuery<{ slug: string }>(
+      `SELECT slug FROM public.sellers
+        WHERE status = 'approved' AND slug IS NOT NULL AND slug <> ''
+        ORDER BY slug`,
+    )
+    return rows.map((r) => ({ slug: r.slug }))
+  } catch {
+    return []
+  }
+}
 
 const loadLiveFaceShared = unstable_cache(
   async (sellerId: string) =>

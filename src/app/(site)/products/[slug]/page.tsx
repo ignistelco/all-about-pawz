@@ -21,8 +21,17 @@ import { AdSlot } from "@/components/ads/ad-slot"
 // JSON-LD in the first paint); the interactive buy box rides in the client
 // view fed by this record.
 //
-// ISR: render on-demand on first request, cache for a day. Build ZERO
-// product pages (18k pages × queries = throttled Supabase).
+// ISR: render on-demand on first request, cache for a day,
+// edge-served — the database is out of the per-view path. Build ZERO
+// product pages, and that now carries fresh evidence, not just the
+// 2026-10-21 incident: on 2026-10-22 a bounded experiment (top-200
+// by real demand) was tried on this branch and the preview build
+// saturated the Supabase session pooler (EMAXCONN, 200-connection
+// limit) alongside the baseline ~1,100-page static set — a PDP
+// pre-render exhausted its attempts and the build died at page
+// 1224/1310. Until the pooler ceiling or the build's DB footprint
+// changes, build-time PDP pre-render stays off; on-demand ISR is
+// the mechanism.
 // ---------------------------------------------------------------------------
 
 type Params = { params: Promise<{ slug: string }> }

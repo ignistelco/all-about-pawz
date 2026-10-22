@@ -1743,6 +1743,7 @@ function revalidateShopPaths() {
     revalidatePath("/shop", "page")
     revalidatePath("/shop/[...slug]", "page")
     revalidatePath("/products/[slug]", "page")
+    revalidatePath("/seller/[slug]", "page")
     revalidatePath("/", "page")
   } catch { /* non-fatal during build */ }
 }
