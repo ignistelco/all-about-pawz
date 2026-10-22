@@ -10,9 +10,9 @@
 // (`clarity('consent')`) is raised immediately after so recordings are
 // marked consented in the Clarity dashboard.
 //
-// Env: NEXT_PUBLIC_CLARITY_ID (Clarity dashboard → project → Settings).
-// While it is empty this component is a no-op — paste the project ID and it
-// goes live on the next page load.
+// Install: the project ID is hardcoded above (the snippet form). The
+// component renders nothing until analytics consent is granted, then
+// injects the official snippet exactly once.
 // ---------------------------------------------------------------------------
 
 import { useEffect } from "react";
@@ -20,7 +20,11 @@ import { usePathname } from "next/navigation";
 import { useAnalyticsConsent } from "@/components/analytics/use-analytics-consent";
 import { isPortalPath } from "@/lib/portal-paths";
 
-const CLARITY_ID = process.env.NEXT_PUBLIC_CLARITY_ID;
+// Project ID installed inline (owner directive, Oct 22 2026) — Clarity is a
+// header snippet, not an env product; the ID is public (it ships in the page
+// source of every site running Clarity). The env-var indirection silently
+// no-op'd in production for the life of the site; do not reintroduce it.
+const CLARITY_ID = "yjiq7rfw69";
 
 declare global {
   interface Window {
