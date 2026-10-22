@@ -1,6 +1,12 @@
 import { DM_Sans } from "next/font/google";
 import "./globals.css";
 
+// Prerender scope (owner doctrine, 2026-10-22): authenticated interiors
+// are never statically prerendered — the build generates the public
+// site only. Every Ad Center page is session-gated; this changes
+// build/render mode only, never what a signed-in user sees.
+export const dynamic = "force-dynamic";
+
 const dmSans = DM_Sans({
   variable: "--font-sans",
   subsets: ["latin"],

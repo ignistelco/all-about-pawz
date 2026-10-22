@@ -7,6 +7,12 @@ import { portalBandData } from "@/lib/help-center/data";
 // menu stays with the dedicated page; the four audiences never combine
 // in one menu. Each portal page renders its own clean sidebar beneath.
 
+// Prerender scope (owner doctrine, 2026-10-22): authenticated interiors
+// are never statically prerendered — the build generates the public
+// site only. Partner U document pages sit behind the partner gate;
+// this changes build/render mode only.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Partner U | All About Pawz",
   description: "Education and operating guides for All About Pawz partners.",

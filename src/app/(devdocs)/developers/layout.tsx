@@ -4,6 +4,11 @@ import { DocsShell } from "@/components/devdocs/DocsShell";
 import { DesignChrome } from "@/components/site/design-chrome";
 import { devdocsAll, devdocsGroups } from "@/lib/devdocs/data";
 
+// Prerender scope (owner doctrine, 2026-10-22): docs surfaces render
+// on demand — only the public content surface (~422 pages: footer,
+// canonical, category/subcategory) is statically prerendered.
+export const dynamic = "force-dynamic";
+
 // The Developer docs live INSIDE the site chrome (DesignChrome: design
 // header + newsletter band + global footer), per the portal ruling. The
 // docs keep their own type system — Inter body, JetBrains Mono code,

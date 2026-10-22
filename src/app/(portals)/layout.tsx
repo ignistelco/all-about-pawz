@@ -2,6 +2,12 @@ import type { CSSProperties } from "react";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { PortalThemeApplier } from "@/components/pawz/PortalThemeApplier";
 
+// Prerender scope (owner doctrine, 2026-10-22): authenticated interiors
+// are never statically prerendered — the build generates the public
+// site only. Every portal page is session-gated; this changes
+// build/render mode only, never what a signed-in user sees.
+export const dynamic = "force-dynamic";
+
 // ============================================================================
 // (portals) route-group layout — shared chrome for the All About Pawz portals
 // (admin OS, groomer station, customer portal) and the five bifurcated auth

@@ -4,6 +4,11 @@ import { PortalGate } from "@/components/site/gates/portal-gate";
 import { SITE_URL } from "@/lib/site-url";
 import "@/app/gates.css";
 
+// Prerender scope (owner doctrine, 2026-10-22): docs surfaces render
+// on demand — only the public content surface (~422 pages: footer,
+// canonical, category/subcategory) is statically prerendered.
+export const dynamic = "force-dynamic";
+
 // /help — the buyer Help home (Step 15 §4). Help is the support desk for
 // buyers: Find Help, How To, Open a Case, Returns, Account & Orders.
 // How-To is a SEPARATE area inside Help with its own landing at

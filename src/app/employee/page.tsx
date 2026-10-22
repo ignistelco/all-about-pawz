@@ -9,6 +9,11 @@ import {
   verifySessionToken,
 } from "@/lib/pawz-auth";
 
+// Prerender scope (owner doctrine, 2026-10-22): authenticated interiors
+// are never statically prerendered — the build generates the public
+// site only. This door resolves the visitor's session on every hit.
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Employee Portal — All About Pawz" };
 
 // /employee — the single flat entry for the Employee Portal (the old

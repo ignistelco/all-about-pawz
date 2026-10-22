@@ -13,6 +13,12 @@ import "@/app/gates.css";
 // navigation, and each partner type gets its own dedicated portal. The
 // skeleton's seller curriculum lives on in the Sellers portal.
 
+// Prerender scope (owner doctrine, 2026-10-22): authenticated interiors
+// are never statically prerendered — the build generates the public
+// site only. This is the Partner U gate page; this changes build/render
+// mode only.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Partner U | All About Pawz",
   description:

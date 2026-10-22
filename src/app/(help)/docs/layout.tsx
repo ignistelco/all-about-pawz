@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { DesignChrome } from "@/components/site/design-chrome";
 
+// Prerender scope (owner doctrine, 2026-10-22): docs surfaces render
+// on demand — only the public content surface (~422 pages: footer,
+// canonical, category/subcategory) is statically prerendered.
+export const dynamic = "force-dynamic";
+
 // The Help Center shares the GLOBAL DESIGN chrome (2026-10-20): the
 // design header (hamburger = Pawzsly AI from the left, account + bag in
 // the header) and the one global footer.

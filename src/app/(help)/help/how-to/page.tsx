@@ -4,6 +4,11 @@ import { PortalGate } from "@/components/site/gates/portal-gate";
 import { SITE_URL } from "@/lib/site-url";
 import "@/app/gates.css";
 
+// Prerender scope (owner doctrine, 2026-10-22): docs surfaces render
+// on demand — only the public content surface (~422 pages: footer,
+// canonical, category/subcategory) is statically prerendered.
+export const dynamic = "force-dynamic";
+
 // /help/how-to — the How-To area's OWN landing inside Help (Step 15 §4).
 // How-To is a separate area from the Help support desk: it does not get
 // a standalone top-level portal, and it is not blended into Help's pool —
