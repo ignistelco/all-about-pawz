@@ -139,12 +139,12 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:grid-rows-2">
           {tiles.slice(0, 2).map((t) => (
-            <Link key={t.key} href={t.href} className="group grid min-h-[150px] grid-cols-[42%_1fr] overflow-hidden rounded-xl bg-[#0A0A0A] text-white">
+            <Link key={t.key} href={t.href} style={{ color: "#ffffff" }} className="group grid min-h-[150px] grid-cols-[42%_1fr] overflow-hidden rounded-xl bg-[#0A0A0A] text-white">
               <div className="relative">
                 <img src={t.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" />
               </div>
               <div className="flex flex-col justify-center gap-1.5 px-5 py-4">
-                <h3 className="font-display text-[19px] font-bold leading-tight">{t.title}</h3>
+                <h3 style={{ color: "#ffffff" }} className="font-display text-[19px] font-bold leading-tight">{t.title}</h3>
                 <p className="text-[12.5px] leading-snug text-white/80">{t.body}</p>
                 <span className="mt-1 inline-flex w-fit items-center rounded-full border border-white/70 px-4 py-1.5 text-[12px] font-bold group-hover:bg-white group-hover:text-[#0A0A0A]">{t.cta}</span>
               </div>
