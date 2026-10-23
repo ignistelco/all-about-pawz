@@ -292,8 +292,11 @@ export const Header: React.FC<HeaderProps> = ({
   // Location switching and admin links are admin-only. Customers, groomers,
   // sellers and other roles never see the location list or Admin Settings —
   // they get their own portal + personal settings only.
+  const currentRole = currentUser?.role;
   const isAdmin = currentUser?.role === 'admin' || isOwner
-    ? currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)
+    ? currentRole
+      ? currentRole.charAt(0).toUpperCase() + currentRole.slice(1)
+      : 'User'
     : 'User';
 
   const iconButtonClass =

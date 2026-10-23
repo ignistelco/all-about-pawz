@@ -1,4 +1,4 @@
-import { CategoryNode, GuidePageData } from './types';
+import { CategoryNode, GuidePageData, TemplateArchetype } from './types';
 import { DOMAIN_PROFILES } from './domain-knowledge';
 import { FEEDING_WATERING_PROFILES } from './feeding-watering-data';
 import { GROOMING_ESSENTIALS_PROFILES } from './grooming-essentials-data';
@@ -741,7 +741,7 @@ function buildProfiledGuidePage(args: {
   slug: string;
   path: string;
   pillar: string;
-  archetype: 'product_category' | 'buying_guide' | 'nutrition_diet' | 'health_wellness';
+  archetype: TemplateArchetype;
   title: string;
   relatedArticles: { title: string; path: string }[];
   whyFeatures?: BuyingGuideProfile['whyFeatures'];

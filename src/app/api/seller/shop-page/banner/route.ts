@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
       const err = sellerContextError(sc.reason)
       return NextResponse.json({ error: err.error }, { status: err.status })
     }
-    if (!supabaseReady) {
+    if (!supabaseReady || !supabaseConfig.url || !supabaseConfig.key) {
       return NextResponse.json(
         { error: "Image storage is not configured on this deployment." },
         { status: 503 },
@@ -44,8 +44,8 @@ export async function POST(req: NextRequest) {
     const upRes = await fetch(`${supabaseConfig.url}/storage/v1/object/cms-media/${path}`, {
       method: "POST",
       headers: {
-        apikey: supabaseConfig.serviceKey,
-        Authorization: `Bearer ${supabaseConfig.serviceKey}`,
+        apikey: supabaseConfig.key,
+        Authorization: `Bearer ${supabaseConfig.key}`,
         "Content-Type": file.type || "image/jpeg",
         "x-upsert": "true",
       },

@@ -180,7 +180,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
               { label: "Audience List", desc: "View and manage all audiences", href: "/ads/audiences" },
-              { label: "Create Audience", desc: "Build a new custom or lookalike audience", href5: "/ads/audiences/create" },
+              { label: "Create Audience", desc: "Build a new custom or lookalike audience", href: "/ads/audiences/create" },
               { label: "Demographic Targeting", desc: "Set age, gender, and language defaults", href: "/ads/audiences/demographic" },
               { label: "Location Targeting", desc: "Define geographic targeting rules", href: "/ads/audiences/location" },
               { label: "Music Behavior", desc: "Target by listening behavior and genre", href: "/ads/audiences/music-behavior" },

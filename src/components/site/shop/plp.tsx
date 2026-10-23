@@ -290,7 +290,7 @@ export async function Plp({
     const unifiedTree = await getUnifiedMarketTree().catch(() => [])
 
     const marketItems: MarketGridItem[] = gridItems.map((p) =>
-      toMarketGridItem(p as Record<string, never>, {
+      toMarketGridItem(p as Parameters<typeof toMarketGridItem>[0], {
         animalLabel: marketAnimal ?? null,
         fallbackImage,
       }),

@@ -21,7 +21,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: any;
-  saveSettingsToDb?: (updates: any) => Promise<void>;
+  saveSettingsToDb?: (updates: any) => Promise<boolean>;
 }
 
 // The recorded system signals served by GET /api/admin/system-health —

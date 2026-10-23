@@ -256,7 +256,7 @@ const loadAll = cache(async (): Promise<Light[]> => {
 // ---------------------------------------------------------------------------
 
 /** Ordered light index for search, cards and the pager. */
-export async function devdocsAll(): Promise<DevDoc[]> {
+export async function devdocsAll(): Promise<DevDocBody[]> {
   return (await loadAll()).map(light);
 }
 

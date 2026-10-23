@@ -694,15 +694,7 @@ export function SellerShopExact(props: Props) {
                       aria-label={`Save ${title}`}
                       aria-pressed={wished}
                       onClick={() => {
-                        wishToggle({
-                          productId: p.id,
-                          name: p.name,
-                          price: p.priceCents != null ? money(p.priceCents) : "—",
-                          image: p.image,
-                          alt: p.imageAlt ?? p.name,
-                          badge: p.badge === "BESTSELLER" ? "BEST SELLER" : null,
-                          category: undefined,
-                        })
+                        wishToggle(p.id)
                         toast(wished ? "Removed from your wishlist" : "Saved to your wishlist")
                       }}
                     >

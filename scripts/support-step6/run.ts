@@ -107,11 +107,11 @@ async function rawQuery(sql: string): Promise<Record<string, unknown>[]> {
 }
 
 const db: SupportDb = {
-  async query(sql: string, params: unknown[] = []) {
+  async query<T = any>(sql: string, params: unknown[] = []): Promise<{ rows: T[] }> {
     const rendered = sql.replace(/\$(\d+)/g, (_m, n) =>
       literal(params[Number(n) - 1]),
     )
-    return { rows: await rawQuery(rendered) } as Promise<never>
+    return { rows: (await rawQuery(rendered)) as T[] }
   },
 }
 // Suite-side convenience: engine-style { rows } unwrapped to a bare array.
@@ -516,7 +516,7 @@ async function section3Vocabulary() {
   const [chk] = await rawQuery(
     `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'platform_module_permissions_module_code_check'`)
   const def = String(chk?.def ?? "")
-  const moduleCodes = def.match(/'[a-z_]+'/g) ?? []
+  const moduleCodes: string[] = def.match(/'[a-z_]+'/g) ?? []
   check("module system: 'support' module code present in platform_module_permissions CHECK",
     moduleCodes.includes("'support'"), def.slice(0, 120))
   const STEP2_MODULE_CODES = [
@@ -977,6 +977,11 @@ function fakeTicket(over: Record<string, unknown> = {}): SupportTicketRow {
     business_hours_id: null,
     created_at: "2026-10-12T14:00:00Z",
     updated_at: "2026-10-12T14:00:00Z",
+    resolved_at: null,
+    closed_at: null,
+    deleted_at: null,
+    merged_into_id: null,
+    metadata: null,
     ...over,
   } as SupportTicketRow
 }

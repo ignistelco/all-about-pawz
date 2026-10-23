@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 import { withPg } from "@/lib/crm/enterprise"
-import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
+import { appendTicketMessage, createTicket, type SupportCategory } from "@/lib/support/tickets"
 import { notifyTicketReceived } from "@/lib/support/notify"
 import { captureCrmContact } from "@/lib/crm/capture-contact"
 
@@ -24,7 +24,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 // payments, privacy_request, seller_support, technical, trust_safety) —
 // codes outside it do not exist in the global admin's queue. The form's
 // own topic rides in the ticket metadata and the subject line.
-const TOPIC_CATEGORY: Record<string, string> = {
+const TOPIC_CATEGORY: Record<string, SupportCategory> = {
   orders: "general",
   returns: "general",
   account: "billing",

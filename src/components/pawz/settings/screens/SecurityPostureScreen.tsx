@@ -14,7 +14,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: any;
-  saveSettingsToDb?: (updates: any) => Promise<void>;
+  saveSettingsToDb?: (updates: any) => Promise<boolean>;
 }
 
 const fmtTs = (ts: string | null) =>
