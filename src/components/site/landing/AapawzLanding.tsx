@@ -54,9 +54,9 @@ import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
-import { AdSlot } from '@/components/ads/ad-slot';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
+import { AdSlot } from '@/components/ads/ad-slot';
 
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
 type FilterKey = 'All' | AnimalKey;
@@ -247,6 +247,42 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAccountOpen, closeAccount]);
 
+  // Mockup parallax: the collection tile photos drift slightly against
+  // scroll (the mockup's own script, ported; reduced-motion respected).
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const layers = Array.from(
+      document.querySelectorAll<HTMLElement>('.pawz-landing [data-parallax]'),
+    );
+    if (!layers.length) return;
+    let queued = false;
+    const update = () => {
+      const vh = window.innerHeight;
+      layers.forEach((el) => {
+        const rect = el.parentElement?.getBoundingClientRect();
+        if (!rect || rect.bottom < -100 || rect.top > vh + 100) return;
+        const strength = Number(el.dataset.parallax || 0.1);
+        const offset = rect.top + rect.height / 2 - vh / 2;
+        const shift = Math.max(-18, Math.min(18, -offset * strength));
+        el.style.transform = `translate3d(0, ${shift}px, 0) scale(1.02)`;
+      });
+      queued = false;
+    };
+    const onScroll = () => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(update);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    update();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
   // Quick-look is retired — cards are REAL /products/<slug> links now.
 
   // The bag icon opens the REAL bag page — same route the site chrome's
@@ -287,135 +323,177 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
 
       <main>
-        {/* SECTION 1 (CONVERTED TO WHITE BACKGROUND): HERO */}
-        <section className="hero">
-          <div className="container herogrid">
-            <div className="herocopy">
-              <div className="kicker">
-                <span className="dot"></span>
-                <span className="eyebrow">
-                  The connected pet-care experience
-                </span>
-              </div>
-              <h1>
-                Every part of their world.
+        {/* SECTION 1: IMAGE HERO (owner mockup home-mockup__6, 2026-10-23 —
+            full-bleed photo with a dark left gradient and white copy;
+            replaces the two-column hero above the intent section). */}
+        <section className="hero-flat" aria-label="Every part of their world">
+          <div
+            className="hero-bg"
+            style={{ backgroundImage: 'url(/images/home-hero.jpg)' }}
+          />
+          <div className="hero-inner">
+            <h1>
+              Every part of
+              <br />
+              their world.
+              <br />
+              <span className="teal">
+                One better
                 <br />
-                <em>One better place.</em>
-              </h1>
-              <p className="lede">
-                Find the right care, the right products, and the right answers
-                for the animals who make your life better.
-              </p>
-              <div className="actions">
-                <a className="btn primary" href="#start">
-                  Find your next step <span>↗</span>
-                </a>
-                <button
-                  className="btn quiet"
-                  id="heroAsk"
-                  onClick={openPawzsly}
-                >
-                  Ask Pawzsly <span>✳</span>
-                </button>
-              </div>
-              <div className="proof">
-                <span className="proofmark">✳</span>
-                <div>
-                  <strong>Care that connects the dots.</strong>Shop, book, learn,
-                  and get guidance in one place.
-                </div>
-              </div>
-            </div>
-            <div>
-              <img
-                className="heroimg"
-                src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=1500&q=88"
-                alt="Golden dog looking toward the camera"
-                referrerPolicy="no-referrer"
-              />
-              <div className="caption">
-                <span>For the life you share</span>
-                <span>01 / The All About Pawz experience</span>
-              </div>
+                place.
+              </span>
+            </h1>
+            <p>
+              Find the right care, the right products, and the right answers
+              for the animals who make your life better.
+            </p>
+            <div className="hero-ctas">
+              <a className="cta-dark" href="#start">
+                FIND YOUR NEXT STEP&nbsp;&nbsp;↗
+              </a>
+              <button
+                className="cta-light"
+                id="heroAsk"
+                onClick={openPawzsly}
+              >
+                ASK PAWZSLY&nbsp;&nbsp;✳
+              </button>
             </div>
           </div>
         </section>
 
-        {/* home_hero_secondary (Ads v2 finish) — the secondary home
-            placement, mounted BELOW the hero (Sunny's landing
-            direction: hero first, nothing above content) and above
-            the intent section. Renders nothing when no campaign
-            serves into it. */}
-        <div className="container" style={{ paddingTop: 24 }}>
-          <AdSlot placement="home_hero_secondary" />
-        </div>
+        {/* COLLECTION GRID — PAWZ letter tiles (owner mockup home-mockup__6;
+            part of the one connected hero, between the photo hero and the
+            campaign band). */}
+        <section
+          className="collection-grid"
+          aria-label="PAWZ letter collection"
+        >
+          <h2 className="grid-title">PAWZ letter collection</h2>
+          <a className="tile" href="/shop">
+            <img
+              src="/images/home-tile-p.jpg"
+              alt="Person wearing a cream shirt with a large P"
+              data-parallax="0.09"
+            />
+            <span className="tile-label">
+              <small>Shop now ↗</small>
+            </span>
+          </a>
+          <a className="tile" href="/shop">
+            <img
+              src="/images/home-tile-a.jpg"
+              alt="Person wearing an olive shirt with a large A"
+              data-parallax="0.12"
+            />
+            <span className="tile-label">
+              <small>Shop now ↗</small>
+            </span>
+          </a>
+          <a className="tile" href="/shop">
+            <img
+              src="/images/home-tile-w.jpg"
+              alt="Person wearing a blue shirt with a large W"
+              data-parallax="0.08"
+            />
+            <span className="tile-label">
+              <small>Shop now ↗</small>
+            </span>
+          </a>
+          <a className="tile" href="/shop">
+            <img
+              src="/images/home-tile-z.jpg"
+              alt="Person wearing a rose shirt with a large Z"
+              data-parallax="0.1"
+            />
+            <span className="tile-label">
+              <small>Shop now ↗</small>
+            </span>
+          </a>
+        </section>
 
-        {/* INTENT SECTION (TEAL) */}
-        <section className="intent" id="start">
-          <div className="container">
-            <div className="intenthead">
-              <h2>What brings you here today?</h2>
-              <p>
-                Start with what you need. We&apos;ll shape the next step around you.
-              </p>
-            </div>
-            <div
-              className="intentgrid"
-              role="group"
-              aria-label="Choose what you need"
-            >
-              <button
-                className="intentcard"
-                data-intent="care"
-                onClick={() => router.push('/book/appointment')}
-              >
-                <span className="intentnum">01</span>
-                <span>
-                  <strong>I need care</strong>
-                  <small>Grooming, veterinary services, appointments</small>
-                </span>
-                <span className="arrow">↗</span>
-              </button>
-              <button
-                className="intentcard"
-                data-intent="shop"
-                onClick={() => router.push('/shop')}
-              >
-                <span className="intentnum">02</span>
-                <span>
-                  <strong>I&apos;m shopping</strong>
-                  <small>Find essentials for your animal</small>
-                </span>
-                <span className="arrow">↗</span>
-              </button>
-              <button
-                className="intentcard"
-                data-intent="question"
-                onClick={() => router.push('/e-triage/onboard')}
-              >
-                <span className="intentnum">03</span>
-                <span>
-                  <strong>I have a concern</strong>
-                  <small>Start guided pet-care triage</small>
-                </span>
-                <span className="arrow">↗</span>
-              </button>
-              <button
-                className="intentcard"
-                data-intent="learn"
-                onClick={() => router.push('/learn')}
-              >
-                <span className="intentnum">04</span>
-                <span>
-                  <strong>I want to learn</strong>
-                  <small>Clear answers, useful lessons, better care</small>
-                </span>
-                <span className="arrow">↗</span>
-              </button>
-            </div>
-
+        {/* CAMPAIGN BAND (owner mockup — part of the hero). */}
+        <section className="campaign">
+          <div className="campaign-copy">
+            <span className="eyebrow">MEET THE NEW OBSESSION</span>
+            <h2>
+              BIG
+              <br />
+              PERSONALITY.
+              <br />
+              BETTER FINDS.
+            </h2>
+            <p>
+              For the zoomies, the slow mornings, the long walks, and every
+              moment in between.
+            </p>
+            <a className="pill" href="/shop">
+              DISCOVER THE EDIT&nbsp;&nbsp;↗
+            </a>
+          </div>
+          <div className="campaign-tag">
+            THE EVERYDAY
+            <br />
+            UPGRADE
+            <small>
+              CURATED FOR PETS.
+              <br />
+              CHOSEN BY YOU.
+            </small>
           </div>
         </section>
+
+        {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
+            band; same four needs and destinations as the intent section it
+            replaces). */}
+        <section className="intro" id="start">
+          <div className="intro-head">
+            <h2>What brings you here today?</h2>
+            <p>
+              Start with what you need. We&apos;ll shape the next step around
+              you.
+            </p>
+          </div>
+          <div className="needs">
+            <a className="need" href="/book/appointment">
+              <div className="need-top">
+                <span className="need-num">01</span>
+                <h3>I need care</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Grooming, veterinary services, appointments</p>
+            </a>
+            <a className="need" href="/shop">
+              <div className="need-top">
+                <span className="need-num">02</span>
+                <h3>I&apos;m shopping</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Find essentials for your animal</p>
+            </a>
+            <a className="need" href="/e-triage/onboard">
+              <div className="need-top">
+                <span className="need-num">03</span>
+                <h3>I have a concern</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Start guided pet-care triage</p>
+            </a>
+            <a className="need" href="/learn">
+              <div className="need-top">
+                <span className="need-num">04</span>
+                <h3>I want to learn</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Clear answers, useful lessons, better care</p>
+            </a>
+          </div>
+        </section>
+
+        {/* home_hero_secondary (Ads v2) — below the complete hero unit:
+            hero + letter tiles + campaign band + needs band stay one
+            composition (owner correction 2026-10-23); the ad sits under it. */}
+        <AdSlot placement="home_hero_secondary" />
 
         {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">

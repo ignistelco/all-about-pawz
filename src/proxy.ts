@@ -179,12 +179,12 @@ export async function proxy(request: NextRequest) {
 
       const requiredRole = ROLE_ROUTES[matchedPrefix]
 
-      // Query the existing lms.lms_roles table for this user's active roles
-      const { data: rolesData } = await supabase
-        .from("lms_roles")
-        .select("role, status")
-        .eq("user_id", user.id)
-        .eq("status", "active")
+      // Resolve this user's active LMS roles. lms.lms_roles lives in the
+      // lms schema, which is not API-exposed, so a direct .from("lms_roles")
+      // can only error; roles resolve through the caller-scoped
+      // public.get_my_lms_roles() RPC (migration 20261163), which returns
+      // only the caller's own active roles.
+      const { data: rolesData } = await supabase.rpc("get_my_lms_roles")
 
       const userRoles = rolesData?.map(r => r.role) || []
 
