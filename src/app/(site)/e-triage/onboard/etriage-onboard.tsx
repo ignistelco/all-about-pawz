@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import { US_STATES } from "@/lib/telemedicine/triage-disposition"
 
 // ---------------------------------------------------------------------------
 // /e-triage/onboard — direct conversion of the owner's e-triage.html mockup
@@ -17,19 +18,31 @@ import { useRouter } from "next/navigation"
 //     triage engine and writes the clinical.triage_sessions row (guests
 //     included; signed-in users get their CRM identity + pet attached by
 //     the route). The returned triage_session_id is held for the handoff.
-//   • THE DISPOSITION IS THE ENGINE'S VERDICT (2026-10-22): which of the
-//     three disposition screens renders is decided ONLY by the response —
-//     urgency (INFO|ROUTINE|URGENT|EMERGENCY), escalate_to_vet, and
-//     triage_unavailable — mirroring triageActionFor (EMERGENCY → the
-//     emergency route; escalated/ROUTINE/URGENT → the veterinary
-//     pathway; INFO → comfort & guidance). No client-side keyword list
-//     and no intent mapping makes this decision anymore. When the engine
-//     reports triage_unavailable (or the submission fails), NO
-//     disposition is shown: an honest unavailable screen renders
-//     instead of a guessed verdict, with the real doors still offered.
-//     The one client-side exception is the rail's "This is an emergency"
-//     button — the visitor's own declaration, not a client inference —
-//     which renders Disposition 3 immediately.
+//   • THE DISPOSITION IS THE SERVER'S DECISION (2026-10-22; coverage
+//     wired 2026-10-23): which of the three disposition screens renders
+//     is decided ONLY by the response. The chat route resolves the
+//     disposition under the architecture document's model (§2 — safety
+//     gate first, then location and species) from the engine's verdict,
+//     the state collected at step 04, and the coverage read live from
+//     clinical.state_vcpr_rules, and returns it as disposition +
+//     disposition_pathway. Step 04 collects the STATE the mockup asked
+//     for ("State helps determine telemedicine eligibility") — the
+//     conversion had kept only the ZIP, so eligibility was never
+//     actually checked; the state select is restored and submitted
+//     with the workup. Disposition 2 renders only when telemedicine
+//     was offered for this user; a vet-needed verdict outside coverage
+//     renders the Disposition 1 local pathway (the local clinic list)
+//     instead. When the response carries no disposition, the screens
+//     fall back to the tier rule (EMERGENCY → the emergency route;
+//     escalated/ROUTINE/URGENT → the veterinary pathway; INFO →
+//     comfort & guidance). No client-side keyword list and no intent
+//     mapping makes this decision. When the engine reports
+//     triage_unavailable (or the submission fails), NO disposition is
+//     shown: an honest unavailable screen renders instead of a guessed
+//     verdict, with the real doors still offered. The one client-side
+//     exception is the rail's "This is an emergency" button — the
+//     visitor's own declaration, not a client inference — which
+//     renders Disposition 3 immediately.
 //   • Disposition 2 "Continue to vet visit" routes to the real booking
 //     surface with the session attached — /customer/health/telemedicine/
 //     book?triage=<id> (the §2.1 handoff parameter the book page consumes;
@@ -47,6 +60,7 @@ import { useRouter } from "next/navigation"
 
 const BOOK_DOCTOR_HREF = "/customer/health/telemedicine/book"
 const EMERGENCY_VET_HREF = "/customer/health/telemedicine/directory?intent=emergency"
+const DIRECTORY_HREF = "/customer/health/telemedicine/directory"
 
 const STEPS: [string, string][] = [
   ["01", "Start"],
@@ -96,14 +110,30 @@ const EMPTY: Fields = {
   concern: "", duration: "", history: "", urgent: false, emergency: false,
 }
 
-// The engine's verdict, exactly as POST /api/pawzly/chat returns it.
-// The disposition step renders from this and nothing else.
+// The engine's verdict + the server's disposition decision, exactly as
+// POST /api/pawzly/chat returns them. The disposition step renders from
+// these and nothing else.
 type Verdict = {
   urgency: string | null
   redFlags: string[]
   escalateToVet: boolean
   unavailable: boolean
   message: string | null
+  /** 1 | 2 | 3 when the route resolved a disposition; null otherwise. */
+  disposition: number | null
+  pathway: string | null
+  coverageState: string | null
+}
+
+const NO_VERDICT: Verdict = {
+  urgency: null,
+  redFlags: [],
+  escalateToVet: false,
+  unavailable: true,
+  message: null,
+  disposition: null,
+  pathway: null,
+  coverageState: null,
 }
 
 export function ETriageOnboard() {
@@ -133,6 +163,7 @@ export function ETriageOnboard() {
     if (f.emergency) parts.push("Emergency safety flag raised during intake.")
     if (f.species) parts.push(`Species: ${f.species}`)
     if (f.intent) parts.push(`Intent: ${f.intent}`)
+    if (f.state) parts.push(`State: ${f.state}`)
     if (f.location) parts.push(`ZIP: ${f.location}`)
     if (f.petName || f.age) parts.push(`Pet: ${f.petName}${f.age ? `, ${f.age}` : ""}`)
     if (f.concern) parts.push(`Concern: ${f.concern}`)
@@ -148,6 +179,11 @@ export function ETriageOnboard() {
       body: JSON.stringify({
         message,
         context: "triage",
+        // The disposition inputs the mockup collected: the state from
+        // step 04 (the route resolves coverage from it) and the pet's
+        // species in the flow's own vocabulary.
+        ...(f.state ? { state: f.state } : {}),
+        ...(f.species ? { species: f.species } : {}),
         ...(f.petName ? { activePet: { name: f.petName } } : {}),
       }),
     })
@@ -157,7 +193,7 @@ export function ETriageOnboard() {
         if (typeof sid === "string" && sid) setTriageSessionId(sid)
         if (!d) {
           // No usable response: no verdict exists, and none is invented.
-          setVerdict({ urgency: null, redFlags: [], escalateToVet: false, unavailable: true, message: null })
+          setVerdict(NO_VERDICT)
           return
         }
         setVerdict({
@@ -169,10 +205,13 @@ export function ETriageOnboard() {
           // default, not a verdict, and is never rendered as one.
           unavailable: d.triage_unavailable === true,
           message: typeof d.message === "string" ? d.message : null,
+          disposition: typeof d.disposition === "number" ? d.disposition : null,
+          pathway: typeof d.disposition_pathway === "string" ? d.disposition_pathway : null,
+          coverageState: typeof d.coverage_state === "string" ? d.coverage_state : null,
         })
       })
       .catch(() => {
-        setVerdict({ urgency: null, redFlags: [], escalateToVet: false, unavailable: true, message: null })
+        setVerdict(NO_VERDICT)
       })
       .finally(() => setVerdictPending(false))
   }, [step, f])
@@ -180,6 +219,7 @@ export function ETriageOnboard() {
   const goBook = () =>
     router.push(triageSessionId ? `${BOOK_DOCTOR_HREF}?triage=${triageSessionId}` : BOOK_DOCTOR_HREF)
   const goEmergency = () => router.push(EMERGENCY_VET_HREF)
+  const goLocal = () => router.push(DIRECTORY_HREF)
   const continueWorkup = () => window.dispatchEvent(new Event("pawzsly:open"))
 
   function btns(backOk = true, nextLabel = "Continue", onContinue: () => void) {
@@ -288,6 +328,26 @@ export function ETriageOnboard() {
             For symptom concerns, location is captured early so the available care pathways are
             clear before the end of the workup.
           </p>
+          {/* The mockup's state select, restored: "State helps
+              determine telemedicine eligibility." The options are the
+              51 jurisdictions of clinical.state_vcpr_rules (US_STATES);
+              the value is submitted with the workup and the server
+              resolves coverage from it. */}
+          <div className="field">
+            <label>State</label>
+            <select
+              id="stateSelect"
+              value={f.state}
+              onChange={(e) => set({ state: e.target.value })}
+            >
+              <option value="">Select state</option>
+              {US_STATES.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="field">
             <label>ZIP code</label>
             <input
@@ -301,8 +361,9 @@ export function ETriageOnboard() {
           <div className="notice">
             <span className="mark">i</span>
             <span>
-              Your ZIP code determines telemedicine eligibility and local care pathways. Precise
-              location is used for emergency routing only when needed and with consent.
+              Your state determines telemedicine eligibility and your ZIP code the local care
+              pathways. Precise location is used for emergency routing only when needed and with
+              consent.
             </span>
           </div>
           {btns(true, "Continue", () =>
@@ -413,6 +474,10 @@ export function ETriageOnboard() {
             <strong>{f.intent || "Not provided"}</strong>
           </div>
           <div className="reviewrow">
+            <span>State</span>
+            <strong>{f.state || "Not provided"}</strong>
+          </div>
+          <div className="reviewrow">
             <span>ZIP code</span>
             <strong>{f.location || "Not provided"}</strong>
           </div>
@@ -489,7 +554,11 @@ export function ETriageOnboard() {
           </>
         )
       }
-      if (f.emergency || verdict?.urgency === "EMERGENCY") {
+      if (
+        f.emergency ||
+        verdict?.disposition === 3 ||
+        (verdict && verdict.disposition == null && verdict.urgency === "EMERGENCY")
+      ) {
         return (
           <>
             <p className="eyebrow">Disposition 3 · Emergency</p>
@@ -540,7 +609,12 @@ export function ETriageOnboard() {
           </>
         )
       }
-      if (verdict && (verdict.escalateToVet || verdict.urgency === "URGENT" || verdict.urgency === "ROUTINE")) {
+      if (
+        verdict &&
+        (verdict.disposition === 2 ||
+          (verdict.disposition == null &&
+            (verdict.escalateToVet || verdict.urgency === "URGENT" || verdict.urgency === "ROUTINE")))
+      ) {
         return (
           <>
             <p className="eyebrow">Disposition 2 · Veterinary pathway</p>
@@ -549,15 +623,16 @@ export function ETriageOnboard() {
               <div className="tag">Platform telemedicine pathway</div>
               <h3>Your workup is ready to continue.</h3>
               <p>
-                The concern you described can be carried into a veterinary handoff. In the
-                production product, state eligibility would be checked before offering
-                telemedicine. If eligible, the attending veterinarian receives the structured
-                workup and transcript context.
+                The concern you described can be carried into a veterinary handoff.{" "}
+                {verdict.coverageState
+                  ? `Telemedicine eligibility was checked for this workup: ${verdict.coverageState} is one of the states where our platform veterinarians can see patients.`
+                  : "Telemedicine eligibility is confirmed at booking, where your state is verified before the visit is offered."}{" "}
+                The attending veterinarian receives the structured workup and transcript context.
               </p>
               <div className="review">
                 <div className="reviewrow">
                   <span>What happens next</span>
-                  <strong>Review coverage → book when eligible</strong>
+                  <strong>Coverage checked → book your visit</strong>
                 </div>
                 <div className="reviewrow">
                   <span>Workup</span>
@@ -577,6 +652,64 @@ export function ETriageOnboard() {
               </button>
               <button className="btn" onClick={goBook}>
                 Continue to vet visit →
+              </button>
+            </div>
+          </>
+        )
+      }
+      if (
+        verdict &&
+        verdict.disposition === 1 &&
+        (verdict.pathway === "local_clinic_list" ||
+          verdict.pathway === "find_species_vet" ||
+          verdict.pathway === "wildlife_rehabilitator")
+      ) {
+        // Disposition 1 with a local pathway: the concern needed a vet,
+        // but telemedicine cannot be offered for this user — the state
+        // is outside the covered set, or the species is one the
+        // platform's telemedicine vets don't treat (architecture §2
+        // rules 2 and 4). The document's answer is the local clinic
+        // list, not a booking door the gate would refuse.
+        return (
+          <>
+            <p className="eyebrow">Disposition 1 · Comfort &amp; guidance</p>
+            <h2>This one is best handled in person, locally.</h2>
+            <div className="result comfort">
+              <div className="tag">Local care pathway</div>
+              <h3>Telemedicine isn&apos;t available for this workup.</h3>
+              <p>
+                {verdict.pathway === "find_species_vet"
+                  ? "Our platform veterinarians see dogs and cats by telemedicine. For this species, the next step is a veterinarian who treats them — the directory lists local practices you can contact directly."
+                  : verdict.pathway === "wildlife_rehabilitator"
+                    ? "Wildlife is routed to a licensed rehabilitator, not a clinic. The directory is the place to find local help for an injured or orphaned wild animal."
+                    : `Telemedicine cannot be offered where our veterinarians are not licensed${verdict.coverageState ? ` — and ${verdict.coverageState} is outside the states they cover` : ""}. The next step is a local veterinarian: the directory lists practices near you that you can contact directly.`}
+              </p>
+              <div className="review">
+                <div className="reviewrow">
+                  <span>What happens next</span>
+                  <strong>Find a local vet → contact them directly</strong>
+                </div>
+                <div className="reviewrow">
+                  <span>Workup</span>
+                  <strong>Saved to this session for the visit</strong>
+                </div>
+                {verdict?.redFlags.length ? (
+                  <div className="reviewrow">
+                    <span>Safety flags</span>
+                    <strong>{verdict.redFlags.join(", ")}</strong>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="actions">
+              <button className="btn ghost" onClick={() => window.location.reload()}>
+                Start over
+              </button>
+              <button className="btn ghost" onClick={continueWorkup}>
+                Continue workup
+              </button>
+              <button className="btn" onClick={goLocal}>
+                Find a vet near you →
               </button>
             </div>
           </>
