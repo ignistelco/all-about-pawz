@@ -536,6 +536,30 @@ export default function LearnBooksPage() {
             ))}
           </div>
 
+          {/* Recently Finished rail (§6.16.7.5) — the latest completed
+              reads, visible from the default view. */}
+          {tab === 'continue' && finished.length > 0 && (
+            <section aria-label="Recently finished" className="space-y-2">
+              <h3 className="text-[13px] font-semibold text-foreground">Recently finished</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[...finished]
+                  .sort((a, b) => String(b.completedAt ?? b.lastReadAt ?? '').localeCompare(String(a.completedAt ?? a.lastReadAt ?? '')))
+                  .slice(0, 4)
+                  .map((p) => (
+                    <article key={p.id} className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
+                      <CoverTile title={p.itemTitle || 'Reading'} coverUrl={p.coverUrl} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium text-foreground">{p.itemTitle}</span>
+                        <span className="block text-[11.5px] text-muted-foreground">
+                          Finished{p.completedAt ? ` ${prettyDate(p.completedAt)}` : ''}
+                        </span>
+                      </span>
+                    </article>
+                  ))}
+              </div>
+            </section>
+          )}
+
           {tab === 'continue' && (
             <div className="space-y-3">
               {inProgress.length === 0 ? (

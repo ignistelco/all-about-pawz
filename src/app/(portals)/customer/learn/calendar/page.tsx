@@ -103,6 +103,8 @@ export default function LearnCalendarPage() {
     return new Date(t.getFullYear(), t.getMonth(), 1);
   });
   const [filter, setFilter] = useState<KindFilter>('all');
+  const [view, setView] = useState<'month' | 'week' | 'day'>('month');
+  const [focusDay, setFocusDay] = useState(() => new Date());
   const [selected, setSelected] = useState<CalEvent | null>(null);
 
   const visible = useMemo(
@@ -123,6 +125,13 @@ export default function LearnCalendarPage() {
     }
     return map;
   }, [visible]);
+
+  const weekDays = useMemo(() => {
+    const base = new Date(focusDay.getFullYear(), focusDay.getMonth(), focusDay.getDate());
+    const offset = (base.getDay() + 6) % 7; // Monday-first
+    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() - offset);
+    return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  }, [focusDay]);
 
   const gridDays = useMemo(() => {
     const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
@@ -207,7 +216,51 @@ export default function LearnCalendarPage() {
             </div>
           </div>
 
+          {/* View toggle (§6.16.8.1): Month / Week / Day */}
+          <div className="flex items-center gap-1.5" role="tablist" aria-label="Calendar view">
+            {(['month', 'week', 'day'] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors',
+                  view === v ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {v}
+              </button>
+            ))}
+            {view !== 'month' && (
+              <span className="ml-2 flex items-center gap-1.5">
+                <button
+                  onClick={() => setFocusDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (view === 'week' ? 7 : 1)))}
+                  aria-label="Previous period"
+                  className="flex size-7 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-sm hover:text-foreground"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <button
+                  onClick={() => setFocusDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + (view === 'week' ? 7 : 1)))}
+                  aria-label="Next period"
+                  className="flex size-7 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-sm hover:text-foreground"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+                <span className="text-[12.5px] font-medium text-muted-foreground">
+                  {view === 'week'
+                    ? `${prettyDate(weekDays[0].toISOString())} – ${prettyDate(weekDays[6].toISOString())}`
+                    : prettyDate(focusDay.toISOString())}
+                </span>
+              </span>
+            )}
+          </div>
+
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-5">
           {/* Month grid (§6.16.8.1) */}
+          {view === 'month' && (
           <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="grid grid-cols-7 border-b bg-muted/40">
               {WEEKDAYS.map((d) => (
@@ -262,6 +315,51 @@ export default function LearnCalendarPage() {
               })}
             </div>
           </div>
+
+          )}
+          {view === 'week' && (
+            <div className="grid grid-cols-7 gap-2">
+              {weekDays.map((d) => {
+                const dayEvents = byDay.get(dayKey(d)) ?? [];
+                const isToday = dayKey(d) === dayKey(today);
+                return (
+                  <div key={d.toISOString()} className="min-h-32 rounded-xl border bg-card p-2 shadow-sm">
+                    <p className={cn('text-[11px] font-bold uppercase tracking-wide', isToday ? 'text-primary' : 'text-muted-foreground')}>
+                      {WEEKDAYS[(d.getDay() + 6) % 7]} {d.getDate()}
+                    </p>
+                    <div className="mt-1.5 space-y-1">
+                      {dayEvents.length === 0 && <p className="text-[11px] text-muted-foreground">—</p>}
+                      {dayEvents.map((e) => (
+                        <button key={e.id} onClick={() => setSelected(e)} className={cn('flex w-full items-center gap-1.5 truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium', KIND_META[e.kind].chip)}>
+                          <span className={cn('size-1.5 shrink-0 rounded-full', KIND_META[e.kind].dot)} />
+                          <span className="truncate">{e.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {view === 'day' && (
+            <div className="rounded-xl border bg-card p-5 shadow-sm">
+              <h3 className="text-[14.5px] font-semibold text-foreground">{prettyDate(focusDay.toISOString())}</h3>
+              <div className="mt-3 space-y-2">
+                {(byDay.get(dayKey(focusDay)) ?? []).length === 0 && (
+                  <p className="text-[13px] text-muted-foreground">Nothing scheduled this day.</p>
+                )}
+                {(byDay.get(dayKey(focusDay)) ?? []).map((e) => (
+                  <button key={e.id} onClick={() => setSelected(e)} className="flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:bg-muted/50">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={cn('size-2 shrink-0 rounded-full', KIND_META[e.kind].dot)} />
+                      <span className="truncate text-[13.5px] font-medium text-foreground">{e.title}</span>
+                    </span>
+                    <span className="shrink-0 text-[12px] text-muted-foreground">{prettyDateTime(e.startsAt) ?? ''}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Event detail (§6.16.8.3 / §6.16.8.8) */}
           {selected && (
@@ -328,6 +426,51 @@ export default function LearnCalendarPage() {
           )}
 
           {/* Reading goal banner (§6.16.8.4.4) */}
+          </div>
+          <aside className="space-y-4">
+            {/* Upcoming events (§6.16.8.4.1) */}
+            <section aria-label="Upcoming events" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">Upcoming events</h3>
+              <ul className="mt-2.5 space-y-1">
+                {visible
+                  .filter((e) => e.startsAt && new Date(e.startsAt).getTime() >= new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime())
+                  .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)))
+                  .slice(0, 5)
+                  .map((e) => (
+                    <li key={e.id}>
+                      <button onClick={() => setSelected(e)} className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className={cn('size-1.5 shrink-0 rounded-full', KIND_META[e.kind].dot)} />
+                          <span className="truncate text-[12.5px] font-medium text-foreground">{e.title}</span>
+                        </span>
+                        <span className="shrink-0 text-[11.5px] text-muted-foreground">{prettyDate(e.startsAt)}</span>
+                      </button>
+                    </li>
+                  ))}
+                {visible.filter((e) => e.startsAt && new Date(e.startsAt).getTime() >= new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()).length === 0 && (
+                  <li className="px-2 py-1 text-[12.5px] text-muted-foreground">Nothing coming up.</li>
+                )}
+              </ul>
+            </section>
+            {/* Quick actions (§6.16.8.4.3) */}
+            <section aria-label="Quick actions" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">Quick actions</h3>
+              <div className="mt-2.5 grid gap-1.5">
+                {[
+                  { href: '/customer/learn/assignments', label: 'View assignments' },
+                  { href: '/customer/learn/meet', label: 'Join or schedule a session' },
+                  { href: '/customer/learn/grades', label: 'Check grades' },
+                  { href: '/customer/learn/books', label: 'Continue reading' },
+                ].map((a) => (
+                  <Link key={a.href} href={a.href} className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                    {a.label}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          </aside>
+          </div>
+
           {readingGoal && (readingGoal.targetBooks != null || readingGoal.targetMinutes != null) && (
             <section
               aria-label="Reading goal"
