@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
+import { useViewTaxForms } from '@/hooks/admin/useActions';
 
 interface TaxesViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -230,6 +231,96 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
           </form>
         </div>
       </div>
+
+      {/* TAX FORMS — payroll_tax_forms via fin_view_tax_forms (the forms
+          themselves are produced by the payroll engine, BL-3). Sellers'
+          1099-Ks are issued by Stripe for Connect payouts. */}
+      <TaxFormsPanel />
+    </div>
+  );
+};
+
+type TaxFormRow = { id: string; formType: string; year: string; quarter: string | null; status: string; filedAt: string | null; payload: unknown; createdAt: string };
+
+const TaxFormsPanel: React.FC = () => {
+  const viewTaxForms = useViewTaxForms();
+  const [year, setYear] = useState<string>(String(new Date().getFullYear()));
+  const [forms, setForms] = useState<TaxFormRow[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = async () => {
+    setErr(null);
+    try {
+      const d = await viewTaxForms.mutateAsync({ year: year ? Number(year) : undefined });
+      setForms(((d as { taxForms?: TaxFormRow[] })?.taxForms) || []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load tax forms');
+    }
+  };
+
+  const download = (f: TaxFormRow) => {
+    const blob = new Blob([JSON.stringify(f.payload ?? {}, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${f.formType}-${f.year}${f.quarter ? `-Q${f.quarter}` : ''}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="border border-border bg-card p-6 shadow-card-md space-y-4">
+      <div className="border-b border-border pb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <span className="font-medium text-[11px] uppercase tracking-wider text-muted-foreground">Filed Forms</span>
+          <h3 className="font-display text-md font-semibold tracking-tight text-foreground mt-0.5">Tax Forms — Payroll Filings</h3>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Real filings from payroll_tax_forms. Seller 1099-K forms are issued by Stripe for Connect payouts — see the{' '}
+            <a href="/admin/sellers" className="underline">Sellers queue</a> for each seller&apos;s Connect status.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input value={year} onChange={(e) => setYear(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+            className="w-20 bg-card border border-border px-2 py-1.5 text-[13px] rounded-md text-center" placeholder="Year" />
+          <button onClick={load} disabled={viewTaxForms.isPending}
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+            {viewTaxForms.isPending ? 'Loading…' : 'Load Forms'}
+          </button>
+        </div>
+      </div>
+      {err && <p className="text-[12px] text-destructive">{err}</p>}
+      {forms === null ? (
+        <p className="text-[12px] text-muted-foreground">Choose a year and load the filed forms. Nothing is shown until the payroll engine has recorded filings.</p>
+      ) : forms.length === 0 ? (
+        <p className="text-[12px] text-muted-foreground">No tax forms recorded for {year || 'any year'} yet.</p>
+      ) : (
+        <div className="overflow-x-auto border border-border">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="bg-muted/40 text-left">
+                <th className="p-3 border-r border-border">Form</th>
+                <th className="p-3 border-r border-border">Period</th>
+                <th className="p-3 border-r border-border">Status</th>
+                <th className="p-3 border-r border-border">Filed</th>
+                <th className="p-3">Data</th>
+              </tr>
+            </thead>
+            <tbody>
+              {forms.map((f) => (
+                <tr key={f.id} className="border-t border-border">
+                  <td className="p-3 border-r border-border font-semibold">{f.formType}</td>
+                  <td className="p-3 border-r border-border tabular-nums">{f.year}{f.quarter ? ` · Q${f.quarter}` : ''}</td>
+                  <td className="p-3 border-r border-border uppercase">{f.status}</td>
+                  <td className="p-3 border-r border-border tabular-nums">{f.filedAt ? new Date(f.filedAt).toLocaleDateString() : '—'}</td>
+                  <td className="p-3">
+                    <button onClick={() => download(f)} className="underline text-[11px] cursor-pointer">Download JSON</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };

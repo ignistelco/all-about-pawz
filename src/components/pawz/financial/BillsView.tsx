@@ -37,6 +37,24 @@ export const BillsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // §3.9 pay leg: payments recorded against bills live in
+  // acct_ap_payments (reference = PO number) via
+  // POST /api/admin/accounting/bills/[id]/pay; the paid map comes from
+  // GET /api/admin/accounting/bills.
+  const [paidByPo, setPaidByPo] = useState<Record<string, { paid: number; paymentCount: number }>>({});
+  const [payFor, setPayFor] = useState<string | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('bank_transfer');
+  const [payBusy, setPayBusy] = useState(false);
+  const [payMsg, setPayMsg] = useState<string | null>(null);
+
+  const loadPaid = async () => {
+    try {
+      const r = await fetch('/api/admin/accounting/bills', { cache: 'no-store' });
+      if (r.ok) { const d = await r.json(); setPaidByPo(d.paidByPo || {}); }
+    } catch { /* the list still renders without payment state */ }
+  };
+
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -54,6 +72,7 @@ export const BillsView: React.FC = () => {
           const d = await prodRes.json();
           setProducts(d.products || []);
         }
+        loadPaid();
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'Failed to load');
       } finally {
@@ -63,6 +82,28 @@ export const BillsView: React.FC = () => {
     return () => { alive = false; };
   }, []);
 
+  const paidOf = (b: Bill) => paidByPo[b.id]?.paid ?? 0;
+  const remainingOf = (b: Bill) => Math.max(0, Number(b.total || 0) - paidOf(b));
+
+  const submitPayment = async (b: Bill) => {
+    setPayBusy(true); setPayMsg(null);
+    try {
+      const res = await fetch(`/api/admin/accounting/bills/${b.id}/pay`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: payAmount ? Number(payAmount) : undefined, method: payMethod }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || 'Payment failed');
+      setPayMsg(`Recorded ${d.paymentNumber} — ${money(payAmount ? Number(payAmount) : remainingOf(b))} against ${b.po_number}. Remaining: ${money(d.remaining)}${d.poStatus === 'closed' ? ' · Bill closed.' : ''}`);
+      setPayFor(null); setPayAmount('');
+      await loadPaid();
+      const poRes = await fetch('/api/admin/purchase-orders?tab=all', { cache: 'no-store' });
+      if (poRes.ok) { const dd = await poRes.json(); setBills(dd.purchaseOrders || []); }
+    } catch (e) {
+      setPayMsg(e instanceof Error ? e.message : 'Payment failed');
+    } finally { setPayBusy(false); }
+  };
+
   const q = search.toLowerCase();
   const filteredBills = bills.filter((b) =>
     !q || b.po_number.toLowerCase().includes(q) || (b.vendor_name || '').toLowerCase().includes(q));
@@ -70,8 +111,8 @@ export const BillsView: React.FC = () => {
     !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q));
 
   const totalPayable = filteredBills
-    .filter((b) => !['received', 'closed', 'cancelled'].includes(b.status))
-    .reduce((s, b) => s + Number(b.total || 0), 0);
+    .filter((b) => b.status !== 'cancelled' && b.status !== 'closed')
+    .reduce((s, b) => s + remainingOf(b), 0);
 
   if (loading) return <div className="p-6 text-muted-foreground">Loading purchases…</div>;
 
@@ -118,7 +159,7 @@ export const BillsView: React.FC = () => {
             <div className="border border-border rounded-lg p-4">
               <p className="text-[10px] uppercase text-muted-foreground font-semibold">Open Bills</p>
               <p className="text-[20px] font-bold tabular-nums mt-1">
-                {filteredBills.filter((b) => !['received', 'closed', 'cancelled'].includes(b.status)).length}
+                {filteredBills.filter((b) => b.status !== 'cancelled' && b.status !== 'closed' && remainingOf(b) > 0.005).length}
               </p>
             </div>
             <div className="border border-border rounded-lg p-4">
@@ -141,22 +182,68 @@ export const BillsView: React.FC = () => {
                     <th className="p-3">Order Date</th>
                     <th className="p-3">Expected</th>
                     <th className="p-3 text-right">Total</th>
+                    <th className="p-3 text-right">Paid</th>
+                    <th className="p-3 text-right">Remaining</th>
                     <th className="p-3">Status</th>
+                    <th className="p-3"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {filteredBills.map((b) => (
-                    <tr key={b.id} className="hover:bg-muted/30">
+                    <React.Fragment key={b.id}>
+                    <tr className="hover:bg-muted/30">
                       <td className="p-3 font-medium">{b.po_number}</td>
                       <td className="p-3">{b.vendor_name || '—'}</td>
                       <td className="p-3 text-muted-foreground">{b.order_date ? new Date(b.order_date).toLocaleDateString() : '—'}</td>
                       <td className="p-3 text-muted-foreground">{b.expected_date ? new Date(b.expected_date).toLocaleDateString() : '—'}</td>
                       <td className="p-3 text-right font-semibold tabular-nums">{money(b.total)}</td>
+                      <td className="p-3 text-right tabular-nums">{money(paidOf(b))}</td>
+                      <td className="p-3 text-right tabular-nums">{money(remainingOf(b))}</td>
                       <td className="p-3"><span className="text-[11px] px-2 py-0.5 rounded-full bg-muted">{b.status}</span></td>
+                      <td className="p-3 text-right">
+                        {b.status === 'cancelled' ? null : remainingOf(b) <= 0.005 ? (
+                          <span className="text-[11px] font-semibold text-success">Paid in full</span>
+                        ) : (
+                          <button onClick={() => { setPayFor(payFor === b.id ? null : b.id); setPayAmount(remainingOf(b).toFixed(2)); setPayMsg(null); }}
+                            className="px-2.5 py-1 border border-border rounded-md text-[11px] font-medium hover:bg-muted cursor-pointer">
+                            Record Payment
+                          </button>
+                        )}
+                      </td>
                     </tr>
+                    {payFor === b.id && (
+                      <tr className="bg-muted/20">
+                        <td colSpan={9} className="p-3">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <div>
+                              <label className="block text-[10px] uppercase text-muted-foreground mb-1">Amount ($)</label>
+                              <input value={payAmount} onChange={(e) => setPayAmount(e.target.value)}
+                                className="border border-border rounded-md px-2 py-1.5 text-[12px] w-28" type="text" inputMode="decimal" />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] uppercase text-muted-foreground mb-1">Method</label>
+                              <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}
+                                className="border border-border rounded-md px-2 py-1.5 text-[12px]">
+                                <option value="bank_transfer">Bank transfer</option>
+                                <option value="card">Card</option>
+                                <option value="check">Check</option>
+                                <option value="cash">Cash</option>
+                              </select>
+                            </div>
+                            <button onClick={() => submitPayment(b)} disabled={payBusy}
+                              className="bg-primary text-primary-foreground px-3 py-1.5 rounded-md text-[12px] font-semibold disabled:opacity-50 cursor-pointer">
+                              {payBusy ? 'Recording…' : 'Record Payment'}
+                            </button>
+                            <span className="text-[11px] text-muted-foreground">Posts to acct_ap_payments as AP-##### · settles {b.po_number} when the balance reaches $0.</span>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
+              {payMsg && <p className="mt-3 text-[12px]">{payMsg}</p>}
             </div>
           )}
         </div>

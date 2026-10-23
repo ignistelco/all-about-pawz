@@ -8,6 +8,7 @@ import {
   resolveRevenueAccountId,
   type SqlFn,
 } from "@/lib/accounting/invoice-store";
+import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -132,6 +133,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       [invoiceId, id, tenant],
     );
 
+    const actorId = await getActorIdFromRequest(req).catch(() => null);
+    await auditAction({
+      action: "fin_convert_estimate", domain: "acct", tableName: "acct_ar_invoices",
+      recordId: invoiceId, actorUserId: actorId,
+      ipAddress: req.headers.get("x-forwarded-for"),
+      afterData: { estimateId: id, invoiceNumber: number, linesCopied: copied || 0 },
+    }).catch(() => {});
     return NextResponse.json({ ok: true, invoiceId, invoiceNumber: number, estimateId: id, linesCopied: copied || 0 }, { status: 201 });
   } catch (err: any) {
     console.error("[POST /api/admin/accounting/estimates/[id]/convert]", err);
