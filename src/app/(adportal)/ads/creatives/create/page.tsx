@@ -58,14 +58,14 @@ export default function CreateCreativePage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           campaign_id: campaignId,
-          format,
-          name: name.trim(),
-          headline: headline.trim() || undefined,
+          // ad_creatives carries no name/format columns: the headline is
+          // the creative's identity, and audio presence is the format.
+          headline: headline.trim() || name.trim() || undefined,
           body: body.trim() || undefined,
-          cta_text: cta,
+          cta,
           image_url: imageUrl.trim() || undefined,
           companion_image: companionImage.trim() || undefined,
-          audio_url: audioUrl.trim() || undefined,
+          audio_url: format === "audio" ? audioUrl.trim() || undefined : undefined,
           link_url: linkUrl.trim() || undefined,
         }),
       });

@@ -12,8 +12,8 @@ import { count } from "@/components/ads/ads-data";
 
 interface Creative {
   id: string;
-  name: string;
-  format: string;
+  headline: string | null;
+  audio_url: string | null;
   status: string;
   campaign_name: string | null;
   impressions: number;
@@ -59,8 +59,8 @@ export default function CreativeLibraryPage() {
       ) : (
         <DataTable
           columns={[
-            { key: "name", label: "Creative", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
-            { key: "format", label: "Format", render: (v: string) => <span className="capitalize">{v}</span> },
+            { key: "displayName", label: "Creative", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
+            { key: "formatLabel", label: "Format" },
             { key: "campaign_name", label: "Campaign", render: (v: string | null) => v ?? "—" },
             { key: "status", label: "Status", render: (v: string) => <span className="capitalize">{v}</span> },
             { key: "impressions", label: "Impressions", render: (v: number) => count(v) },
@@ -71,7 +71,11 @@ export default function CreativeLibraryPage() {
                 new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
             },
           ]}
-          data={creatives}
+          data={creatives.map((c) => ({
+            ...c,
+            displayName: c.headline ?? "Untitled creative",
+            formatLabel: c.audio_url ? "Audio" : "Display",
+          }))}
         />
       )}
     </div>

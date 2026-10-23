@@ -107,11 +107,11 @@ export async function POST(req: Request) {
       `INSERT INTO public.ad_campaigns
          (organization_id, tenant_id, name, objective, delivery_goal, status, daily_budget, lifetime_budget,
           special_category, special_category_declaration, special_category_declared_at,
-          start_date, end_date, delivery_type, cbo)
+          start_date, end_date, delivery_type, cbo, split_test, brand_suitability)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
                CASE WHEN $9 IS NULL THEN NULL ELSE 'declared' END,
                CASE WHEN $9 IS NULL THEN NULL ELSE now() END,
-               $10, $11, $12, $13)
+               $10, $11, $12, $13, $14, $15)
        RETURNING id`,
       [
         ctx.organizationId,
@@ -127,6 +127,8 @@ export async function POST(req: Request) {
         body.end_date != null ? String(body.end_date) : null,
         body.delivery_type != null ? String(body.delivery_type) : null,
         body.cbo === true,
+        body.split_test === true,
+        body.brand_suitability != null ? String(body.brand_suitability) : null,
       ],
     );
     const campaignId = campaignRows[0].id;
@@ -207,8 +209,8 @@ export async function POST(req: Request) {
       const linkUrl = String(c.link_url ?? c.destination_url ?? "/shop");
       const creativeRows = await pgQueryStrict(
         `INSERT INTO public.ad_creatives
-           (campaign_id, headline, body, cta, image_url, companion_image, link_url, destination_url, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 'active')
+           (campaign_id, headline, body, cta, image_url, companion_image, audio_url, link_url, destination_url, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, 'active')
          RETURNING *`,
         [
           campaignId,
@@ -217,6 +219,7 @@ export async function POST(req: Request) {
           String(c.cta ?? "Learn more"),
           c.image_url != null ? String(c.image_url) : null,
           c.companion_image != null ? String(c.companion_image) : null,
+          c.audio_url != null ? String(c.audio_url) : null,
           linkUrl,
         ],
       );

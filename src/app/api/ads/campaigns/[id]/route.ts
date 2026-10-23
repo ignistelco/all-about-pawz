@@ -130,6 +130,9 @@ export async function PATCH(
     if (body.delivery_type !== undefined)
       set("delivery_type", body.delivery_type === null ? null : String(body.delivery_type));
     if (body.cbo !== undefined) set("cbo", body.cbo === true);
+    if (body.split_test !== undefined) set("split_test", body.split_test === true);
+    if (body.brand_suitability !== undefined)
+      set("brand_suitability", body.brand_suitability === null ? null : String(body.brand_suitability));
     if (body.special_category !== undefined) {
       const sc =
         body.special_category === null || String(body.special_category) === "None"

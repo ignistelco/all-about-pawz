@@ -16,6 +16,12 @@ CREATE INDEX IF NOT EXISTS ad_analytics_viewer_idx
 
 ALTER TABLE public.ad_accounts ADD COLUMN IF NOT EXISTS stripe_customer_id text;
 
+-- 4. ad_campaigns.brand_suitability — the census names brand_suitability
+--    a dead setting the create form binds to nothing; the column did not
+--    exist anywhere in the live schema, so it is created here and the
+--    campaign create/edit APIs persist it.
+ALTER TABLE public.ad_campaigns ADD COLUMN IF NOT EXISTS brand_suitability text;
+
 INSERT INTO public.ad_placements (key, name, surface, slot, active) VALUES
   ('plp_right_rail', 'Shop — Right Rail', 'shop', 'right_rail', true),
   ('plp_in_grid',     'Shop — In Grid',    'shop', 'in_grid',    true),

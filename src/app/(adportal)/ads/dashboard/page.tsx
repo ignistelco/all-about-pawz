@@ -1,11 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   PageHeader, MetricCard, DataTable, StatusBadge, StatusToggle, TabBar, Button,
-  FilterBar, CustomColumns, BreakdownSelector, ExportButton, ActionsDropdown,
+  FilterBar, CustomColumns, ExportButton, ActionsDropdown,
 } from "@/components/ads/ui";
+import {
+  budgetLabel, count, deleteCampaign, duplicateCampaign, fetchAnalytics,
+  fetchCampaigns, money, OBJECTIVE_LABELS, patchCampaign, resultsLabel,
+  type AnalyticsData, type CampaignRow,
+} from "@/components/ads/ads-data";
+
+// BL-5: the Campaigns, Audience, and Analytics sections read the real
+// chain (campaigns + org-scoped analytics + saved audiences). The
+// fabricated figures that used to fill this page — $4,800 spend, 187K
+// impressions, ROAS 3.6x, GMV $128,400, 2.4M reach — are gone: ROAS and
+// GMV have no revenue source anywhere in the ad tables, so they are
+// not shown. Toggles, row actions, and CSV export run the real APIs.
 
 /* ═══════════════════════════════════════════════════════════
    Dashboard /ads/dashboard [P]
@@ -28,14 +40,6 @@ import {
 
 const SECTIONS = ["Campaigns", "Audience", "Tools", "Analytics", "Management", "GMV Max", "Settings"];
 
-const campaigns = [
-  { id: "1", name: "Summer Launch 2026", status: "active" as const, objective: "Conversions", budget: "$100/day", spend: "$2,450", results: "1,230 clicks", ctr: "2.1%", clickers: "1,230", roas: "3.4x", on: true },
-  { id: "2", name: "Brand Awareness Push", status: "active" as const, objective: "Awareness", budget: "$30/day", spend: "$890", results: "45K impressions", ctr: "0.8%", clickers: "360", roas: "2.1x", on: true },
-  { id: "3", name: "Catalog Carousel Test", status: "paused" as const, objective: "Conversions", budget: "$20/day", spend: "$340", results: "89 clicks", ctr: "0.5%", clickers: "89", roas: "1.8x", on: false },
-  { id: "4", name: "Retargeting — Site Visitors", status: "active" as const, objective: "Conversions", budget: "$50/day", spend: "$1,120", results: "340 conversions", ctr: "1.9%", clickers: "570", roas: "5.2x", on: true },
-  { id: "5", name: "Audio Discovery Campaign", status: "draft" as const, objective: "Awareness", budget: "$25/day", spend: "$0", results: "—", ctr: "—", clickers: "—", roas: "—", on: false },
-];
-
 const ALL_COLUMNS = [
   { key: "name", label: "Campaign" },
   { key: "status", label: "Status" },
@@ -45,27 +49,91 @@ const ALL_COLUMNS = [
   { key: "results", label: "Results" },
   { key: "ctr", label: "CTR" },
   { key: "clickers", label: "Clickers" },
-  { key: "roas", label: "ROAS" },
 ];
 
-const BREAKDOWN_OPTIONS = [
-  { key: "age", label: "Age" },
-  { key: "gender", label: "Gender" },
-  { key: "placement", label: "Placement" },
-  { key: "region", label: "Region" },
-  { key: "device", label: "Device" },
-];
+interface DashRow {
+  id: string;
+  name: string;
+  status: string;
+  objective: string;
+  budget: string;
+  spend: string;
+  results: string;
+  ctr: string;
+  clickers: string;
+  on: boolean;
+}
 
 export default function DashboardPage() {
   const [section, setSection] = useState(0);
-  const [campaignToggles, setCampaignToggles] = useState<Record<string, boolean>>(
-    Object.fromEntries(campaigns.map((c) => [c.id, c.on]))
-  );
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
+  const [audienceCount, setAudienceCount] = useState(0);
   const [visibleCols, setVisibleCols] = useState(ALL_COLUMNS.map((c) => c.key));
-  const [breakdown, setBreakdown] = useState("");
 
-  const toggleCampaign = (id: string) => {
-    setCampaignToggles((prev) => ({ ...prev, [id]: !prev[id] }));
+  const load = useCallback(async () => {
+    try {
+      const [c, a] = await Promise.all([fetchCampaigns(), fetchAnalytics()]);
+      setCampaigns(c);
+      setAnalytics(a);
+    } catch { /* sections render honest zeros/empties */ }
+    try {
+      const res = await fetch("/api/ads/audiences");
+      if (res.ok) {
+        const d = await res.json();
+        setAudienceCount((d.audiences ?? []).length);
+      }
+    } catch { /* count stays 0 */ }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const rows: DashRow[] = useMemo(() => {
+    const byId = new Map((analytics?.byCampaign ?? []).map((r) => [r.id, r]));
+    return campaigns.map((c) => {
+      const m = byId.get(c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        objective: OBJECTIVE_LABELS[c.objective] ?? c.objective,
+        budget: budgetLabel(c),
+        spend: money(c.spent),
+        results: resultsLabel(m, c.objective),
+        ctr: m && m.impressions > 0 ? `${((m.clicks / m.impressions) * 100).toFixed(2)}%` : "—",
+        clickers: m ? count(m.clicks) : "0",
+        on: c.status === "active",
+      };
+    });
+  }, [campaigns, analytics]);
+
+  const totals = analytics?.totals;
+  const ctrPct = totals && totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0;
+  const cpa = totals && totals.conversions > 0 ? totals.spend / totals.conversions : null;
+  // The analytics totals carry no lead sum; leads live per campaign.
+  const totalLeads = (analytics?.byCampaign ?? []).reduce((s, r) => s + (r.leads ?? 0), 0);
+
+  const toggleCampaign = async (row: DashRow) => {
+    try {
+      await patchCampaign(row.id, { status: row.on ? "paused" : "active" });
+      await load();
+    } catch { /* list refresh shows the true state */ }
+  };
+
+  const exportCSV = () => {
+    const header = "Campaign,Status,Objective,Budget,Spend,Results,CTR,Clicks";
+    const lines = rows.map((r) =>
+      [r.name, r.status, r.objective, r.budget, r.spend, r.results, r.ctr, r.clickers]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(","),
+    );
+    const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "campaigns.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -75,7 +143,7 @@ export default function DashboardPage() {
         description="Overview of your advertising performance, campaign health, and recent activity."
         breadcrumbs={[{ label: "Ad Center" }, { label: "Dashboard" }]}
         actions={
-          <Link href="/ads/ads-manager/campaigns/create">
+          <Link href="/ads/campaigns/create">
             <Button>Create Campaign</Button>
           </Link>
         }
@@ -87,18 +155,18 @@ export default function DashboardPage() {
       {/* ═══ Campaigns Section ═══ */}
       {section === 0 && (
         <div>
-          {/* KPI Scorecards */}
+          {/* KPI Scorecards — real totals from the org-scoped analytics API */}
           <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCard label="Total Spend" value="$4,800" delta="+12% vs last 30d" deltaType="negative" prefix="$" />
-            <MetricCard label="Impressions" value="187K" delta="+8% vs last 30d" deltaType="positive" />
-            <MetricCard label="Clicks" value="2,659" delta="+15% vs last 30d" deltaType="positive" />
-            <MetricCard label="Conversions" value="526" delta="+22% vs last 30d" deltaType="positive" />
+            <MetricCard label="Total Spend" value={money(totals?.spend ?? 0)} />
+            <MetricCard label="Impressions" value={count(totals?.impressions ?? 0)} />
+            <MetricCard label="Clicks" value={count(totals?.clicks ?? 0)} />
+            <MetricCard label="Conversions" value={count(totals?.conversions ?? 0)} />
           </div>
           <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCard label="CTR" value="1.42%" delta="+0.12pp" deltaType="positive" />
-            <MetricCard label="CPA" value="$9.12" delta="-$1.40" deltaType="positive" prefix="$" />
-            <MetricCard label="ROAS" value="3.6x" delta="+0.4x" deltaType="positive" />
-            <MetricCard label="Active Campaigns" value="3" delta="of 5 total" deltaType="neutral" />
+            <MetricCard label="CTR" value={`${ctrPct.toFixed(2)}%`} />
+            <MetricCard label="CPA" value={cpa != null ? money(cpa) : "—"} />
+            <MetricCard label="Active Campaigns" value={String(campaigns.filter((c) => c.status === "active").length)} sub={`of ${campaigns.length} total`} />
+            <MetricCard label="Leads" value={count(totalLeads)} />
           </div>
 
           {/* ─── Campaign Performance Table ─── */}
@@ -115,17 +183,13 @@ export default function DashboardPage() {
                 />
               </div>
               <CustomColumns allColumns={ALL_COLUMNS} visibleKeys={visibleCols} onChange={setVisibleCols} />
-              <BreakdownSelector options={BREAKDOWN_OPTIONS} selected={breakdown} onChange={setBreakdown} />
-              <ExportButton
-                onExportCSV={() => alert("Exporting campaigns as CSV…")}
-                onExportPDF={() => alert("Exporting campaigns as PDF…")}
-              />
+              <ExportButton onExportCSV={exportCSV} />
             </div>
 
             {/* Campaign Count Display */}
             <div className="flex items-center justify-between">
               <p className="text-sm text-neutral-500">
-                <span className="font-medium text-neutral-900">{campaigns.length}</span> campaigns
+                <span className="font-medium text-neutral-900">{rows.length}</span> campaigns
               </p>
               <Link href="/ads/ads-manager/campaigns" className="text-xs font-medium text-neutral-500 hover:text-neutral-700">
                 View all in Ads Manager →
@@ -135,34 +199,33 @@ export default function DashboardPage() {
             {/* Data Table */}
             <DataTable
               columns={[
-                ...(visibleCols.includes("name") ? [{ key: "name" as const, label: "Campaign", render: (v: string, row: typeof campaigns[0]) => (
+                ...(visibleCols.includes("name") ? [{ key: "name" as const, label: "Campaign", render: (v: string, row: DashRow) => (
                   <div className="flex items-center gap-2">
-                    <StatusToggle active={campaignToggles[row.id]} onToggle={() => toggleCampaign(row.id)} />
+                    <StatusToggle active={row.on} onToggle={() => toggleCampaign(row)} />
                     <span className="font-medium text-neutral-900">{v}</span>
                   </div>
                 )}] : []),
-                ...(visibleCols.includes("status") ? [{ key: "status" as const, label: "Status", render: (_: string, row: typeof campaigns[0]) => <StatusBadge status={row.status} /> }] : []),
+                ...(visibleCols.includes("status") ? [{ key: "status" as const, label: "Status", render: (_: string, row: DashRow) => <StatusBadge status={row.status as any} /> }] : []),
                 ...(visibleCols.includes("objective") ? [{ key: "objective" as const, label: "Objective" }] : []),
                 ...(visibleCols.includes("budget") ? [{ key: "budget" as const, label: "Budget" }] : []),
                 ...(visibleCols.includes("spend") ? [{ key: "spend" as const, label: "Spend", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> }] : []),
                 ...(visibleCols.includes("results") ? [{ key: "results" as const, label: "Results" }] : []),
                 ...(visibleCols.includes("ctr") ? [{ key: "ctr" as const, label: "CTR", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/ctr" className="font-medium text-neutral-900 hover:text-blue-600 hover:underline">{v}</Link> }] : []),
                 ...(visibleCols.includes("clickers") ? [{ key: "clickers" as const, label: "Clickers", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/click-metrics" className="font-medium text-neutral-900 hover:text-blue-600 hover:underline">{v}</Link> }] : []),
-                ...(visibleCols.includes("roas") ? [{ key: "roas" as const, label: "ROAS", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> }] : []),
-                { key: "_actions" as const, label: "", render: (_: string, row: typeof campaigns[0]) => (
+                { key: "_actions" as const, label: "", render: (_: string, row: DashRow) => (
                   <div className="flex items-center gap-2">
                     <ActionsDropdown actions={[
-                      { label: "Edit", onClick: () => {} },
-                      { label: "Duplicate", onClick: () => {} },
-                      { label: "Pause", onClick: () => toggleCampaign(row.id) },
-                      { label: "Delete", onClick: () => {}, variant: "danger" as const },
+                      { label: "Edit", onClick: () => { window.location.href = `/ads/campaigns/${row.id}/edit`; } },
+                      { label: "Duplicate", onClick: async () => { await duplicateCampaign(row.id).catch(() => {}); await load(); } },
+                      { label: row.on ? "Pause" : "Resume", onClick: () => toggleCampaign(row) },
+                      { label: "Delete", onClick: async () => { await deleteCampaign(row.id).catch(() => {}); await load(); }, variant: "danger" as const },
                     ]} />
-                    <Link href="/ads/analytics/reports" className="text-xs font-medium text-neutral-500 hover:text-neutral-700">View Report</Link>
+                    <Link href={`/ads/campaigns/${row.id}`} className="text-xs font-medium text-neutral-500 hover:text-neutral-700">View Report</Link>
                   </div>
                 )},
               ].filter(Boolean)}
-              data={campaigns}
-              rowHref={(row) => `/ads/ads-manager/campaigns/${row.id}`}
+              data={rows}
+              rowHref={(row) => `/ads/campaigns/${row.id}`}
             />
           </div>
         </div>
@@ -172,10 +235,8 @@ export default function DashboardPage() {
       {section === 1 && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCard label="Total Audiences" value="24" delta="+3 this month" deltaType="positive" />
-            <MetricCard label="Custom Audiences" value="12" />
-            <MetricCard label="Lookalike Audiences" value="8" />
-            <MetricCard label="Total Reach" value="2.4M" />
+            <MetricCard label="Saved Audiences" value={String(audienceCount)} sub="targeting sets on this account" />
+            <MetricCard label="Campaigns" value={String(campaigns.length)} sub={`${campaigns.filter((c) => c.status === "active").length} active`} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
@@ -217,10 +278,10 @@ export default function DashboardPage() {
       {section === 3 && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCard label="Impressions" value="187K" delta="+8%" deltaType="positive" />
-            <MetricCard label="CTR" value="1.42%" delta="+0.12pp" deltaType="positive" />
-            <MetricCard label="Conversions" value="526" delta="+22%" deltaType="positive" />
-            <MetricCard label="ROAS" value="3.6x" delta="+0.4x" deltaType="positive" />
+            <MetricCard label="Impressions" value={count(totals?.impressions ?? 0)} />
+            <MetricCard label="CTR" value={`${ctrPct.toFixed(2)}%`} />
+            <MetricCard label="Conversions" value={count(totals?.conversions ?? 0)} />
+            <MetricCard label="Spend" value={money(totals?.spend ?? 0)} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
@@ -263,16 +324,20 @@ export default function DashboardPage() {
       {section === 5 && (
         <div>
           <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCard label="GMV Total" value="$128,400" delta="+18% vs last 30d" deltaType="positive" prefix="$" />
-            <MetricCard label="ROAS" value="4.2x" delta="+0.6x" deltaType="positive" />
-            <MetricCard label="Avg. Order Value" value="$67.20" delta="+$4.30" deltaType="positive" prefix="$" />
-            <MetricCard label="Conv. Rate" value="3.8%" delta="+0.3pp" deltaType="positive" />
+            <MetricCard label="Attributed Conversions" value={count(totals?.conversions ?? 0)} />
+            <MetricCard label="Attributed Leads" value={count(totalLeads)} />
+            <MetricCard label="Spend" value={money(totals?.spend ?? 0)} />
+            <MetricCard label="CPA" value={cpa != null ? money(cpa) : "—"} />
           </div>
           <div className="rounded-xl border border-neutral-100 bg-white p-6">
-            <h3 className="text-sm font-semibold text-neutral-900 mb-4">GMV Max Performance</h3>
-            <p className="text-sm text-neutral-500">GMV Max optimizes your campaigns for maximum gross merchandise value. View detailed performance metrics and optimization settings on the dedicated page.</p>
-            <Link href="/ads/gmv-max" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-neutral-900 hover:text-blue-600">
-              View GMV Max Dashboard →
+            <h3 className="text-sm font-semibold text-neutral-900 mb-4">About GMV attribution</h3>
+            <p className="text-sm text-neutral-500">
+              The ad system records impressions, clicks, conversions, and leads — it does not record
+              order revenue, so gross merchandise value and ROAS cannot be computed from real data
+              and are not displayed. The figures above are the attributed outcomes that do exist.
+            </p>
+            <Link href="/ads/analytics" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-neutral-900 hover:text-blue-600">
+              View Analytics →
             </Link>
           </div>
         </div>
