@@ -10,10 +10,15 @@ import type Stripe from "stripe"
 // standing rule), so execution lives production-side; the shapes here
 // are the contract, proven by deterministic assertions.
 //
-// ⚠️ NO live Stripe calls are made or attempted by this module or by
-// the billing module that consumes it. The records in
-// consultation_payments are RECORDED state; the payloads below are
-// what production execution will send when it acts on those records.
+// ⚠️ This module makes NO live Stripe calls — it is pure builders.
+// EXECUTION (BL-2, 2026-10-23): telemedicine/charge-execution.ts now
+// sends the charge legs below against Stripe for real — the consult
+// Checkout session (b) at the owner's act, and refunds.create (c) at
+// the platform's intervention — and the outcomes land on the
+// consultation_payments records through billing.ts's transition
+// machine. The payout hold/release calls in (d) remain recorded
+// descriptors: payout execution runs its own transfers in
+// payout-execution.ts, as it already did.
 //
 // THE MODEL (agency model — the same ruling the marketplace build
 // executes; see the admin lineage's src/lib/stripe-connect-payloads.ts

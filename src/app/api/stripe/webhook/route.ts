@@ -264,6 +264,31 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
     return
   }
 
+  // ---- TELEMEDICINE CONSULT CHECKOUT (BL-2, §8.1) ----
+  // metadata.type telemedicine_consult_checkout: the live destination
+  // charge for a consult settled. Apply the succeeded outcome to the
+  // consultation_payments record through billing.ts's transition
+  // machine (actor "system") — this is the report that makes §14.6
+  // earnings, §17.1's split, and §17.3's payout scheduling real.
+  // Best-effort like the other non-shop legs: a failure logs and the
+  // desk can record the same state; the money fact is Stripe's.
+  if (stripeMetaType === "telemedicine_consult_checkout") {
+    try {
+      const { applyConsultCheckoutCompleted } = await import(
+        "@/lib/telemedicine/charge-execution"
+      )
+      const outcome = await withPg((client) =>
+        applyConsultCheckoutCompleted(client, getStripe(), session),
+      )
+      console.log(
+        `[stripe/webhook] telemed consult checkout: session=${session?.id} applied=${outcome.applied}${outcome.reason ? ` reason=${outcome.reason}` : ""}`,
+      )
+    } catch (e: any) {
+      console.error("[stripe/webhook] telemed consult checkout failed:", e?.message)
+    }
+    return
+  }
+
   // ---- FREE SHIPPING CLUB (subscription mode) ----
   if (stripeMetaType === "shipping_club") {
     try {
@@ -782,6 +807,37 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
   const refundAmount = charge?.amount_refunded ? charge.amount_refunded / 100 : 0
 
   console.log(`[stripe/webhook] charge.refunded: id=${charge?.id} amount=$${refundAmount}`)
+
+  // ---- TELEMEDICINE CONSULT REFUND (BL-2, §17.5) ----
+  // A FULL refund of a consult charge (executed wherever it was
+  // executed — platform desk or Stripe dashboard) lands on the
+  // consultation_payments record through the same transition machine,
+  // which also cancels the charge's unreleased payout. Partial
+  // refunds are not applied (the record carries the full-refund
+  // state only). Best-effort: the platform ledger write below stands
+  // regardless.
+  try {
+    const piId =
+      typeof charge?.payment_intent === "string"
+        ? charge.payment_intent
+        : ((charge?.payment_intent as any)?.id ?? null)
+    if (piId) {
+      const { applyConsultRefundByPaymentIntent } = await import(
+        "@/lib/telemedicine/charge-execution"
+      )
+      const fullRefund =
+        Number(charge?.amount || 0) > 0 &&
+        Number(charge?.amount_refunded || 0) >= Number(charge?.amount || 0)
+      const outcome = await withPg((client) =>
+        applyConsultRefundByPaymentIntent(client, piId, fullRefund),
+      )
+      if (outcome.applied) {
+        console.log(`[stripe/webhook] telemed consult refund applied: pi=${piId}`)
+      }
+    }
+  } catch (e: any) {
+    console.error("[stripe/webhook] telemed consult refund failed:", e?.message)
+  }
 
   // Write the refund to the ledger
   try {

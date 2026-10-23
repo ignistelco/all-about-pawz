@@ -134,16 +134,42 @@ import { pgExec } from "@/lib/pg"
 //   payment.refunded               agency model. Details carry the
 //                                charge id and its recorded split —
 //                                amount = vet payout + platform fee —
-//                                plus the Stripe ids as recorded
-//                                inputs. The refund row also carries
-//                                the refunds.create CALL DESCRIPTOR
-//                                production execution will send; NO
-//                                live Stripe call is made by any
-//                                writer. Actors are admin (the
-//                                platform's recorded acts) — the
-//                                charge's execution is production-
-//                                side and these rows record the state
-//                                the processor reports.)
+//                                plus the Stripe ids. The refund row
+//                                also carries the refunds.create
+//                                CALL DESCRIPTOR the execution runs.
+//                                Actors: admin (staff record the
+//                                processor-reported state at the
+//                                desk) or system (the Stripe webhook
+//                                applying the processor's own report
+//                                through the same transition machine —
+//                                BL-2, charge-execution.ts.)
+//   payment.checkout_started     (telemed_audit_log — BL-2: the live
+//                                destination charge's Checkout leg was
+//                                opened for a recorded charge by
+//                                charge-execution.ts; details carry
+//                                the Checkout session id, the
+//                                destination connected account, and
+//                                the split. Actor: pet_owner (the
+//                                owner starting their consult's
+//                                payment) — the charge itself settles
+//                                on Stripe's hosted page.)
+//   payment.refund_executed      (telemed_audit_log — BL-2 / §17.5:
+//                                the refunds.create call ran against
+//                                Stripe from charge-execution.ts
+//                                (mode-gated like payout execution);
+//                                details carry the Stripe refund id.
+//                                Actor: admin. The state transition
+//                                itself keeps the payment.refunded
+//                                row above.)
+//   vcpr_rule.legal_reviewed     (telemed_audit_log — §21.1 / BL-14:
+//   vcpr_rule.legal_review_cleared  the legal-review desk's stamps on
+//                                clinical.state_vcpr_rules
+//                                (legal_reviewed / legal_reviewed_at /
+//                                legal_reviewed_by). Details carry the
+//                                state code and the reviewer's stamp.
+//                                Actor: admin. The rules table is
+//                                tenant-less reference data; the row
+//                                rides the acting admin's tenant.)
 //   insurance_claim.paid         (telemed_audit_log — §8.3: the
 //                                filing vet records the insurer→
 //                                owner settlement that moves an

@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Video,
   Lock,
+  Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -271,6 +272,18 @@ export default function TelemedicineHomePage() {
             <p className="text-[13px] font-medium">File Cabinet</p>
             <p className="text-[12px] text-muted-foreground">
               The documents of your visits, behind their own PIN.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/billing"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <Wallet className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">Billing &amp; payments</p>
+            <p className="text-[12px] text-muted-foreground">
+              Pay for a consult and see its insurance claims.
             </p>
           </div>
         </Link>
