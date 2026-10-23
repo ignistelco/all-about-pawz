@@ -6,13 +6,15 @@
 // (poster, caption track when the asset carries one, native controls
 // + fullscreen) for video, <audio> for audio, inline images, and
 // link-out cards only for types a browser can't play. Filter tabs by
-// kind. Transcripts render when the asset carries one. Upload is a
-// school-side action in this data model (assets are published by the
-// school), so no learner upload control is faked here.
+// kind. Transcripts render when the asset carries one. Learners
+// upload their own media through the learner upload leg (the Files
+// store): uploads from this page list under "My uploads" below,
+// distinct from the school's published gallery.
 // ============================================================================
 
-import { useMemo, useState } from 'react';
-import { Box, ExternalLink, FileAudio, FileImage, FileVideo, Layers, Play } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Box, ExternalLink, FileAudio, FileImage, FileVideo, Layers, Play, Upload } from 'lucide-react';
 import ModelViewer3D from '@/components/pawz/ModelViewer3D';
 import { cn } from '@/lib/utils';
 import {
@@ -35,6 +37,15 @@ interface MediaRow {
   mimeType: string | null;
   captionsUrl: string | null;
   transcript: string | null;
+  createdAt: string | null;
+}
+
+interface MyUpload {
+  id: string;
+  fileName: string;
+  mimeType: string | null;
+  fileType: string | null;
+  fileUrl: string | null;
   createdAt: string | null;
 }
 
@@ -80,9 +91,36 @@ export default function LearnMediaPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<{
     media: MediaRow[];
     xapiStatements?: XapiStatement[];
+    storage?: { totalFiles: number; totalSizeBytes: number; storageLimitBytes: number | null } | null;
+    myUploads?: MyUpload[];
   }>('media');
   const media = useMemo(() => data?.media ?? [], [data]);
   const xapiStatements = data?.xapiStatements ?? [];
+  const storage = data?.storage ?? null;
+  const myUploads = data?.myUploads ?? [];
+  const uploadRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+
+  const uploadMedia = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || uploading) return;
+    setUploading(true);
+    setUploadNote(null);
+    try {
+      const form = new FormData();
+      form.set('file', file);
+      const res = await fetch('/api/customer/learn/files', { method: 'POST', body: form });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) throw new Error('failed');
+      setUploadNote(`${file.name} uploaded — it is listed under My uploads and in Files.`);
+      reload();
+    } catch {
+      setUploadNote('That upload did not go through. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
   const [scormOpen, setScormOpen] = useState<MediaRow | null>(null);
   const blocked = unauthorized || !!pageError || loading;
   const [filter, setFilter] = useState<MediaFilter>('all');
@@ -229,6 +267,82 @@ export default function LearnMediaPage() {
                 );
               })}
             </div>
+          )}
+
+          {/* Upload + storage + quick actions (§6.16.12.4 / 12.6 / 12.7) */}
+          <div className="grid gap-4 md:grid-cols-3">
+            <section aria-label="Upload media" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">Upload media</h3>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">
+                Your own images, audio, and video — stored with your files.
+              </p>
+              <input ref={uploadRef} type="file" accept="image/*,audio/*,video/*" className="hidden" onChange={(e) => { uploadMedia(e.target.files); e.target.value = ''; }} />
+              <button
+                onClick={() => uploadRef.current?.click()}
+                disabled={uploading}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12px] font-bold uppercase tracking-[0.08em] text-primary-foreground disabled:opacity-50"
+              >
+                <Upload className="size-4" /> {uploading ? 'Uploading…' : 'Choose a file'}
+              </button>
+              {uploadNote && <p className="mt-2 text-[12px] font-medium text-muted-foreground">{uploadNote}</p>}
+            </section>
+            <section aria-label="Storage usage" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">Storage usage</h3>
+              {storage ? (
+                <>
+                  <p className="mt-1 text-[12.5px] text-muted-foreground">
+                    {storage.totalFiles} files · {(storage.totalSizeBytes / 1024).toFixed(1)} KB used
+                    {storage.storageLimitBytes ? ` of ${(storage.storageLimitBytes / 1024 / 1024).toFixed(1)} MB` : ''}
+                  </p>
+                  {storage.storageLimitBytes ? (
+                    <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${Math.min(100, (storage.totalSizeBytes / storage.storageLimitBytes) * 100)}%` }}
+                      />
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <p className="mt-1 text-[12.5px] text-muted-foreground">No storage record yet — your first upload starts one.</p>
+              )}
+            </section>
+            <section aria-label="Media quick actions" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">Quick actions</h3>
+              <div className="mt-2.5 grid gap-1.5">
+                <Link href="/customer/learn/files" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                  Open my files
+                </Link>
+                <Link href="/customer/learn/share" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                  Share media
+                </Link>
+                <Link href="/customer/learn/notebook" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                  Use in a notebook page
+                </Link>
+              </div>
+            </section>
+          </div>
+
+          {/* My uploads (§6.16.12.4) */}
+          {myUploads.length > 0 && (
+            <section aria-label="My uploads" className="rounded-xl border bg-card p-4 shadow-sm">
+              <h3 className="text-[13px] font-semibold text-foreground">My uploads</h3>
+              <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {myUploads.map((u) => (
+                  <li key={u.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                    <span className="truncate text-[12.5px] font-medium text-foreground">{u.fileName}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-muted-foreground">
+                      {prettyDate(u.createdAt) ?? ''}
+                      {u.fileUrl && (
+                        <a href={u.fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary underline-offset-2 hover:underline">
+                          Open
+                        </a>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {/* Recent activity (§6.16.12.8): newest media additions and

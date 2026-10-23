@@ -1219,6 +1219,48 @@ export async function GET(req: NextRequest) {
             result: r.result && typeof r.result === "object" ? r.result : {},
             createdAt: iso(r.created_at),
           })),
+          // §6.16.12.6 — the learner's storage usage, on this surface
+          // too (same store the Files page reads).
+          storage: await (async () => {
+            const usageRows = await pgQuery<Record<string, any>>(
+              `SELECT total_files, total_size_bytes, storage_limit_bytes
+                 FROM lms.storage_usage WHERE user_id = $1
+                ORDER BY last_calculated_at DESC NULLS LAST LIMIT 1`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            const u = usageRows[0];
+            if (!u) return null;
+            return {
+              totalFiles: num(u.total_files),
+              totalSizeBytes: num(u.total_size_bytes),
+              storageLimitBytes: u.storage_limit_bytes == null ? null : num(u.storage_limit_bytes),
+            };
+          })(),
+          // §6.16.12.4 — the learner's own media uploads (their Files
+          // store, media-shaped rows): uploading from this page lands
+          // here through the learner upload leg.
+          myUploads: await (async () => {
+            const upRows = await pgQuery<Record<string, any>>(
+              `SELECT id, file_name, file_type, mime_type, created_at, storage_path
+                 FROM lms.file_uploads
+                WHERE user_id = $1
+                  AND (mime_type LIKE 'image/%' OR mime_type LIKE 'video/%'
+                       OR mime_type LIKE 'audio/%' OR file_type IN ('image', 'video', 'audio'))
+                ORDER BY created_at DESC LIMIT 12`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            return upRows.map((r) => ({
+              id: String(r.id),
+              fileName: str(r.file_name) ?? "",
+              mimeType: str(r.mime_type),
+              fileType: str(r.file_type),
+              fileUrl:
+                typeof r.storage_path === "string" && /^https?:\/\//i.test(r.storage_path)
+                  ? r.storage_path
+                  : null,
+              createdAt: iso(r.created_at),
+            }));
+          })(),
         });
       }
 
