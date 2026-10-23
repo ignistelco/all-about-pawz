@@ -224,6 +224,11 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-[15px] font-semibold text-foreground">Holiday Blackout Calendar</h3>
         </div>
+        {/* The calendar rendering of the blackout rows below (the panel
+            was titled "Calendar" but only ever listed rows). Shaded
+            days are blocked for booking; ranges shade every covered
+            day. Month navigation is local view state only. */}
+        <BlackoutCalendar blackouts={blackouts} />
         {blackouts.length === 0 ? (
           <p className="text-[13px] text-muted-foreground py-2 text-center">No holiday blackouts configured.</p>
         ) : (
@@ -253,6 +258,7 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
         {blackoutError && <p className="text-[12px] text-destructive mt-2">{blackoutError}</p>}
         <p className="text-[11px] text-muted-foreground mt-2">Blackouts block online booking for the whole day(s) — they are mirrored into the booking calendar the moment they are saved.</p>
       </div>
+
 
       {/* Online Self-Booking */}
       <div className="bg-card border border-border rounded-xl shadow-card p-6">
@@ -287,6 +293,60 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
           </label>
         </div>
       </div>
+    </div>
+  );
+};
+
+// Month-grid rendering of crm_holiday_blackouts (the rows managed
+// above). Pure view: shading derives from blackout_date → end_date
+// ranges; navigation is local state.
+const BlackoutCalendar: React.FC<{ blackouts: Blackout[] }> = ({ blackouts }) => {
+  const [cursor, setCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const year = cursor.getFullYear();
+  const month = cursor.getMonth();
+  const firstDow = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const coverFor = (dateStr: string) =>
+    blackouts.find((b) => dateStr >= b.blackout_date && dateStr <= (b.end_date || b.blackout_date));
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstDow }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  return (
+    <div className="mb-5 border border-border rounded-lg p-4">
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={() => setCursor(new Date(year, month - 1, 1))}
+          className="text-[12px] px-2 py-1 border border-border rounded hover:bg-muted cursor-pointer">← Prev</button>
+        <span className="text-[13px] font-semibold">{monthLabel}</span>
+        <button onClick={() => setCursor(new Date(year, month + 1, 1))}
+          className="text-[12px] px-2 py-1 border border-border rounded hover:bg-muted cursor-pointer">Next →</button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+          <div key={d} className="text-[10px] font-semibold uppercase text-muted-foreground py-1">{d}</div>
+        ))}
+        {cells.map((day, i) => {
+          if (day === null) return <div key={`x-${i}`} />;
+          const dateStr = iso(new Date(year, month, day));
+          const cover = coverFor(dateStr);
+          const isToday = dateStr === iso(new Date());
+          return (
+            <div key={dateStr} title={cover ? cover.name : undefined}
+              className={`py-1.5 rounded text-[12px] tabular-nums ${
+                cover ? 'bg-warning/20 text-warning font-semibold' : 'text-foreground'
+              } ${isToday ? 'ring-1 ring-primary' : ''}`}>
+              {day}
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-muted-foreground mt-2">Shaded days are blackout days (hover for the holiday name). The rows below remain the editable record.</p>
     </div>
   );
 };

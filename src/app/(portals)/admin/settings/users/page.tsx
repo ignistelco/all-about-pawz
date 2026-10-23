@@ -22,6 +22,7 @@ type RosterRow = {
   display_name: string | null; email: string | null; is_owner: boolean;
   is_active: boolean; tenant_id: string | null; tenant_name: string | null;
   tenant_type: string | null; grant_count: number;
+  last_active_at: string | null; mfa_enabled: boolean;
 };
 
 const LEVELS = [
@@ -195,6 +196,45 @@ export default function UsersPermissionsPage() {
     setFModulePerms(next);
   };
 
+  // Named role presets (§4.0 Role Presets — previously only generic
+  // bulk buttons existed, so "Salon Manager" etc. had to be composed by
+  // hand every time). A preset fills the module matrix with the job's
+  // levels; the admin can still adjust individual modules before Save,
+  // and Save persists through the same portal_module_permissions write.
+  const ROLE_PRESETS: { name: string; levels: Record<string, string> }[] = [
+    {
+      name: 'Salon Manager',
+      levels: {
+        crm: 'read', customers: 'all', leads: 'write', appointments: 'all', communications: 'write',
+        accounting: 'read', payments: 'write', invoices: 'write', deposits: 'write',
+        refunds_disputes: 'write', gift_cards_credits: 'write',
+        orders: 'write', inventory: 'write', products_services: 'write', purchasing: 'read', shipping: 'read',
+        marketing: 'read', analytics: 'read', reports: 'read', staff_groomer_management: 'write',
+      },
+    },
+    {
+      name: 'Groomer / Stylist',
+      levels: {
+        appointments: 'write', customers: 'read', communications: 'write',
+        payments: 'read', products_services: 'read', orders: 'read',
+      },
+    },
+    {
+      name: 'Front Desk / Reception',
+      levels: {
+        crm: 'read', customers: 'write', leads: 'write', appointments: 'all', communications: 'write',
+        payments: 'write', deposits: 'write', gift_cards_credits: 'write', invoices: 'read', orders: 'write',
+      },
+    },
+  ];
+  const applyPreset = (levels: Record<string, string>) => {
+    const next: Record<string, string> = {};
+    for (const g of Object.values(scopedModules)) {
+      for (const m of g) next[m.code] = levels[m.code] || 'none';
+    }
+    setFModulePerms(next);
+  };
+
   const save = async () => {
     if (creating && !fUserId) { setMsg('Pick a login (auth user) first.'); return; }
     if (fRole === 'franchise_owner' && fNewFranchise && (!fBizName.trim() || !fBizSlug.trim())) {
@@ -240,6 +280,16 @@ export default function UsersPermissionsPage() {
         <button onClick={() => setAllLevels('all')} className="text-xs px-3 py-1.5 border border-border rounded hover:bg-muted">Grant all</button>
         <button onClick={() => setAllLevels('read')} className="text-xs px-3 py-1.5 border border-border rounded hover:bg-muted">Read all</button>
         <button onClick={() => setAllLevels('none')} className="text-xs px-3 py-1.5 border border-border rounded hover:bg-muted">Clear all</button>
+      </div>
+      <div className="flex gap-2 mb-4 flex-wrap items-center">
+        <span className="text-xs text-muted-foreground font-medium">Role presets:</span>
+        {ROLE_PRESETS.map((p) => (
+          <button key={p.name} onClick={() => applyPreset(p.levels)}
+            title={`Fill the matrix with the ${p.name} preset — adjust anything before saving`}
+            className="text-xs px-3 py-1.5 border border-primary/40 text-primary rounded hover:bg-muted font-medium">
+            {p.name}
+          </button>
+        ))}
       </div>
       {Object.entries(scopedModules).map(([group, mods]) => (
         <div key={group} className="mb-5">
@@ -488,6 +538,9 @@ export default function UsersPermissionsPage() {
                 <div className="text-xs text-muted-foreground mt-0.5">
                   {r.tenant_name || '—'} · {r.grant_count} grant{r.grant_count === 1 ? '' : 's'} · {r.is_active ? 'Active' : 'Inactive'}
                   {r.is_owner && ' · Owner'}
+                </div>
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  Last active: {r.last_active_at ? new Date(r.last_active_at).toLocaleString() : 'never recorded'} · 2FA: {r.mfa_enabled ? 'On' : 'Off'}
                 </div>
               </button>
             ))}
