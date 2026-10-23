@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, FormField, StatusBadge, EmptyState } from "@/components/ads/ui";
+import { Button, FormField, StatusBadge } from "@/components/ads/ui";
 import { money } from "@/components/ads/ads-data";
 
 // Ad group detail (Y12) — one group from GET /api/ads/groups with its

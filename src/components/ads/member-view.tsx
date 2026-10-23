@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, FormField, StatusBadge, EmptyState } from "@/components/ads/ui";
+import { Button, FormField, StatusBadge } from "@/components/ads/ui";
 
 // Team member detail (AB5) — one roster row from GET /api/ads/team,
 // with the role and status controls and removal, through the team API.
