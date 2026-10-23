@@ -1,5 +1,6 @@
 import pg from "pg"
 import { pgConnectionString } from "@/lib/pg"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // Simple messaging on the owner's Supabase table: user_notifications
@@ -8,7 +9,7 @@ import { pgConnectionString } from "@/lib/pg"
 // chat timeline; cancellations and other system events land here.
 // ---------------------------------------------------------------------------
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 export type UserNotificationRow = {
   id: string

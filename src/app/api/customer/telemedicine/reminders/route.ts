@@ -7,6 +7,7 @@ import {
   createReminder,
   listRemindersForOwner,
 } from "@/lib/telemedicine/care-stores"
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -42,7 +43,7 @@ export async function GET() {
         `SELECT id, name FROM public.crm_pets
           WHERE tenant_id = $1 AND primary_customer_id = $2
           ORDER BY name ASC LIMIT 100`,
-        ["b2a3b20c-9816-5518-92db-f9395c063acd", identity.crmCustomerId],
+        [MASTER_TENANT_ID, identity.crmCustomerId],
       )
       return {
         reminders,

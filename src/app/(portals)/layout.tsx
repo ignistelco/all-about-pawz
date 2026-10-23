@@ -14,8 +14,9 @@ export const dynamic = "force-dynamic";
 // pages. Loads the portal fonts and applies the scoped .pawz-theme token set
 // so the public website's root tokens are never touched.
 //
-// Fonts load via a Google Fonts stylesheet <link> (the same pattern the root
-// layout uses for the public site), NOT next/font/google: Turbopack in
+// Fonts load via a SELF-HOSTED stylesheet <link> (/fonts/fonts.css,
+// defect census Class F) — no Google Fonts fetch at build or render
+// time, and NOT next/font/google: Turbopack in
 // Next.js 16.1.3 fails cold builds on next/font/google — the generated font
 // CSS points at @vercel/turbopack-next/internal/font/google/font with
 // fonts.gstatic.com/l/font?kit= URLs and the build dies with "Module not
@@ -32,12 +33,11 @@ export const dynamic = "force-dynamic";
 // ============================================================================
 
 /* Montserrat — sidebar + topbar (--font-bar); Hanken Grotesk — canvas /
- * content (--font-sans). Weights 400/500/600/700, display=swap — identical
- * to the previous next/font/google configuration.
+ * content (--font-sans). Weights 400-700 (variable), display=swap — the
+ * same faces and contract as the previous configuration, self-hosted.
  * NOTE: The client spec calls for Laski Sans Regular (commercial, Type
  * Network). Hanken Grotesk is the closest free humanist alternative. */
-const PORTAL_FONT_CSS =
-  "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&display=swap";
+const PORTAL_FONT_CSS = "/fonts/fonts.css";
 
 const fontVars = {
   "--font-bar": "'Montserrat'",

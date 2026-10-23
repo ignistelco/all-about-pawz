@@ -722,7 +722,16 @@ const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 function secret(): string {
   // HMAC key — the service role key never leaves the server.
-  return SERVICE_KEY || "pawz-dev-secret";
+  // (Defect census, Class C): the printed dev-secret fallback that lived
+  // here meant a deployment missing SUPABASE_SERVICE_ROLE_KEY signed its
+  // session cookies with a key anyone can read in source — sessions
+  // forgeable by construction. Missing env throws, named, at use.
+  if (!SERVICE_KEY) {
+    throw new Error(
+      "SESSION_SECRET_NOT_CONFIGURED: SUPABASE_SERVICE_ROLE_KEY is not set",
+    );
+  }
+  return SERVICE_KEY;
 }
 
 function b64url(input: Buffer | string): string {

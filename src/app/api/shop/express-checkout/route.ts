@@ -5,6 +5,7 @@ import { callbackBase } from "@/lib/site-url"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // POST /api/shop/express-checkout
 // Body: { productId, quantity?, plan?: "once" | "reship" }
@@ -33,7 +34,7 @@ function getStripe(): Stripe {
   return _stripe
 }
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 const MAX_QTY = 10
 
 // Site-wide Reship program config (mirrors src/lib/shop/taxonomy-db.ts RESHIP).

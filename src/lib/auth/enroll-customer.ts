@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js"
 import pg from "pg"
 import { toTransactionPooler } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // enrollCustomer() — the single customer-identity entry point.
@@ -41,7 +42,7 @@ export type EnrollResult = {
 
 const SB_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "")
 const SB_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || ""
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 function getSupabaseAdmin() {
   if (!SB_URL || !SB_SERVICE_KEY) return null

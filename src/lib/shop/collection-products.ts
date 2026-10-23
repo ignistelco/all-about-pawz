@@ -4,6 +4,7 @@ import { cached } from "@/lib/cache"
 import type { SalonFavorite } from "@/lib/shop/salon-favorites"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // collection-products — real product sets for the themed collection pages
@@ -120,7 +121,7 @@ function mapRow(r: Record<string, unknown>): CollectionProduct {
 }
 
 async function queryRule(rule: CollectionRule, limit: number): Promise<CollectionProduct[]> {
-  const tenant = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+  const tenant = resolveTenantId()
   const rows = await pgQuery<Record<string, unknown>>(
     `SELECT * FROM (${BASE_SQL}) ranked WHERE rn = 1 ${RULE_FILTER[rule]}
      ORDER BY ${RULE_ORDER[rule]}
@@ -152,7 +153,7 @@ export async function getCollectionProducts(rule: CollectionRule, limit = 48): P
 export async function getCollectionProductsCount(rule: CollectionRule): Promise<number> {
   return cached(`ent:collection-products:count:${rule}`, 5 * 60_000, async () => {
     try {
-      const tenant = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+      const tenant = resolveTenantId()
       const rows = await pgQuery<{ n: number }>(
         `SELECT COUNT(*)::int AS n FROM (${BASE_SQL}) ranked WHERE rn = 1 ${RULE_FILTER[rule]}`,
         [tenant],

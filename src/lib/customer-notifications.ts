@@ -1,5 +1,6 @@
 import "server-only"
 import { repo } from "./repo"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // Customer notifications — the in-app inbox behind the customer portal's
@@ -40,7 +41,7 @@ export interface CustomerNotification {
   createdAt: string
 }
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 // template id → (notification type, portal deep link, friendly one-liner).
 // The TITLE is always the email subject (already customer-readable, e.g.

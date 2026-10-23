@@ -6,6 +6,7 @@ import {
   soldByAttribution,
   type SoldByAttribution,
 } from "@/lib/shop/types"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // salon-favorites — the "AA Picks · Salon Favorites" curation.
@@ -111,7 +112,7 @@ function mapFavorite(r: Record<string, unknown>): SalonFavorite {
 /** Salon-favorite cards (deduped per slug). Cached 5 min. */
 export async function getSalonFavorites(limit = 12): Promise<SalonFavorite[]> {
   return cached(`ent:salon-favorites:${limit}`, 5 * 60_000, async () => {
-    const tenant = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+    const tenant = resolveTenantId()
     const rows = await pgQuery<Record<string, unknown>>(
       `SELECT * FROM (${FAVORITES_SQL}) ranked WHERE rn = 1
        ORDER BY is_best_seller DESC, created_at DESC NULLS LAST
@@ -131,7 +132,7 @@ export async function getSalonFavorites(limit = 12): Promise<SalonFavorite[]> {
 /** Total count of deduped salon favorites (for the collection page header). */
 export async function getSalonFavoritesCount(): Promise<number> {
   return cached("ent:salon-favorites:count", 5 * 60_000, async () => {
-    const tenant = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+    const tenant = resolveTenantId()
     const rows = await pgQuery<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM (${FAVORITES_SQL}) ranked WHERE rn = 1`,
       [tenant],

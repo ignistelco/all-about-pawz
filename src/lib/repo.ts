@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import { cached, invalidate as invalidateCache } from "@/lib/cache"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 export type Row = Record<string, any>
 
@@ -447,8 +448,7 @@ function stripNulls(data: Row): Row {
 }
 
 // ---- site settings helpers (cms_global_content) ----
-const TENANT_ID =
-  process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 function contentGroupFor(key: string): string {
   if (["phone", "email", "addressLine1", "addressLine2", "address", "city", "state", "postalCode"].includes(key)) return "contact"

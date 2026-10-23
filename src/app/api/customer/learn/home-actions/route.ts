@@ -5,6 +5,7 @@ import { getCustomerByEmail } from "@/lib/enterprise/customer";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { appendTicketMessage, createTicket } from "@/lib/support/tickets";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +37,7 @@ export const dynamic = "force-dynamic";
 // Identity is always the session's — never a client-sent id.
 // ============================================================================
 
-const LMS_TENANT = "b2a3b20c-9816-5518-92db-f9395c063acd";
+const LMS_TENANT = MASTER_TENANT_ID;
 
 function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   const res = NextResponse.json(body, { status });

@@ -13,14 +13,14 @@ import "../../devportal.css";
 // FONTS (owner ruling 2026-10-22, build-critical): the next/font/google
 // loaders that lived here are REMOVED — build-time font fetches fail
 // cold builds (Turbopack/Next 16.1.3, see the (portals)/layout.tsx
-// precedent). Inter — the one approved typeface — loads via a plain
-// Google Fonts stylesheet <link> (the portals pattern) and is pinned
-// into --font-inter via inline style. NOT re-linked, flagged for the
+// precedent). Inter — the one approved typeface — loads from the
+// SELF-HOSTED stylesheet /fonts/fonts.css (defect census Class F: no
+// Google Fonts fetch at build or render time) and is pinned into
+// --font-inter via inline style. NOT re-linked, flagged for the
 // owner: JetBrains Mono and Space Grotesk are not Inter, so per the
 // Inter-only law they are not loaded; their variables are pinned to
 // deterministic fallbacks (generic mono stack; Inter for display).
-const DEVPORTAL_FONT_CSS =
-  "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap";
+const DEVPORTAL_FONT_CSS = "/fonts/fonts.css";
 
 const fontVars = {
   "--font-inter": "'Inter'",

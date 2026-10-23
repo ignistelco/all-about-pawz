@@ -1,6 +1,7 @@
 import pg from "pg"
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
 import { toTransactionPooler } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // enterprise.ts — the write paths for the owner's enterprise schema.
@@ -26,8 +27,7 @@ import { toTransactionPooler } from "@/lib/pg";
 //   platform_audit_log           — enterprise audit trail
 // ---------------------------------------------------------------------------
 
-export const TENANT_ID = () =>
-  process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+export const TENANT_ID = () => resolveTenantId()
 
 export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<T | null> {
   const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")

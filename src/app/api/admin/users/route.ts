@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { toTransactionPooler } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 const SB_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "")?.replace(/\/$/, "");
 const SB_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "";
@@ -58,7 +60,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN auth.users u ON pca.auth_user_id = u.id
         WHERE pca.tenant_id = $1
         ORDER BY pca.created_at DESC;
-      `, [process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"]);
+      `, [resolveTenantId()]);
 
       // App-table mirror for the salon link (customers."userId").
       const appCustRes = await pgClient.query(`SELECT id, "userId"::text AS user_id, email FROM public.customers;`);
@@ -255,7 +257,7 @@ export async function POST(req: NextRequest) {
     const { email, password, name, role, phone, tenantId, enforce2FA, resendInvite } = body;
     if (!email) return NextResponse.json({ error: "Email is required" }, { status: 400 });
 
-    const targetTenant = tenantId || "b2a3b20c-9816-5518-92db-f9395c063acd";
+    const targetTenant = tenantId || MASTER_TENANT_ID;
     const supabaseAdmin = getSupabaseAdmin();
     const pgClient = await getPgClient();
 

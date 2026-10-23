@@ -24,6 +24,7 @@ import {
 } from "@/lib/pawz-auth";
 import { recordSellerLogin } from "@/lib/sellers/login-security";
 import { requestIp } from "@/lib/sellers/audit";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ============================================================================
 // GET /api/auth/google/callback
@@ -241,7 +242,7 @@ export async function GET(req: NextRequest) {
         if (portal === "lms") {
           try {
             await admin.rpc("assign_lms_role", {
-              p_tenant_id: process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd",
+              p_tenant_id: resolveTenantId(),
               p_user_id: enrolled.authUserId,
               p_role: "learner",
             })

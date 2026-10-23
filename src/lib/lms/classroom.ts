@@ -55,8 +55,9 @@
 import { pgQuery, pgQueryStrict } from "@/lib/pg";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { setLessonProgress } from "@/lib/lms/learning-loop";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
-export const LMS_TENANT = "b2a3b20c-9816-5518-92db-f9395c063acd";
+export const LMS_TENANT = MASTER_TENANT_ID;
 const ACTIVE_ENROLLMENT = `status NOT IN ('dropped', 'withdrawn', 'cancelled')`;
 
 export const num = (v: unknown): number => {

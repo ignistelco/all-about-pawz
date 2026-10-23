@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { repo, supabaseConfig, supabaseReady } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ============================================================================
 // /api/admin/brands — admin-gated CRUD for commerce_brands.
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest) {
   const payload: Record<string, any> = {
     id: crypto.randomUUID(),
     tenant_id:
-      process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd",
+      resolveTenantId(),
     name,
     slug,
     logo_url: logoUrl,

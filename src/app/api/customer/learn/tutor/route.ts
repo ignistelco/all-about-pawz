@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 // ============================================================================
 // /api/customer/learn/tutor — the Learning Center's AI tutor, wired live.
@@ -33,7 +34,7 @@ import { gatewayChat } from "@/lib/ai/gateway";
 // own rows (learner_user_id IS the auth user id). Guests are refused.
 // ============================================================================
 
-const LMS_TENANT = "b2a3b20c-9816-5518-92db-f9395c063acd";
+const LMS_TENANT = MASTER_TENANT_ID;
 
 function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   const res = NextResponse.json(body, { status });
