@@ -20,6 +20,84 @@ import { track, priceToDollars, identifyViewer } from "@/lib/analytics"
 // default view and the wizard takes over only when a checkout is in flight.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// GiftCardField — attach a gift card as a tender (§2.7). The balance is
+// quoted by /api/gift-cards/balance for display; the attached code rides
+// the checkout POST and is re-validated + debited server-side, so this
+// field can never spend a card by itself.
+// ---------------------------------------------------------------------------
+function GiftCardField() {
+  const s = useCart()
+  const [code, setCode] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const applied = s.appliedGiftCard
+
+  if (applied) {
+    return (
+      <div className="flex items-center justify-between border border-neutral-200/20 bg-white-deep px-3 py-2 text-[12px]">
+        <span className="text-ink">
+          Gift card ··{applied.last4} attached — balance {formatCents(applied.balanceCents)}
+        </span>
+        <button
+          type="button"
+          onClick={() => s.setGiftCard(null)}
+          className="font-bold text-ink underline underline-offset-2"
+        >
+          Remove
+        </button>
+      </div>
+    )
+  }
+
+  const apply = async () => {
+    const value = code.trim()
+    if (!value) {
+      setNote("Enter a gift card code first.")
+      return
+    }
+    setBusy(true)
+    setNote(null)
+    try {
+      const res = await fetch("/api/gift-cards/balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: value }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!data.ok) throw new Error(data.error || "That gift card couldn't be applied.")
+      s.setGiftCard({ code: value, balanceCents: data.balanceCents, last4: data.last4 })
+    } catch (e: any) {
+      setNote(e?.message || "That gift card couldn't be applied.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-2">
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Gift card code"
+          aria-label="Gift card code"
+          className="h-9 flex-1 border border-neutral-200/30 bg-white-deep px-3 text-[12.5px] text-ink placeholder:text-ink-soft/70"
+        />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void apply()}
+          className="h-9 bg-ink px-4 text-[11px] font-bold uppercase tracking-wide text-white transition hover:opacity-90 disabled:opacity-40"
+        >
+          {busy ? "Checking…" : "Apply"}
+        </button>
+      </div>
+      {note && <p className="text-[11px] text-red-700">{note}</p>}
+    </div>
+  )
+}
+
 export function CheckoutIsland() {
   const s = useCart()
   // Activation is URL-driven and derived during render (no effect state):
@@ -283,6 +361,7 @@ function CheckoutWizard({ onExit }: { onExit: () => void }) {
           // re-validates it against the resolved bag and refuses the
           // checkout honestly if it no longer applies.
           ...(s.appliedOffer ? { couponCode: s.appliedOffer.code } : {}),
+          ...(s.appliedGiftCard ? { giftCardCode: s.appliedGiftCard.code } : {}),
           email: s.email, phone: s.phone,
           address: s.address, addressLine2: s.addressLine2,
           city: s.city, state: s.state, postalCode: s.postalCode,
@@ -606,7 +685,13 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
   // discount). A refusal here means the offer stopped applying; the
   // customer can remove it below instead of hitting a dead end at pay.
   const { discountCents, refusal: offerRefusal } = useOfferQuote()
-  const total = Math.max(0, subtotalCents - discountCents)
+  // Gift card tender (§2.7): spends after the offer. Display math mirrors
+  // the server (validate → clamp to the live balance → subtract); the
+  // checkout POST re-validates the code, so this quote is never trusted.
+  const giftAppliedCents = s.appliedGiftCard
+    ? Math.min(s.appliedGiftCard.balanceCents, Math.max(0, subtotalCents - discountCents))
+    : 0
+  const total = Math.max(0, subtotalCents - discountCents - giftAppliedCents)
   // ----------------------------------------------------------------------
   // TAX BREAKDOWN — the same shared estimate the Bag step has shown
   // since the start of checkout (tax-estimate.tsx): prices are
@@ -667,6 +752,12 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
                 to continue without it.
               </div>
             )}
+            {giftAppliedCents > 0 && s.appliedGiftCard && (
+              <div className="flex justify-between text-ink-soft">
+                <span>Gift card (··{s.appliedGiftCard.last4})</span>
+                <span className="font-bold text-ink">−{formatCents(giftAppliedCents)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-ink-soft">
               <span>{s.deliveryMethod === "ship" ? "Standard shipping" : "Pickup in salon"}</span>
               <span className="text-[#0A0A0A]">{s.deliveryMethod === "ship" ? "FREE" : "—"}</span>
@@ -684,6 +775,7 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
               {tax ? "Your total never changes — sales tax is already included in our prices." : "Sales tax is already included in our prices."}
             </p>
           </div>
+          <GiftCardField />
         </section>
 
         {/* Details */}

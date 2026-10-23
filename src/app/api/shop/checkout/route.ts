@@ -5,6 +5,7 @@ import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
 import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
+import { validateGiftCardForCheckout, type GiftCardRow } from "@/lib/gift-cards"
 import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
@@ -76,6 +77,15 @@ export async function POST(req: NextRequest) {
   const couponCode: string | null =
     typeof body?.couponCode === "string" && body.couponCode.trim()
       ? body.couponCode.trim()
+      : null
+  // A gift card code is a TENDER, not a discount (§2.7): validated in
+  // section 2d after any offer, recorded on the order, and debited by
+  // the Stripe webhook's redeemGiftCardForOrder on payment — the same
+  // contract the PaymentIntent checkout (/api/shop/checkout/intent)
+  // already honors.
+  const giftCardCode: string | null =
+    typeof body?.giftCardCode === "string" && body.giftCardCode.trim()
+      ? body.giftCardCode.trim()
       : null
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -212,7 +222,33 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: discount.refusal }, { status: 400 })
     }
     const discountCents = discount.applied ? discount.discountCents : 0
-    const totalCents = Math.max(0, subtotalCents - discountCents)
+    let totalCents = Math.max(0, subtotalCents - discountCents)
+
+    // ------------------------------------------------------------------
+    // 2d. GIFT CARD TENDER — applies AFTER the offer, exactly as at the
+    //     register and in the intent checkout. A code the customer typed
+    //     that no longer spends REFUSES the checkout with the plain
+    //     reason (never a silent full-price charge). The card itself is
+    //     NOT debited here: the order record carries the application
+    //     (metadata.gift_card) and the webhook debits the live balance
+    //     when payment completes (redeemGiftCardForOrder clamps to the
+    //     balance at debit time and marks the application debited, so
+    //     an abandoned session never spends the card).
+    // ------------------------------------------------------------------
+    let giftCard: GiftCardRow | null = null
+    let giftCardAppliedCents = 0
+    if (giftCardCode) {
+      const v = await validateGiftCardForCheckout(giftCardCode)
+      if (!v.ok) {
+        return NextResponse.json({ error: v.error }, { status: 400 })
+      }
+      giftCard = v.card
+      giftCardAppliedCents = Math.min(giftCard.balanceCents, totalCents)
+      if (giftCardAppliedCents <= 0) {
+        return NextResponse.json({ error: "That gift card has no balance left." }, { status: 400 })
+      }
+      totalCents -= giftCardAppliedCents
+    }
 
     // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
@@ -248,6 +284,16 @@ export async function POST(req: NextRequest) {
               coupon_code: discount.couponCode,
               promotion_id: discount.promotionId,
               promotion_name: discount.promotionName,
+            }
+          : {}),
+        ...(giftCard
+          ? {
+              gift_card: {
+                card_id: giftCard.id,
+                last4: giftCard.cardNumber.slice(-4),
+                applied_cents: giftCardAppliedCents,
+                debited: false,
+              },
             }
           : {}),
       },
@@ -359,13 +405,21 @@ export async function POST(req: NextRequest) {
     //     price against a discounted order record.
     // ------------------------------------------------------------------
     let stripeCouponId: string | null = null
-    if (discount.applied && discountCents > 0) {
+    const mirrorCents = discountCents + giftCardAppliedCents
+    if (mirrorCents > 0) {
       try {
         const sc = await getStripe().coupons.create({
-          amount_off: discountCents,
+          amount_off: mirrorCents,
           currency: "usd",
           duration: "once",
-          name: (discount.promotionName || discount.couponCode || "Offer").slice(0, 40),
+          name: (
+            [
+              discount.applied ? discount.promotionName || discount.couponCode || "Offer" : null,
+              giftCard ? `Gift card ··${giftCard.cardNumber.slice(-4)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" + ") || "Savings"
+          ).slice(0, 40),
         })
         stripeCouponId = sc.id
       } catch (e: any) {
@@ -428,6 +482,12 @@ export async function POST(req: NextRequest) {
         customerId: customer?.id || "",
         flow_type: "shop",
         deliveryMethod: isPickup ? "pickup" : "ship",
+        ...(giftCard
+          ? {
+              gift_card_applied_cents: String(giftCardAppliedCents),
+              gift_card_last4: giftCard.cardNumber.slice(-4),
+            }
+          : {}),
         cart_items: JSON.stringify(orderItems),
         customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
       },
@@ -505,6 +565,9 @@ export async function POST(req: NextRequest) {
       commerceOrderId: commerceOrder?.id || commerceOrderId,
       ...(discount.applied
         ? { discount: fmt(discountCents), couponCode: discount.couponCode }
+        : {}),
+      ...(giftCard
+        ? { giftCardApplied: fmt(giftCardAppliedCents), giftCardLast4: giftCard.cardNumber.slice(-4) }
         : {}),
     })
   } catch (e: any) {
