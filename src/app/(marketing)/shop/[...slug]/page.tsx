@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "@/components/site/market/category-view"
-import { flattenTaxonomyDb } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
 // /shop/[...slug] — the category system, in the MARKETPLACE design (Task 3,
@@ -8,52 +7,32 @@ import { flattenTaxonomyDb } from "@/lib/shop/taxonomy-db"
 // market chrome (utility bar + market header + streamlined footer — the SAME
 // shell /shop renders) instead of SiteChrome.
 //
-// ISR: category pages prerender and cache (daily revalidation) instead
-// of rendering on every request. Catalog content is static within a day (only
-// counts move). Every taxonomy path (animal → department → subcategory)
-// prerenders at build; paths outside that set render on first hit and
-// serve from cache after.
+// ISR: category pages render ON DEMAND on first hit and cache (daily
+// revalidation) — build ZERO, the same discipline as /products/[slug].
+// The full-prerender experiment (0c864709, "Prerender v2": every taxonomy
+// path generated at build) put the category data layer inside static
+// generation, where a single failing page export kills the whole build —
+// it died on /shop/cat/carriers-travel/cat-strollers, a published node
+// with zero catalog items, when the grid's empty result fell through to
+// a STRICT query against the dropped feed-era `products` table
+// (`relation "products" does not exist`, deployment for cc5078af). The
+// census counts this as Class B build-time DB exposure: no page whose
+// render path reads the database belongs in the static-generation set.
+// On-demand ISR keeps the database out of the build entirely; the
+// first visitor pays one render, everyone after is edge-cached.
 // ---------------------------------------------------------------------------
 
 export const revalidate = 86400
 export const dynamicParams = true
 
 export async function generateStaticParams() {
-  // PRERENDER THE BOUNDED CATEGORY SET (owner doctrine, restated
-  // 2026-10-22 18:32): every category and subcategory page — the full
-  // live taxonomy path set, animal → department → subcategory, the
-  // same set the sitemap advertises — is generated at build. The set
-  // is bounded (~422 paths at the owner's count) and the cards are
-  // data that already exists; the database serves it comfortably.
-  // Build-zero applies ONLY to unbounded families (PDPs: thousands of
-  // products); the PDP pre-render experiment's pool saturation does
-  // not transfer to this bounded set, and v1's extension of build-zero
-  // to categories was the error this corrects.
-  //
-  // The path set derives from ONE bounded pass: flattenTaxonomyDb()
-  // walks the shared taxonomy tree (unstable_cache — one execution
-  // serves the whole build), it does not query per page. Per-page
-  // generation then resolves over that same shared tree + node index
-  // (in-memory); the only per-page database work is each page's own
-  // product grid: three cached query functions (grid + facets +
-  // facet sections), ~5 scoped statements per page.
-  //
-  // Failure semantics: the tree read is strict. If the taxonomy
-  // cannot be read at build this THROWS and the build fails loud —
-  // returning [] on a failed read would silently un-prerender the
-  // entire category surface (the silent-empty disease at build scale).
-  const nodes = await flattenTaxonomyDb()
-  const seen = new Set<string>()
-  const params: { slug: string[] }[] = []
-  for (const n of nodes) {
-    const slug = n.path.replace(/^\/shop\//, "").split("/").filter(Boolean)
-    if (slug.length === 0) continue
-    const key = slug.join("/")
-    if (seen.has(key)) continue
-    seen.add(key)
-    params.push({ slug })
-  }
-  return params
+  // BUILD-ZERO (owner doctrine): no category paths are generated at
+  // build. Paths render on first hit and serve from the ISR cache
+  // after (dynamicParams above). Returning the live taxonomy set here
+  // made static generation execute the category data layer ~422 times
+  // per build against the production database — the exposure that
+  // killed consecutive production builds.
+  return []
 }
 
 export async function generateMetadata(props: CategoryPageProps): Promise<Metadata> {

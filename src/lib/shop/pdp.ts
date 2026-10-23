@@ -1,13 +1,13 @@
 // ---------------------------------------------------------------------------
 // pdp — the single loader behind /products/[slug].
 //
-//   1. LIVE feed catalog (products / product_variants / product_media via
-//      getTaxPdpData) — the 10.7k feed-synced items the PLP cards link to.
-//      60s in-process cache, ≤8 indexed queries, never touches the pool
-//      beyond its budget.
-//   2. Legacy normalized enterprise catalog (getCatalogProductBySlug) — the
-//      hand-curated items. Mapped onto the same PdpData contract so ONE page
-//      renders both sources with the full dense spec.
+//   ENTERPRISE catalog (getCatalogProductBySlugStrict over
+//   commerce_catalog_items) — every sellable item, including the whole
+//   former feed catalog, which was migrated into commerce_catalog_items
+//   (the feed-era `products` / `product_variants` / `product_media`
+//   tables were dropped). Mapped onto the shared PdpData contract by
+//   mapLegacyToPdp. A trailing-hash slug (…-ab12cd) retries the same
+//   lookup with the suffix stripped.
 //
 // The previous loader loaded the ENTIRE catalog into memory on every product
 // view (listCatalogProducts) plus the whole nav tree — that is what pushed
@@ -16,7 +16,6 @@
 // ---------------------------------------------------------------------------
 
 import type { PdpData, MiniRec, PdpReview } from "@/lib/shop/taxonomy-db"
-import { getTaxPdpData } from "@/lib/shop/taxonomy-db"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { getCatalogProductBySlug, getCatalogProductBySlugStrict, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
@@ -138,26 +137,30 @@ async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> 
       }
     }
 
-    // 2 — live feed catalog fallback
-    const feed = await getTaxPdpData(clean).catch((err) => {
-      sawError = true
-      console.error("[pdp] getTaxPdpData failed:", err)
-      return null
-    })
-    if (feed) return { status: "ok", data: feed }
-
-    // 3 — slug normalization fallback (e.g. trailing hashes or codes)
+    // 2 — slug normalization fallback (e.g. trailing hashes or codes):
+    // retry the SAME enterprise lookup with the suffix stripped. (This
+    // retry used to target the feed catalog via getTaxPdpData; that
+    // catalog's tables were dropped in the migration, so the feed leg
+    // threw on every miss and converted true 404s into "error"
+    // verdicts. The enterprise catalog is the only catalog now.)
     if (clean.includes("-")) {
       const stripped = clean.replace(/-[a-z0-9]{4,8}$/, "")
       if (stripped && stripped !== clean) {
-        const feedStripped = await getTaxPdpData(stripped).catch((err) => {
+        const legacyStripped = await getCatalogProductBySlugStrict(stripped).catch((err) => {
           // A failed fallback read must not certify the original slug
           // as missing — record it so the verdict is "error".
           sawError = true
           console.error("[pdp] stripped-slug fallback failed:", err)
           return null
         })
-        if (feedStripped) return { status: "ok", data: feedStripped }
+        if (legacyStripped) {
+          try {
+            return { status: "ok", data: await mapLegacyToPdp(legacyStripped, stripped) }
+          } catch (err) {
+            sawError = true
+            console.error("[pdp] mapLegacyToPdp (stripped slug) failed:", err)
+          }
+        }
       }
     }
 

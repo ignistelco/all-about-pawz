@@ -9,16 +9,18 @@
 // menu / flyout) and is regenerated from this data by scripts/gen-shop-nav.ts.
 //
 // Association model (verified against live data Oct 2026):
-//   - product_nodes (product_id ↔ node_id) — 10.8k rows, primary
-//   - products.category_id → taxonomy_nodes.id — direct column, also honored
-//   Both are OR-joined so every published product is reachable.
+//   - commerce_catalog_items.metadata.taxonomy_node_ids — the item's
+//     node set, materialized into commerce_catalog_item_taxonomy
+//     (trigger-maintained) for the per-node counts below.
+// The feed-era catalog tables (`products`, `product_variants`,
+// `product_media`, `product_nodes`) were dropped in the migration to
+// the commerce catalog; nothing in this module may query them.
 //
 // All queries go through pgQuery (session pooler). Tree + counts are cached
 // in-process with a TTL so a burst of page views costs one round trip.
 // ---------------------------------------------------------------------------
 
 import { canonicalGroups } from "./nav-groups"
-import { parseVariantAttributes } from "./catalog-text"
 import {
   buildSnapshotActive,
   loadBuildSnapshot,
@@ -916,7 +918,7 @@ export type TaxProduct = {
   slug: string
   brand: string | null
   image: string | null
-  /** Clean plain-text blurb (products.short_description — trigger-written).
+  /** Clean plain-text blurb (commerce_catalog_items.short_description).
    *  Raw source entities are decoded at render time via cleanText(). */
   shortDescription: string | null
   priceCents: number | null
@@ -932,309 +934,11 @@ export type TaxProduct = {
   soldBy: SoldByAttribution
 }
 
-const SORT_SQL: Record<string, string> = {
-  "best-selling": `is_best_seller DESC NULLS LAST, review_n DESC NULLS LAST, created_at DESC`,
-  "newest": `created_at DESC`,
-  "price-asc": `price ASC NULLS LAST`,
-  "price-desc": `price DESC NULLS LAST`,
-  "top-rated": `review_avg DESC NULLS LAST, review_n DESC NULLS LAST`,
-}
-
-// The grid resolves from a ranked subquery: products are scoped (taxonomy
-// subtree), filtered (price/rating/facets/q), then DEDUPED to one card per
-// variant group (variant_group_key — same physical item shipped as multiple
-// color/size/price listings). The canonical card is the best-selling /
-// best-reviewed / cheapest listing; its siblings surface as PDP "other
-// options" swatches instead of duplicate grid cards.
-const PLP_ROWS_SQL = `
-  WITH RECURSIVE sub AS (
-    SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
-    UNION ALL
-    SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
-  ),
-  scope AS (
-    SELECT p.id AS product_id FROM products p WHERE p.category_id IN (SELECT id FROM sub) AND COALESCE(p.status, 'published') <> 'archived'
-  ),
-  filtered AS (
-    SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name, p.brand,
-           p.short_description,
-           p.is_sale, p.is_new, p.is_best_seller, p.created_at,
-           v.price, v.compare_at, v.in_stock,
-           m.url AS image,
-           review.n AS review_n, review.avg AS review_avg,
-           COALESCE(p.variant_group_key, p.id::text) AS gkey
-      FROM products p
-      JOIN scope ON scope.product_id = p.id
-      LEFT JOIN LATERAL (
-        SELECT min(vv.price) AS price,
-               min(vv.compare_at_price) FILTER (WHERE vv.compare_at_price > vv.price) AS compare_at,
-               bool_or(vv.in_stock) AS in_stock
-          FROM product_variants vv
-         WHERE vv.product_id = p.id AND vv.status = 'active' AND vv.price IS NOT NULL
-      ) v ON true
-      LEFT JOIN LATERAL (
-        SELECT mm.url FROM product_media mm
-         WHERE mm.product_id = p.id AND mm.media_type = 'image'
-         ORDER BY mm.sort_order LIMIT 1
-      ) m ON true
-      LEFT JOIN LATERAL (
-        SELECT count(*)::int AS n, avg(rr.rating) AS avg
-          FROM product_reviews rr
-         WHERE rr."productId" = p.id::text AND rr.visible = true
-      ) review ON true
-     WHERE p.status = 'published'
-  ),
-  ranked AS (
-    SELECT *, row_number() OVER (
-      PARTITION BY gkey
-      ORDER BY is_best_seller DESC NULLS LAST, review_n DESC NULLS LAST,
-               price ASC NULLS LAST, created_at DESC
-    ) AS rn
-      FROM filtered
-  )`
-
-const SCOPE_COUNT_SQL = `
-  WITH RECURSIVE sub AS (
-    SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
-    UNION ALL
-    SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
-  ),
-  scope AS (
-    SELECT p.id AS product_id FROM products p WHERE p.category_id IN (SELECT id FROM sub) AND COALESCE(p.status, 'published') <> 'archived'
-  )
-  SELECT count(DISTINCT COALESCE(p.variant_group_key, p.id::text))::int AS n
-    FROM products p
-    JOIN scope ON scope.product_id = p.id
-   LEFT JOIN LATERAL (
-     SELECT min(vv.price) AS price, bool_or(vv.in_stock) AS in_stock
-       FROM product_variants vv
-      WHERE vv.product_id = p.id AND vv.status = 'active' AND vv.price IS NOT NULL
-   ) v ON true
-   LEFT JOIN LATERAL (
-     SELECT count(*)::int AS n, avg(rr.rating) AS avg
-       FROM product_reviews rr
-      WHERE rr."productId" = p.id::text AND rr.visible = true
-   ) review ON true
-   WHERE p.status = 'published'`
-
-function toCents(value: unknown): number | null {
-  const n = Number(value)
-  if (!Number.isFinite(n) || n <= 0) return null
-  return Math.round(n * 100)
-}
-
-function mapProduct(r: Record<string, unknown>): TaxProduct {
-  const priceCents = toCents(r.price)
-  const compareAtCents = toCents(r.compare_at)
-  const isOnSale = r.is_sale === true || (compareAtCents != null && priceCents != null && compareAtCents > priceCents)
-  return {
-    id: String(r.id),
-    name: String(r.name ?? ""),
-    slug: String(r.slug ?? ""),
-    brand: (r.brand as string) || null,
-    image: (r.image as string) || null,
-    shortDescription: ((r.short_description as string) || null),
-    priceCents,
-    compareAtPriceCents: isOnSale ? compareAtCents : null,
-    isOnSale,
-    isNew: r.is_new === true,
-    isBestseller: r.is_best_seller === true,
-    inStock: r.in_stock !== false,
-    ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
-    ratingCount: Number(r.review_n) || 0,
-    // Stamped by queryFeedTaxProducts after the page resolves (bulk
-    // sold-by); the house default stands if resolution finds no seller.
-    soldBy: soldByAttribution([]),
-  }
-}
-
-/**
- * Column aliases for buildWhere. The same WHERE text is reused against two
- * shapes — the raw products join (default aliases) and the deduped `ranked`
- * CTE (bare columns). Column identifiers here are code constants, never
- * user input.
- *
- * facetId: the OUTER product-id reference used inside the facet EXISTS
- * clauses. It must be qualified — a bare `id` inside `EXISTS (SELECT 1 FROM
- * product_attribute_values pav JOIN attribute_values av … JOIN attributes fa…)`
- * collides with pav.id/av.id/fa.id (Postgres resolves unqualified names in
- * the subquery's own scope first) and the whole grid query dies with
- * "column reference \"id\" is ambiguous".
- */
-const WHERE_COLS_DEFAULT = {
-  price: "v.price",
-  inStock: "v.in_stock",
-  ratingAvg: "review.avg",
-  title: "p.title",
-  name: "p.name",
-  brand: "p.brand",
-  id: "p.id",
-  facetId: "p.id",
-}
-const WHERE_COLS_RANKED = {
-  price: "price",
-  inStock: "in_stock",
-  ratingAvg: "review_avg",
-  title: "title",
-  name: "name",
-  brand: "brand",
-  id: "id",
-  facetId: "ranked.id",
-}
-
-type WhereCols = typeof WHERE_COLS_DEFAULT
-
-function buildWhere(
-  filters: { minPrice?: number; maxPrice?: number; priceBucket?: string | null; rating?: number | null; availability?: string[]; q?: string | null; brands?: string[]; facets?: Record<string, string[]> },
-  params: unknown[],
-  cols: WhereCols = WHERE_COLS_DEFAULT,
-): string {
-  const clauses: string[] = []
-  // PRICE UNITS: the feed `price` column (product_variants.price) is DOLLARS
-  // (mapProduct/toCents multiplies it by 100 for display). Callers hand
-  // minPrice/maxPrice/priceBucket bounds in DOLLARS (queryTaxProducts
-  // converts parseSearchParams' CENT bounds once). Push them UNCONVERTED —
-  // the old cents() multiply made every price filter 100× too large.
-  if (filters.priceBucket) {
-    // Dollar bounds, mirroring parseSearchParams' canonical bucket bounds
-    // (inclusive max, 5001/10001-style mins): max uses `<` so 25 ⇒ ≤ $24.99.
-    const map: Record<string, [number | null, number | null]> = {
-      "under-10": [null, 10],
-      "10-25": [10, 25],
-      "25-50": [25, 50.01],
-      "50-100": [50.01, 100.01],
-      "over-100": [100.01, null],
-      // legacy buckets — keep working (older URLs)
-      "under-25": [null, 25],
-      "over-50": [50.01, null],
-    }
-    const b = map[filters.priceBucket]
-    if (b) {
-      if (b[0] != null) clauses.push(`${cols.price} >= $${params.push(b[0])}`)
-      if (b[1] != null) clauses.push(`${cols.price} < $${params.push(b[1])}`)
-    }
-  }
-  if (filters.minPrice != null) {
-    clauses.push(`${cols.price} >= $${params.push(filters.minPrice)}`)
-  }
-  if (filters.maxPrice != null) {
-    clauses.push(`${cols.price} <= $${params.push(filters.maxPrice)}`)
-  }
-  if (filters.rating != null && Number.isFinite(Number(filters.rating))) {
-    clauses.push(`${cols.ratingAvg} >= $${params.push(Number(filters.rating))}`)
-  }
-  if (filters.availability && filters.availability.length > 0 && filters.availability.length < 2) {
-    clauses.push(filters.availability[0] === "in-stock" ? `${cols.inStock} = true` : `${cols.inStock} = false`)
-  }
-  if (filters.q && filters.q.trim().length >= 2) {
-    const tokens = filters.q.trim().toLowerCase().split(/\s+/).slice(0, 6)
-    for (const t of tokens) {
-      clauses.push(`(LOWER(COALESCE(${cols.title}, ${cols.name})) LIKE $${params.push("%" + t + "%")} OR LOWER(COALESCE(${cols.brand}, '')) LIKE $${params.push("%" + t + "%")})`)
-    }
-  }
-  if (filters.brands && filters.brands.length > 0) {
-    const list = filters.brands.map((b) => b.toLowerCase())
-    clauses.push(`LOWER(COALESCE(${cols.brand}, '')) = ANY($${params.push(list)}::text[])`)
-  }
-  // ---- Attribute facets (Size, Flavor, Material, …) ----
-  // Values arrive as attribute_value slugs (from the owner's node_filter
-  // values). A product matches an attribute when ANY selected value matches:
-  //   1. canonical — product_attribute_values (exact, as attribute data lands)
-  //   2. variant_title / product name text — the feed populates variant_title
-  //      today (11.3k rows), so "size=large" matches "…Large" listings. The
-  //      slug is matched as a flexible pattern ("extra-large" → "extra%large").
-  //   3. size/color ALSO match product_variants.option_size/option_color.
-  // Different facets AND together; values within one facet OR.
-  if (filters.facets) {
-    for (const [key, values] of Object.entries(filters.facets)) {
-      if (!Array.isArray(values) || values.length === 0) continue
-      const clean = values.map((v) => String(v).toLowerCase().slice(0, 80)).filter(Boolean)
-      if (clean.length === 0) continue
-      const pIdx = params.push(clean)
-      const pavClause = `EXISTS (
-        SELECT 1 FROM product_attribute_values pav
-        JOIN attribute_values av ON av.id = pav.attribute_value_id
-        JOIN attributes fa ON fa.id = pav.attribute_id
-       WHERE pav.product_id = ${cols.facetId} AND fa.slug = $${params.push(key)} AND av.slug = ANY($${pIdx}::text[]))`
-      const perValue: string[] = [pavClause]
-      // Text fallback — one pattern per selected value (code-side, safe).
-      for (const v of clean) {
-        if (v.replace(/[^a-z0-9]/g, "").length < 3) continue
-        const like = `%${v.replace(/-/g, "%")}%`
-        const lIdx = params.push(like)
-        perValue.push(
-          `EXISTS (SELECT 1 FROM product_variants vvt WHERE vvt.product_id = ${cols.facetId} AND vvt.variant_title ILIKE $${lIdx})`,
-          `(${cols.name} ILIKE $${lIdx})`,
-        )
-      }
-      if (key === "size" || key === "color") {
-        // Identifier is from the fixed pair above — never user input.
-        const colName = key === "size" ? "option_size" : "option_color"
-        const norm = clean.map((v) => v.replace(/[^a-z0-9]/g, ""))
-        const nIdx = params.push(norm)
-        perValue.push(`EXISTS (
-        SELECT 1 FROM product_variants vv
-       WHERE vv.product_id = ${cols.facetId}
-         AND vv.${colName} IS NOT NULL
-         AND lower(regexp_replace(vv.${colName}, '[^a-z0-9]', '', 'g')) = ANY($${nIdx}::text[]))`)
-      }
-      clauses.push(`(${perValue.join(" OR ")})`)
-    }
-  }
-  return clauses.length ? " AND " + clauses.join(" AND ") : ""
-}
-
 export type TaxQueryResult = {
   items: TaxProduct[]
   total: number
   page: number
   pages: number
-}
-
-async function queryFeedTaxProducts(opts: {
-  nodeIds: string[]
-  sort?: string
-  page?: number
-  perPage?: number
-  filters?: { minPrice?: number; maxPrice?: number; priceBucket?: string | null; rating?: number | null; availability?: string[]; q?: string | null; brands?: string[]; facets?: Record<string, string[]> }
-}): Promise<TaxQueryResult> {
-  const perPage = Math.max(1, Math.min(48, opts.perPage ?? 12))
-  const page = Math.max(1, opts.page ?? 1)
-  const sortKey = SORT_SQL[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
-  const sortSql = SORT_SQL[sortKey]
-  const offset = (page - 1) * perPage
-
-  const params: unknown[] = [opts.nodeIds]
-  const whereSql = buildWhere(opts.filters ?? {}, params, WHERE_COLS_RANKED)
-
-  const rowsSql = `${PLP_ROWS_SQL}
-    SELECT * FROM ranked
-     WHERE rn = 1 ${whereSql}
-     ORDER BY ${sortSql}
-     LIMIT ${perPage} OFFSET ${offset}`
-
-  const countParams: unknown[] = [opts.nodeIds]
-  const countWhereSql = buildWhere(opts.filters ?? {}, countParams, WHERE_COLS_DEFAULT)
-  const countSql = `${SCOPE_COUNT_SQL} ${countWhereSql}`
-
-  // STRICT (2026-10-21): with pgQuery, a DB wave resolved this grid as
-  // {items: [], total: 0} and the ISR category page CACHED that empty
-  // shelf for 24h. Strict throws on failure — nothing empty gets cached.
-  const [rows, countRows] = await Promise.all([
-    pgQueryStrict<Record<string, unknown>>(rowsSql, params),
-    pgQueryStrict<{ n: number }>(countSql, countParams),
-  ])
-
-  const total = Number(countRows[0]?.n) || rows.length
-  const items = rows.map(mapProduct)
-  const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
-  for (const it of items) {
-    const s = soldByMap.get(it.id)
-    if (s) it.soldBy = s
-  }
-  const pages = Math.max(1, Math.ceil(total / perPage))
-
-  return { items, total, page: Math.min(page, pages), pages }
 }
 
 export async function queryTaxProducts(opts: {
@@ -1246,20 +950,19 @@ export async function queryTaxProducts(opts: {
 }): Promise<TaxQueryResult> {
   const perPage = Math.max(1, Math.min(48, opts.perPage ?? 12))
   const page = Math.max(1, opts.page ?? 1)
-  const sort = SORT_SQL[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
+  const sort = opts.sort || "best-selling"
 
-  // v2 — price-bounds units fix (cents → dollars for the SQL WHERE builders):
-  // bumped so entries parked by the pre-fix code can never shadow the
-  // corrected query on a long-running process.
+  // v2 — price-bounds units fix (cents → dollars for the grid's WHERE
+  // builder): bumped so entries parked by the pre-fix code can never
+  // shadow the corrected query on a long-running process.
   const cacheKey = `tax:grid:v2:${[...opts.nodeIds].sort().join(",")}|${sort}|${page}|${perPage}|${JSON.stringify(opts.filters ?? {})}`
   // PRICE UNITS: parseSearchParams (the URL filter system) hands
-  // minPrice/maxPrice in CENTS (bucket bounds + ?minPrice=10 → 1000), while
-  // BOTH SQL paths (enterprise grid + feed fallback) compare against DOLLAR
-  // price columns and expect DOLLAR bounds (gridFilterWhere / buildWhere push
-  // them through unconverted). Convert once, here, and feed the SAME
-  // dollar-bounds filters to both paths. Attribute facets pass through to
-  // BOTH paths (the enterprise grid matches them by listing name + variant
-  // option columns; the feed path matches its attribute tables).
+  // minPrice/maxPrice in CENTS (bucket bounds + ?minPrice=10 → 1000),
+  // while the enterprise grid compares against DOLLAR price columns and
+  // expects DOLLAR bounds (gridFilterWhere pushes them through
+  // unconverted). Convert once, here. Attribute facets pass through
+  // (the enterprise grid matches them by listing name + variant option
+  // columns).
   const { minPrice, maxPrice, ...facetFilters } = opts.filters ?? {}
   const sqlFilters = {
     ...facetFilters,
@@ -1268,45 +971,50 @@ export async function queryTaxProducts(opts: {
   }
 
   return cached(cacheKey, GRID_TTL_MS, async () => {
-    try {
-      const res = await queryEnterpriseTaxProducts({
-        nodeIds: opts.nodeIds,
-        sort,
-        page,
-        perPage,
-        filters: sqlFilters,
-      })
-      if (res.total > 0) {
-        const items: TaxProduct[] = res.items.map((it) => ({
-          id: it.id,
-          name: it.name,
-          slug: it.slug,
-          brand: it.brand,
-          image: it.image,
-          shortDescription: it.shortDescription,
-          priceCents: it.priceCents,
-          compareAtPriceCents: it.compareAtPriceCents,
-          isOnSale: it.isOnSale,
-          isNew: it.isNew,
-          isBestseller: it.isBestseller || it.isSalonFavorite,
-          inStock: it.inStock,
-          ratingAvg: null,
-          ratingCount: 0,
-          soldBy: soldByAttribution([]),
-        }))
-        const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
-        for (const it of items) {
-          const s = soldByMap.get(it.id)
-          if (s) it.soldBy = s
-        }
-        return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
-      }
-    } catch (e) {
-      console.error("[queryTaxProducts] Enterprise query fallback to feed products:", e)
+    // ENTERPRISE catalog only (commerce_catalog_items, scoped by
+    // metadata taxonomy_node_ids — the same relations the counts, the
+    // facets and the PDP all read). The former feed fallback
+    // (queryFeedTaxProducts over `products` / `product_variants` /
+    // `product_media`) queried tables dropped in the catalog migration:
+    // it could never return a row, and because it ran STRICT it turned
+    // every legitimately empty category (enterprise total 0 — e.g.
+    // /shop/cat/carriers-travel/cat-strollers, a published node with
+    // zero catalog items) into a thrown `relation "products" does not
+    // exist`, which killed static generation outright and 500'd the
+    // page at runtime. Semantics now, matching the grid's own strict
+    // doctrine: an enterprise failure PROPAGATES (an error render is
+    // never cached as an empty shelf) and a completed empty result is
+    // a true empty grid.
+    const res = await queryEnterpriseTaxProducts({
+      nodeIds: opts.nodeIds,
+      sort,
+      page,
+      perPage,
+      filters: sqlFilters,
+    })
+    const items: TaxProduct[] = res.items.map((it) => ({
+      id: it.id,
+      name: it.name,
+      slug: it.slug,
+      brand: it.brand,
+      image: it.image,
+      shortDescription: it.shortDescription,
+      priceCents: it.priceCents,
+      compareAtPriceCents: it.compareAtPriceCents,
+      isOnSale: it.isOnSale,
+      isNew: it.isNew,
+      isBestseller: it.isBestseller || it.isSalonFavorite,
+      inStock: it.inStock,
+      ratingAvg: null,
+      ratingCount: 0,
+      soldBy: soldByAttribution([]),
+    }))
+    const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+    for (const it of items) {
+      const s = soldByMap.get(it.id)
+      if (s) it.soldBy = s
     }
-
-    // Feed fallback — SAME dollar-bounds filters (buildWhere expects dollars).
-    return queryFeedTaxProducts({ ...opts, filters: sqlFilters })
+    return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
   })
 }
 
@@ -1323,54 +1031,23 @@ export type TaxFacets = {
 export async function getTaxFacets(nodeIds: string[]): Promise<TaxFacets> {
   const key = `tax:facets:${[...nodeIds].sort().join(",")}`
   return cached(key, FACET_TTL_MS, async () => {
-    let products: { brand: string | null; priceCents: number | null; inStock: boolean; ratingAvg: number | null; ratingCount: number }[] = []
-
-    try {
-      const facetRows = await queryEnterpriseFacetRows(nodeIds)
-      if (facetRows.length > 0) {
-        products = facetRows.map((r) => ({
-          brand: r.brand,
-          priceCents: r.priceCents,
-          inStock: r.inStock,
-          ratingAvg: null,
-          ratingCount: 0,
-        }))
-      }
-    } catch (e) {
-      console.error("[getTaxFacets] Enterprise facets fallback to feed products:", e)
-    }
-
-    if (products.length === 0) {
-      const feedRows = await pgQuery<{ brand: string | null; price: unknown; compare_at: unknown; in_stock: boolean | null; review_avg: unknown; review_n: unknown }>(
-        `WITH RECURSIVE sub AS (
-           SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
-           UNION ALL
-           SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
-         )
-         SELECT p.brand, v.price, v.in_stock, review.avg AS review_avg, review.n AS review_n
-           FROM products p
-           JOIN sub ON sub.id = p.category_id
-           LEFT JOIN LATERAL (
-             SELECT min(vv.price) AS price, bool_or(vv.in_stock) AS in_stock
-               FROM product_variants vv
-              WHERE vv.product_id = p.id AND vv.status = 'active' AND vv.price IS NOT NULL
-           ) v ON true
-           LEFT JOIN LATERAL (
-             SELECT count(*)::int AS n, avg(rr.rating) AS avg
-               FROM product_reviews rr
-              WHERE rr."productId" = p.id::text AND rr.visible = true
-           ) review ON true
-          WHERE COALESCE(p.status, 'published') <> 'archived'`,
-        [nodeIds],
-      )
-      products = feedRows.map((r) => ({
-        brand: r.brand || null,
-        priceCents: toCents(r.price),
-        inStock: r.in_stock !== false,
-        ratingAvg: r.review_avg != null ? Number(r.review_avg) : null,
-        ratingCount: Number(r.review_n) || 0,
+    // ENTERPRISE source only (commerce_catalog_items via
+    // queryEnterpriseFacetRows). The former feed fallback queried the
+    // dropped `products` / `product_variants` tables whenever the
+    // enterprise facet set was empty: it could never return a row —
+    // pgQuery logged `relation "products" does not exist` and the
+    // facets came back empty anyway, with a phantom error against
+    // every empty category's name. An empty enterprise result IS the
+    // facet set for an empty category.
+    const facetRows = await queryEnterpriseFacetRows(nodeIds)
+    const products: { brand: string | null; priceCents: number | null; inStock: boolean; ratingAvg: number | null; ratingCount: number }[] =
+      facetRows.map((r) => ({
+        brand: r.brand,
+        priceCents: r.priceCents,
+        inStock: r.inStock,
+        ratingAvg: null,
+        ratingCount: 0,
       }))
-    }
 
     const priced = products.filter((p) => p.priceCents != null)
 
@@ -1699,7 +1376,7 @@ export type MiniRec = {
    *  cards: explicit false = Sold Out. */
   inStock: boolean
   /** Who sells this item (seller's shop or Pawz Shop). Stamped by the
-   *  PDP loader for enterprise-sourced recs; absent on feed recs. */
+   *  PDP loader for enterprise-sourced recs. */
   soldBy?: SoldByAttribution
 }
 
@@ -1747,9 +1424,12 @@ export type PdpBreadcrumb = { name: string; path: string }
  * burst of product views costs the pool one query per slug per minute.
  */
 export type PdpData = {
-  /** Feed catalog products: raw uuid. Legacy enterprise products: their id. */
+  /** The catalog item's id (commerce_catalog_items uuid). */
   id: string
-  /** True when this came from the live feed catalog (products table). */
+  /** Provenance of the payload. Only "legacy" (the enterprise catalog)
+   *  is produced since the feed catalog's tables were dropped and its
+   *  PDP builder removed; "feed" remains in the union for stored/older
+   *  payloads typed against this contract. */
   source: "feed" | "legacy"
   slug: string
   name: string
@@ -1800,411 +1480,8 @@ export type PdpData = {
   reship: { firstOrderPct: number; firstOrderCapCents: number; ongoingPct: number }
 }
 
-const RESHIP = { firstOrderPct: 35, firstOrderCapCents: 2000, ongoingPct: 5 }
+// Canonical Reship program policy — the express-checkout route mirrors
+// these values (src/app/api/shop/express-checkout/route.ts); change them
+// in both places or neither.
+export const RESHIP = { firstOrderPct: 35, firstOrderCapCents: 2000, ongoingPct: 5 }
 
-// ----------------------------- PDP cache -----------------------------------
-
-const PDP_TTL_MS = 300_000
-
-// ----------------------------- QA composer ---------------------------------
-
-/**
- * Q&A pairs derived from the product's OWN published copy — never invented
- * (answers quote/paraphrase specifications, directions, warnings). Products
- * without copy get the store-operations pair only.
- */
-function composeQa(p: {
-  name: string
-  brand: string | null
-  specifications: string | null
-  directions: string | null
-  warnings: string | null
-  shortDescription: string | null
-  inStock: boolean
-}): PdpQa[] {
-  const qa: PdpQa[] = []
-  const specs = (p.specifications ?? "").split("·").map((s) => s.trim()).filter(Boolean)
-  if (specs.length > 0) {
-    qa.push({
-      question: `What are the key details of this product?`,
-      answer: specs.slice(0, 3).join(" · "),
-    })
-  }
-  if (p.directions) {
-    qa.push({
-      question: `How do I use the ${p.brand ? p.brand + " " : ""}${p.name}?`,
-      answer: p.directions.split(/(?<=\.)\s+/).slice(0, 2).join(" ").slice(0, 320),
-    })
-  }
-  if (p.warnings) {
-    qa.push({ question: `Is there anything I should know before ordering?`, answer: p.warnings.slice(0, 300) })
-  }
-  qa.push({
-    question: `Can I pick this up at the Memphis shop instead of shipping?`,
-    answer: `Yes — order online and choose in-store pickup at 699 Waring Rd, Memphis, TN. We'll text you when it's ready (usually within 2 hours during store hours).`,
-  })
-  if (!p.inStock) {
-    qa.push({
-      question: `When will this be back in stock?`,
-      answer: `This item is currently on backorder with our supplier. Reship customers get priority when stock arrives — sign up and we'll ship it as soon as it lands.`,
-    })
-  }
-  return qa.slice(0, 4)
-}
-
-// ----------------------------- Feed PDP ------------------------------------
-
-const RAIL_SELECT = `
-  SELECT p2.id::text AS id, p2.slug, COALESCE(p2.title, p2.name) AS name,
-         p2.short_description,
-         p2.brand, p2.is_best_seller, p2.is_sale, p2.is_new,
-         (SELECT url FROM product_media mm WHERE mm.product_id = p2.id AND mm.media_type = 'image' ORDER BY mm.sort_order ASC LIMIT 1) AS image,
-         (SELECT MIN(v.price) FROM product_variants v WHERE v.product_id = p2.id AND v.status = 'active' AND v.price IS NOT NULL) AS price,
-         (SELECT bool_or(v.in_stock) FROM product_variants v WHERE v.product_id = p2.id AND v.status = 'active' AND v.price IS NOT NULL) AS in_stock
-    FROM products p2`
-
-function toMini(r: Record<string, unknown>): MiniRec {
-  const price = r.price != null ? Number(r.price) : NaN
-  const capRaw = r.compare_at ?? r.compare_at_price ?? null
-  const cap = capRaw != null ? Number(capRaw) : NaN
-  return {
-    id: String(r.id),
-    slug: String(r.slug ?? ""),
-    name: String(r.name ?? ""),
-    brand: (r.brand as string) || null,
-    image: (r.image as string) || null,
-    shortDescription: ((r.short_description as string) || null),
-    priceCents: Number.isFinite(price) && price > 0 ? Math.round(price * 100) : null,
-    compareAtPriceCents: Number.isFinite(cap) && cap > 0 ? Math.round(cap * 100) : null,
-    isBestseller: r.is_best_seller === true,
-    isOnSale: r.is_sale === true,
-    isNew: r.is_new === true,
-    inStock: r.in_stock !== false,
-  }
-}
-
-export async function getTaxPdpData(slug: string): Promise<PdpData | null> {
-  // cached() gives the PDP the same SWR treatment as the PLP grid: the first
-  // build of a product pays its ≤8 indexed queries, every view after that —
-  // including the TTL-expiry view — renders instantly while a single
-  // background refresh runs. Concurrent cold views coalesce onto one build
-  // instead of stampeding the session pooler with 7 parallel queries each.
-  return cached(`tax:pdp:${slug.toLowerCase()}`, PDP_TTL_MS, () => buildTaxPdpData(slug))
-}
-
-async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
-  const clean = slug.trim().toLowerCase()
-  if (!clean) return null
-
-  // 1 — the product row (case-insensitive slug / ID match).
-  // STRICT: this query decides whether the product EXISTS. pgQuery's
-  // never-throw contract returns [] on any DB failure, which the PDP
-  // route cannot tell apart from a true miss — a transient pool/timeout
-  // blip became a "missing" verdict and ISR cached the 404 for 24h
-  // (real product links 404ing in every DB slow spell). pgQueryStrict
-  // throws instead; the route's loader reads the throw as "error",
-  // retries, and never caches it. A completed query with no rows is
-  // still a true miss.
-  let rows = await pgQueryStrict<Record<string, unknown>>(
-    `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
-            p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
-            p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
-            p.category_id, p.variant_group_key, p.created_at
-       FROM products p
-      WHERE (LOWER(TRIM(p.slug)) = $1 OR p.id::text = $1)
-        AND COALESCE(p.status, 'published') <> 'archived'
-      ORDER BY (CASE WHEN p.status = 'published' THEN 0 ELSE 1 END), p.created_at DESC
-      LIMIT 1`,
-    [clean],
-  )
-  if (!rows[0] && clean.length >= 5) {
-    // Exact slug without hyphens/underscores match
-    const normalized = clean.replace(/[^a-z0-9]/g, "")
-    if (normalized.length >= 5) {
-      rows = await pgQueryStrict<Record<string, unknown>>(
-        `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
-                p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
-                p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
-                p.category_id, p.variant_group_key, p.created_at
-           FROM products p
-          WHERE LOWER(REGEXP_REPLACE(p.slug, '[^a-zA-Z0-9]', '', 'g')) = $1
-            AND COALESCE(p.status, 'published') <> 'archived'
-          ORDER BY (CASE WHEN p.status = 'published' THEN 0 ELSE 1 END), p.created_at DESC
-          LIMIT 1`,
-        [normalized],
-      )
-    }
-  }
-  const p = rows[0]
-  if (!p) return null
-
-  const groupKey = (p.variant_group_key as string | null) ?? null
-  const uuid = String(p.id)
-
-  // 2 — everything else. Each query is indexed and independent; the pool
-  // serializes at most 5 at a time (session-pooler budget).
-  const [variantRows, mediaRows, siblingRows, catRows, reviewAgg, reviewRows, railRows] =
-    await Promise.all([
-      // STRICT (same reasoning as the product row): a silently-empty
-      // variant read would render — and ISR-cache — a PDP with no price
-      // and no buy options for a sellable product.
-      pgQueryStrict<{ id: string; name_suffix: string | null; variant_title: string | null; option_size: string | null; option_color: string | null; price: unknown; compare_at_price: unknown; in_stock: boolean | null; stock_quantity: number | null }>(
-        `SELECT id, name_suffix, variant_title, option_size, option_color, price, compare_at_price, in_stock, stock_quantity
-           FROM product_variants
-          WHERE product_id = $1 AND status = 'active'
-          ORDER BY price ASC NULLS LAST LIMIT 24`,
-        [uuid],
-      ),
-      pgQuery<{ url: string; alt_text: string | null }>(
-        `SELECT url, alt_text FROM product_media
-          WHERE product_id = $1 AND media_type = 'image' ORDER BY sort_order ASC LIMIT 8`,
-        [uuid],
-      ),
-      // Same-item siblings via variant_group_key; without a key fall back to
-      // exact name+brand (the backfilled key is the norm — 10.6k/10.7k rows).
-      groupKey
-        ? pgQuery<Record<string, unknown>>(
-            RAIL_SELECT + `
-           WHERE p2.status = 'published' AND p2.id <> $1::uuid AND p2.variant_group_key = $2
-           ORDER BY (SELECT MIN(v.price) FROM product_variants v WHERE v.product_id = p2.id AND v.status='active') ASC NULLS LAST
-           LIMIT 11`,
-            [uuid, groupKey],
-          )
-        : Promise.resolve([] as Record<string, unknown>[]),
-      // Breadcrumb chain: the product's node + every ancestor, one CTE.
-      p.category_id
-        ? pgQuery<{ id: string; name: string; display_name: string | null; slug: string; depth: number }>(
-            `WITH RECURSIVE up AS (
-               SELECT id, parent_id, name, display_name, slug, depth
-                 FROM taxonomy_nodes WHERE id = $1::uuid
-               UNION ALL
-               SELECT tn.id, tn.parent_id, tn.name, tn.display_name, tn.slug, tn.depth
-                 FROM taxonomy_nodes tn JOIN up ON tn.id = up.parent_id
-             )
-             SELECT id, name, display_name, slug, depth FROM up WHERE depth >= 1 ORDER BY depth`,
-            [p.category_id],
-          )
-        : Promise.resolve([]),
-      pgQuery<{ n: number; avg: number | null }>(
-        `SELECT count(*)::int AS n, avg(rating) AS avg FROM product_reviews
-          WHERE "productId" = $1 AND visible = true`,
-        [uuid],
-      ),
-      pgQuery<{ id: string; author: string; rating: number; title: string | null; body: string | null; created_at: string | null; verified: boolean | null }>(
-        `SELECT id, author, rating, title, body, "createdAt"::text AS created_at, verified
-           FROM product_reviews
-          WHERE "productId" = $1 AND visible = true
-          ORDER BY "createdAt" DESC NULLS LAST LIMIT 6`,
-        [uuid],
-      ),
-      Promise.all([
-        // Frequently bought together — same category, different product (3).
-        p.category_id
-          ? pgQuery<Record<string, unknown>>(
-              RAIL_SELECT + `
-             WHERE p2.status = 'published' AND p2.id <> $1::uuid AND p2.category_id = $2::uuid
-             ORDER BY p2.is_best_seller DESC NULLS LAST, p2.created_at DESC LIMIT 3`,
-              [uuid, p.category_id],
-            )
-          : Promise.resolve([] as Record<string, unknown>[]),
-        // Customers also bought — same category, 6.
-        p.category_id
-          ? pgQuery<Record<string, unknown>>(
-              RAIL_SELECT + `
-             WHERE p2.status = 'published' AND p2.id <> $1::uuid AND p2.category_id = $2::uuid
-             ORDER BY p2.is_best_seller DESC NULLS LAST, p2.created_at DESC LIMIT 6`,
-              [uuid, p.category_id],
-            )
-          : Promise.resolve([] as Record<string, unknown>[]),
-        // More from this brand — 6.
-        p.brand_id
-          ? pgQuery<Record<string, unknown>>(
-              RAIL_SELECT + `
-             WHERE p2.status = 'published' AND p2.id <> $1::uuid AND p2.brand_id = $2::uuid
-             ORDER BY p2.is_best_seller DESC NULLS LAST, p2.created_at DESC LIMIT 6`,
-              [uuid, p.brand_id],
-            )
-          : Promise.resolve([] as Record<string, unknown>[]),
-        // Best sellers for your pet — needs the animal scope, resolved below.
-        Promise.resolve(null as null),
-      ]),
-    ])
-
-  // Animal scope for "Best sellers for your pet": walk up from category_id.
-  let petKind: string | null = null
-  let animalNodeSlug: string | null = null
-  for (const c of catRows) {
-    if (c.depth === 1) {
-      petKind = (c.display_name || c.name) || null
-      animalNodeSlug = c.slug
-    }
-  }
-  let bestSellersForPet: MiniRec[] = []
-  if (animalNodeSlug) {
-    const bsRows = await pgQuery<Record<string, unknown>>(
-      `WITH RECURSIVE sub AS (
-         SELECT id FROM taxonomy_nodes WHERE slug = $1 AND depth = 1
-         UNION ALL
-         SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
-       ),
-       scope AS (
-         SELECT pp.id AS product_id FROM products pp WHERE pp.category_id IN (SELECT id FROM sub) AND COALESCE(pp.status, 'published') <> 'archived'
-       )
-       ${RAIL_SELECT}
-       JOIN scope ON scope.product_id = p2.id
-      WHERE p2.status = 'published' AND p2.is_best_seller = true AND p2.id <> $2::uuid
-      ORDER BY p2.created_at DESC LIMIT 6`,
-      [animalNodeSlug, uuid],
-    )
-    bestSellersForPet = bsRows.map(toMini)
-  }
-
-  // Trending — newest with media storewide (deterministic proxy for the
-  // trending module until the analytics rollup lands).
-  const trendingRows = await pgQuery<Record<string, unknown>>(
-    RAIL_SELECT + `
-     WHERE p2.status = 'published' AND p2.id <> $1::uuid
-       AND EXISTS (SELECT 1 FROM product_media mm WHERE mm.product_id = p2.id AND mm.media_type = 'image')
-     ORDER BY p2.is_new DESC NULLS LAST, p2.is_featured DESC NULLS LAST, p2.created_at DESC
-     LIMIT 6`,
-    [uuid],
-  )
-
-  // ---- Pricing ----
-  const prices = variantRows.map((v) => Number(v.price)).filter((n) => Number.isFinite(n) && n > 0)
-  const priceCents = prices.length ? Math.round(Math.min(...prices) * 100) : null
-  const compares = variantRows
-    .map((v) => (v.compare_at_price != null ? Number(v.compare_at_price) : null))
-    .filter((n): n is number => n != null && Number.isFinite(n) && Math.round(n * 100) > (priceCents ?? 0))
-  const compareAtPriceCents = compares.length ? Math.round(Math.min(...compares) * 100) : null
-  const isOnSale = compareAtPriceCents != null && priceCents != null && compareAtPriceCents > priceCents
-
-  // ---- Breadcrumb path assembly: depth-1/2 slugs join as the canonical
-  // /shop/<animal>/<dept> route; the leaf name closes the trail. ----
-  const breadcrumb: PdpBreadcrumb[] = []
-  const byDepth = new Map<number, { name: string; slug: string }>()
-  for (const c of catRows) byDepth.set(c.depth, { name: (c.display_name || c.name) ?? "", slug: c.slug })
-  const a = byDepth.get(1)
-  const d = byDepth.get(2)
-  breadcrumb.push({ name: "Shop", path: "/shop" })
-  if (a) breadcrumb.push({ name: a.name, path: `/shop/${a.slug}` })
-  if (d && a) breadcrumb.push({ name: d.name, path: `/shop/${a.slug}/${d.slug}` })
-
-  // ---- Options ----
-  const inStockByPrice = variantRows.some((v) => v.in_stock !== false)
-  // Sellable units across in-stock variants — the feed reports quantities on
-  // most listings; products whose variants carry all-NULL quantities get null
-  // (no urgency display, per the stock settings contract).
-  const stockQuantity = variantRows.reduce((sum, v) => {
-    if (v.in_stock === false || v.stock_quantity == null) return sum
-    const q = Number(v.stock_quantity)
-    return Number.isFinite(q) && q > 0 ? sum + q : sum
-  }, 0)
-  const labelFor = (r: { name_suffix: string | null; variant_title: string | null; option_size: string | null; option_color: string | null; price: unknown }) =>
-    (r.variant_title || r.name_suffix || [r.option_color, r.option_size].filter(Boolean).join(" · ") || "").trim() ||
-    (r.price != null ? `$${Number(r.price).toFixed(2)}` : "Option")
-  const ownVariants: PdpOption[] = variantRows.slice(0, 12).map((v) => {
-    // Structured option columns win when the feed populated them; the
-    // flat variant string is parsed into named attributes otherwise
-    // (lib/shop/catalog-text), and the picker label is composed from the
-    // attributes in canonical order.
-    const structured: { name: string; value: string }[] = [
-      ...(v.option_color ? [{ name: "Color", value: String(v.option_color) }] : []),
-      ...(v.option_size ? [{ name: "Size", value: String(v.option_size) }] : []),
-    ]
-    const rawLabel = labelFor(v)
-    const parsed =
-      structured.length > 0
-        ? { attributes: structured, label: structured.map((a) => a.value).join(" · ") }
-        : /^\$/.test(rawLabel) || rawLabel === "Option"
-          ? { attributes: [] as { name: string; value: string }[], label: rawLabel }
-          : parseVariantAttributes(rawLabel)
-    return {
-      productId: uuid,
-      slug,
-      label: parsed.attributes.length > 0 ? parsed.label : rawLabel,
-      priceCents: Number.isFinite(Number(v.price)) && Number(v.price) > 0 ? Math.round(Number(v.price) * 100) : null,
-      image: null,
-      inStock: v.in_stock !== false,
-      isCurrent: false,
-      attributes: parsed.attributes,
-    }
-  })
-  const siblingOptions: PdpOption[] = siblingRows.slice(0, 11).map((r) => {
-    const rec = toMini(r)
-    return {
-      productId: rec.id,
-      slug: rec.slug,
-      label: rec.name,
-      priceCents: rec.priceCents,
-      image: rec.image,
-      // The listing pages' availability, carried on the row by
-      // RAIL_SELECT: an explicit all-variants-out is false; no stock
-      // signal (NULL) stays sellable — unknown is not zero stock.
-      inStock: rec.inStock,
-      isCurrent: false,
-    }
-  })
-
-  const [fbt, alsoBoughtRows, alsoViewedRows] = railRows as unknown as [
-    Record<string, unknown>[],
-    Record<string, unknown>[],
-    Record<string, unknown>[],
-  ]
-
-  const data: PdpData = {
-    id: uuid,
-    source: "feed",
-    slug: String(p.slug),
-    name: String(p.name ?? ""),
-    brand: (p.brand as string) || null,
-    brandId: (p.brand_id as string) || null,
-    shortDescription: (p.short_description as string) || null,
-    description: (p.details as string) || null,
-    ingredients: (p.ingredients as string) || null,
-    directions: (p.directions as string) || null,
-    warranty: (p.warranty as string) || null,
-    specifications: (p.specifications as string) || null,
-    priceCents,
-    compareAtPriceCents: isOnSale ? compareAtPriceCents : null,
-    isOnSale,
-    isNew: p.is_new === true,
-    isBestseller: p.is_best_seller === true,
-    inStock: inStockByPrice,
-    stockQuantity: variantRows.some((v) => v.in_stock !== false && v.stock_quantity != null) ? stockQuantity : null,
-    ratingAvg: reviewAgg[0]?.avg != null ? Math.round(Number(reviewAgg[0].avg) * 10) / 10 : null,
-    ratingCount: Number(reviewAgg[0]?.n) || 0,
-    reviews: reviewRows.map((r) => ({
-      id: String(r.id),
-      author: String(r.author ?? "Pet parent"),
-      rating: Number(r.rating) || 0,
-      title: r.title ?? null,
-      body: r.body ?? null,
-      createdAt: r.created_at ?? null,
-      verified: r.verified !== false,
-    })),
-    media: mediaRows.map((m) => ({ url: m.url, alt: m.alt_text })),
-    breadcrumb,
-    petKind,
-    ownVariants,
-    siblingOptions,
-    frequentlyBoughtTogether: fbt.map(toMini).filter((m) => m.priceCents != null),
-    alsoBought: alsoBoughtRows.map(toMini),
-    alsoViewed: alsoViewedRows.map(toMini),
-    mayLike: [],
-    bestSellersForPet,
-    trending: trendingRows.map(toMini),
-    articles: [],
-    qa: composeQa({
-      name: String(p.name ?? ""),
-      brand: (p.brand as string) || null,
-      specifications: (p.specifications as string) || null,
-      directions: (p.directions as string) || null,
-      warnings: (p.warnings as string) || null,
-      shortDescription: (p.short_description as string) || null,
-      inStock: inStockByPrice,
-    }),
-    reship: RESHIP,
-  }
-  return data
-}
