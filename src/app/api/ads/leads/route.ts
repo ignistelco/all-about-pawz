@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
+import { orgIdForUser } from "@/lib/ads-server";
 
 export const dynamic = "force-dynamic";
 
@@ -19,15 +20,19 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
+    // Org-scoped like every other advertiser read (B11.3 discipline):
+    // an advertiser sees leads from their own campaigns only.
+    const organizationId = await orgIdForUser(user.id);
+    if (!organizationId) return NextResponse.json({ leads: [] });
     const leads = await pgQueryStrict(
       `SELECT l.id, l.first_name, l.last_name, l.email, l.phone, l.source,
               l.status, l.created_at, l.campaign_id, c.name AS campaign_name
          FROM public.ad_leads l
-         LEFT JOIN public.ad_campaigns c ON c.id = l.campaign_id
-        WHERE c.id IS NULL OR c.tenant_id = $1
+         JOIN public.ad_campaigns c ON c.id = l.campaign_id
+        WHERE c.tenant_id = $1 AND c.organization_id = $2
         ORDER BY l.created_at DESC
         LIMIT 200`,
-      [MASTER_TENANT_ID],
+      [MASTER_TENANT_ID, organizationId],
     );
     return NextResponse.json({ leads });
   } catch {
