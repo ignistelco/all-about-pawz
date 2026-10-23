@@ -24,6 +24,14 @@ const CONSULT_STEPS = [
   { n: "04", title: "THEIR CUSTOM PLAN", body: "The right package, the right price, zero guesswork." },
 ]
 
+// BUILD-ZERO (owner doctrine, 2026-10-23): this page runs the same
+// per-host tenant/template switch as the homepage (resolveSiteTenant →
+// resolveSiteTemplate) — its composition is chosen from the request's
+// Host and read from the database, so it must never be prerendered into
+// the build's static export. Renders on demand; tenant/template reads
+// keep their 60s caches.
+export const dynamic = "force-dynamic"
+
 export const metadata = {
   title: "Book an Appointment | All About Pawz",
   description: "Book a grooming appointment or request a free consultation in one simple flow — five quick steps and we take care of the rest.",

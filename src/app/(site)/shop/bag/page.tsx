@@ -15,6 +15,14 @@ import { repo } from "@/lib/repo"
 //   feed items is a future instruction, not a silent rebuild.
 // ---------------------------------------------------------------------------
 
+// BUILD-ZERO (owner doctrine, 2026-10-23): the enrichment read below
+// (repo.list) hits the database on every render, and this page carried
+// no route config at all — Next therefore exported it ONCE at build
+// with whatever that read returned, forever. A page whose render path
+// reads the DB must not sit in the static-generation set. Renders on
+// demand; the repo read keeps its 60s cache.
+export const dynamic = "force-dynamic"
+
 export const metadata = {
   title: "Your Bag — All About Pawz Shop",
   description: "Review your bag, compare products side by side, and check out when you're ready.",

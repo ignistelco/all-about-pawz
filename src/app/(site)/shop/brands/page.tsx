@@ -4,7 +4,12 @@ import { PageHeader } from "@/components/site/site-chrome"
 import { SITE_URL } from "@/lib/site-url"
 import { listShopBrands } from "@/lib/shop/brands"
 
-export const revalidate = 3600
+// BUILD-ZERO (owner doctrine, 2026-10-23): listShopBrands() reads the
+// live catalog's brands from the database — a page whose render path
+// reads the DB must not sit in the build's static-generation set.
+// Renders on demand; the brand list itself stays behind its shared
+// unstable_cache (300s), so a request does not re-scan the catalog.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Shop by Brand | All About Pawz",

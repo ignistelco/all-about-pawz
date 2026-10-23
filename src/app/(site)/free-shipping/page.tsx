@@ -5,7 +5,12 @@ import { SITE_URL } from "@/lib/site-url"
 import { ShippingClubJoin } from "@/components/site/islands/shipping-club-join"
 import { clubPrices } from "@/lib/shipping-club"
 
-export const revalidate = 300
+// BUILD-ZERO (owner doctrine, 2026-10-23): clubPrices() reads the club's
+// prices from the database on every render — a page whose render path
+// reads the DB must not sit in the build's static-generation set (the
+// prerender would bake one moment's prices, or fallback prices, into
+// the export). Renders on demand.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Free Shipping Club | All About Pawz",

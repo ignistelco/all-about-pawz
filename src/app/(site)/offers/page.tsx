@@ -17,7 +17,11 @@ import "./offers.css"
 // they route: memberships, shop, services, member perks.
 // ---------------------------------------------------------------------------
 
-export const revalidate = 3600
+// BUILD-ZERO (owner doctrine, 2026-10-23): listPublicOffers() reads the
+// live offers from the database on every render — a page whose render
+// path reads the DB must not sit in the build's static-generation set.
+// Renders on demand.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Promos | All About Pawz",

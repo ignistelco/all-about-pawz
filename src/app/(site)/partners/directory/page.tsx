@@ -57,7 +57,14 @@ function cardContact(contact: PartnerContact): DirectoryContact {
   }
 }
 
-export const revalidate = 3600
+// BUILD-ZERO (owner doctrine, 2026-10-23): every card on this page is a
+// database read (pgQuery against sellers, locations, vet_referrals) —
+// a page whose render path reads the DB must not sit in the build's
+// static-generation set: in a build environment without the production
+// database the fail-soft reads would export an EMPTY directory and
+// serve it as truth. Renders on demand; the listing rule is evaluated
+// against live records on every request.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Partner Directory | All About Pawz",

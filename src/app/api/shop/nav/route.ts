@@ -33,7 +33,15 @@ import { getTaxonomyTree, staticDeptKeyForLive } from "@/lib/shop/taxonomy-db"
 // hero_image_url only fills the gaps (reptile / small-animal / new nodes).
 // ---------------------------------------------------------------------------
 
-export const revalidate = 300
+// BUILD-ZERO (owner doctrine, 2026-10-23): a GET route handler carrying
+// only `revalidate` is a STATIC handler — Next executed it during
+// `next build`, running getTaxonomyTree against the production database
+// inside static generation (the "[api/shop/nav] failed to build nav
+// tree" line in failed deployment logs). Route handlers must not
+// execute at build. force-dynamic keeps the runtime contract intact:
+// the tree itself stays in the shared unstable_cache (300s) and the
+// response below still carries s-maxage=300 for the CDN.
+export const dynamic = "force-dynamic"
 
 const ANIMAL_META: Record<string, { name: string; tagline: string }> = {
   dog: {

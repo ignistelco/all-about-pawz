@@ -21,7 +21,12 @@ export const metadata: Metadata = {
  * issued card + the delivery email. A failed designs read degrades to
  * no-design (the purchase still works); ISR refreshes hourly.
  */
-export const revalidate = 3600
+// BUILD-ZERO (owner doctrine, 2026-10-23): the designs are read from
+// the database (listGiftCardDesigns) on every render — a page whose
+// render path reads the DB must not sit in the build's static-generation
+// set. Renders on demand; design changes show on the next request
+// instead of the next hourly revalidation.
+export const dynamic = "force-dynamic"
 
 export default async function GiftCardsPage() {
   const designs = await listGiftCardDesigns(true)
