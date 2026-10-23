@@ -495,8 +495,25 @@ export async function POST(req: NextRequest) {
         if (!noteId) {
           return NextResponse.json({ ok: false, error: "Follow-up note could not be saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, noteId, appointmentId, message: "Follow-up logged" });
+        // Audit §1.4.6i — a follow-up is a TASK, not just a note: write the
+        // crm_tasks row (the store had no writer on any leg) with a due
+        // date. It reads back through the needs-attention feed and the
+        // /api/admin/crm/tasks route, and completes there.
+        const dueAt = payload.due_at ? String(payload.due_at) : null;
+        const taskRows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.crm_tasks
+             (id, tenant_id, customer_id, appointment_id, created_by, task_type, priority, title, description, due_at, status)
+           SELECT gen_random_uuid(), $1, customer_id, $2::uuid,
+                  CASE WHEN $4 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $4::uuid ELSE NULL END,
+                  'follow_up', 'normal', 'Follow-up: appointment', $3,
+                  COALESCE($5::timestamptz, now() + interval '1 day'), 'open'
+             FROM public.crm_appointments WHERE id = $2::uuid AND tenant_id = $1
+           RETURNING id`,
+          [tenant, appointmentId, noteBody, actorId, dueAt],
+        );
+        const taskId = taskRows[0]?.id ?? null;
+        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80), taskId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, noteId, taskId, appointmentId, message: "Follow-up logged" });
       }
 
       case "add_to_waitlist": {
