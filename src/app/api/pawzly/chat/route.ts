@@ -51,6 +51,12 @@ import {
   listTelemedPets,
   resolveTelemedIdentity,
 } from "@/lib/telemedicine/customer"
+import { getTriageCoverage } from "@/lib/telemedicine/triage"
+import {
+  normalizeStateCode,
+  resolveDisposition,
+  type DispositionDecision,
+} from "@/lib/telemedicine/triage-disposition"
 
 // POST /api/pawzly/chat
 //   Triage + shopping assistant. Triage (urgency, red flags, vet escalation)
@@ -842,6 +848,10 @@ export async function POST(req: NextRequest) {
   let triageId: string | null = null
   let triageSessionId: string | null = null
   let triageUnavailable = false
+  // The session's disposition (architecture document §2), resolved in
+  // the triage context below when the engine classified — null when no
+  // disposition was decided (other contexts, or no verdict to route).
+  let dispositionDecision: DispositionDecision | null = null
 
   if (context === "telemedicine") {
     // Consults are requestable today (the §19 hub is live); the vet
@@ -1404,6 +1414,48 @@ export async function POST(req: NextRequest) {
       triageSessionId = null
     }
     if (triageSessionId) triageId = triageSessionId
+
+    // Disposition (Pawzsly Tele-Triage Architecture Documentation §2):
+    // the urgency verdict above is only half the routing — the session
+    // resolves to one of three dispositions "chosen by the safety gate
+    // first, then location and species". Location = the caller's state:
+    // the request's own state when the surface collected one (the
+    // e-triage onboard asks at step 04), else the signed-in customer's
+    // recorded state (customers.state, via the telemed identity), else
+    // unknown. Coverage is read live from clinical.state_vcpr_rules —
+    // the "11 states" are that table's virtual_vcpr_allowed set, the
+    // same store the §19 booking gate enforces — by getTriageCoverage.
+    // A failed resolution leaves the disposition null and the surfaces
+    // fall back to the tier action exactly as before; a disposition is
+    // never guessed. Shop context never resolves one (no clinical
+    // routing decision is made there).
+    if (engineOk && !triageUnavailable) {
+      try {
+        let stateCode = normalizeStateCode(body?.state)
+        let identity: Awaited<ReturnType<typeof resolveTelemedIdentity>> = null
+        if (user) {
+          identity = await resolveTelemedIdentity(user).catch(() => null)
+          if (!stateCode) stateCode = normalizeStateCode(identity?.shopState)
+        }
+        const coverage = await withPg((c) =>
+          getTriageCoverage(c, { stateCode, identity, crmPetId: petId }),
+        )
+        if (coverage) {
+          dispositionDecision = resolveDisposition({
+            urgency,
+            escalateToVet: escalate,
+            species:
+              typeof body?.species === "string" && body.species
+                ? body.species
+                : species,
+            coverage,
+          })
+        }
+      } catch (e) {
+        console.error("[pawzly/chat] disposition resolution failed", e)
+        dispositionDecision = null
+      }
+    }
   }
   } // end Shop / Tele-triage pipeline
 
@@ -1480,5 +1532,17 @@ export async function POST(req: NextRequest) {
     actions,
     triage_session_id: triageSessionId,
     triage_unavailable: triageUnavailable,
+    // The disposition decision (triage-disposition.ts), triage context
+    // only — surfaces render the disposition from these fields when
+    // present and fall back to the urgency-tier action when null.
+    disposition: dispositionDecision?.disposition ?? null,
+    disposition_pathway: dispositionDecision?.pathway ?? null,
+    coverage_state:
+      dispositionDecision && dispositionDecision.coverage.kind !== "unknown"
+        ? dispositionDecision.coverage.stateCode
+        : null,
+    telemedicine_offered: dispositionDecision
+      ? dispositionDecision.disposition === 2
+      : null,
   })
 }
