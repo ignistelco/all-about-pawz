@@ -1,0 +1,23 @@
+{
+  "id": "vet:95cd4913-6af8-457c-b758-25f585d6bb53",
+  "slug": "vet-95cd4913",
+  "title": "Vomiting Triage",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "gastrointestinal",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "gastrointestinal"
+  ],
+  "body": "Vomiting Triage\n\nSingle episode + normal energy: MONITOR 12-24h, bland diet. Repeated vomiting, blood, lethargy, or >24h: URGENT — vet within 4 hours. Vomiting + distended abdomen: EMERGENCY (possible GDV).",
+  "passages": [
+    "Vomiting Triage\n\nSingle episode + normal energy: MONITOR 12-24h, bland diet. Repeated vomiting, blood, lethargy, or >24h: URGENT — vet within 4 hours. Vomiting + distended abdomen: EMERGENCY (possible GDV)."
+  ],
+  "wordCount": 30,
+  "sha256": "8a54edc312316068f5e9f5b88d54cd99681d1f4a561d1da7df4685b975eee6db"
+}

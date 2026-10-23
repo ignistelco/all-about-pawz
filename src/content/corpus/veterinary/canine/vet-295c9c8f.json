@@ -1,0 +1,23 @@
+{
+  "id": "vet:295c9c8f-5a19-4be1-8a1f-d7e9d18dc840",
+  "slug": "vet-295c9c8f",
+  "title": "Respiratory Distress",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "emergency",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "emergency"
+  ],
+  "body": "Respiratory Distress\n\nOpen-mouth breathing, blue/pale gums, exaggerated effort. EMERGENCY — immediate ER. Do not wait.",
+  "passages": [
+    "Respiratory Distress\n\nOpen-mouth breathing, blue/pale gums, exaggerated effort. EMERGENCY — immediate ER. Do not wait."
+  ],
+  "wordCount": 15,
+  "sha256": "d53312bdb877658fa382fc813b5be0c971a6fff6abd7650a9824ec6738d21563"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:9e4caff0-719b-4cdb-9c2d-10add046cdc6",
+  "slug": "pro-seller-status",
+  "title": "Pro Seller: what Pro status is and where it shows",
+  "source": "seller_docs",
+  "domain": "pro-seller",
+  "domainTitle": "Pro Seller",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Pro status is a capability grant on your seller account, recorded by the platform (with a tier and a start date) — it is not something you switch on from the portal.\n\nWhere it matters:\n• Category permissions (Catalog → Categories) can mark a category as requiring Pro. You may list in a Pro category only while your Pro grant is active.\n• Your standing shows on your account record; Account → Subscriptions is where your program standing is presented.\n\nWhere you see it: your shell and account pages read the same capability record the category gate enforces, so what the portal shows is what the gate will apply. If you believe your Pro standing is wrong, raise it through Messages → Support — grant changes are platform-side.",
+  "passages": [
+    "Pro status is a capability grant on your seller account, recorded by the platform (with a tier and a start date) — it is not something you switch on from the portal.\n\nWhere it matters:\n• Category permissions (Catalog → Categories) can mark a category as requiring Pro. You may list in a Pro category only while your Pro grant is active.\n• Your standing shows on your account record; Account → Subscriptions is where your program standing is presented.\n\nWhere you see it: your shell and account pages read the same capability record the category gate enforces, so what the portal shows is what the gate will apply. If you believe your Pro standing is wrong, raise it through Messages → Support — grant changes are platform-side."
+  ],
+  "wordCount": 128,
+  "sha256": "3cb945f8941b93d53e982c25f408da318ad7f9069ecc79292ed29ec1ec39adb4"
+}

@@ -1,0 +1,23 @@
+{
+  "id": "vet:e7c73b78-e5a8-42dc-a956-df9b25781120",
+  "slug": "vet-e7c73b78",
+  "title": "Toxin Ingestion",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "emergency",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "emergency"
+  ],
+  "body": "Toxin Ingestion\n\nChocolate, xylitol, grapes/raisins, rat poison. URGENT — contact vet or poison control immediately. Induce vomiting ONLY if instructed.",
+  "passages": [
+    "Toxin Ingestion\n\nChocolate, xylitol, grapes/raisins, rat poison. URGENT — contact vet or poison control immediately. Induce vomiting ONLY if instructed."
+  ],
+  "wordCount": 20,
+  "sha256": "5f8fe69a69a665ec9f0a0392a9a629bd7c3c8ca203710d9f7dacc2356188c8b3"
+}

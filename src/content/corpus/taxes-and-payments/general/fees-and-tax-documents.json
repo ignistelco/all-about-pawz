@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:0b0c9eb0-dff1-4f85-bf42-0cc43469b366",
+  "slug": "fees-and-tax-documents",
+  "title": "Fees and tax documents",
+  "source": "seller_docs",
+  "domain": "taxes-and-payments",
+  "domainTitle": "Taxes & Payments",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Fees (Payments → Fees) shows the fee schedules the platform has published for your tenant and account. Rates render from those published schedules — there is no generic rate card in the portal. If the page is empty, no fee schedule has been published for you yet; the schedule that applies to your sales is the one the platform publishes, and onboarding step 8 (Referral Fee Schedule) explains the schedule presented during signup.\n\nTax documents (Payments → Tax Docs) holds the tax documents the platform issues to you, such as year-end forms. Documents appear here when the platform issues them; an empty page means none have been issued yet — sellers cannot generate them from the portal.\n\nYour tax identity on file is the last four digits of your tax ID (Account and onboarding step 9). If those four digits are wrong, re-file from Account → Company Info or onboarding step 9 so the platform can re-verify.",
+  "passages": [
+    "Fees (Payments → Fees) shows the fee schedules the platform has published for your tenant and account. Rates render from those published schedules — there is no generic rate card in the portal. If the page is empty, no fee schedule has been published for you yet; the schedule that applies to your sales is the one the platform publishes, and onboarding step 8 (Referral Fee Schedule) explains the schedule presented during signup.\n\nTax documents (Payments → Tax Docs) holds the tax documents the platform issues to you, such as year-end forms. Documents appear here when the platform issues them; an empty page means none have been issued yet — sellers cannot generate them from the portal.\n\nYour tax identity on file is the last four digits of your tax ID (Account and onboarding step 9). If those four digits are wrong, re-file from Account → Company Info or onboarding step 9 so the platform can re-verify."
+  ],
+  "wordCount": 157,
+  "sha256": "f1cd13cb812f9822d7e424ca4b60e36349f91568a1150dd0a289fa0204700d6d"
+}

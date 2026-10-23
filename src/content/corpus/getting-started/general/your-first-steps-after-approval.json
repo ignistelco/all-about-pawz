@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:57287262-150b-485a-85e5-530a356d69ad",
+  "slug": "your-first-steps-after-approval",
+  "title": "Your first steps after approval",
+  "source": "seller_docs",
+  "domain": "getting-started",
+  "domainTitle": "Getting Started",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Once your account is approved, work through these in order — each one is a real surface in this portal, and each writes to your real seller record.\n\n1. Account → Profile, Company Info, and Contact: confirm your display name, legal name, phone, and website. Email, status, and commission are platform-controlled and read-only here.\n2. Governance → Policies: read and accept every published policy. Accepting records your acceptance at the policy's current version. If the list is empty, the platform has not published a policy for you yet — there is nothing to accept.\n3. Catalog → Add a listing: create your first product (Catalog → Listings → New), or bring products in bulk from Catalog → Imports.\n4. Shipping → Delivery Promises: save your handling and transit times so customers see a promise you can keep.\n5. Payments → Overview: check your wallet and fee standing. Earnings build up as your orders are delivered — see Taxes & Payments in this library for how accrual works.\n\nAfter that, keep an eye on Governance → Audit Log: it is the running record of actions on your seller account.",
+  "passages": [
+    "Once your account is approved, work through these in order — each one is a real surface in this portal, and each writes to your real seller record.\n\n1. Account → Profile, Company Info, and Contact: confirm your display name, legal name, phone, and website. Email, status, and commission are platform-controlled and read-only here.\n2. Governance → Policies: read and accept every published policy. Accepting records your acceptance at the policy's current version. If the list is empty, the platform has not published a policy for you yet — there is nothing to accept.\n3. Catalog → Add a listing: create your first product (Catalog → Listings → New), or bring products in bulk from Catalog → Imports.\n4. Shipping → Delivery Promises: save your handling and transit times so customers see a promise you can keep.\n5. Payments → Overview: check your wallet and fee standing. Earnings build up as your orders are delivered — see Taxes & Payments in this library for how accrual works.\n\nAfter that, keep an eye on Governance → Audit Log: it is the running record of actions on your seller account."
+  ],
+  "wordCount": 188,
+  "sha256": "fc81434411d2700ecc5a804d4478cef2aceb4c85a52cedb1985ad5b4fae197a5"
+}

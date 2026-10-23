@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:6bfdab30-aa97-4f80-83d2-6a0cf19bfc44",
+  "slug": "policies-and-acceptance",
+  "title": "Policies and acceptance: how the policy system works",
+  "source": "seller_docs",
+  "domain": "policies-and-standards",
+  "domainTitle": "Policies & Standards",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Governance → Policies is where platform policies reach you. The page lists the policies the platform has published for sellers. Nothing appears there until a policy is published — an empty list is the platform having nothing current for you to accept, not an error.\n\nAccepting a policy records an acceptance against that policy's current version, with a timestamp, in your account's policy record (also visible under Account → Policy Acceptances). When a policy is updated to a new version, the new version is what you will be asked to accept.\n\nPolicies are platform-written: sellers do not draft, edit, or retire them from this portal. Questions about a policy's terms go through Messages → Support, or raise them in the seller forum if you want other sellers' experience first.",
+  "passages": [
+    "Governance → Policies is where platform policies reach you. The page lists the policies the platform has published for sellers. Nothing appears there until a policy is published — an empty list is the platform having nothing current for you to accept, not an error.\n\nAccepting a policy records an acceptance against that policy's current version, with a timestamp, in your account's policy record (also visible under Account → Policy Acceptances). When a policy is updated to a new version, the new version is what you will be asked to accept.\n\nPolicies are platform-written: sellers do not draft, edit, or retire them from this portal. Questions about a policy's terms go through Messages → Support, or raise them in the seller forum if you want other sellers' experience first."
+  ],
+  "wordCount": 129,
+  "sha256": "3f263e663ccac369b7aaf4ee05d3fd208520119d0f15058311c842aa09092259"
+}

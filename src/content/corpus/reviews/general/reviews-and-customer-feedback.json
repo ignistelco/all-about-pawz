@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:945205be-2344-4427-8b32-cb4cda1400b0",
+  "slug": "reviews-and-customer-feedback",
+  "title": "Reviews and customer feedback",
+  "source": "seller_docs",
+  "domain": "reviews",
+  "domainTitle": "Reviews",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Customers review products on the storefront product pages. Those reviews belong to the product record and are part of how shoppers judge a listing.\n\nInside Seller Center there is no review inbox and no reply tool today — you cannot answer a review from the portal, and any page suggesting otherwise would be pretending. What the portal does show is the effect of feedback on your standing: Performance → Negative Feedback tracks the negative-feedback measure the platform computes for your account, when it has been computed.\n\nThe practical loop available to you: keep listing information accurate (Catalog → Quality's fix queue), ship what you promised (Shipping → Delivery Promises), and handle problems early through your orders. If a review contains something that violates platform policy, report it through Messages → Support with the product and the review text.",
+  "passages": [
+    "Customers review products on the storefront product pages. Those reviews belong to the product record and are part of how shoppers judge a listing.\n\nInside Seller Center there is no review inbox and no reply tool today — you cannot answer a review from the portal, and any page suggesting otherwise would be pretending. What the portal does show is the effect of feedback on your standing: Performance → Negative Feedback tracks the negative-feedback measure the platform computes for your account, when it has been computed.\n\nThe practical loop available to you: keep listing information accurate (Catalog → Quality's fix queue), ship what you promised (Shipping → Delivery Promises), and handle problems early through your orders. If a review contains something that violates platform policy, report it through Messages → Support with the product and the review text."
+  ],
+  "wordCount": 138,
+  "sha256": "2b9ecf5245a37773a76c4fd5e8d648d7d20078134e3051cb2dec405b53992e6d"
+}

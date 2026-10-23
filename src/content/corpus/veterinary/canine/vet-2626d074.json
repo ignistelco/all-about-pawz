@@ -1,0 +1,23 @@
+{
+  "id": "vet:2626d074-0fae-4ca1-81f1-fd8a08433fc2",
+  "slug": "vet-2626d074",
+  "title": "Urinary Triage",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "urinary",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "urinary"
+  ],
+  "body": "Urinary Triage\n\nPeeing more than usual or accidents in the house: URGENT within 24h if still eating/drinking normal. Straining to urinate with little or no urine, crying in the litter box, licking genitals constantly: EMERGENCY for MALE cats (urethral blockage kills in 24-48h) and URGENT-EMERGENCY for others. Blood in urine: URGENT — vet within 24h. Not urinating at all for 12-24h: EMERGENCY.",
+  "passages": [
+    "Urinary Triage\n\nPeeing more than usual or accidents in the house: URGENT within 24h if still eating/drinking normal. Straining to urinate with little or no urine, crying in the litter box, licking genitals constantly: EMERGENCY for MALE cats (urethral blockage kills in 24-48h) and URGENT-EMERGENCY for others. Blood in urine: URGENT — vet within 24h. Not urinating at all for 12-24h: EMERGENCY."
+  ],
+  "wordCount": 62,
+  "sha256": "8463ebaf60eaff860c0d7176dc55feaae874a07c8e521f9a7a3e8ad0d4c5a9b0"
+}

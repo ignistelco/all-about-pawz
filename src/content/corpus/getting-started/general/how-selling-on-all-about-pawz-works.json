@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:6bc1ab32-63c3-4a83-bc6a-a074c4d0747d",
+  "slug": "how-selling-on-all-about-pawz-works",
+  "title": "How selling on All About Pawz works",
+  "source": "seller_docs",
+  "domain": "getting-started",
+  "domainTitle": "Getting Started",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "All About Pawz is a platform-run marketplace: you apply, the platform reviews and activates your seller account, and only then does the full Seller Center open. Activation is a platform decision — finishing onboarding does not activate your account by itself.\n\nYour account status controls what you can reach. While your application is in review (applied), you can use onboarding, messages, your account pages, and this library. When you are approved, the marketplace sections open: catalog, inventory, orders, returns, shipping, payments, pricing, promotions, analytics, and governance. If an account is suspended, access narrows to the dashboard, governance, messages, account, and docs so you can see and answer your record. A closed account keeps account, messages, and docs only.\n\nSections you cannot use yet are shown locked in the sidebar with the reason, rather than hidden — if a section is locked, the lock note tells you which state or grant opens it.",
+  "passages": [
+    "All About Pawz is a platform-run marketplace: you apply, the platform reviews and activates your seller account, and only then does the full Seller Center open. Activation is a platform decision — finishing onboarding does not activate your account by itself.\n\nYour account status controls what you can reach. While your application is in review (applied), you can use onboarding, messages, your account pages, and this library. When you are approved, the marketplace sections open: catalog, inventory, orders, returns, shipping, payments, pricing, promotions, analytics, and governance. If an account is suspended, access narrows to the dashboard, governance, messages, account, and docs so you can see and answer your record. A closed account keeps account, messages, and docs only.\n\nSections you cannot use yet are shown locked in the sidebar with the reason, rather than hidden — if a section is locked, the lock note tells you which state or grant opens it."
+  ],
+  "wordCount": 152,
+  "sha256": "a1de0e2175cc9df539aa846c101e54a7c38b60ff2e156f068f3454f12e76dbe1"
+}

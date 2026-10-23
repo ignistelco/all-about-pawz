@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:5db32fc8-35fa-45b3-bd03-76a8bec103c6",
+  "slug": "finding-your-orders",
+  "title": "Finding your orders: inbox, unshipped, late, cancelled",
+  "source": "seller_docs",
+  "domain": "order-management",
+  "domainTitle": "Order Management",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "The Orders section is one order list seen four ways:\n\nInbox — every order attributed to your seller account, newest first. This is your home view for order work.\n\nUnshipped — the orders still waiting to ship, with bulk acknowledge and bulk ship shortcuts.\n\nLate — orders flagged late on your fulfillment record. Work this view first: late shipments feed your performance record (Performance → Late Shipment).\n\nCancelled — orders in a cancelled state, including ones you cancelled from the order detail page.\n\nOrders appear in these views when they are attributed to your seller account. If an order a customer mentions does not appear here at all, raise it through Messages → Support with the customer's order details — attribution questions are a platform-side check.",
+  "passages": [
+    "The Orders section is one order list seen four ways:\n\nInbox — every order attributed to your seller account, newest first. This is your home view for order work.\n\nUnshipped — the orders still waiting to ship, with bulk acknowledge and bulk ship shortcuts.\n\nLate — orders flagged late on your fulfillment record. Work this view first: late shipments feed your performance record (Performance → Late Shipment).\n\nCancelled — orders in a cancelled state, including ones you cancelled from the order detail page.\n\nOrders appear in these views when they are attributed to your seller account. If an order a customer mentions does not appear here at all, raise it through Messages → Support with the customer's order details — attribution questions are a platform-side check."
+  ],
+  "wordCount": 126,
+  "sha256": "9e92bc069ac37d68da241318604c2e5789dab46b8582c244fba3b4a246053109"
+}

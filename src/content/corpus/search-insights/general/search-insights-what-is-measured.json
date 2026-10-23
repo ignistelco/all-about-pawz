@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:88120b0b-a3f8-42d6-a445-12d8f5f32ae8",
+  "slug": "search-insights-what-is-measured",
+  "title": "Search insights: what is (and isn't) measured",
+  "source": "seller_docs",
+  "domain": "search-insights",
+  "domainTitle": "Search Insights",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Shop search on All About Pawz runs through the storefront's external search service, and search performance is not recorded into the seller analytics store. Analytics → Search Insights therefore shows an honest empty state rather than invented numbers: there are no impressions, click-through, or keyword rankings for your listings in this portal today.\n\nWhat still decides whether shoppers find you is the listing itself: an accurate product title that names what the item is, the right category (Catalog → Categories shows the categories you are permitted to sell in), and complete listing information (Catalog → Quality flags gaps). Treat those as your search tools until the platform connects a search measurement source — when it does, this page is where the facts will land.",
+  "passages": [
+    "Shop search on All About Pawz runs through the storefront's external search service, and search performance is not recorded into the seller analytics store. Analytics → Search Insights therefore shows an honest empty state rather than invented numbers: there are no impressions, click-through, or keyword rankings for your listings in this portal today.\n\nWhat still decides whether shoppers find you is the listing itself: an accurate product title that names what the item is, the right category (Catalog → Categories shows the categories you are permitted to sell in), and complete listing information (Catalog → Quality flags gaps). Treat those as your search tools until the platform connects a search measurement source — when it does, this page is where the facts will land."
+  ],
+  "wordCount": 124,
+  "sha256": "7e60e4442c5397ffd80bb06f5919aae4bdf5a8f24724f4cba5c64ab05f535f7c"
+}

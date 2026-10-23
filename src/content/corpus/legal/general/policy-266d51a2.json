@@ -1,0 +1,18 @@
+{
+  "id": "policy:266d51a2-2378-463e-8050-eab5f708631f",
+  "slug": "policy-266d51a2",
+  "title": "CANCELLATIONS",
+  "source": "policy",
+  "domain": "legal",
+  "domainTitle": "Legal Policies",
+  "section": "Platform Policies",
+  "audience": "everyone",
+  "animals": [],
+  "keywords": [],
+  "body": "Please give 24 hours notice to cancel or reschedule. Cancellations inside 24 hours are subject to a 50% service fee.",
+  "passages": [
+    "Please give 24 hours notice to cancel or reschedule. Cancellations inside 24 hours are subject to a 50% service fee."
+  ],
+  "wordCount": 20,
+  "sha256": "0943f21a7d662aa0ade5602d231d362b7df3aeb10ff46e5bf2a4ac1b08f93f33"
+}

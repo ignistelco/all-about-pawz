@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:069e4676-e854-4bc1-aa06-e4983737ad98",
+  "slug": "bank-tax-and-policy-steps",
+  "title": "Bank, tax, and policy steps before your first sale",
+  "source": "seller_docs",
+  "domain": "getting-ready-to-sell",
+  "domainTitle": "Getting Ready to Sell",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Three more onboarding steps complete your selling setup:\n\nBank info (step 3). Enter the bank account for your payout record. Only the last four digits are stored; saving makes that account your default payment method on file.\n\nTax classifications (step 9). Your tax identity is stamped from the last four digits of your tax ID. If you attach tax documents with the step, they are filed as a tax verification task for platform review.\n\nPolicy acceptance. Policies live under Governance → Policies, not in the wizard. The platform publishes policies; you accept each one there, and your acceptance is recorded against the version you accepted. If no policies are published yet, the page is honestly empty — check back, because selling under an unaccepted current policy is not possible once one is published for your account.\n\nKeep these current after onboarding: bank and contact changes go through Account, and address or tax-ID changes are filed from Account → Company Info as re-verification filings the platform reviews.",
+  "passages": [
+    "Three more onboarding steps complete your selling setup:\n\nBank info (step 3). Enter the bank account for your payout record. Only the last four digits are stored; saving makes that account your default payment method on file.\n\nTax classifications (step 9). Your tax identity is stamped from the last four digits of your tax ID. If you attach tax documents with the step, they are filed as a tax verification task for platform review.\n\nPolicy acceptance. Policies live under Governance → Policies, not in the wizard. The platform publishes policies; you accept each one there, and your acceptance is recorded against the version you accepted. If no policies are published yet, the page is honestly empty — check back, because selling under an unaccepted current policy is not possible once one is published for your account.\n\nKeep these current after onboarding: bank and contact changes go through Account, and address or tax-ID changes are filed from Account → Company Info as re-verification filings the platform reviews."
+  ],
+  "wordCount": 166,
+  "sha256": "46bd33546d2aa5ea3c71e4e825caf4e32c642984c7a10cdd9b4e79c744384352"
+}

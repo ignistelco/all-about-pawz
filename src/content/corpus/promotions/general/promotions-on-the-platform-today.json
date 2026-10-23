@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:f799c893-4174-4c15-8dbf-75ac39919d0c",
+  "slug": "promotions-on-the-platform-today",
+  "title": "Promotions on the platform today",
+  "source": "seller_docs",
+  "domain": "promotions",
+  "domainTitle": "Promotions",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Promotions in Seller Center (Promotions → Pricing, and Pricing → Promotions) list the platform's promotion records. Promotions are created and published by the platform — there is no seller-side promotion builder in the portal today, and the list does not pretend the promotions shown were created by you.\n\nWhat you can do here:\n• See the promotions currently published, including sale events your products may sell under.\n• Combine promotions with your own pricing work: your lever is the listing price, set in Pricing → Bulk Editor or on the listing.\n• Record your interest in deals and promotion placement in onboarding step 5 (changeable later in Account → Markets & Favorites) so the platform knows which events you want in.\n\nIf you want a promotion run for your products, propose it through Messages → Support — if the platform publishes it, it appears in this list.",
+  "passages": [
+    "Promotions in Seller Center (Promotions → Pricing, and Pricing → Promotions) list the platform's promotion records. Promotions are created and published by the platform — there is no seller-side promotion builder in the portal today, and the list does not pretend the promotions shown were created by you.\n\nWhat you can do here:\n• See the promotions currently published, including sale events your products may sell under.\n• Combine promotions with your own pricing work: your lever is the listing price, set in Pricing → Bulk Editor or on the listing.\n• Record your interest in deals and promotion placement in onboarding step 5 (changeable later in Account → Markets & Favorites) so the platform knows which events you want in.\n\nIf you want a promotion run for your products, propose it through Messages → Support — if the platform publishes it, it appears in this list."
+  ],
+  "wordCount": 147,
+  "sha256": "9e41326f6dc271faa482abf85c2ccccf44cc78992788e7ef39351b66f0159b81"
+}
