@@ -18,7 +18,7 @@
 
 import { pgQuery } from "@/lib/pg"
 import { unstable_cache } from "next/cache"
-import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { TENANT_ID, withPg, withPgStrict } from "@/lib/crm/enterprise"
 import { CARD_SQL, toProduct, type StorefrontProduct } from "./storefront"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -74,7 +74,13 @@ async function resolveShopSellerFresh(
   slug: string,
 ): Promise<{ isPublic: boolean; seller: ShopSeller | null; brands: { id: string; name: string; slug: string | null }[] }> {
   const tenant = TENANT_ID()
-  const out = await withPg(async (c) => {
+  // STRICT read (withPgStrict, not withPg): this resolver is the
+  // existence gate behind the public seller pages' notFound(). The
+  // fail-soft withPg converts a database failure into null, which the
+  // pages would read as "seller missing" and cache as a 404 for a real
+  // shop. Here a failed read throws (the pages error, honestly); a
+  // successful read that finds nothing still resolves null → 404.
+  const out = await withPgStrict(async (c) => {
     const sRes = await c.query(
       `SELECT id::text AS id, display_name, slug, seller_type, status,
               website, approved_at::text AS approved_at,

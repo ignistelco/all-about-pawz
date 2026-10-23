@@ -26,7 +26,13 @@ export async function generateMetadata({ params }: Pick<PageProps, "params">): P
 export default async function BrandPage({ params, searchParams }: PageProps) {
   const { brand: slug } = await params
   const [brand, tree, sp] = await Promise.all([findShopBrand(slug), getTaxonomyTree(), searchParams])
-  if (!brand || tree.length === 0) notFound()
+  // Missing brand → true 404 (findShopBrand's read is strict with a
+  // last-good fallback: null means the brand genuinely is not there).
+  if (!brand) notFound()
+  // An empty taxonomy tree under an existing brand is a platform data
+  // failure, not a missing brand — it must surface as an error, never
+  // read as not-found.
+  if (tree.length === 0) throw new Error(`[brands] taxonomy tree empty for existing brand ${brand.slug}`)
 
   return (
     <>
