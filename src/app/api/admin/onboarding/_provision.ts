@@ -32,6 +32,13 @@
 //      email → provisionSellerGrants + portal_users parent link, exactly
 //      lib/sellers/provisioning's shape); the engine case is marked
 //      ACTIVE by the caller — seller onboarding is NOT rebuilt here.
+//   4. Issue the identity_grants row for the portal just provisioned
+//      (grantShapeFor / issueIdentityGrant below) — the grants-first
+//      resolver never re-reads portal_users once any grant exists, so
+//      without this step a second portal never adjoins the identity
+//      (Journey L21). Suspend / offboard flips the grant together with
+//      the row (setPortalAssignmentActive), or the grant would outlive
+//      the deactivation it mirrors.
 // ===========================================================================
 
 import { pgQuery, pgQueryStrict } from "@/lib/pg";
@@ -173,6 +180,79 @@ async function upsertPortalUser(
     ],
   );
   return ins.rows[0].id;
+}
+
+// ---------------------------------------------------------------------------
+// Step 2b — the identity grant (Journey L21; Cross-cutting X1 issuance).
+// resolvePortalUser is GRANTS-FIRST: once a person holds any
+// identity_grants row it never re-reads portal_users, and its
+// self-populating fallback only ever writes the ONE legacy winner.
+// So a portal_users row written at activation is invisible to anyone
+// who already holds a grant — the second door (a customer who becomes
+// a seller, a seller who adds a vet practice) dead-ended at sign-in.
+// Activation therefore issues the grant for the portal it just
+// provisioned, ADJOINING it to whatever grants the identity already
+// holds. The shape mirrors resolvePortalUserLegacy's portal_users
+// branch value-for-value, so the grant resolves exactly as the row
+// would have. source='portal_users': the grant is backed by that row
+// (the rank the resolver already assigns portal-backed grants).
+// ---------------------------------------------------------------------------
+
+function grantShapeFor(
+  roleType: string,
+  isOwner: boolean,
+): { scope: string; role: string; membershipRole: string } | null {
+  if (isOwner || roleType === "owner") {
+    return { scope: "admin", role: "admin", membershipRole: "owner" };
+  }
+  switch (roleType) {
+    case "seller":
+      return { scope: "seller", role: "seller", membershipRole: "seller" };
+    case "vet":
+      return { scope: "vet", role: "vet", membershipRole: "vet" };
+    case "pharmacy":
+      return { scope: "pharmacy", role: "pharmacy", membershipRole: "pharmacy" };
+    case "franchise_owner":
+    case "internal_employee":
+      return { scope: "admin", role: "admin", membershipRole: roleType };
+    case "groomer_partner":
+    case "franchise_employee":
+      return { scope: "employee", role: "groomer", membershipRole: roleType };
+    default:
+      return null;
+  }
+}
+
+async function issueIdentityGrant(
+  client: PgClientLike,
+  opts: {
+    userId: string; tenantId: string; displayName: string | null;
+    scope: string; role: string; membershipRole: string;
+  },
+): Promise<string | null> {
+  const ins = await client.query(
+    `INSERT INTO public.identity_grants
+       (id, user_id, scope, role, membership_role, tenant_id, display_name, status, source)
+     SELECT gen_random_uuid(), $1::uuid, $2, $3, $4, $5::uuid, $6, 'active', 'portal_users'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.identity_grants
+         WHERE user_id = $1::uuid AND scope = $2
+           AND tenant_id IS NOT DISTINCT FROM $5::uuid AND status = 'active'
+      )
+     RETURNING id::text AS id`,
+    [opts.userId, opts.scope, opts.role, opts.membershipRole, opts.tenantId, opts.displayName],
+  );
+  if (ins.rows[0]?.id) return ins.rows[0].id;
+  // Already held (re-activation, or the resolver's fallback beat us to
+  // it) — the grant exists; report it as issued, never duplicate it.
+  const ex = await client.query(
+    `SELECT id::text AS id FROM public.identity_grants
+      WHERE user_id = $1::uuid AND scope = $2
+        AND tenant_id IS NOT DISTINCT FROM $3::uuid AND status = 'active'
+      LIMIT 1`,
+    [opts.userId, opts.scope, opts.tenantId],
+  );
+  return ex.rows[0]?.id || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -677,6 +757,27 @@ export async function provisionActivation(
       }
     }
 
+    // Step 4 — the identity grant for the portal just provisioned
+    // (Journey L21): adjoined to the identity's existing grants, so
+    // finishing this onboarding from the account immediately makes the
+    // new portal part of the person's set at their next sign-in —
+    // not a portal_users row the grants-first resolver never re-reads.
+    const grantShape = grantShapeFor(role.role_type, role.is_owner);
+    if (grantShape && portalUserId) {
+      const grantId = await issueIdentityGrant(client, {
+        userId: auth.userId,
+        tenantId,
+        displayName,
+        ...grantShape,
+      }).catch(() => null);
+      own.identity_grant = grantId
+        ? { id: grantId, scope: grantShape.scope, membership_role: grantShape.membershipRole }
+        : "issuance_failed";
+      if (!grantId) {
+        notes.push("identity grant issuance failed at activation — the resolver's legacy fallback self-populates a single grant from portal_users on first sign-in; re-run activation to adjoin the full set");
+      }
+    }
+
     return { tenantId, portalUserId, own };
   });
 
@@ -694,19 +795,38 @@ export async function provisionActivation(
 }
 
 /** Suspend / offboard: deactivate the portal assignment so sign-in
- *  resolution (step 1b reads is_active) stops admitting the user. */
+ *  resolution (step 1b reads is_active) stops admitting the user. The
+ *  identity grant issued at activation (step 4) flips WITH the row —
+ *  the resolver is grants-first, so a grant left 'active' would keep
+ *  admitting a suspended partner whose portal_users row is off.
+ *  Reactivation restores both. Grant flips are best-effort beside the
+ *  row update they mirror (the portal row stays the audited act). */
 export async function setPortalAssignmentActive(caseUserId: string | null, email: string | null, active: boolean): Promise<number> {
+  const flipGrants = async (userIds: string[]) => {
+    for (const uid of userIds) {
+      await pgQuery(
+        `UPDATE public.identity_grants SET status=$2
+          WHERE user_id=$1::uuid AND source='portal_users'`,
+        [uid, active ? "active" : "inactive"],
+      ).catch(() => []);
+    }
+  };
   if (caseUserId) {
-    return pgQueryStrict(
+    const n = await pgQueryStrict(
       `UPDATE public.portal_users SET is_active=$2, updated_at=now() WHERE user_id=$1::uuid`,
       [caseUserId, active],
     ).then(() => 1).catch(() => 0);
+    if (n) await flipGrants([caseUserId]);
+    return n;
   }
   if (email) {
     const rows = await pgQuery<AnyRow>(
-      `UPDATE public.portal_users SET is_active=$2, updated_at=now() WHERE lower(email)=lower($1) RETURNING id`,
+      `UPDATE public.portal_users SET is_active=$2, updated_at=now() WHERE lower(email)=lower($1) RETURNING user_id`,
       [email, active],
     ).catch(() => [] as AnyRow[]);
+    if (rows.length) {
+      await flipGrants([...new Set(rows.map((r) => String(r.user_id)).filter(Boolean))]);
+    }
     return rows.length;
   }
   return 0;
