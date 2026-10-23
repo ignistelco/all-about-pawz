@@ -10,11 +10,13 @@ import { cn } from '@/lib/utils';
 // portal (Sunny, 2026-10-14). The floor's two catalogs in one place:
 // what we sell (the merged product catalog) and what we do (the
 // service list the register reads) — from GET
-// /api/employee/modules/products-services. Read-only: catalog and
-// service authoring lives with the admin catalog; this page answers
-// the everyday questions — do we carry it, what does it cost, how
-// long does the service run, does it need a deposit. The API enforces
-// the assignment; a person without it gets the plain
+// /api/employee/modules/products-services. Beyond the everyday
+// questions (do we carry it, what does it cost, how long does the
+// service run, does it need a deposit), staff at write level edit the
+// floor fields in place — service price / duration / deposit / flags,
+// SKU price, product name / brand / active — through the API's PATCH.
+// Creating new catalog entries stays with the admin catalog. The API
+// enforces the assignment; a person without it gets the plain
 // not-part-of-your-role state.
 // ============================================================================
 
@@ -79,6 +81,13 @@ export default function EmployeeProductsServicesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notAssigned, setNotAssigned] = useState(false);
   const [q, setQ] = useState('');
+  const [accessLevel, setAccessLevel] = useState<string>('read');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Record<string, string | boolean>>({});
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
+  const canWrite = accessLevel === 'write' || accessLevel === 'full';
 
   const load = useCallback(
     async (search: string, which: 'products' | 'services') => {
@@ -99,6 +108,7 @@ export default function EmployeeProductsServicesPage() {
           return;
         }
         if (!res.ok) throw new Error(j.error || 'Failed to load products & services');
+        if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
         if (which === 'services') {
           setServices(Array.isArray(j.services) ? j.services : []);
           if (j.summary) setServiceSummary(j.summary);
@@ -126,6 +136,125 @@ export default function EmployeeProductsServicesPage() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, tab]);
+
+  const startEditProduct = (p: ProductRow) => {
+    setEditing(`sku:${p.sku_id}`);
+    setDraft({
+      pname: p.name,
+      brand: p.brand || '',
+      pactive: p.product_active,
+      price: p.unit_price !== null && p.unit_price !== undefined ? String(p.unit_price) : '',
+      sactive: p.sku_active,
+    });
+    setActError(null);
+    setNotice(null);
+  };
+
+  const startEditService = (s: ServiceRow) => {
+    setEditing(`svc:${s.id}`);
+    setDraft({
+      name: s.name,
+      category: s.service_category || s.category || '',
+      price: s.default_price !== null && s.default_price !== undefined ? String(s.default_price) : '',
+      duration: s.default_duration_minutes ? String(s.default_duration_minutes) : '',
+      depReq: s.deposit_required,
+      depAmt: s.default_deposit_amount ? String(s.default_deposit_amount) : '',
+      addon: s.is_add_on,
+      bookable: s.bookable_online,
+      active: s.is_active,
+    });
+    setActError(null);
+    setNotice(null);
+  };
+
+  const saveEdit = async () => {
+    if (!userId || !editing || saving) return;
+    setSaving(true);
+    setActError(null);
+    setNotice(null);
+    try {
+      const [kindKey, id] = editing.split(/:(.+)/).filter(Boolean);
+      let payload: Record<string, unknown>;
+      if (kindKey === 'svc') {
+        payload = {
+          kind: 'service',
+          id,
+          name: String(draft.name || ''),
+          service_category: String(draft.category || ''),
+          default_price: draft.price === '' ? undefined : Number(draft.price),
+          default_duration_minutes: draft.duration === '' ? undefined : Number(draft.duration),
+          deposit_required: Boolean(draft.depReq),
+          default_deposit_amount: draft.depAmt === '' ? undefined : Number(draft.depAmt),
+          is_add_on: Boolean(draft.addon),
+          bookable_online: Boolean(draft.bookable),
+          is_active: Boolean(draft.active),
+        };
+        const res = await fetch('/api/employee/modules/products-services', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, ...payload }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || 'Failed to save the service');
+        setNotice(`Service “${j.service?.name || ''}” updated.`);
+      } else {
+        // One save writes the product fields AND the SKU fields (two
+        // PATCH calls — each is the API's own kind).
+        const row = products.find((p) => p.sku_id === id);
+        if (!row) throw new Error('Row no longer loaded — reload and try again.');
+        const pres = await fetch('/api/employee/modules/products-services', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: userId,
+            kind: 'product',
+            id: row.product_id,
+            name: String(draft.pname || ''),
+            brand: String(draft.brand || ''),
+            is_active: Boolean(draft.pactive),
+          }),
+        });
+        const pj = await pres.json().catch(() => ({}));
+        if (!pres.ok) throw new Error(pj.error || 'Failed to save the product');
+        const sres = await fetch('/api/employee/modules/products-services', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: userId,
+            kind: 'sku',
+            id,
+            unit_price: draft.price === '' ? undefined : Number(draft.price),
+            is_active: Boolean(draft.sactive),
+          }),
+        });
+        const sj = await sres.json().catch(() => ({}));
+        if (!sres.ok) throw new Error(sj.error || 'Failed to save the SKU');
+        setNotice(`Product “${pj.product?.name || ''}” updated.`);
+      }
+      setEditing(null);
+      await load(q, tab);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const dText = (key: string) => ({
+    value: String(draft[key] ?? ''),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+      setDraft((d) => ({ ...d, [key]: e.target.value })),
+  });
+  const dCheck = (key: string, label: string) => (
+    <label className="flex items-center gap-1.5 text-[12px] text-foreground cursor-pointer">
+      <input
+        type="checkbox"
+        checked={Boolean(draft[key])}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.checked }))}
+      />
+      {label}
+    </label>
+  );
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
@@ -185,6 +314,13 @@ export default function EmployeeProductsServicesPage() {
         </div>
       </div>
 
+      {(notice || actError) && !loading && (
+        <div>
+          {notice && <p className="text-[13px] text-success">{notice}</p>}
+          {actError && <p className="text-[13px] text-destructive">{actError}</p>}
+        </div>
+      )}
+
       {loading ? (
         <div className="bg-card border border-border rounded-xl shadow-card p-10 flex items-center justify-center gap-2 text-muted-foreground text-[13px]">
           <Loader2 className="size-4 animate-spin" /> Loading…
@@ -217,23 +353,70 @@ export default function EmployeeProductsServicesPage() {
           <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
             <div className="divide-y divide-border">
               {products.map((p) => (
-                <div key={p.sku_id} className="px-4 py-3 flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                      {p.name}
-                      {!p.product_active || !p.sku_active ? (
-                        <span className={cn(badgeCls, 'bg-muted text-muted-foreground border-border')}>Inactive</span>
-                      ) : null}
-                      {p.stocked ? (
-                        <span className={cn(badgeCls, 'bg-success/10 text-success border-success/20')}>Stocked</span>
-                      ) : null}
-                    </p>
-                    <p className="text-[12px] text-muted-foreground truncate">
-                      {p.sku}
-                      {p.brand ? ` · ${p.brand}` : ''}
-                    </p>
+                <div key={p.sku_id} className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                        {p.name}
+                        {!p.product_active || !p.sku_active ? (
+                          <span className={cn(badgeCls, 'bg-muted text-muted-foreground border-border')}>Inactive</span>
+                        ) : null}
+                        {p.stocked ? (
+                          <span className={cn(badgeCls, 'bg-success/10 text-success border-success/20')}>Stocked</span>
+                        ) : null}
+                      </p>
+                      <p className="text-[12px] text-muted-foreground truncate">
+                        {p.sku}
+                        {p.brand ? ` · ${p.brand}` : ''}
+                      </p>
+                    </div>
+                    <p className="text-[13px] font-semibold text-foreground shrink-0">{money(p.unit_price)}</p>
+                    {canWrite && editing !== `sku:${p.sku_id}` && (
+                      <button
+                        onClick={() => startEditProduct(p)}
+                        className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer shrink-0"
+                      >
+                        Edit
+                      </button>
+                    )}
                   </div>
-                  <p className="text-[13px] font-semibold text-foreground shrink-0">{money(p.unit_price)}</p>
+                  {canWrite && editing === `sku:${p.sku_id}` && (
+                    <div className="mt-3 space-y-2 border-t border-border pt-3">
+                      <div className="flex items-end gap-3 flex-wrap">
+                        <label className="block min-w-[180px] flex-1">
+                          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Product name</span>
+                          <input {...dText('pname')} className={inputCls} />
+                        </label>
+                        <label className="block w-44">
+                          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Brand</span>
+                          <input {...dText('brand')} className={inputCls} />
+                        </label>
+                        <label className="block w-32">
+                          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">SKU price</span>
+                          <input {...dText('price')} inputMode="decimal" className={inputCls} />
+                        </label>
+                      </div>
+                      <div className="flex items-center gap-4 flex-wrap">
+                        {dCheck('pactive', 'Product active')}
+                        {dCheck('sactive', 'SKU active')}
+                        <span className="flex-1" />
+                        <button
+                          onClick={saveEdit}
+                          disabled={saving}
+                          className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {saving ? 'Saving…' : 'Save'}
+                        </button>
+                        <button
+                          onClick={() => setEditing(null)}
+                          disabled={saving}
+                          className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -245,32 +428,89 @@ export default function EmployeeProductsServicesPage() {
         <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
           <div className="divide-y divide-border">
             {services.map((s) => (
-              <div key={s.id} className="px-4 py-3 flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                    {s.name}
-                    {!s.is_active && (
-                      <span className={cn(badgeCls, 'bg-muted text-muted-foreground border-border')}>Inactive</span>
-                    )}
-                    {s.is_add_on && (
-                      <span className={cn(badgeCls, 'bg-primary/10 text-primary border-primary/20')}>Add-on</span>
-                    )}
-                    {s.bookable_online && (
-                      <span className={cn(badgeCls, 'bg-success/10 text-success border-success/20')}>Bookable online</span>
-                    )}
-                    {s.deposit_required && (
-                      <span className={cn(badgeCls, 'bg-warning/10 text-warning border-warning/20')}>
-                        Deposit{s.default_deposit_amount ? ` ${money(s.default_deposit_amount)}` : ''}
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-[12px] text-muted-foreground truncate">
-                    {[s.service_category || s.category, s.default_duration_minutes ? `${s.default_duration_minutes} min` : null]
-                      .filter(Boolean)
-                      .join(' · ') || 'Service'}
-                  </p>
+              <div key={s.id} className="px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                      {s.name}
+                      {!s.is_active && (
+                        <span className={cn(badgeCls, 'bg-muted text-muted-foreground border-border')}>Inactive</span>
+                      )}
+                      {s.is_add_on && (
+                        <span className={cn(badgeCls, 'bg-primary/10 text-primary border-primary/20')}>Add-on</span>
+                      )}
+                      {s.bookable_online && (
+                        <span className={cn(badgeCls, 'bg-success/10 text-success border-success/20')}>Bookable online</span>
+                      )}
+                      {s.deposit_required && (
+                        <span className={cn(badgeCls, 'bg-warning/10 text-warning border-warning/20')}>
+                          Deposit{s.default_deposit_amount ? ` ${money(s.default_deposit_amount)}` : ''}
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-[12px] text-muted-foreground truncate">
+                      {[s.service_category || s.category, s.default_duration_minutes ? `${s.default_duration_minutes} min` : null]
+                        .filter(Boolean)
+                        .join(' · ') || 'Service'}
+                    </p>
+                  </div>
+                  <p className="text-[13px] font-semibold text-foreground shrink-0">{money(s.default_price)}</p>
+                  {canWrite && editing !== `svc:${s.id}` && (
+                    <button
+                      onClick={() => startEditService(s)}
+                      className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer shrink-0"
+                    >
+                      Edit
+                    </button>
+                  )}
                 </div>
-                <p className="text-[13px] font-semibold text-foreground shrink-0">{money(s.default_price)}</p>
+                {canWrite && editing === `svc:${s.id}` && (
+                  <div className="mt-3 space-y-2 border-t border-border pt-3">
+                    <div className="flex items-end gap-3 flex-wrap">
+                      <label className="block min-w-[180px] flex-1">
+                        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Service name</span>
+                        <input {...dText('name')} className={inputCls} />
+                      </label>
+                      <label className="block w-44">
+                        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Category</span>
+                        <input {...dText('category')} className={inputCls} />
+                      </label>
+                      <label className="block w-28">
+                        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Price</span>
+                        <input {...dText('price')} inputMode="decimal" className={inputCls} />
+                      </label>
+                      <label className="block w-28">
+                        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Minutes</span>
+                        <input {...dText('duration')} inputMode="numeric" className={inputCls} />
+                      </label>
+                      <label className="block w-32">
+                        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Deposit amount</span>
+                        <input {...dText('depAmt')} inputMode="decimal" className={inputCls} />
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-4 flex-wrap">
+                      {dCheck('depReq', 'Deposit required')}
+                      {dCheck('addon', 'Add-on')}
+                      {dCheck('bookable', 'Bookable online')}
+                      {dCheck('active', 'Active')}
+                      <span className="flex-1" />
+                      <button
+                        onClick={saveEdit}
+                        disabled={saving}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {saving ? 'Saving…' : 'Save'}
+                      </button>
+                      <button
+                        onClick={() => setEditing(null)}
+                        disabled={saving}
+                        className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>

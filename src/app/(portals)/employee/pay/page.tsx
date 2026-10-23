@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Clock, Landmark, Loader2, Wallet } from 'lucide-react';
+import { Clock, Loader2, Wallet } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
@@ -10,7 +10,10 @@ import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 // record, read-only), today's clock-in status, and this month's accrued
 // commissions from the real ledger (crm_commission_entries via
 // GET /api/employee/pay). Honest empty states throughout — no rate on the
-// profile means "not set", never an invented number.
+// profile means "not set", never an invented number. Direct deposit is
+// the one self-service write: the employee sets their own bank routing /
+// account / type on the same staff record (PATCH /api/employee/pay);
+// the page only ever displays last-4.
 // ============================================================================
 
 interface PayData {
@@ -32,6 +35,12 @@ interface PayData {
     hoursRegular: number; hoursOvertime: number; grossWages: number;
     taxWithheld: number; commissionAmount: number; netPaid: number;
   }[];
+  directDeposit: {
+    configured: boolean;
+    routingLast4: string | null;
+    accountLast4: string | null;
+    accountType: string | null;
+  } | null;
 }
 
 const TZ = 'America/Chicago';
@@ -61,48 +70,12 @@ export default function EmployeePayPage() {
   const [data, setData] = useState<PayData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Direct deposit (§6.3 financial connection) — the employee's own bank
-  // details on their staff record, via /api/employee/bank. The API returns
-  // masked values only; the form writes the full numbers once.
-  const [bank, setBank] = useState<{ configured: boolean; bank_account_type: string; routing_last4: string | null; account_last4: string | null } | null>(null);
-  const [bankForm, setBankForm] = useState({ bank_routing_number: '', bank_account_number: '', bank_account_type: 'checking' });
-  const [bankSaving, setBankSaving] = useState(false);
-  const [bankMsg, setBankMsg] = useState<string | null>(null);
-  const [bankError, setBankError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!userId) return;
-    let alive = true;
-    fetch(`/api/employee/bank?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => { if (alive && d?.ok) setBank(d.bank); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [userId]);
-
-  const handleSaveBank = async () => {
-    if (!userId) return;
-    setBankSaving(true);
-    setBankMsg(null);
-    setBankError(null);
-    try {
-      const r = await fetch(`/api/employee/bank?user_id=${encodeURIComponent(userId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bankForm),
-      });
-      const d = await r.json();
-      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to save bank details');
-      setBank(d.bank);
-      setBankForm({ bank_routing_number: '', bank_account_number: '', bank_account_type: bankForm.bank_account_type });
-      setBankMsg('Direct deposit saved. Payroll will pay your net into this account.');
-    } catch (e) {
-      setBankError(e instanceof Error ? e.message : 'Failed to save bank details');
-    } finally {
-      setBankSaving(false);
-    }
-  };
+  const [ddRouting, setDdRouting] = useState('');
+  const [ddAccount, setDdAccount] = useState('');
+  const [ddType, setDdType] = useState<'checking' | 'savings'>('checking');
+  const [ddSaving, setDdSaving] = useState(false);
+  const [ddError, setDdError] = useState<string | null>(null);
+  const [ddNotice, setDdNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -136,8 +109,38 @@ export default function EmployeePayPage() {
   }
 
   const { staff, clockToday, period, lines, payStubs } = data;
+  const directDeposit = data.directDeposit;
   const isCommission = staff.payType.includes('commission');
   const openClock = clockToday.find((c) => c.open);
+
+  const saveDirectDeposit = async () => {
+    if (!userId || ddSaving) return;
+    setDdSaving(true);
+    setDdError(null);
+    setDdNotice(null);
+    try {
+      const res = await fetch('/api/employee/pay', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          routing_number: ddRouting.trim(),
+          account_number: ddAccount.trim(),
+          account_type: ddType,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to save direct deposit');
+      setData((d) => (d ? { ...d, directDeposit: j.directDeposit } : d));
+      setDdRouting('');
+      setDdAccount('');
+      setDdNotice('Direct deposit saved — payroll will send your pay to the new account.');
+    } catch (e) {
+      setDdError(e instanceof Error ? e.message : 'Failed to save direct deposit');
+    } finally {
+      setDdSaving(false);
+    }
+  };
 
   return (
     <div className="p-4 sm:p-6 space-y-4 max-w-4xl">
@@ -184,50 +187,74 @@ export default function EmployeePayPage() {
         )}
       </div>
 
-      {/* Direct deposit — where payroll sends the net pay. Bank details
-          live on the staff record; payroll cannot pay a run for an
-          employee whose details are missing. */}
+      {/* Direct deposit — the employee's own bank on their staff record.
+          Only last-4 is ever shown; saving replaces the stored numbers. */}
       <div className="border border-border bg-card">
-        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-          <Landmark className="h-3.5 w-3.5" /> Direct Deposit
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Direct Deposit
         </div>
         <div className="p-4 text-sm space-y-3">
-          {bank?.configured ? (
-            <div>
-              <span className="font-semibold">On file:</span>{' '}
-              {bank.bank_account_type === 'savings' ? 'Savings' : 'Checking'} account ••••{bank.account_last4}
-              {' '}(routing ••••{bank.routing_last4}). Enter new details below to replace them.
-            </div>
+          {directDeposit?.configured ? (
+            <p>
+              Pay goes to your{' '}
+              <span className="font-semibold">
+                {directDeposit.accountType || 'bank'} account ····{directDeposit.accountLast4}
+              </span>{' '}
+              (routing ····{directDeposit.routingLast4}).
+            </p>
           ) : (
-            <div className="text-muted-foreground">
-              No bank details on file. Payroll cannot pay you until direct deposit is set up — add your routing and account numbers below.
-            </div>
+            <p className="text-muted-foreground">
+              No direct deposit is set up yet — add your bank below and your pay lands there instead of a paper check.
+            </p>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] uppercase text-muted-foreground font-medium">Routing Number</span>
-              <input value={bankForm.bank_routing_number} onChange={(e) => setBankForm({ ...bankForm, bank_routing_number: e.target.value })}
-                inputMode="numeric" placeholder="9 digits" className="border border-border bg-card px-2 py-1.5" />
+          <div className="flex items-end gap-3 flex-wrap">
+            <label className="block w-44">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Routing number</span>
+              <input
+                value={ddRouting}
+                onChange={(e) => setDdRouting(e.target.value)}
+                inputMode="numeric"
+                placeholder="9 digits"
+                autoComplete="off"
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              />
             </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account Number</span>
-              <input value={bankForm.bank_account_number} onChange={(e) => setBankForm({ ...bankForm, bank_account_number: e.target.value })}
-                inputMode="numeric" className="border border-border bg-card px-2 py-1.5" />
+            <label className="block w-52">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account number</span>
+              <input
+                value={ddAccount}
+                onChange={(e) => setDdAccount(e.target.value)}
+                inputMode="numeric"
+                placeholder="Account number"
+                autoComplete="off"
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              />
             </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account Type</span>
-              <select value={bankForm.bank_account_type} onChange={(e) => setBankForm({ ...bankForm, bank_account_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+            <label className="block w-36">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account type</span>
+              <select
+                value={ddType}
+                onChange={(e) => setDdType(e.target.value as 'checking' | 'savings')}
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              >
                 <option value="checking">Checking</option>
                 <option value="savings">Savings</option>
               </select>
             </label>
+            <button
+              onClick={saveDirectDeposit}
+              disabled={ddSaving || !ddRouting.trim() || !ddAccount.trim()}
+              className="px-4 py-2 bg-primary text-primary-foreground text-sm font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+            >
+              {ddSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {directDeposit?.configured ? 'Replace account' : 'Save direct deposit'}
+            </button>
           </div>
-          {bankError && <div className="text-xs text-destructive font-semibold">{bankError}</div>}
-          {bankMsg && <div className="text-xs text-muted-foreground">{bankMsg}</div>}
-          <button onClick={handleSaveBank} disabled={bankSaving || !bankForm.bank_routing_number || !bankForm.bank_account_number}
-            className="bg-primary text-primary-foreground px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer">
-            {bankSaving ? 'SAVING…' : bank?.configured ? 'REPLACE BANK DETAILS' : 'SAVE DIRECT DEPOSIT'}
-          </button>
+          {ddNotice && <p className="text-xs text-success">{ddNotice}</p>}
+          {ddError && <p className="text-xs text-destructive">{ddError}</p>}
+          <p className="text-xs text-muted-foreground">
+            Enter the full numbers to save — for your security, only the last four digits are ever shown back.
+          </p>
         </div>
       </div>
 

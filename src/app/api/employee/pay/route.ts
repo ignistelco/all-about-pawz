@@ -9,6 +9,15 @@ import { employeeUserId } from "@/lib/employee/staff";
 //   staff   — the pay profile ON the staff record (read-only here):
 //             pay_type, hourly_rate, salary_amount + salary_period,
 //             commission_rate (percent of service price).
+//   directDeposit — the employee's OWN bank state from the same staff
+//             record (crm_staff.bank_*), MASKED to last-4 in this
+//             response — full numbers never leave the server.
+//   PATCH   — set/replace the caller's OWN direct deposit (BL-12,
+//             §6.3): routing (9 digits), account (4–17 digits),
+//             type (checking|savings), validated, written to the
+//             caller's staff row only (resolved from the session
+//             user, tenant-predicated) — the row the admin payroll
+//             ACH export reads.
 //   clockToday — today's time-clock entries (tenant timezone), if any.
 //   period  — this calendar month's commission totals by ledger status.
 //   lines   — this month's commission ledger lines (per appointment/service)
@@ -46,7 +55,8 @@ export async function GET(req: NextRequest) {
         `SELECT id::text AS id, display_name, role, is_groomer,
                 pay_type, hourly_rate::numeric AS hourly_rate,
                 salary_amount::numeric AS salary_amount, salary_period,
-                commission_rate::numeric AS commission_rate
+                commission_rate::numeric AS commission_rate,
+                bank_routing_number, bank_account_number, bank_account_type
            FROM public.crm_staff
           WHERE tenant_id = $1 AND id = $2::uuid`,
         [tenant, resolvedStaffId],
@@ -140,6 +150,16 @@ export async function GET(req: NextRequest) {
           salaryPeriod: staff.salary_period || "annual",
           commissionRate: staff.commission_rate == null ? null : Number(staff.commission_rate),
         },
+        directDeposit: {
+          configured: Boolean(staff.bank_routing_number && staff.bank_account_number),
+          routingLast4: staff.bank_routing_number
+            ? String(staff.bank_routing_number).slice(-4)
+            : null,
+          accountLast4: staff.bank_account_number
+            ? String(staff.bank_account_number).slice(-4)
+            : null,
+          accountType: staff.bank_account_type || null,
+        },
         clockToday: clock.rows.map((c: any) => ({
           id: c.id, clockIn: c.clock_in, clockOut: c.clock_out, source: c.source,
           open: c.clock_out == null,
@@ -182,5 +202,83 @@ export async function GET(req: NextRequest) {
   } catch (e: any) {
     console.error("[employee/pay]", e.message);
     return NextResponse.json({ error: e.message || "Failed to fetch pay" }, { status: 500 });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PATCH — set or replace the caller's OWN direct deposit (BL-12 §6.3).
+// The staff row is resolved from the session user exactly as GET
+// resolves it, and the UPDATE is predicated on tenant + staff id +
+// user_id, so the only row this can ever touch is the caller's own.
+// Full numbers are stored on the staff record (the admin payroll ACH
+// export reads them there); the response echoes last-4 only.
+// ---------------------------------------------------------------------------
+export async function PATCH(req: NextRequest) {
+  const payload = await req.json().catch(() => null);
+  const userId = await employeeUserId(payload?.user_id);
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
+  }
+  // `clear: true` removes direct deposit (capability carried over from the
+  // retired /api/employee/bank endpoint, BL-3 — one endpoint owns this leg).
+  const clear = payload?.clear === true;
+  const routing = String(payload?.routing_number || "").replace(/[\s-]/g, "");
+  const account = String(payload?.account_number || "").replace(/[\s-]/g, "");
+  const accountType = String(payload?.account_type || "").trim().toLowerCase();
+  if (!clear) {
+    if (!/^\d{9}$/.test(routing)) {
+      return NextResponse.json(
+        { error: "The routing number must be exactly 9 digits." },
+        { status: 400 },
+      );
+    }
+    if (!/^\d{4,17}$/.test(account)) {
+      return NextResponse.json(
+        { error: "The account number must be 4 to 17 digits." },
+        { status: 400 },
+      );
+    }
+    if (accountType !== "checking" && accountType !== "savings") {
+      return NextResponse.json(
+        { error: "Account type must be checking or savings." },
+        { status: 400 },
+      );
+    }
+  }
+
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const upd = await client.query(
+        `UPDATE public.crm_staff
+            SET bank_routing_number = $3,
+                bank_account_number = $4,
+                bank_account_type = $5,
+                updated_at = now()
+          WHERE tenant_id = $1 AND user_id = $2::uuid
+          RETURNING bank_routing_number, bank_account_number, bank_account_type`,
+        [tenant, userId, clear ? null : routing, clear ? null : account, clear ? null : accountType],
+      );
+      const row = upd.rows[0] as any;
+      if (!row) {
+        return NextResponse.json(
+          { error: "No staff record is linked to your sign-in, so there is nowhere to save direct deposit." },
+          { status: 404 },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        directDeposit: {
+          configured: !clear,
+          routingLast4: row.bank_routing_number ? String(row.bank_routing_number).slice(-4) : null,
+          accountLast4: row.bank_account_number ? String(row.bank_account_number).slice(-4) : null,
+          accountType: row.bank_account_type || null,
+        },
+      });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/pay PATCH]", e.message);
+    return NextResponse.json({ error: e.message || "Failed to save direct deposit" }, { status: 500 });
   }
 }

@@ -9,12 +9,14 @@ import { cn } from '@/lib/utils';
 // Purchasing — §7.10 as a scoped surface INSIDE the employee portal
 // (Sunny, 2026-10-14). What the store has on order: which purchase
 // orders are open, what is on them, how much has arrived — from GET
-// /api/employee/modules/purchasing (+ /[id] for the lines). Read-only:
-// creating, approving, and receiving purchase orders run on the
-// platform's purchasing spine (see the API for the disposition), and
-// who an order was placed with is internal information this page
-// never carries. The API enforces the assignment; a person without
-// it gets the plain not-part-of-your-role state.
+// /api/employee/modules/purchasing (+ /[id] for the lines). Staff at
+// write level work the orders here: Raise a new PO (it lands pending
+// approval), run its lifecycle transitions (approval itself needs the
+// full level), and Receive against its lines — receipts are capped at
+// what was ordered and land in stock. Who an order was placed with is
+// internal information this page never carries. The API enforces the
+// assignment; a person without it gets the plain
+// not-part-of-your-role state.
 // ============================================================================
 
 interface PoRow {
@@ -73,6 +75,29 @@ const STATUS_LABEL: Record<string, string> = {
   closed: 'Closed',
   cancelled: 'Cancelled',
 };
+// The lifecycle map the API enforces (mirrors the admin
+// create_po_status transitions); the page offers only what the
+// server will accept from the order's current state.
+const PO_NEXT: Record<string, string[]> = {
+  draft: ['pending_approval', 'cancelled'],
+  pending_approval: ['approved', 'cancelled', 'draft'],
+  approved: ['sent', 'cancelled'],
+  sent: ['partially_received', 'received', 'cancelled'],
+  partially_received: ['received', 'cancelled'],
+  received: ['closed'],
+  closed: [],
+  cancelled: [],
+};
+const NEXT_LABEL: Record<string, string> = {
+  draft: 'Back to draft',
+  pending_approval: 'Submit for approval',
+  approved: 'Approve',
+  sent: 'Mark sent',
+  partially_received: 'Mark partially received',
+  received: 'Mark received',
+  closed: 'Close',
+  cancelled: 'Cancel order',
+};
 const STATUS_CLS: Record<string, string> = {
   sent: 'bg-primary/10 text-primary border-primary/20',
   partially_received: 'bg-warning/10 text-warning border-warning/20',
@@ -106,6 +131,20 @@ export default function EmployeePurchasingPage() {
   const [status, setStatus] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, PoDetail | 'loading' | 'error'>>({});
+  const [accessLevel, setAccessLevel] = useState<string>('read');
+  const [skuPicker, setSkuPicker] = useState<{ sku_id: string; sku: string; product_name: string | null }[]>([]);
+  const [vendorCount, setVendorCount] = useState<number | null>(null);
+  const [raiseLines, setRaiseLines] = useState<{ sku_id: string; quantity: string; unit_cost: string }[]>([
+    { sku_id: '', quantity: '1', unit_cost: '' },
+  ]);
+  const [expectedDate, setExpectedDate] = useState('');
+  const [raising, setRaising] = useState(false);
+  const [receiveQty, setReceiveQty] = useState<Record<string, string>>({});
+  const [actingPo, setActingPo] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
+  const canWrite = accessLevel === 'write' || accessLevel === 'full';
+  const canApprove = accessLevel === 'full';
 
   const load = useCallback(
     async (search: string, st: string) => {
@@ -126,6 +165,14 @@ export default function EmployeePurchasingPage() {
         if (!res.ok) throw new Error(j.error || 'Failed to load purchasing');
         setOrders(Array.isArray(j.orders) ? j.orders : []);
         if (j.summary) setSummary(j.summary);
+        if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
+        if (Array.isArray(j.skuPicker)) {
+          setSkuPicker(j.skuPicker);
+          setRaiseLines((ls) =>
+            ls.map((l) => (l.sku_id ? l : { ...l, sku_id: j.skuPicker[0]?.sku_id || '' })),
+          );
+        }
+        if (typeof j.vendorCount === 'number') setVendorCount(j.vendorCount);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load purchasing');
       } finally {
@@ -168,6 +215,111 @@ export default function EmployeePurchasingPage() {
     }
   };
 
+  const refreshDetail = async (id: string) => {
+    try {
+      const res = await fetch(
+        `/api/employee/modules/purchasing/${id}?user_id=${encodeURIComponent(userId || '')}`,
+        { cache: 'no-store' },
+      );
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to load the order');
+      setDetails((d) => ({ ...d, [id]: { order: j.order, lines: Array.isArray(j.lines) ? j.lines : [] } }));
+    } catch {
+      setDetails((d) => ({ ...d, [id]: 'error' }));
+    }
+  };
+
+  const raise = async () => {
+    if (!userId || raising) return;
+    const lines = raiseLines
+      .filter((l) => l.sku_id && Number(l.quantity) > 0)
+      .map((l) => ({
+        sku_id: l.sku_id,
+        quantity: Number(l.quantity),
+        unit_cost: l.unit_cost.trim() === '' ? undefined : Number(l.unit_cost),
+      }));
+    if (lines.length === 0) {
+      setActError('Add at least one line with a quantity.');
+      return;
+    }
+    setRaising(true);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/employee/modules/purchasing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, lines, expected_date: expectedDate || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to raise the purchase order');
+      setNotice(`Purchase order ${j.poNumber} raised — ${money(j.total)}, pending approval.`);
+      setRaiseLines([{ sku_id: skuPicker[0]?.sku_id || '', quantity: '1', unit_cost: '' }]);
+      setExpectedDate('');
+      await load(q, status);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to raise the purchase order');
+    } finally {
+      setRaising(false);
+    }
+  };
+
+  const transition = async (o: PoRow, target: string) => {
+    if (!userId || actingPo) return;
+    setActingPo(o.id);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/employee/modules/purchasing/${o.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, action: 'transition', status: target }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to update the order');
+      setNotice(`${o.po_number} is now ${STATUS_LABEL[j.status] || j.status}.`);
+      await load(q, status);
+      await refreshDetail(o.id);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to update the order');
+    } finally {
+      setActingPo(null);
+    }
+  };
+
+  const receive = async (o: PoRow, detail: PoDetail) => {
+    if (!userId || actingPo) return;
+    const items = detail.lines
+      .map((l) => ({ line_id: l.id, quantity: Number(receiveQty[l.id] || 0) }))
+      .filter((i) => i.quantity > 0);
+    if (items.length === 0) {
+      setActError('Enter a quantity on at least one line to receive.');
+      return;
+    }
+    setActingPo(o.id);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/employee/modules/purchasing/${o.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, action: 'receive', received_items: items }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to receive');
+      setNotice(
+        `${o.po_number}: ${j.movementCount} receipt${j.movementCount === 1 ? '' : 's'} recorded — order is ${STATUS_LABEL[j.status] || j.status}.`,
+      );
+      setReceiveQty({});
+      await load(q, status);
+      await refreshDetail(o.id);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to receive');
+    } finally {
+      setActingPo(null);
+    }
+  };
+
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
       <div>
@@ -176,6 +328,101 @@ export default function EmployeePurchasingPage() {
           What the store has on order, and how much of it has arrived.
         </p>
       </div>
+
+      {canWrite && !notAssigned && (
+        <div className="bg-card border border-border rounded-xl shadow-card p-4 space-y-3">
+          <p className="text-[13px] font-semibold text-foreground">Raise a purchase order</p>
+          {vendorCount !== 1 ? (
+            <p className="text-[13px] text-muted-foreground">
+              {vendorCount === 0
+                ? 'This store has no active supplier on file, so orders are raised on the admin purchasing face.'
+                : 'This store works with more than one supplier — the supplier is picked on the admin purchasing face, so orders are raised there.'}
+            </p>
+          ) : skuPicker.length === 0 ? (
+            <p className="text-[13px] text-muted-foreground">No active SKUs in the catalog to order.</p>
+          ) : (
+            <>
+              <div className="space-y-2">
+                {raiseLines.map((l, i) => (
+                  <div key={i} className="flex items-end gap-3 flex-wrap">
+                    <label className="block min-w-[240px] flex-1">
+                      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Item</span>
+                      <select
+                        value={l.sku_id}
+                        onChange={(e) =>
+                          setRaiseLines((ls) => ls.map((x, xi) => (xi === i ? { ...x, sku_id: e.target.value } : x)))
+                        }
+                        className={inputCls}
+                      >
+                        {skuPicker.map((s) => (
+                          <option key={s.sku_id} value={s.sku_id}>
+                            {s.product_name || s.sku} — {s.sku}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block w-24">
+                      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Qty</span>
+                      <input
+                        value={l.quantity}
+                        onChange={(e) =>
+                          setRaiseLines((ls) => ls.map((x, xi) => (xi === i ? { ...x, quantity: e.target.value } : x)))
+                        }
+                        inputMode="decimal"
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block w-32">
+                      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Unit cost (if new)</span>
+                      <input
+                        value={l.unit_cost}
+                        onChange={(e) =>
+                          setRaiseLines((ls) => ls.map((x, xi) => (xi === i ? { ...x, unit_cost: e.target.value } : x)))
+                        }
+                        inputMode="decimal"
+                        placeholder="Last cost"
+                        className={inputCls}
+                      />
+                    </label>
+                    {raiseLines.length > 1 && (
+                      <button
+                        onClick={() => setRaiseLines((ls) => ls.filter((_, xi) => xi !== i))}
+                        className="px-3 py-2 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-end gap-3 flex-wrap">
+                <button
+                  onClick={() =>
+                    setRaiseLines((ls) => [...ls, { sku_id: skuPicker[0]?.sku_id || '', quantity: '1', unit_cost: '' }])
+                  }
+                  className="px-3 py-2 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                >
+                  Add a line
+                </button>
+                <label className="block w-44">
+                  <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Expected date</span>
+                  <input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} className={inputCls} />
+                </label>
+                <button
+                  onClick={raise}
+                  disabled={raising}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                >
+                  {raising && <Loader2 className="size-4 animate-spin" />} Raise order
+                </button>
+                <span className="text-[12px] text-muted-foreground">New orders land pending approval.</span>
+              </div>
+            </>
+          )}
+          {notice && <p className="text-[13px] text-success">{notice}</p>}
+          {actError && <p className="text-[13px] text-destructive">{actError}</p>}
+        </div>
+      )}
 
       {summary && !notAssigned && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -311,6 +558,18 @@ export default function EmployeePurchasingPage() {
                               <p className="text-[12px] font-semibold text-foreground shrink-0">
                                 {money(l.line_total)}
                               </p>
+                              {canWrite &&
+                                !['received', 'closed', 'cancelled'].includes(o.status) &&
+                                l.quantity_received < l.quantity_ordered && (
+                                  <input
+                                    value={receiveQty[l.id] || ''}
+                                    onChange={(e) => setReceiveQty((m) => ({ ...m, [l.id]: e.target.value }))}
+                                    inputMode="decimal"
+                                    placeholder={`≤ ${qty(l.quantity_ordered - l.quantity_received)}`}
+                                    title="Quantity arriving now"
+                                    className="w-20 rounded-lg border border-border bg-card px-2 py-1.5 text-[12px] text-foreground shrink-0"
+                                  />
+                                )}
                             </div>
                           ))}
                           <div className="px-3 py-2 flex items-center justify-end gap-4 bg-card text-[12px] text-muted-foreground">
@@ -319,6 +578,45 @@ export default function EmployeePurchasingPage() {
                             <span>Shipping {money(detail.order.shipping_total)}</span>
                             <span className="font-semibold text-foreground">Total {money(detail.order.total)}</span>
                           </div>
+                        </div>
+                      )}
+                      {canWrite && detail && detail !== 'loading' && detail !== 'error' && (
+                        <div className="mt-3 space-y-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {(PO_NEXT[o.status] || [])
+                              .filter((t) => t !== 'approved' || canApprove)
+                              .map((t) => (
+                                <button
+                                  key={t}
+                                  onClick={() => transition(o, t)}
+                                  disabled={actingPo !== null}
+                                  className={cn(
+                                    'px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50 border',
+                                    t === 'approved'
+                                      ? 'bg-primary text-primary-foreground border-primary'
+                                      : 'bg-card text-muted-foreground border-border',
+                                  )}
+                                >
+                                  {NEXT_LABEL[t] || t}
+                                </button>
+                              ))}
+                            {!['received', 'closed', 'cancelled'].includes(o.status) &&
+                              detail.lines.some((l) => l.quantity_received < l.quantity_ordered) && (
+                                <button
+                                  onClick={() => receive(o, detail)}
+                                  disabled={actingPo !== null}
+                                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {actingPo === o.id ? 'Working…' : 'Receive entered quantities'}
+                                </button>
+                              )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Receipts are capped at what was ordered and land in stock.
+                            {o.status === 'pending_approval' && !canApprove
+                              ? ' Approval needs the full level.'
+                              : ''}
+                          </p>
                         </div>
                       )}
                     </div>
