@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
               COALESCE(tax_withheld, 0)::numeric AS tax_withheld,
               COALESCE(net_paid, 0)::numeric AS net_paid,
               COALESCE(employer_taxes, 0)::numeric AS employer_taxes,
+              journal_id::text AS journal_id,
               created_at::text AS created_at
          FROM public.payroll_runs
         WHERE tenant_id = $1
@@ -48,7 +49,10 @@ export async function GET(req: NextRequest) {
 // this route, the finance palette action (fin_run_payroll, SA-87) and the
 // accounting action (payroll_run) all produce identical runs: gross from the
 // crm_staff pay profile, accrued commissions absorbed and flipped to 'paid',
-// tax_withheld stays 0 (no withholding engine), draft runs post no JE.
+// withholding computed per line from each employee's recorded tax profile
+// (@/lib/payroll/withholding — no profile on file withholds $0 and is
+// flagged in missingWithholding), created in 'draft'; the lifecycle
+// (approve → pay → post) is PATCH /api/admin/payroll/runs/[id].
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("staff_groomer_management", "write");
   if (gate) return gate;
@@ -73,6 +77,7 @@ export async function POST(req: NextRequest) {
       run: { id: result.runId, number: result.runNumber, status: result.status },
       summary: result.summary,
       missingRates: result.missingRates,
+      missingWithholding: result.missingWithholding,
       lines: result.lines,
     });
   }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 }))
