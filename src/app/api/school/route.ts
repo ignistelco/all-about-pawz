@@ -49,7 +49,7 @@ async function snapshot(userId: string, currentBlockId?: string) {
   const courseIds = courses.map((c) => c.uuid);
   const byUuid = new Map<string, VisibleCourse>(courses.map((c) => [c.uuid, c]));
 
-  const [profileRows, gradeRows, dueRows, breakCourse] = await Promise.all([
+  const [profileRows, gradeRows, dueRows, breakCourse, notificationRows] = await Promise.all([
     pgQuery<Record<string, any>>(
       `SELECT education_level FROM lms.learner_profiles
         WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
@@ -77,6 +77,15 @@ async function snapshot(userId: string, currentBlockId?: string) {
         ).catch(() => [] as Record<string, any>[])
       : Promise.resolve([] as Record<string, any>[]),
     breakLockedCourse(userId),
+    // §6.16.1.1.5 — the learn notifications stream (lms.in_app_messages
+    // addressed to this learner), newest first.
+    pgQuery<Record<string, any>>(
+      `SELECT id, message_body AS body, is_read, created_at, sender_type, course_id
+         FROM lms.in_app_messages
+        WHERE recipient_id = $1
+        ORDER BY created_at DESC LIMIT 15`,
+      [userId],
+    ).catch(() => [] as Record<string, any>[]),
   ]);
 
   const level = str(profileRows[0]?.education_level);
@@ -132,6 +141,15 @@ async function snapshot(userId: string, currentBlockId?: string) {
     submissions,
     meetings: [],
     inbox: [],
+    notifications: notificationRows.map((n) => ({
+      id: String(n.id),
+      body: str(n.body) ?? "",
+      isRead: Boolean(n.is_read),
+      senderType: str(n.sender_type),
+      courseId: n.course_id ? String(n.course_id) : null,
+      createdAt: iso(n.created_at),
+    })),
+    unreadNotifications: notificationRows.filter((n) => !n.is_read).length,
     resources: [],
     events: [],
     breakCourseId: breakCourse ? breakCourse.numericId : null,
@@ -170,6 +188,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         await snapshot(learner.userId, status === "CURRENT" ? String(body.id || "") : undefined),
       );
+    }
+    if (body.action === "mark-notification-read") {
+      // §6.16.1.1.5 — mark one of the learner's notifications read.
+      const id = String((body as any).notificationId || body.id || "");
+      if (/^[0-9a-f-]{36}$/i.test(id)) {
+        await pgQuery(
+          `UPDATE lms.in_app_messages SET is_read = true, read_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND recipient_id = $2`,
+          [id, learner.userId],
+        ).catch(() => []);
+      }
+      return NextResponse.json(await snapshot(learner.userId));
+    }
+    if (body.action === "update-profile") {
+      // §6.16.1.1.8 — the canvas settings tool's write: the learner's
+      // preferred name on their learner_profiles row (created on
+      // first save when the row does not exist yet).
+      const name = String((body as any).preferredName || "").trim().slice(0, 120);
+      if (!name) return NextResponse.json({ error: "A name is required." }, { status: 400 });
+      const updated = await pgQuery<{ id: string }>(
+        `UPDATE lms.learner_profiles SET preferred_name = $2, updated_at = now()
+          WHERE user_id = $1 RETURNING id`,
+        [learner.userId, name],
+      ).catch(() => [] as { id: string }[]);
+      if (!updated.length) {
+        const { TENANT_ID } = await import("@/lib/crm/enterprise");
+        await pgQuery(
+          `INSERT INTO lms.learner_profiles (tenant_id, user_id, preferred_name)
+           VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING`,
+          [TENANT_ID(), learner.userId, name],
+        ).catch(() => []);
+      }
+      return NextResponse.json(await snapshot(learner.userId));
     }
     if (body.action === "meeting-status") {
       return NextResponse.json(

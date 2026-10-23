@@ -1612,6 +1612,12 @@ export async function POST(req: NextRequest) {
         return noStore({ error: "session_unscheduled" }, 400);
       }
       const remindAt = new Date(startsAt.getTime() - 30 * 60 * 1000);
+      // §6.16.13.4 due-time filter: a reminder whose moment has
+      // already passed is never written — the surface says so
+      // instead of recording a reminder that can only fire late.
+      if (remindAt.getTime() <= Date.now()) {
+        return noStore({ error: "reminder_in_past" }, 400);
+      }
       const existing = await pgQuery<{ ok: number }>(
         `SELECT 1 AS ok FROM lms.learner_reminders
           WHERE user_id = $1 AND reminder_type = 'live_session'

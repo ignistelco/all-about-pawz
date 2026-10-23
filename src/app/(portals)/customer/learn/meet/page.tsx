@@ -126,7 +126,14 @@ export default function LearnMeetPage() {
         body: JSON.stringify({ section: 'meet', action: 'remind', sessionId: s.id }),
       });
       const d = await res.json().catch(() => null);
-      if (!res.ok || !d?.ok) throw new Error('failed');
+      if (!res.ok || !d?.ok) {
+        setActionError(
+          d?.error === 'reminder_in_past'
+            ? 'That session starts too soon (or has passed) for a 30-minutes-before reminder.'
+            : 'That reminder could not be set. Please try again.',
+        );
+        return;
+      }
       setJustSet((prev) => new Set(prev).add(s.id));
       reload();
     } catch {
