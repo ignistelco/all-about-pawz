@@ -123,6 +123,44 @@ export async function PATCH(req: NextRequest) {
             typeof c.marketingSms === "boolean" ? c.marketingSms : null,
           ],
         )
+        // §6.17.1.4: the flags are a preference; the suppression store
+        // is the ENFORCEMENT the mailer checks before a marketing send.
+        // Turning a marketing channel off writes the suppression,
+        // turning it back on lifts it — same client, same transaction
+        // scope as the flag write above.
+        if (typeof c.marketingEmail === "boolean") {
+          if (c.marketingEmail === false) {
+            await client.query(
+              `INSERT INTO public.marketing_suppressions (tenant_id, contact, channel, source)
+               VALUES ($1, $2, 'email', 'customer_preferences')
+               ON CONFLICT (tenant_id, contact, channel) DO UPDATE SET source = EXCLUDED.source, created_at = now()`,
+              [tenant, user.email.toLowerCase()],
+            )
+          } else {
+            await client.query(
+              `DELETE FROM public.marketing_suppressions WHERE tenant_id = $1 AND contact = $2 AND channel = 'email'`,
+              [tenant, user.email.toLowerCase()],
+            )
+          }
+        }
+        if (typeof c.marketingSms === "boolean") {
+          const phone = String((crm as any).mobile_phone || (crm as any).phone || "")
+          if (phone) {
+            if (c.marketingSms === false) {
+              await client.query(
+                `INSERT INTO public.marketing_suppressions (tenant_id, contact, channel, source)
+                 VALUES ($1, $2, 'sms', 'customer_preferences')
+                 ON CONFLICT (tenant_id, contact, channel) DO UPDATE SET source = EXCLUDED.source, created_at = now()`,
+                [tenant, phone.toLowerCase()],
+              )
+            } else {
+              await client.query(
+                `DELETE FROM public.marketing_suppressions WHERE tenant_id = $1 AND contact = $2 AND channel = 'sms'`,
+                [tenant, phone.toLowerCase()],
+              )
+            }
+          }
+        }
       }
 
       if (body.booking && typeof body.booking === "object") {

@@ -486,6 +486,10 @@ export interface ConsultRecord {
   chiefComplaint: string | null
   grossConsultFeeCents: number
   currency: string
+  /** §19.3 — the recorded charge's status (clinical.consultation_payments);
+   *  null when no charge has been recorded yet. The unified checkout
+   *  records + succeeds it on payment. */
+  chargeStatus: string | null
   soapFinalizedAt: string | null
   createdAt: string
   /** §2.4.1's owner-side video door. Host URL is never selected here. */
@@ -501,6 +505,7 @@ const CONSULT_SELECT = `
          s.video_recorded_at, s.consent_recording, s.consent_at,
          COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
          p.name AS pet_name,
+         cp.status AS charge_status,
          ti.id AS triage_session_id, ti.symptoms_text AS triage_symptoms_text,
          ti.ai_urgency AS triage_ai_urgency,
          ti.ai_recommendation AS triage_ai_recommendation,
@@ -508,6 +513,7 @@ const CONSULT_SELECT = `
     FROM clinical.consultation_sessions s
     LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id
+    LEFT JOIN clinical.consultation_payments cp ON cp.session_id = s.id AND cp.tenant_id = s.tenant_id
     LEFT JOIN LATERAL (
       SELECT t.id, t.symptoms_text, t.ai_urgency, t.ai_recommendation,
              t.red_flags
@@ -534,6 +540,7 @@ function shapeConsult(
     chiefComplaint: r.chief_complaint ?? null,
     grossConsultFeeCents: r.gross_consult_fee_cents,
     currency: String(r.currency || "USD").trim(),
+    chargeStatus: r.charge_status ?? null,
     soapFinalizedAt: r.soap_finalized_at ?? null,
     createdAt: r.created_at,
     video: shapeVideoDoor(

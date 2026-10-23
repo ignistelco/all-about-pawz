@@ -5,7 +5,9 @@ import { AFFILIATE_COOKIE } from "@/lib/affiliate"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
+import { resolveUnifiedLines, type ResolvedUnifiedLine } from "@/lib/shop/unified-lines"
 import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
+import { validateGiftCardForCheckout, type GiftCardRow } from "@/lib/gift-cards"
 import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
@@ -75,8 +77,12 @@ export async function POST(req: NextRequest) {
 
   const {
     items, deliveryMethod = "ship",
-    email, phone, notes,
+    phone, notes,
   } = body
+  // The contact email defaults to the signed-in account's — the
+  // session is the authority (§19.3's consult/Rx doors post no email);
+  // a body email (the bag island's) wins when present.
+  const email = typeof body?.email === "string" && body.email.trim() ? body.email : user.email
   // An offer code attached to the bag (Offers page APPLY or typed into
   // the bag) rides along here and is honored in section 2c — validated
   // against the coupon machinery, never trusted from the client.
@@ -84,8 +90,31 @@ export async function POST(req: NextRequest) {
     typeof body?.couponCode === "string" && body.couponCode.trim()
       ? body.couponCode.trim()
       : null
+  // A gift card code is a TENDER, not a discount (§2.7): validated in
+  // section 2d after any offer, recorded on the order, and debited by
+  // the Stripe webhook's redeemGiftCardForOrder on payment — the same
+  // contract the PaymentIntent checkout (/api/shop/checkout/intent)
+  // already honors.
+  const giftCardCode: string | null =
+    typeof body?.giftCardCode === "string" && body.giftCardCode.trim()
+      ? body.giftCardCode.trim()
+      : null
+  // §19.3 unified lines (B7.4): a consult and/or a prescription fill
+  // riding this same checkout (lib/shop/unified-lines resolves their
+  // prices server-side in section 2e). A checkout may carry unified
+  // lines with an empty bag.
+  const unifiedRequests: { kind: "consult" | "prescription"; id: string; pharmacyProfileId?: string }[] =
+    Array.isArray(body?.unifiedLines)
+      ? (body.unifiedLines as any[])
+          .filter((l) => l && (l.kind === "consult" || l.kind === "prescription") && typeof l.id === "string")
+          .map((l) => ({
+            kind: l.kind,
+            id: l.id,
+            pharmacyProfileId: typeof l.pharmacyProfileId === "string" ? l.pharmacyProfileId : undefined,
+          }))
+      : []
 
-  if (!Array.isArray(items) || items.length === 0) {
+  if ((!Array.isArray(items) || items.length === 0) && unifiedRequests.length === 0) {
     return NextResponse.json({ error: "Your bag is empty." }, { status: 400 })
   }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
@@ -114,10 +143,12 @@ export async function POST(req: NextRequest) {
     //    feed checkout with a 404).
     // ------------------------------------------------------------------
     // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
-    const freeShipping = await hasFreeShipping(user.email)
-    const resolved = await resolveShopLines(items, { freeShipping })
+    const freeShipping = await hasFreeShipping(user.email).catch(() => false)
+    const resolved = items.length === 0
+      ? { ok: true as const, lines: [] as any[], subtotalCents: 0 }
+      : await resolveShopLines(items, { freeShipping })
     if (!resolved.ok) {
-      return NextResponse.json({ error: resolved.error }, { status: resolved.status })
+      return NextResponse.json({ error: (resolved as any).error }, { status: (resolved as any).status })
     }
     const subtotalCents = resolved.subtotalCents
 
@@ -219,7 +250,65 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: discount.refusal }, { status: 400 })
     }
     const discountCents = discount.applied ? discount.discountCents : 0
-    const totalCents = Math.max(0, subtotalCents - discountCents)
+    let totalCents = Math.max(0, subtotalCents - discountCents)
+
+    // ------------------------------------------------------------------
+    // 2d. GIFT CARD TENDER — applies AFTER the offer, exactly as at the
+    //     register and in the intent checkout. A code the customer typed
+    //     that no longer spends REFUSES the checkout with the plain
+    //     reason (never a silent full-price charge). The card itself is
+    //     NOT debited here: the order record carries the application
+    //     (metadata.gift_card) and the webhook debits the live balance
+    //     when payment completes (redeemGiftCardForOrder clamps to the
+    //     balance at debit time and marks the application debited, so
+    //     an abandoned session never spends the card).
+    // ------------------------------------------------------------------
+    let giftCard: GiftCardRow | null = null
+    let giftCardAppliedCents = 0
+    if (giftCardCode) {
+      const v = await validateGiftCardForCheckout(giftCardCode)
+      if (!v.ok) {
+        return NextResponse.json({ error: v.error }, { status: 400 })
+      }
+      giftCard = v.card
+      giftCardAppliedCents = Math.min(giftCard.balanceCents, totalCents)
+      if (giftCardAppliedCents <= 0) {
+        return NextResponse.json({ error: "That gift card has no balance left." }, { status: 400 })
+      }
+      totalCents -= giftCardAppliedCents
+    }
+
+    // ------------------------------------------------------------------
+    // 2e. UNIFIED LINES (§19.3) — consult + prescription lines resolve
+    //     server-side (fee stamped on the consult record; the chosen
+    //     pharmacy's published quote for the Rx) and join the SAME
+    //     Stripe session + order. Offers/gift cards stay shop-scoped:
+    //     unified amounts add after them, undiscounted — a consult fee
+    //     is a fee, not merchandise. Settlement (charge record + Rx
+    //     routing) happens in the webhook from metadata.unified_lines.
+    // ------------------------------------------------------------------
+    let unifiedLines: ResolvedUnifiedLine[] = []
+    let unifiedCents = 0
+    if (unifiedRequests.length) {
+      const u = await resolveUnifiedLines(customer?.id || null, unifiedRequests)
+      if (!u.ok) {
+        return NextResponse.json({ error: u.error }, { status: u.status })
+      }
+      unifiedLines = u.lines
+      unifiedCents = u.totalCents
+      totalCents += unifiedCents
+      for (const line of unifiedLines) {
+        lineItems.push({
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: line.amountCents,
+            tax_behavior: "inclusive",
+            product_data: { name: line.name },
+          },
+        } as (typeof lineItems)[number])
+      }
+    }
 
     // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
@@ -256,6 +345,19 @@ export async function POST(req: NextRequest) {
               promotion_id: discount.promotionId,
               promotion_name: discount.promotionName,
             }
+          : {}),
+        ...(giftCard
+          ? {
+              gift_card: {
+                card_id: giftCard.id,
+                last4: giftCard.cardNumber.slice(-4),
+                applied_cents: giftCardAppliedCents,
+                debited: false,
+              },
+            }
+          : {}),
+        ...(unifiedLines.length
+          ? { unified_lines: unifiedLines, unified_cents: unifiedCents }
           : {}),
       },
     } as any)) as any
@@ -369,13 +471,21 @@ export async function POST(req: NextRequest) {
     //     price against a discounted order record.
     // ------------------------------------------------------------------
     let stripeCouponId: string | null = null
-    if (discount.applied && discountCents > 0) {
+    const mirrorCents = discountCents + giftCardAppliedCents
+    if (mirrorCents > 0) {
       try {
         const sc = await getStripe().coupons.create({
-          amount_off: discountCents,
+          amount_off: mirrorCents,
           currency: "usd",
           duration: "once",
-          name: (discount.promotionName || discount.couponCode || "Offer").slice(0, 40),
+          name: (
+            [
+              discount.applied ? discount.promotionName || discount.couponCode || "Offer" : null,
+              giftCard ? `Gift card ··${giftCard.cardNumber.slice(-4)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" + ") || "Savings"
+          ).slice(0, 40),
         })
         stripeCouponId = sc.id
       } catch (e: any) {
@@ -500,6 +610,12 @@ export async function POST(req: NextRequest) {
         customerId: customer?.id || "",
         flow_type: "shop",
         deliveryMethod: isPickup ? "pickup" : "ship",
+        ...(giftCard
+          ? {
+              gift_card_applied_cents: String(giftCardAppliedCents),
+              gift_card_last4: giftCard.cardNumber.slice(-4),
+            }
+          : {}),
         cart_items: JSON.stringify(orderItems),
         customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
         // Affiliate attribution (BL-4): the /r/[code] cookie rides into
@@ -612,6 +728,9 @@ export async function POST(req: NextRequest) {
       commerceOrderId: commerceOrder?.id || commerceOrderId,
       ...(discount.applied
         ? { discount: fmt(discountCents), couponCode: discount.couponCode }
+        : {}),
+      ...(giftCard
+        ? { giftCardApplied: fmt(giftCardAppliedCents), giftCardLast4: giftCard.cardNumber.slice(-4) }
         : {}),
     })
   } catch (e: any) {

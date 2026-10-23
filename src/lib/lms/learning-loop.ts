@@ -58,6 +58,7 @@
 
 import { getPg, pgQuery } from "@/lib/pg";
 import { signMuxToken, MuxSigningKeyError } from "@/lib/mux";
+import { recordXapiStatement } from "@/lib/lms/xapi";
 
 const num = (v: unknown): number => {
   const n = Number(v);
@@ -312,6 +313,16 @@ export async function setLessonProgress(
         );
       }
       await client.query("COMMIT");
+      // §6.16.12.10 — xAPI statement for the completed lesson.
+      await recordXapiStatement({
+        userId: learnerUserId,
+        verb: "completed",
+        objectType: "lesson",
+        objectId: lessonId,
+        tenantId: String(lesson.tenant_id),
+        result: { completion: true },
+        context: { courseId: String(lesson.course_id) },
+      });
       return { ok: true, status: "completed", progressPercentage: 100 };
     }
 
@@ -339,6 +350,14 @@ export async function setLessonProgress(
       );
     }
     await client.query("COMMIT");
+    await recordXapiStatement({
+      userId: learnerUserId,
+      verb: "experienced",
+      objectType: "lesson",
+      objectId: lessonId,
+      tenantId: String(lesson.tenant_id),
+      context: { courseId: String(lesson.course_id) },
+    });
     return { ok: true, status: "in_progress", progressPercentage: 0 };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -830,6 +849,22 @@ export async function submitQuizAttempt(
     }
 
     await client.query("COMMIT");
+
+    // §6.16.12.10 — xAPI statement for the quiz attempt.
+    await recordXapiStatement({
+      userId: learnerUserId,
+      verb: "answered",
+      objectType: "quiz",
+      objectId: quizId,
+      objectName: String(quiz.title ?? "Quiz"),
+      tenantId: String(quiz.tenant_id),
+      result: {
+        completion: true,
+        success: isPassed,
+        score: { scaled: Math.round((percentage / 100) * 1000) / 1000, raw: score, max: totalMax },
+      },
+      context: { courseId: String(quiz.course_id), attemptId },
+    });
 
     return {
       ok: true,

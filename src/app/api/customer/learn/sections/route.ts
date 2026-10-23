@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
 import { sessionForPortal } from "@/lib/portal-session-scope";
+import { TENANT_ID } from "@/lib/crm/enterprise";
 
 // ============================================================================
 // /api/customer/learn/sections?section=<key> — the data behind the pages
@@ -337,12 +338,13 @@ export async function GET(req: NextRequest) {
         const extraCols = [
           ...(noteColSet.has("title") ? ["n.title"] : []),
           ...(noteColSet.has("is_pinned") ? ["n.is_pinned"] : []),
+          ...(noteColSet.has("is_favorite") ? ["n.is_favorite"] : []),
           ...(noteColSet.has("tags") ? ["n.tags"] : []),
           ...(noteColSet.has("note_type") ? ["n.note_type"] : []),
         ];
         const rows = await pgQuery<Record<string, any>>(
           `SELECT n.id, n.note_body, n.ai_summary, n.created_at, n.updated_at,
-                  n.course_id${extraCols.length ? `, ${extraCols.join(", ")}` : ""},
+                  n.course_id, n.visibility${extraCols.length ? `, ${extraCols.join(", ")}` : ""},
                   c.title AS course_title
              FROM lms.learner_notes n
              LEFT JOIN lms.courses c ON c.id = n.course_id
@@ -351,6 +353,24 @@ export async function GET(req: NextRequest) {
             LIMIT 200`,
           [userId],
         );
+        // §6.16.2.7.3 — cohort-shared notes from my cohort-mates.
+        const sharedRows = await pgQuery<Record<string, any>>(
+          `SELECT DISTINCT n.id, n.note_body, n.created_at, n.updated_at, n.course_id,
+                  c.title AS course_title,
+                  (SELECT lp.preferred_name FROM lms.learner_profiles lp
+                    WHERE lp.user_id = n.learner_user_id
+                    ORDER BY lp.created_at ASC LIMIT 1) AS author_name
+             FROM lms.learner_notes n
+             JOIN lms.cohort_members cm_peer
+               ON cm_peer.learner_user_id = n.learner_user_id AND cm_peer.status NOT IN ('dropped', 'withdrawn', 'removed')
+             JOIN lms.cohort_members cm_mine
+               ON cm_mine.cohort_id = cm_peer.cohort_id AND cm_mine.learner_user_id = $1
+             JOIN lms.cohorts co ON co.id = cm_peer.cohort_id AND co.course_id = n.course_id
+             LEFT JOIN lms.courses c ON c.id = n.course_id
+            WHERE n.visibility = 'cohort' AND n.learner_user_id <> $1
+            ORDER BY n.updated_at DESC LIMIT 100`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
         return noStore({
           section,
           notes: rows.map((r) => ({
@@ -361,7 +381,19 @@ export async function GET(req: NextRequest) {
             noteType: str(r.note_type),
             isPinned: Boolean(r.is_pinned),
             pinSupported: noteColSet.has("is_pinned"),
+            isFavorite: Boolean(r.is_favorite),
+            favoriteSupported: noteColSet.has("is_favorite"),
+            visibility: str(r.visibility) ?? "private",
             tags: Array.isArray(r.tags) ? r.tags.map((t: unknown) => String(t)) : [],
+            courseId: r.course_id ? String(r.course_id) : null,
+            courseTitle: str(r.course_title),
+            createdAt: iso(r.created_at),
+            updatedAt: iso(r.updated_at),
+          })),
+          sharedNotes: sharedRows.map((r) => ({
+            id: String(r.id),
+            content: str(r.note_body) ?? "",
+            authorName: str(r.author_name),
             courseId: r.course_id ? String(r.course_id) : null,
             courseTitle: str(r.course_title),
             createdAt: iso(r.created_at),
@@ -428,11 +460,28 @@ export async function GET(req: NextRequest) {
               templateType: str(r.template_type),
             }));
           })(),
+          // §6.16.11.2.5 — templates other authors shared (is_shared),
+          // usable through the same create-from-template leg.
+          sharedTemplates: await (async () => {
+            const rows = await pgQuery<Record<string, any>>(
+              `SELECT id, name, description, template_type
+                 FROM lms.notebook_templates
+                WHERE is_shared AND (user_id IS NULL OR user_id <> $1)
+                ORDER BY name LIMIT 50`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            return rows.map((r) => ({
+              id: String(r.id),
+              name: str(r.name) ?? "",
+              description: str(r.description),
+              templateType: str(r.template_type),
+            }));
+          })(),
         });
       }
 
       case "books": {
-        const [listRows, itemRows, progressRows, monthRows, libraryCols] = await Promise.all([
+        const [listRows, itemRows, progressRows, monthRows, libraryCols, ratingRows, goalRows, finishedRows] = await Promise.all([
           pgQuery<Record<string, any>>(
             `SELECT l.id, l.name, l.description, l.list_type, l.created_at,
                     (SELECT count(*)::int FROM lms.reading_list_items i
@@ -456,9 +505,10 @@ export async function GET(req: NextRequest) {
           pgQuery<Record<string, any>>(
             `SELECT rp.id, rp.content_item_id, rp.reading_status,
                     rp.progress_percentage, rp.current_page, rp.total_pages,
-                    rp.current_section, rp.time_spent_seconds,
+                    rp.current_section, rp.total_sections, rp.time_spent_seconds,
                     rp.last_read_at, rp.completed_at, rp.course_id,
                     ci.title AS item_title, ci.item_type AS item_item_type,
+                    ci.cover_image_url AS cover_url,
                     co.title AS course_title
                FROM lms.reading_progress rp
                LEFT JOIN lms.content_library_items ci ON ci.id = rp.content_item_id
@@ -483,6 +533,30 @@ export async function GET(req: NextRequest) {
               WHERE table_schema = 'lms' AND table_name = 'content_library_items'`,
             [],
           ).catch(() => [] as { column_name: string }[]),
+          // §6.16.7.3.4 — book ratings: per-item average + count and
+          // the learner's own rating (lms.book_ratings, 20261064).
+          pgQuery<Record<string, any>>(
+            `SELECT content_item_id,
+                    ROUND(AVG(rating)::numeric, 1)::float AS avg_rating,
+                    COUNT(*)::int AS rating_count,
+                    MAX(CASE WHEN user_id = $1 THEN rating END) AS my_rating
+               FROM lms.book_ratings
+              GROUP BY content_item_id`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
+          // §6.16.7.4.x — the learner's reading goal (monthly period).
+          pgQuery<Record<string, any>>(
+            `SELECT target_books, target_minutes FROM lms.reading_goals
+              WHERE user_id = $1 AND period = 'month' LIMIT 1`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
+          // Books finished this month — goal progress numerator.
+          pgQuery<Record<string, any>>(
+            `SELECT COUNT(*)::int AS finished
+               FROM lms.reading_progress
+              WHERE user_id = $1 AND completed_at >= date_trunc('month', now())`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
         ]);
         const itemsByList = new Map<string, Record<string, unknown>[]>();
         for (const r of itemRows) {
@@ -496,7 +570,7 @@ export async function GET(req: NextRequest) {
           itemsByList.set(String(r.reading_list_id), list);
         }
         const libraryColSet = new Set(libraryCols.map((c) => String(c.column_name)));
-        const coverCol = ["cover_url", "image_url", "thumbnail_url"].find((c) => libraryColSet.has(c));
+        const coverCol = ["cover_image_url", "cover_url", "image_url", "thumbnail_url"].find((c) => libraryColSet.has(c));
         const authorCol = ["author", "authors", "author_name"].find((c) => libraryColSet.has(c));
         let libraryItems: Record<string, unknown>[] = [];
         if (libraryColSet.has("id") && libraryColSet.has("title")) {
@@ -542,12 +616,34 @@ export async function GET(req: NextRequest) {
             currentPage: r.current_page == null ? null : num(r.current_page),
             totalPages: r.total_pages == null ? null : num(r.total_pages),
             currentSection: str(r.current_section),
+            totalSections: r.total_sections == null ? null : num(r.total_sections),
+            coverUrl: str(r.cover_url),
             timeSpentSeconds: r.time_spent_seconds == null ? null : num(r.time_spent_seconds),
             lastReadAt: iso(r.last_read_at),
             completedAt: iso(r.completed_at),
           })),
           hoursThisMonth: Math.round((num(monthRows[0]?.seconds) / 3600) * 10) / 10,
           libraryItems,
+          // §6.16.7.3.4 — ratings by content item + the shelf average.
+          bookRatings: ratingRows.map((r) => ({
+            contentItemId: String(r.content_item_id),
+            average: r.avg_rating == null ? null : num(r.avg_rating),
+            count: num(r.rating_count),
+            mine: r.my_rating == null ? null : num(r.my_rating),
+          })),
+          averageRating: ratingRows.length
+            ? Math.round((ratingRows.reduce((s, r) => s + num(r.avg_rating), 0) / ratingRows.length) * 10) / 10
+            : null,
+          // §6.16.7.4.x — the reading goal with this month's progress.
+          readingGoal: goalRows.length
+            ? {
+                period: "month",
+                targetBooks: goalRows[0].target_books == null ? null : num(goalRows[0].target_books),
+                targetMinutes: goalRows[0].target_minutes == null ? null : num(goalRows[0].target_minutes),
+                booksFinished: num(finishedRows[0]?.finished),
+                minutesRead: Math.round(num(monthRows[0]?.seconds) / 60),
+              }
+            : null,
         });
       }
 
@@ -660,7 +756,29 @@ export async function GET(req: NextRequest) {
             submissionStatus: str(r.submission_status),
             submittedAt: iso(r.submitted_at),
           }));
-        return noStore({ section, events, upcomingAssignments });
+        // §6.16.8.4.4 — the reading-goal banner data (lms.reading_goals
+        // + this month's real progress), the same numbers the Books
+        // surface shows.
+        const calGoalRows = await pgQuery<Record<string, any>>(
+          `SELECT g.target_books, g.target_minutes,
+                  (SELECT COUNT(*)::int FROM lms.reading_progress rp
+                    WHERE rp.user_id = $1 AND rp.completed_at >= date_trunc('month', now())) AS finished,
+                  (SELECT COALESCE(SUM(time_spent_seconds), 0)::int FROM lms.reading_progress rp2
+                    WHERE rp2.user_id = $1 AND rp2.updated_at >= date_trunc('month', now())) AS seconds
+             FROM lms.reading_goals g
+            WHERE g.user_id = $1 AND g.period = 'month' LIMIT 1`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
+        const readingGoal = calGoalRows.length
+          ? {
+              period: "month",
+              targetBooks: calGoalRows[0].target_books == null ? null : num(calGoalRows[0].target_books),
+              targetMinutes: calGoalRows[0].target_minutes == null ? null : num(calGoalRows[0].target_minutes),
+              booksFinished: num(calGoalRows[0].finished),
+              minutesRead: Math.round(num(calGoalRows[0].seconds) / 60),
+            }
+          : null;
+        return noStore({ section, events, upcomingAssignments, readingGoal });
       }
 
       case "messages": {
@@ -886,6 +1004,38 @@ export async function GET(req: NextRequest) {
             });
           }
         }
+        // §6.16.9.3.3 — files the other participants have shared via
+        // the Share chain (their live file share-links, named from
+        // their own uploads), for the in-thread contact panel.
+        const otherUserIds = Array.from(
+          new Set(
+            Array.from(participantsByConvo.values())
+              .flat()
+              .filter((p: any) => !p.isSelf)
+              .map((p: any) => String(p.userId)),
+          ),
+        );
+        const contactFileRows = otherUserIds.length
+          ? await pgQuery<Record<string, any>>(
+              `SELECT sl.created_by, fu.file_name, sl.created_at
+                 FROM lms.shared_links sl
+                 JOIN lms.file_uploads fu
+                   ON fu.user_id = sl.created_by
+                  AND sl.resource_id ~ '^[0-9a-fA-F-]{36}$'
+                  AND fu.id = sl.resource_id::uuid
+                WHERE sl.created_by = ANY($1::uuid[])
+                ORDER BY sl.created_at DESC LIMIT 50`,
+              [otherUserIds],
+            ).catch(() => [] as Record<string, any>[])
+          : ([] as Record<string, any>[]);
+        const contactFiles: Record<string, { fileName: string; sharedAt: string | null }[]> = {};
+        for (const r of contactFileRows) {
+          const key = String(r.created_by);
+          (contactFiles[key] ??= []).push({
+            fileName: str(r.file_name) ?? "File",
+            sharedAt: iso(r.created_at),
+          });
+        }
         return noStore({
           section,
           inbox: inboxRows.map((r) => ({
@@ -922,6 +1072,7 @@ export async function GET(req: NextRequest) {
           ].sort((a, b) => String(b.sentAt ?? "").localeCompare(String(a.sentAt ?? ""))),
           contacts: [...contactsById.values()],
           searchMatches,
+          contactFiles,
         });
       }
 
@@ -953,6 +1104,34 @@ export async function GET(req: NextRequest) {
           ),
         ]);
         const usage = usageRows[0];
+        // §6.16.10.2.4 — recent activity on this surface: the newest
+        // file events (uploads + web imports) and share links the
+        // learner created, newest first.
+        const shareRows = await pgQuery<Record<string, any>>(
+          `SELECT resource_type, resource_id, created_at FROM lms.shared_links
+            WHERE created_by = $1 ORDER BY created_at DESC LIMIT 25`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
+        // §6.16.10.1.5 — which of my files carry a live share link.
+        const sharedFileIds = new Set(
+          shareRows
+            .filter((r) => str(r.resource_type) === "file" && r.resource_id)
+            .map((r) => String(r.resource_id)),
+        );
+        const fileActivity = fileRows.slice(0, 8).map((r) => ({
+          kind: r.file_type === "link" || r.file_type === "embed" ? "Added from web" : "Uploaded",
+          label: str(r.file_name) ?? "File",
+          at: iso(r.created_at),
+        }));
+        const shareActivity = shareRows.map((r) => ({
+          kind: "Shared",
+          label: `${str(r.resource_type) ?? "resource"} link created`,
+          at: iso(r.created_at),
+        }));
+        const recentActivity = [...fileActivity, ...shareActivity]
+          .filter((a) => a.at)
+          .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+          .slice(0, 6);
         return noStore({
           section,
           files: fileRows.map((r) => ({
@@ -967,8 +1146,10 @@ export async function GET(req: NextRequest) {
             sizeBytes: r.file_size_bytes == null ? null : num(r.file_size_bytes),
             fileType: str(r.file_type),
             accessLevel: null,
+            shared: sharedFileIds.has(String(r.id)),
             createdAt: iso(r.created_at),
           })),
+          recentActivity,
           uploadsEnabled: hasPath,
           storage: usage
             ? {
@@ -1004,11 +1185,22 @@ export async function GET(req: NextRequest) {
             ORDER BY created_at DESC LIMIT 100`,
           [],
         );
+        // §6.16.12.10 — the learner's own xAPI statements (the
+        // learning-record view) + SCORM flagging: an asset published
+        // as a SCORM package launches in the player frame.
+        const stmtRows = await pgQuery<Record<string, any>>(
+          `SELECT id, verb, object_type, object_id, result, created_at
+             FROM lms.xapi_statements
+            WHERE actor_user_id = $1
+            ORDER BY created_at DESC LIMIT 25`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
         return noStore({
           section,
           media: rows.map((r) => ({
             id: String(r.id),
             assetType: str(r.media_type),
+            isScorm: str(r.media_type) === "scorm",
             title: str(r.title) ?? "",
             description: str(r.description),
             fileUrl: str(r.public_url),
@@ -1019,15 +1211,69 @@ export async function GET(req: NextRequest) {
             transcript: str(r.transcript),
             createdAt: iso(r.created_at),
           })),
+          xapiStatements: stmtRows.map((r) => ({
+            id: String(r.id),
+            verb: str(r.verb),
+            objectType: str(r.object_type),
+            objectId: str(r.object_id),
+            result: r.result && typeof r.result === "object" ? r.result : {},
+            createdAt: iso(r.created_at),
+          })),
+          // §6.16.12.6 — the learner's storage usage, on this surface
+          // too (same store the Files page reads).
+          storage: await (async () => {
+            const usageRows = await pgQuery<Record<string, any>>(
+              `SELECT total_files, total_size_bytes, storage_limit_bytes
+                 FROM lms.storage_usage WHERE user_id = $1
+                ORDER BY last_calculated_at DESC NULLS LAST LIMIT 1`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            const u = usageRows[0];
+            if (!u) return null;
+            return {
+              totalFiles: num(u.total_files),
+              totalSizeBytes: num(u.total_size_bytes),
+              storageLimitBytes: u.storage_limit_bytes == null ? null : num(u.storage_limit_bytes),
+            };
+          })(),
+          // §6.16.12.4 — the learner's own media uploads (their Files
+          // store, media-shaped rows): uploading from this page lands
+          // here through the learner upload leg.
+          myUploads: await (async () => {
+            const upRows = await pgQuery<Record<string, any>>(
+              `SELECT id, file_name, file_type, mime_type, created_at, storage_path
+                 FROM lms.file_uploads
+                WHERE user_id = $1
+                  AND (mime_type LIKE 'image/%' OR mime_type LIKE 'video/%'
+                       OR mime_type LIKE 'audio/%' OR file_type IN ('image', 'video', 'audio'))
+                ORDER BY created_at DESC LIMIT 12`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            return upRows.map((r) => ({
+              id: String(r.id),
+              fileName: str(r.file_name) ?? "",
+              mimeType: str(r.mime_type),
+              fileType: str(r.file_type),
+              fileUrl:
+                typeof r.storage_path === "string" && /^https?:\/\//i.test(r.storage_path)
+                  ? r.storage_path
+                  : null,
+              createdAt: iso(r.created_at),
+            }));
+          })(),
         });
       }
 
       case "meet": {
-        if (!courseIds.length) return noStore({ section, sessions: [] });
+        if (!courseIds.length) return noStore({ section, sessions: [], courses: [] });
+        const courseRows = await pgQuery<Record<string, any>>(
+          `SELECT id, title FROM lms.courses WHERE id = ANY($1::uuid[]) ORDER BY title`,
+          [courseIds],
+        ).catch(() => [] as Record<string, any>[]);
         const rows = await pgQuery<Record<string, any>>(
           `SELECT s.id, s.title, s.description, s.session_type, s.starts_at,
                   s.ends_at, s.status, s.meeting_url, s.meeting_provider,
-                  s.recording_url, c.title AS course_title
+                  s.recording_url, s.course_id, c.title AS course_title
              FROM lms.live_sessions s
              LEFT JOIN lms.courses c ON c.id = s.course_id
             WHERE s.course_id = ANY($1::uuid[])
@@ -1051,6 +1297,7 @@ export async function GET(req: NextRequest) {
             title: str(r.title) ?? "",
             description: str(r.description),
             sessionType: str(r.session_type),
+            courseId: r.course_id ? String(r.course_id) : null,
             scheduledStart: iso(r.starts_at),
             scheduledEnd: iso(r.ends_at),
             status: str(r.status),
@@ -1059,6 +1306,7 @@ export async function GET(req: NextRequest) {
             recordingUrl: str(r.recording_url),
             courseTitle: str(r.course_title),
           })),
+          courses: courseRows.map((r) => ({ id: String(r.id), title: str(r.title) ?? "" })),
           reminderTimes: reminderRows
             .map((r) => iso(r.scheduled_for))
             .filter((v): v is string => !!v),
@@ -1199,10 +1447,10 @@ export async function POST(req: NextRequest) {
             if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
           }
           const inserted = await pgQuery<Record<string, any>>(
-            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body)
-             VALUES ($1, $2::uuid, $3)
+            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body, visibility)
+             VALUES ($1, $2::uuid, $3, $4)
              RETURNING id`,
-            [userId, courseId, text],
+            [userId, courseId, text, body.visibility === "cohort" ? "cohort" : "private"],
           );
           const id = inserted[0]?.id ? String(inserted[0].id) : null;
           if (!id) return noStore({ error: "Failed to save your note" }, 500);
@@ -1236,6 +1484,19 @@ export async function POST(req: NextRequest) {
         if (!updated.length) return noStore({ error: "note_not_found" }, 404);
         return noStore({ ok: true, noteId, pinned: Boolean(body.pinned) });
       }
+      if (action === "favorite") {
+        // §6.16.6.2.2 — favorite is its own toggle, distinct from pin
+        // (lms.learner_notes.is_favorite, migration 20261064).
+        if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
+        const updated = await pgQuery<Record<string, any>>(
+          `UPDATE lms.learner_notes SET is_favorite = $3, updated_at = now()
+            WHERE id = $1::uuid AND learner_user_id = $2
+            RETURNING id`,
+          [noteId, userId, Boolean(body.favorite)],
+        );
+        if (!updated.length) return noStore({ error: "note_not_found" }, 404);
+        return noStore({ ok: true, noteId, favorite: Boolean(body.favorite) });
+      }
       if (action === "delete") {
         if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
         const deleted = await pgQuery<Record<string, any>>(
@@ -1255,6 +1516,91 @@ export async function POST(req: NextRequest) {
     // use). Idempotent: an item already on any of their lists is a
     // no-op success.
     if (reqSection === "books") {
+      const tenantId = TENANT_ID();
+      // §6.16.7.3.4 — rate a library book (lms.book_ratings, one
+      // rating per learner per book, upserted).
+      if (action === "rate_book") {
+        const contentItemId = String(body.contentItemId || "");
+        const rating = Math.round(Number(body.rating));
+        if (!MSG_UUID_RE.test(contentItemId)) return noStore({ error: "item_not_found" }, 404);
+        if (!(rating >= 1 && rating <= 5)) return noStore({ error: "invalid_rating" }, 400);
+        await pgQuery(
+          `INSERT INTO lms.book_ratings (tenant_id, user_id, content_item_id, rating)
+           VALUES ($1, $2, $3::uuid, $4)
+           ON CONFLICT (tenant_id, user_id, content_item_id)
+           DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()`,
+          [tenantId, userId, contentItemId, rating],
+        );
+        return noStore({ ok: true, contentItemId, rating });
+      }
+      // §6.16.7.4.x — set the learner's reading goal for the period
+      // (lms.reading_goals); the books payload and the calendar's
+      // goal banner both read it back.
+      if (action === "set_reading_goal") {
+        const period = body.period === "week" ? "week" : "month";
+        const targetBooks = Number.isFinite(Number(body.targetBooks)) ? Math.max(0, Math.round(Number(body.targetBooks))) : null;
+        const targetMinutes = Number.isFinite(Number(body.targetMinutes)) ? Math.max(0, Math.round(Number(body.targetMinutes))) : null;
+        await pgQuery(
+          `INSERT INTO lms.reading_goals (tenant_id, user_id, period, target_books, target_minutes)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (tenant_id, user_id, period)
+           DO UPDATE SET target_books = EXCLUDED.target_books,
+                         target_minutes = EXCLUDED.target_minutes, updated_at = now()`,
+          [tenantId, userId, period, targetBooks, targetMinutes],
+        );
+        return noStore({ ok: true, period, targetBooks, targetMinutes });
+      }
+      // §6.16.7.3.3's writer — log reading time/progress against a
+      // book (upserts lms.reading_progress, accumulating
+      // time_spent_seconds; Hours This Month reads it back).
+      if (action === "log_reading") {
+        const contentItemId = String(body.contentItemId || "");
+        if (!MSG_UUID_RE.test(contentItemId)) return noStore({ error: "item_not_found" }, 404);
+        const seconds = Math.max(0, Math.min(6 * 3600, Math.round(Number(body.seconds) || 0)));
+        const page = Number.isFinite(Number(body.currentPage)) ? Math.round(Number(body.currentPage)) : null;
+        const section = typeof body.currentSection === "string" ? body.currentSection.slice(0, 200) : null;
+        const pct = Number.isFinite(Number(body.progressPercentage))
+          ? Math.max(0, Math.min(100, Number(body.progressPercentage)))
+          : null;
+        const done = pct != null && pct >= 100;
+        const existing = await pgQuery<Record<string, any>>(
+          `SELECT id FROM lms.reading_progress WHERE user_id = $1 AND content_item_id = $2::uuid LIMIT 1`,
+          [userId, contentItemId],
+        );
+        if (existing.length) {
+          await pgQuery(
+            `UPDATE lms.reading_progress SET
+               time_spent_seconds = COALESCE(time_spent_seconds, 0) + $3,
+               current_page = COALESCE($4, current_page),
+               current_section = COALESCE($5, current_section),
+               progress_percentage = COALESCE($6, progress_percentage),
+               reading_status = CASE WHEN $7 THEN 'completed' ELSE reading_status END,
+               completed_at = CASE WHEN $7 THEN COALESCE(completed_at, now()) ELSE completed_at END,
+               last_read_at = now(), updated_at = now()
+             WHERE id = $1::uuid AND user_id = $2`,
+            [String(existing[0].id), userId, seconds, page, section, pct, done],
+          );
+        } else {
+          await pgQuery(
+            `INSERT INTO lms.reading_progress
+               (tenant_id, user_id, content_item_id, reading_status, progress_percentage,
+                current_page, current_section, time_spent_seconds, last_read_at, completed_at)
+             VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, now(), $9)`,
+            [
+              tenantId,
+              userId,
+              contentItemId,
+              done ? "completed" : "in_progress",
+              pct,
+              page,
+              section,
+              seconds,
+              done ? new Date().toISOString() : null,
+            ],
+          );
+        }
+        return noStore({ ok: true, contentItemId });
+      }
       if (action !== "add_to_library") {
         return noStore({ error: "unknown_action" }, 400);
       }
@@ -1311,12 +1657,86 @@ export async function POST(req: NextRequest) {
       return noStore({ ok: true, already: false, listId });
     }
 
+    // ---- Files actions (§6.16.10.4 cloud import + §6.16.10.5 embed):
+    // add an external resource by URL. The row lands in the same
+    // lms.file_uploads store as device uploads, with storage_path =
+    // the URL itself; embeddable hosts (YouTube/Vimeo) are typed
+    // 'embed' so the page renders the player inline, everything else
+    // is a 'link' resource that opens at its source.
+    if (reqSection === "files") {
+      if (action !== "import_url") return noStore({ error: "unknown_action" }, 400);
+      const url = String(body.url || "").trim().slice(0, 2000);
+      if (!/^https:\/\/[^\s]+$/i.test(url)) return noStore({ error: "invalid_url" }, 400);
+      let host = "";
+      try {
+        host = new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        return noStore({ error: "invalid_url" }, 400);
+      }
+      const embeddable = ["youtube.com", "youtu.be", "vimeo.com", "player.vimeo.com"].includes(host);
+      const name =
+        String(body.name || "").trim().slice(0, 255) ||
+        url.split("/").filter(Boolean).pop()?.slice(0, 255) ||
+        url;
+      const inserted = await pgQuery<Record<string, any>>(
+        `INSERT INTO lms.file_uploads
+           (user_id, file_name, file_type, mime_type, file_size_bytes, storage_path)
+         VALUES ($1, $2, $3, NULL, 0, $4)
+         RETURNING id`,
+        [userId, name, embeddable ? "embed" : "link", url],
+      );
+      const id = inserted[0]?.id ? String(inserted[0].id) : null;
+      if (!id) return noStore({ error: "import_failed" }, 500);
+      return noStore({ ok: true, fileId: id, embeddable });
+    }
+
     // ---- Meet action (§6.16.13.4): set a reminder for a live
     // session in one of the learner's enrolled courses. Lands in
     // lms.learner_reminders — the same store the notifications
     // surface reads. Title/message columns are probed and filled
     // when the table carries them.
     if (reqSection === "meet") {
+      // §6.16.13.3 — a learner schedules a meeting for a course they
+      // are enrolled in (a study/1:1 session on lms.live_sessions,
+      // typed learner_meeting and stamped with the scheduler in
+      // metadata; it lists on the Meet surface like any session).
+      if (action === "schedule") {
+        const courseId = String(body.courseId || "");
+        const title = String(body.title || "").trim().slice(0, 200);
+        const startsAt = new Date(String(body.startsAt || ""));
+        if (!MSG_UUID_RE.test(courseId) || !title || Number.isNaN(startsAt.getTime())) {
+          return noStore({ error: "invalid_meeting" }, 400);
+        }
+        if (startsAt.getTime() < Date.now() - 60_000) {
+          return noStore({ error: "meeting_in_past" }, 400);
+        }
+        const enrolled = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.enrollments
+            WHERE learner_user_id = $1 AND course_id = $2::uuid
+              AND status NOT IN ('dropped', 'withdrawn', 'cancelled') LIMIT 1`,
+          [userId, courseId],
+        );
+        if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
+        const minutes = Math.max(15, Math.min(240, Math.round(Number(body.durationMinutes) || 30)));
+        const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.live_sessions
+             (tenant_id, course_id, title, session_type, starts_at, ends_at, status, metadata)
+           VALUES ($1, $2::uuid, $3, 'learner_meeting', $4, $5, 'scheduled', $6::jsonb)
+           RETURNING id`,
+          [
+            TENANT_ID(),
+            courseId,
+            title,
+            startsAt.toISOString(),
+            endsAt.toISOString(),
+            JSON.stringify({ scheduled_by: userId, kind: "learner_scheduled" }),
+          ],
+        );
+        const id = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!id) return noStore({ error: "schedule_failed" }, 500);
+        return noStore({ ok: true, sessionId: id });
+      }
       if (action !== "remind") return noStore({ error: "unknown_action" }, 400);
       const sessionId = String(body.sessionId || "");
       if (!MSG_UUID_RE.test(sessionId)) {
@@ -1342,6 +1762,12 @@ export async function POST(req: NextRequest) {
         return noStore({ error: "session_unscheduled" }, 400);
       }
       const remindAt = new Date(startsAt.getTime() - 30 * 60 * 1000);
+      // §6.16.13.4 due-time filter: a reminder whose moment has
+      // already passed is never written — the surface says so
+      // instead of recording a reminder that can only fire late.
+      if (remindAt.getTime() <= Date.now()) {
+        return noStore({ error: "reminder_in_past" }, 400);
+      }
       const existing = await pgQuery<{ ok: number }>(
         `SELECT 1 AS ok FROM lms.learner_reminders
           WHERE user_id = $1 AND reminder_type = 'live_session'
@@ -1488,6 +1914,32 @@ export async function POST(req: NextRequest) {
            VALUES ($1::uuid, $2, 'member', true)`,
           [groupId, inviteeUserId],
         );
+        // §6.16.14.3 — the invite also goes out by email: the invitee
+        // hears about the group outside the portal too. Best-effort
+        // by design (the membership above is the record); a mail
+        // failure is logged, never a failed invite.
+        try {
+          const groupRows = await pgQuery<{ group_name: string }>(
+            `SELECT group_name FROM lms.peer_study_groups WHERE id = $1::uuid LIMIT 1`,
+            [groupId],
+          ).catch(() => [] as { group_name: string }[]);
+          const { getSupabaseAdmin } = await import("@/lib/pawz-auth");
+          const admin = getSupabaseAdmin() as any;
+          const { data: invitee } = await admin.auth.admin.getUserById(inviteeUserId);
+          const inviteeEmail = invitee?.user?.email as string | undefined;
+          if (inviteeEmail) {
+            const { sendEmail } = await import("@/lib/email");
+            const groupName = groupRows[0]?.group_name || "a study group";
+            await sendEmail({
+              to: inviteeEmail,
+              template: "learn_group_invite",
+              subject: `You've been added to ${groupName} in the Learning Center`,
+              html: `<p>Hi,</p><p>You've been added to <strong>${groupName}</strong> in the All About Pawz Learning Center. Open your Learning Center and look under Share / Study Groups to find it.</p><p>— All About Pawz</p>`,
+            });
+          }
+        } catch (e) {
+          console.error("[learn/sections] group invite email failed (membership saved):", e);
+        }
         return noStore({ ok: true, already: false });
       }
       return noStore({ error: "unknown_action" }, 400);
@@ -1499,7 +1951,21 @@ export async function POST(req: NextRequest) {
     // lms.notebook_sections / lms.notebook_pages rows.
     if (reqSection === "notebook") {
       if (action === "create_section") {
-        const name = String(body.name || "").trim().slice(0, 120);
+        // §6.16.11.2.2 — creating from a template applies it: the
+        // section takes the template's type, and its content seeds
+        // the first page. (Before this, only the name carried over.)
+        let template: Record<string, any> | null = null;
+        const templateId = String(body.templateId || "");
+        if (MSG_UUID_RE.test(templateId)) {
+          const tRows = await pgQuery<Record<string, any>>(
+            `SELECT id, name, template_type, content FROM lms.notebook_templates
+              WHERE id = $1::uuid AND (user_id IS NULL OR user_id = $2 OR is_shared)
+              LIMIT 1`,
+            [templateId, userId],
+          ).catch(() => [] as Record<string, any>[]);
+          template = tRows[0] ?? null;
+        }
+        const name = (String(body.name || "").trim() || (template ? str(template.name) : "") || "").slice(0, 120);
         if (!name) return noStore({ error: "name_required" }, 400);
         const orderRows = await pgQuery<{ next_order: number }>(
           `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
@@ -1508,13 +1974,64 @@ export async function POST(req: NextRequest) {
         );
         const inserted = await pgQuery<Record<string, any>>(
           `INSERT INTO lms.notebook_sections (user_id, name, section_type, sort_order)
-           VALUES ($1, $2, 'custom', $3)
+           VALUES ($1, $2, $3, $4)
            RETURNING id`,
-          [userId, name, num(orderRows[0]?.next_order) || 1],
+          [userId, name, template ? (str(template.template_type) ?? "custom") : "custom", num(orderRows[0]?.next_order) || 1],
         );
         const sectionId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!sectionId) return noStore({ error: "Failed to create the notebook" }, 500);
+        const templateContent = template ? str(template.content) : null;
+        if (template && templateContent) {
+          await pgQuery(
+            `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
+             VALUES ($1, $2::uuid, $3, $4, $4, 'note')`,
+            [userId, sectionId, name, templateContent],
+          ).catch(() => []);
+        }
         return noStore({ ok: true, sectionId });
+      }
+      if (action === "ai_draft_page") {
+        // §6.16.11.2.2 — the AI creation mode: the tutor drafts a
+        // notebook page from the learner's prompt, saved as a real
+        // page in their section.
+        const sectionId = String(body.sectionId || "");
+        const prompt = String(body.prompt || "").trim().slice(0, 500);
+        if (!MSG_UUID_RE.test(sectionId)) {
+          return noStore({ error: "section_not_found" }, 404);
+        }
+        if (!prompt) return noStore({ error: "prompt_required" }, 400);
+        const owned = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.notebook_sections
+            WHERE id = $1::uuid AND user_id = $2 AND NOT is_archived LIMIT 1`,
+          [sectionId, userId],
+        );
+        if (!owned.length) return noStore({ error: "section_not_found" }, 404);
+        const { gatewayChat } = await import("@/lib/ai/gateway");
+        const draft = (
+          await gatewayChat(
+            [
+              {
+                role: "system",
+                content:
+                  "You draft a study notebook page for a learner. Write clear, organized notes in plain markdown: a short title line starting with '# ', then sections with bullet points. No preamble, no meta commentary.",
+              },
+              { role: "user", content: prompt },
+            ],
+            { maxTokens: 900, feature: "lms_notebook_ai_draft" },
+          )
+        )?.trim();
+        if (!draft) return noStore({ error: "ai_unavailable" }, 502);
+        const firstLine = draft.split("\n")[0].replace(/^#+\s*/, "").trim();
+        const title = (firstLine || prompt).slice(0, 200);
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
+           VALUES ($1, $2::uuid, $3, $4, $4, 'note')
+           RETURNING id`,
+          [userId, sectionId, title, draft],
+        );
+        const pageId = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!pageId) return noStore({ error: "Failed to save the draft" }, 500);
+        return noStore({ ok: true, pageId });
       }
       if (action === "create_page") {
         const sectionId = String(body.sectionId || "");

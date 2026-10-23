@@ -180,18 +180,39 @@ export async function GET(req: NextRequest) {
               }),
             }
           : {}),
-        items: (items as any[])
-          // FIX: column is `order_id` (snake_case) on commerce_order_items,
-          // not `orderId`. The old code read it.orderId and matched nothing.
-          .filter((it: any) => String(it.order_id) === String(o.id))
-          .map((it: any) => ({
-            id: it.id,
-            orderId: it.order_id,
-            productId: it.product_id,
-            name: it.name,
-            quantity: Number(it.quantity) || 1,
-            unitPrice: it.unit_price,
-          })),
+        items: [
+          ...(items as any[])
+            // FIX: column is `order_id` (snake_case) on commerce_order_items,
+            // not `orderId`. The old code read it.orderId and matched nothing.
+            .filter((it: any) => String(it.order_id) === String(o.id))
+            .map((it: any) => ({
+              id: it.id,
+              orderId: it.order_id,
+              productId: it.product_id,
+              name: it.name,
+              quantity: Number(it.quantity) || 1,
+              unitPrice: it.unit_price,
+            })),
+          // §19.3 — unified lines (consult / prescription) ride the
+          // order's metadata, not commerce_order_items; they render
+          // as lines of the same order.
+          ...(() => {
+            const meta =
+              typeof o.metadata === "string"
+                ? (() => { try { return JSON.parse(o.metadata); } catch { return null; } })()
+                : o.metadata;
+            const unified = Array.isArray(meta?.unified_lines) ? meta.unified_lines : [];
+            return unified.map((l: any, i: number) => ({
+              id: `unified-${o.id}-${i}`,
+              orderId: o.id,
+              productId: null,
+              name: String(l?.name || "Consult / prescription"),
+              quantity: 1,
+              unitPrice: `$${((Number(l?.amountCents) || 0) / 100).toFixed(2)}`,
+              unifiedKind: l?.kind || null,
+            }));
+          })(),
+        ],
       }));
 
     return NextResponse.json({ orders: mine });

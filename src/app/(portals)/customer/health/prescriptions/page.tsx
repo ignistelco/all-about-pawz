@@ -20,12 +20,11 @@ import { cn } from '@/lib/utils';
 // "suggested by your vet" attribution (§19.2's label, grounded in the
 // session → vet link; there is no recommendation engine behind it).
 //
-// Pharmacy comparison (§19.2) is honest about the data that exists: the
-// schema holds pharmacy PARTNERS (pharmacy_profiles) and the Rx's own
-// routing state — it holds NO pharmacy price or ETA anywhere. So the
-// comparison shows the partners and the routing facts, and says plainly
-// that price/ETA are quoted by the pharmacy when the Rx is sent — it
-// never invents a number to fill the column.
+// Pharmacy comparison (§19.2) reads the partners' own published
+// price/ETA quotes from clinical.pharmacy_price_quotes (the B7.5
+// store + feed, /api/customer/health/pharmacy-quotes) — a pharmacy
+// with no quote shows no price, and the panel says so plainly rather
+// than estimating one.
 //
 // Transfer (§19.5) and refill requests are recorded on the prescription's
 // own pharmacy routing fields by the API — visible here as its status.
@@ -59,6 +58,18 @@ interface Partner {
   status: string;
 }
 
+interface Quote {
+  id: string;
+  partnerId: string;
+  partnerName: string | null;
+  licenseState: string | null;
+  price: number;
+  etaDays: number | null;
+  etaText: string | null;
+  quantity: number | null;
+  quotedAt: string;
+}
+
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
@@ -88,6 +99,51 @@ export default function MyPrescriptionsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Record<string, string>>({});
   const [error, setError] = useState<Record<string, string>>({});
+  const [quotes, setQuotes] = useState<Record<string, Quote[]>>({});
+  const [quotesLoading, setQuotesLoading] = useState<string | null>(null);
+  const [payingRx, setPayingRx] = useState<string | null>(null);
+
+  // §19.3 — pay a prescription fill through the one (shop) checkout
+  // as a unified line at the partner's published quote price.
+  async function payRx(rx: Rx, q: Quote) {
+    setPayingRx(rx.id);
+    setError((e) => ({ ...e, [rx.id]: '' }));
+    try {
+      const res = await fetch('/api/shop/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [],
+          deliveryMethod: 'ship',
+          address: '',
+          unifiedLines: [{ kind: 'prescription', id: rx.id, pharmacyProfileId: q.partnerId }],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || 'Checkout could not start.');
+      window.location.href = data.url;
+    } catch (e: any) {
+      setError((er) => ({ ...er, [rx.id]: e?.message || 'Checkout could not start.' }));
+      setPayingRx(null);
+    }
+  }
+
+  // §19.2 (B7.5): opening a comparison loads the live quotes partner
+  // pharmacies have published for this medication from the quote
+  // store — price and ETA are the partners' own published facts.
+  useEffect(() => {
+    if (!compareOpen) return;
+    const rx = prescriptions.find((r) => r.id === compareOpen);
+    if (!rx || quotes[rx.id]) return;
+    setQuotesLoading(rx.id);
+    const qs = new URLSearchParams({ medication: rx.medicationName });
+    if (rx.strength) qs.set('strength', rx.strength);
+    fetch(`/api/customer/health/pharmacy-quotes?${qs.toString()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { quotes: [] }))
+      .then((d) => setQuotes((q) => ({ ...q, [rx.id]: Array.isArray(d.quotes) ? d.quotes : [] })))
+      .catch(() => setQuotes((q) => ({ ...q, [rx.id]: [] })))
+      .finally(() => setQuotesLoading(null));
+  }, [compareOpen, prescriptions, quotes]);
 
   const load = useCallback(() => {
     fetch('/api/customer/telemedicine/prescriptions', { cache: 'no-store' })
@@ -252,6 +308,72 @@ export default function MyPrescriptionsPage() {
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Pharmacies for this prescription
                     </p>
+                    {/* §19.2 price/ETA: the partners' published quotes
+                        from clinical.pharmacy_price_quotes. */}
+                    {quotesLoading === rx.id ? (
+                      <p className="text-[13px] text-muted-foreground">Loading published prices…</p>
+                    ) : (quotes[rx.id] || []).length === 0 ? (
+                      <p className="text-[13px] text-muted-foreground">
+                        No pharmacy has published a price for {rx.medicationName}
+                        {rx.strength ? ` ${rx.strength}` : ''} yet. Quotes appear here as
+                        partner pharmacies publish them — nothing is estimated in the meantime.
+                      </p>
+                    ) : (
+                      <div className="overflow-hidden rounded-lg border border-border">
+                        <table className="w-full text-left text-[13px]">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/40 text-[11px] uppercase tracking-wider text-muted-foreground">
+                              <th className="px-3 py-2 font-semibold">Pharmacy</th>
+                              <th className="px-3 py-2 font-semibold">Price</th>
+                              <th className="px-3 py-2 font-semibold">Delivery</th>
+                              <th className="px-3 py-2 font-semibold">Quoted</th>
+                              <th className="px-3 py-2 font-semibold"><span className="sr-only">Pay</span></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(quotes[rx.id] || []).map((q) => (
+                              <tr key={q.id} className="border-b border-border last:border-0">
+                                <td className="px-3 py-2 font-medium">
+                                  {q.partnerName || 'Pharmacy partner'}
+                                  {q.licenseState ? (
+                                    <span className="block text-[11px] font-normal text-muted-foreground">
+                                      Licensed in {q.licenseState}
+                                    </span>
+                                  ) : null}
+                                </td>
+                                <td className="px-3 py-2">
+                                  ${q.price.toFixed(2)}
+                                  {q.quantity ? (
+                                    <span className="text-muted-foreground"> · qty {q.quantity}</span>
+                                  ) : null}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {q.etaText || (q.etaDays != null ? `${q.etaDays} day${q.etaDays === 1 ? '' : 's'}` : '—')}
+                                </td>
+                                <td className="px-3 py-2 text-muted-foreground">
+                                  {new Date(q.quotedAt).toLocaleDateString()}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {/* §19.3 — pay this quote through the
+                                      one checkout as a unified Rx line;
+                                      payment routes the Rx to this
+                                      pharmacy (webhook settlement). */}
+                                  <button
+                                    type="button"
+                                    disabled={payingRx === rx.id}
+                                    onClick={() => void payRx(rx, q)}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                                  >
+                                    <Truck className="size-3.5" />
+                                    {payingRx === rx.id ? 'Opening…' : 'Pay & send Rx'}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                     {partners.length === 0 ? (
                       <p className="text-[13px] text-muted-foreground">
                         No pharmacy partner has joined the platform yet. You can still name any
@@ -289,10 +411,9 @@ export default function MyPrescriptionsPage() {
                       </div>
                     )}
                     <p className="text-[12px] text-muted-foreground">
-                      Prices and delivery times aren&apos;t published here — each pharmacy quotes
-                      them when it receives your prescription. What you see above is the
-                      pharmacy&apos;s name, license state, and platform status: the real facts on
-                      file, nothing estimated.
+                      Prices above are published by the pharmacies themselves and shown newest
+                      per pharmacy; a pharmacy with no row has not quoted this medication. The
+                      transfer request is recorded on this prescription either way.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <input

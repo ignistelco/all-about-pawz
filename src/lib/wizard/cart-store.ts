@@ -24,6 +24,16 @@ export type AppliedOffer = {
   label: string
 }
 
+// A gift card attached in the bag (§2.7). A TENDER, not an offer: it
+// spends down after any offer at checkout. The balance is quoted by
+// /api/gift-cards/balance for display; the server re-validates the
+// code and clamps to the live balance at checkout and at debit time.
+export type AppliedGiftCard = {
+  code: string
+  balanceCents: number
+  last4: string
+}
+
 export type CartItem = {
   productId: string
   name: string
@@ -42,6 +52,9 @@ export type ShopState = {
 
   // ---- attached offer (persisted with the bag) ----
   appliedOffer: AppliedOffer | null
+
+  // ---- attached gift card tender (persisted with the bag) ----
+  appliedGiftCard: AppliedGiftCard | null
 
   // ---- checkout navigation (0 = browsing the catalog) ----
   step: number
@@ -70,8 +83,9 @@ export type ShopState = {
   remove: (productId: string) => void
   setQty: (productId: string, qty: number) => void
   setOffer: (o: AppliedOffer | null) => void
+  setGiftCard: (g: AppliedGiftCard | null) => void
   setStep: (n: number) => void
-  patch: (p: Partial<Omit<ShopState, "add" | "remove" | "setQty" | "setOffer" | "setStep" | "patch" | "clearCart" | "reset">>) => void
+  patch: (p: Partial<Omit<ShopState, "add" | "remove" | "setQty" | "setOffer" | "setGiftCard" | "setStep" | "patch" | "clearCart" | "reset">>) => void
   clearCart: () => void
   reset: () => void
 }
@@ -93,6 +107,7 @@ export const useCart = create<ShopState>()(
       items: [],
       deliveryMethod: "ship",
       appliedOffer: null,
+      appliedGiftCard: null,
       step: 0,
       customerId: null,
       firstName: "",
@@ -161,6 +176,8 @@ export const useCart = create<ShopState>()(
 
       setOffer: (o) => set({ appliedOffer: o }),
 
+      setGiftCard: (g) => set({ appliedGiftCard: g }),
+
       setStep: (n) => set({ step: n }),
 
       patch: (p) => set(p as any),
@@ -172,6 +189,7 @@ export const useCart = create<ShopState>()(
           items: [],
           deliveryMethod: "ship",
           appliedOffer: null,
+          appliedGiftCard: null,
           step: 0,
           customerId: null,
           firstName: "",

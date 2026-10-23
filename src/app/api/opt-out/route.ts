@@ -11,9 +11,12 @@ import { OPT_OUT_FORMS, type OptOutFormConfig } from "@/lib/opt-out/config"
 // ticket in the house tenant through the desk's own intake
 // (createTicket + first message) — the dual-sided coin: the requester
 // gets the designed form + a receipt confirmation, the global admin
-// gets an actionable ticket in the desk queue for approval. The
-// marketing-preferences ticket IS the opt-out record (there is no
-// newsletter suppression store to write to).
+// gets an actionable ticket in the desk queue for approval. For the
+// marketing-preferences form the ticket is the receipt, and the
+// opt-out itself is enforced by public.marketing_suppressions
+// (§6.17.1.4): the submission writes the suppression rows + clears
+// the CRM marketing flags, and the mailer refuses marketing sends
+// to a suppressed contact.
 
 export const dynamic = "force-dynamic"
 
@@ -144,6 +147,44 @@ export async function POST(req: NextRequest) {
       return t
     })
     if (!ticket) throw new Error("ticket filing unavailable")
+
+    // §6.17.1.4 — a marketing-preferences submission is an opt-out,
+    // not just a ticket: write the enforcement rows (per chosen
+    // channel) and clear the matching CRM marketing flags. Failure
+    // here is logged loudly; the ticket above is the receipt either
+    // way, and the desk can replay the write from it.
+    if (type === "marketing-preferences") {
+      try {
+        const { suppressMarketing } = await import("@/lib/marketing-suppression")
+        const channels =
+          choice.value === "promotional-email"
+            ? (["email"] as const)
+            : choice.value === "marketing-sms"
+              ? (["sms"] as const)
+              : (["email", "sms"] as const)
+        for (const ch of channels) {
+          if (ch === "email") await suppressMarketing(email, "email", "opt_out_form", choice.value)
+          if (ch === "sms" && values.phone) await suppressMarketing(values.phone, "sms", "opt_out_form", choice.value)
+        }
+        const { getCustomerByEmail } = await import("@/lib/enterprise/customer")
+        const { withPg: wp } = await import("@/lib/crm/enterprise")
+        const existing = await getCustomerByEmail(email).catch(() => null)
+        if (existing) {
+          await wp(async (client) => {
+            await client.query(
+              `UPDATE public.crm_customers SET
+                 marketing_email_opt_in = CASE WHEN $2 THEN false ELSE marketing_email_opt_in END,
+                 marketing_sms_opt_in = CASE WHEN $3 THEN false ELSE marketing_sms_opt_in END,
+                 updated_at = now()
+               WHERE id = $1::uuid`,
+              [existing.id, channels.includes("email"), channels.includes("sms")],
+            )
+          })
+        }
+      } catch (e) {
+        console.error("[opt-out] suppression write failed (ticket filed; replay from ticket):", e)
+      }
+    }
 
     const sent = await notifyTicketReceived(ticket)
     return NextResponse.json(

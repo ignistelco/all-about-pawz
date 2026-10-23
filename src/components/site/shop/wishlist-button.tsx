@@ -1,6 +1,6 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 import { Heart } from "lucide-react"
 import { useWishlist } from "@/lib/wishlist-store"
 
@@ -12,6 +12,11 @@ import { useWishlist } from "@/lib/wishlist-store"
 // ---------------------------------------------------------------------------
 
 export function WishlistButton({ productId, name }: { productId: string; name: string }) {
+  // Pull the account-backed list (§2.3) once per page so hearts on the
+  // shop reflect the customer's saved items, not just this device's.
+  useEffect(() => {
+    void useWishlist.getState().hydrate()
+  }, [])
   const active = useSyncExternalStore(
     useWishlist.subscribe,
     () => useWishlist.getState().ids.includes(productId),

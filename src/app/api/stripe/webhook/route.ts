@@ -543,6 +543,55 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         console.error("[stripe/webhook] affiliate conversion failed:", e?.message)
       }
 
+      // 2a-bis. UNIFIED LINES (§19.3) — an order that carried consult /
+      //     prescription lines settles them now that it is paid: the
+      //     consult charge is recorded (if the admin leg has not
+      //     already) and transitioned to succeeded with this payment's
+      //     intent through telemedicine/billing's own writers; the
+      //     prescription is marked paid and routed to the pharmacy
+      //     whose published quote was charged. Failure-isolated and
+      //     idempotent (record is ON CONFLICT DO NOTHING; the
+      //     transition only fires from 'pending').
+      try {
+        const { data: ordRow } = await supabase
+          .from("commerce_orders")
+          .select("metadata")
+          .eq("id", commerceOrderId)
+          .single()
+        const unified = (ordRow?.metadata as any)?.unified_lines
+        if (Array.isArray(unified) && unified.length) {
+          const piId = typeof session?.payment_intent === "string" ? session.payment_intent : null
+          await withPg(async (client) => {
+            const { recordSessionCharge, getSessionCharge, transitionSessionCharge } = await import(
+              "@/lib/telemedicine/billing"
+            )
+            const auditReq = new Request("https://allaboutpawz.com/api/stripe/webhook")
+            for (const line of unified as any[]) {
+              if (line?.kind === "consult" && typeof line.refId === "string") {
+                await recordSessionCharge(client, TENANT_ID(), null, auditReq, line.refId).catch(() => null)
+                const charge = await getSessionCharge(client, TENANT_ID(), line.refId).catch(() => null)
+                if (charge && charge.status === "pending") {
+                  await transitionSessionCharge(client, TENANT_ID(), null, auditReq, charge.id, "succeed", {
+                    stripePaymentIntentId: piId,
+                  }).catch((e: any) => console.error("[stripe/webhook] unified consult transition failed:", e?.message))
+                }
+              } else if (line?.kind === "prescription" && typeof line.refId === "string") {
+                await client.query(
+                  `UPDATE clinical.prescriptions
+                      SET pharmacy_status = 'paid', pharmacy_order_id = $2,
+                          pharmacy_partner = COALESCE($3, pharmacy_partner), updated_at = now()
+                    WHERE id = $1::uuid`,
+                  [line.refId, String(commerceOrderId), line.pharmacyName || null],
+                )
+              }
+            }
+          })
+          console.log(`[stripe/webhook] unified lines settled: order=${commerceOrderId} lines=${unified.length}`)
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] unified line settlement failed:", e?.message)
+      }
+
       // 2b. Seller attribution backfill (tree §5): converge any shop
       // order that reached payment without its seller stamp — created
       // before the writer existed, or by a path that missed it — in the

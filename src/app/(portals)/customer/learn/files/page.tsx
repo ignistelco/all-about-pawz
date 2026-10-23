@@ -12,6 +12,7 @@
 // ============================================================================
 
 import { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Download,
   FileAudio,
@@ -20,6 +21,7 @@ import {
   FileText,
   FileVideo,
   FolderOpen,
+  Play,
   UploadCloud,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -39,6 +41,7 @@ interface FileRow {
   mimeType: string | null;
   sizeBytes: number | null;
   fileType: string | null;
+  shared?: boolean;
   createdAt: string | null;
 }
 
@@ -46,6 +49,7 @@ interface FilesPayload {
   files: FileRow[];
   storage: { totalFiles: number; totalSizeBytes: number; storageLimitBytes: number | null } | null;
   uploadsEnabled: boolean;
+  recentActivity?: { kind: string; label: string; at: string | null }[];
 }
 
 const formatSize = (bytes: number | null): string => {
@@ -97,6 +101,61 @@ export default function LearnFilesPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const webInputRef = useRef<HTMLInputElement | null>(null);
+  // §6.16.10.4/10.5 — add an external resource by URL (a Drive/Dropbox
+  // share link, a video page, any https resource); embeds open inline.
+  const [webUrl, setWebUrl] = useState('');
+  const [webName, setWebName] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [embedOpen, setEmbedOpen] = useState<string | null>(null);
+
+  const importUrl = async () => {
+    const url = webUrl.trim();
+    if (!url || importing) return;
+    setImporting(true);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/customer/learn/sections', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ section: 'files', action: 'import_url', url, name: webName.trim() || undefined }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) {
+        setActionError(
+          d?.error === 'invalid_url'
+            ? 'Enter a full https:// link — a Drive or Dropbox share link works.'
+            : 'That link could not be added. Please try again.',
+        );
+      } else {
+        setWebUrl('');
+        setWebName('');
+        reload();
+      }
+    } catch {
+      setActionError('That link could not be added. Please try again.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const embedSrc = (f: FileRow): string | null => {
+    if (!f.fileUrl || f.fileType !== 'embed') return null;
+    try {
+      const u = new URL(f.fileUrl);
+      const host = u.hostname.replace(/^www\./, '');
+      if (host === 'youtube.com') {
+        const v = u.searchParams.get('v');
+        return v ? `https://www.youtube.com/embed/${v}` : null;
+      }
+      if (host === 'youtu.be') return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
+      if (host === 'vimeo.com') return `https://player.vimeo.com/video/${u.pathname.slice(1)}`;
+      if (host === 'player.vimeo.com') return f.fileUrl;
+      return f.fileUrl;
+    } catch {
+      return null;
+    }
+  };
 
   const categories = useMemo(() => {
     const map = new Map<string, number>();
@@ -200,6 +259,42 @@ export default function LearnFilesPage() {
             </button>
           </div>
 
+          {/* Add from web / cloud (§6.16.10.4) + embeds (§6.16.10.5) */}
+          <div className="rounded-xl border bg-card p-5 shadow-sm">
+            <p className="text-[14px] font-semibold text-foreground">Add from the web</p>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              Paste a link — a Google Drive or Dropbox share link, a YouTube or Vimeo video, or
+              any https resource. Videos from YouTube and Vimeo embed right here; everything else
+              is saved as a resource that opens at its source.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <input
+                ref={webInputRef}
+                value={webUrl}
+                onChange={(e) => setWebUrl(e.target.value)}
+                placeholder="https://…"
+                inputMode="url"
+                aria-label="Resource URL"
+                className="h-10 min-w-56 flex-1 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+              />
+              <input
+                value={webName}
+                onChange={(e) => setWebName(e.target.value)}
+                placeholder="Name (optional)"
+                aria-label="Resource name"
+                maxLength={255}
+                className="h-10 min-w-40 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+              />
+              <button
+                onClick={() => void importUrl()}
+                disabled={importing || !webUrl.trim()}
+                className="h-10 rounded-lg bg-primary px-4 text-[12px] font-bold uppercase tracking-[0.1em] text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {importing ? 'Adding…' : 'Add resource'}
+              </button>
+            </div>
+          </div>
+
           {/* Storage (§6.16.10.2.1) */}
           {storage && storagePct != null && (
             <div className="rounded-xl border bg-card p-4 shadow-sm">
@@ -219,6 +314,49 @@ export default function LearnFilesPage() {
               >
                 <div className="h-full rounded-full bg-primary" style={{ width: `${storagePct}%` }} />
               </div>
+            </div>
+          )}
+
+          {/* Quick actions (§6.16.10.2.2) */}
+          <div className="rounded-xl border bg-card p-4 shadow-sm">
+            <p className="text-[13px] font-semibold text-foreground">Quick actions</p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <button
+                onClick={() => inputRef.current?.click()}
+                className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                Upload a file
+              </button>
+              <button
+                onClick={() => webInputRef.current?.focus()}
+                className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                Add from the web
+              </button>
+              <Link href="/customer/learn/share" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                Share a file
+              </Link>
+              <Link href="/customer/learn/media" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                Open media library
+              </Link>
+            </div>
+          </div>
+
+          {/* Recent activity (§6.16.10.2.4) */}
+          {(data?.recentActivity ?? []).length > 0 && (
+            <div className="rounded-xl border bg-card p-4 shadow-sm">
+              <p className="text-[13px] font-semibold text-foreground">Recent activity</p>
+              <ul className="mt-2 space-y-1.5">
+                {(data?.recentActivity ?? []).map((a, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px]">
+                    <span className="text-foreground">
+                      <span className="font-medium">{a.kind}</span>
+                      <span className="text-muted-foreground"> · {a.label}</span>
+                    </span>
+                    <span className="text-[11.5px] text-muted-foreground">{prettyDate(a.at) ?? ''}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -284,6 +422,7 @@ export default function LearnFilesPage() {
                     const cat = categoryOf(f);
                     const Icon = CATEGORY_ICON[cat] ?? FileText;
                     return (
+                      <>
                       <tr key={f.id} className="border-b last:border-0">
                         <td className="max-w-64 px-4 py-3">
                           <span className="flex min-w-0 items-center gap-2.5">
@@ -291,6 +430,11 @@ export default function LearnFilesPage() {
                             <span className="truncate text-[13.5px] font-medium text-foreground">
                               {f.fileName}
                             </span>
+                            {f.shared && (
+                              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                Shared by you
+                              </span>
+                            )}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -310,6 +454,17 @@ export default function LearnFilesPage() {
                           {prettyDate(f.createdAt) ?? ''}
                         </td>
                         <td className="px-4 py-3 text-right">
+                          <span className="inline-flex items-center gap-3">
+                            {embedSrc(f) && (
+                              <button
+                                type="button"
+                                onClick={() => setEmbedOpen(embedOpen === f.id ? null : f.id)}
+                                aria-expanded={embedOpen === f.id}
+                                className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary underline-offset-2 hover:underline"
+                              >
+                                <Play className="size-3.5" /> {embedOpen === f.id ? 'Close' : 'Embed'}
+                              </button>
+                            )}
                           {f.fileUrl ? (
                             <a
                               href={f.fileUrl}
@@ -329,8 +484,23 @@ export default function LearnFilesPage() {
                           ) : (
                             <span className="text-[11.5px] text-muted-foreground">Record only</span>
                           )}
+                          </span>
                         </td>
                       </tr>
+                      {embedOpen === f.id && embedSrc(f) && (
+                        <tr className="border-b last:border-0">
+                          <td colSpan={5} className="px-4 py-3">
+                            <iframe
+                              src={embedSrc(f) as string}
+                              title={f.fileName}
+                              className="aspect-video w-full rounded-lg border"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </td>
+                        </tr>
+                      )}
+                      </>
                     );
                   })}
                 </tbody>

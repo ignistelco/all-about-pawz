@@ -39,6 +39,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import ModelViewer3D from '@/components/pawz/ModelViewer3D';
 import { cn } from '@/lib/utils';
 import {
   LearnEmptyState,
@@ -92,7 +93,7 @@ interface LessonDetail {
   quickChecks: QuickCheck[];
 }
 
-type ViewerMode = 'lesson' | 'resources' | 'checks';
+type ViewerMode = 'lesson' | 'practice' | 'quiz' | 'resources';
 
 function Paragraphs({ text }: { text: string }) {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -209,9 +210,22 @@ function blockTranscript(block: LessonBlock): string | null {
   return contentString(block, ['transcript']) ?? blockText(block);
 }
 
-function blockKind(block: LessonBlock): 'video' | 'image' | 'takeaways' | 'transcript' | 'text' {
+const MODEL_EXT = /\.(glb|gltf)(\?.*)?$/i;
+
+function blockModelUrl(block: LessonBlock): string | null {
+  const direct = contentString(block, ['model_url', 'modelUrl', 'glb_url', 'gltf_url']);
+  if (direct) return direct;
+  const url = blockUrl(block);
+  if (!url) return null;
+  const t = (block.blockType || '').toLowerCase();
+  if (t.includes('3d') || t.includes('model')) return url;
+  return MODEL_EXT.test(url) ? url : null;
+}
+
+function blockKind(block: LessonBlock): 'video' | 'image' | 'takeaways' | 'transcript' | 'model3d' | 'text' {
   if (muxAssetRowId(block)) return 'video';
   if (blockVideoUrl(block)) return 'video';
+  if (blockModelUrl(block)) return 'model3d';
   if (isTakeawaysBlock(block)) return 'takeaways';
   if (isTranscriptBlock(block)) return 'transcript';
   if (blockImageUrl(block)) return 'image';
@@ -462,8 +476,9 @@ export default function LearnLessonViewerPage() {
               {(
                 [
                   { key: 'lesson', label: 'Lesson' },
+                  { key: 'practice', label: 'Practice' },
+                  { key: 'quiz', label: 'Quiz' },
                   { key: 'resources', label: 'Resources' },
-                  { key: 'checks', label: 'Quick Checks' },
                 ] as { key: ViewerMode; label: string }[]
               ).map((t) => (
                 <button
@@ -479,8 +494,11 @@ export default function LearnLessonViewerPage() {
                   )}
                 >
                   {t.label}
-                  {t.key === 'checks' && lesson.quickChecks.length > 0
-                    ? ` (${lesson.quickChecks.length})`
+                  {t.key === 'practice' && practiceChecks.length > 0
+                    ? ` (${practiceChecks.length})`
+                    : ''}
+                  {t.key === 'quiz' && quizChecks.length > 0
+                    ? ` (${quizChecks.length})`
                     : ''}
                   {t.key === 'resources' && resourceBlocks.length > 0
                     ? ` (${resourceBlocks.length})`
@@ -536,7 +554,9 @@ export default function LearnLessonViewerPage() {
                                   ? 'Transcript'
                                   : kind === 'video'
                                     ? 'Video'
-                                    : '')}
+                                    : kind === 'model3d'
+                                      ? 'Interactive 3D model'
+                                      : '')}
                           </span>
                           <ChevronDown
                             className={cn(
@@ -615,14 +635,25 @@ export default function LearnLessonViewerPage() {
             </section>
           )}
 
-          {mode === 'checks' && (
+          {mode === 'practice' && (
             <div className="space-y-6">
               <CheckGroup title="Practice" checks={practiceChecks} />
+              {practiceChecks.length === 0 && (
+                <LearnEmptyState icon={ListChecks} title="No practice for this lesson">
+                  This lesson has no practice checks attached. When the
+                  school adds one, it will appear here.
+                </LearnEmptyState>
+              )}
+            </div>
+          )}
+
+          {mode === 'quiz' && (
+            <div className="space-y-6">
               <CheckGroup title="Quick checks" checks={quizChecks} />
-              {lesson.quickChecks.length === 0 && (
-                <LearnEmptyState icon={ListChecks} title="No quick checks for this lesson">
-                  This lesson has no practice or quiz checks attached. When
-                  the school adds one, it will appear here.
+              {quizChecks.length === 0 && (
+                <LearnEmptyState icon={ListChecks} title="No quiz for this lesson">
+                  This lesson has no quiz checks attached. When the school
+                  adds one, it will appear here.
                 </LearnEmptyState>
               )}
             </div>
@@ -775,6 +806,18 @@ function MuxVideoBlock({ assetRowId }: { assetRowId: string }) {
 }
 
 function BlockBody({ block, kind }: { block: LessonBlock; kind: ReturnType<typeof blockKind> }) {
+  if (kind === 'model3d') {
+    // §6.16.3.1.2 — interactive 3D model block (glTF/GLB via the
+    // shared model-viewer surface).
+    const src = blockModelUrl(block);
+    const text = blockText(block);
+    return (
+      <div className="space-y-2">
+        {src && <ModelViewer3D src={src} title={block.title || 'Interactive 3D model'} />}
+        {text && <Paragraphs text={text} />}
+      </div>
+    );
+  }
   if (kind === 'video') {
     const muxId = muxAssetRowId(block);
     const src = blockVideoUrl(block);

@@ -157,7 +157,7 @@ export async function ensureCustomerAccount(customerId: string): Promise<Custome
 
 export async function updateCustomerProfile(
   customerId: string,
-  patch: { firstName?: string; lastName?: string; phone?: string; mobilePhone?: string },
+  patch: { firstName?: string; lastName?: string; phone?: string; mobilePhone?: string; email?: string },
 ): Promise<void> {
   await withPg(async (client) => {
     await client.query(
@@ -165,7 +165,8 @@ export async function updateCustomerProfile(
          first_name = COALESCE($2, first_name),
          last_name = COALESCE($3, last_name),
          phone = COALESCE($4, phone),
-         mobile_phone = COALESCE($5, mobile_phone)
+         mobile_phone = COALESCE($5, mobile_phone),
+         email = COALESCE($6, email)
        WHERE id = $1`,
       [
         customerId,
@@ -173,6 +174,7 @@ export async function updateCustomerProfile(
         patch.lastName ?? null,
         patch.phone ?? null,
         patch.mobilePhone ?? null,
+        patch.email ? patch.email.toLowerCase() : null,
       ],
     )
   })

@@ -4,16 +4,18 @@
 // Learn Books / Reads (Customer Portal Tree §6.16.7) — reading over
 // lms.reading_lists / reading_list_items / reading_progress /
 // content_library_items: stat cards (books read, hours this month from
-// time_spent_seconds), an aggregate progress dial, filter tabs
-// (Continue reading / Finished / My library / Add to library), book
-// cards with cover-or-initial tiles and subject (type) tags, a
-// Recently Finished list, and a real Add to Library write. Ratings
-// and reading goals have no store in the LMS today, so they are not
-// shown rather than invented.
+// time_spent_seconds, average rating), an aggregate progress dial,
+// filter tabs (Continue reading / Finished / My library / Add to
+// library), book cards with cover-or-initial tiles and subject (type)
+// tags, a Recently Finished list, a real Add to Library write, book
+// ratings (lms.book_ratings) and the reading goal (lms.reading_goals)
+// with this month's progress — the stores landed with migration
+// 20261064; before that, ratings and goals were not shown rather
+// than invented.
 // ============================================================================
 
 import { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, Library, Plus } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, Library, Plus, Star, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -51,6 +53,8 @@ interface ProgressRow {
   currentPage: number | null;
   totalPages: number | null;
   currentSection: string | null;
+  totalSections: number | null;
+  coverUrl: string | null;
   lastReadAt: string | null;
   completedAt: string | null;
 }
@@ -63,11 +67,29 @@ interface LibraryItem {
   author: string | null;
 }
 
+interface BookRating {
+  contentItemId: string;
+  average: number | null;
+  count: number;
+  mine: number | null;
+}
+
+interface ReadingGoal {
+  period: string;
+  targetBooks: number | null;
+  targetMinutes: number | null;
+  booksFinished: number;
+  minutesRead: number;
+}
+
 interface BooksPayload {
   readingLists: ReadingList[];
   readingProgress: ProgressRow[];
   hoursThisMonth: number;
   libraryItems: LibraryItem[];
+  bookRatings: BookRating[];
+  averageRating: number | null;
+  readingGoal: ReadingGoal | null;
 }
 
 type BooksTab = 'continue' | 'finished' | 'library' | 'add';
@@ -121,13 +143,112 @@ function ProgressDial({ value }: { value: number | null }) {
   );
 }
 
+function StarsRow({
+  mine,
+  average,
+  count,
+  busy,
+  onRate,
+}: {
+  mine: number | null;
+  average: number | null;
+  count: number;
+  busy: boolean;
+  onRate: (rating: number) => void;
+}) {
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-1">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          disabled={busy}
+          onClick={() => onRate(n)}
+          aria-label={`Rate ${n} star${n === 1 ? '' : 's'}`}
+          className="p-0.5 disabled:opacity-50"
+        >
+          <Star
+            className={cn(
+              'size-4',
+              (mine ?? 0) >= n ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground',
+            )}
+          />
+        </button>
+      ))}
+      <span className="ml-1.5 text-[11.5px] text-muted-foreground">
+        {average != null ? `Average ${average.toFixed(1)} · ${count} rating${count === 1 ? '' : 's'}` : 'Not rated yet — tap a star'}
+      </span>
+    </span>
+  );
+}
+
 export default function LearnBooksPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<BooksPayload>('books');
   const lists = data?.readingLists ?? [];
   const progress = data?.readingProgress ?? [];
   const libraryItems = data?.libraryItems ?? [];
   const hoursThisMonth = data?.hoursThisMonth ?? 0;
+  const bookRatings = data?.bookRatings ?? [];
+  const averageRating = data?.averageRating ?? null;
+  const readingGoal = data?.readingGoal ?? null;
   const blocked = unauthorized || !!pageError || loading;
+
+  const ratingFor = (contentItemId: string | null): BookRating | null =>
+    contentItemId ? (bookRatings.find((r) => r.contentItemId === contentItemId) ?? null) : null;
+
+  const postBooks = async (payload: Record<string, unknown>): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/customer/learn/sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ section: 'books', ...payload }),
+      });
+      const d = await res.json().catch(() => null);
+      return res.ok && !!d?.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const [ratingBusy, setRatingBusy] = useState<string | null>(null);
+  const rateBook = async (contentItemId: string, rating: number) => {
+    setRatingBusy(contentItemId);
+    const ok = await postBooks({ action: 'rate_book', contentItemId, rating });
+    if (!ok) setActionError('That rating could not be saved. Please try again.');
+    else reload();
+    setRatingBusy(null);
+  };
+
+  const [loggingId, setLoggingId] = useState<string | null>(null);
+  const logReading = async (p: ProgressRow, seconds: number, finish = false) => {
+    if (!p.contentItemId) return;
+    setLoggingId(p.id);
+    const ok = await postBooks({
+      action: 'log_reading',
+      contentItemId: p.contentItemId,
+      seconds,
+      ...(finish ? { progressPercentage: 100 } : {}),
+    });
+    if (!ok) setActionError('That reading time could not be saved. Please try again.');
+    else reload();
+    setLoggingId(null);
+  };
+
+  const [goalBooks, setGoalBooks] = useState('');
+  const [goalMinutes, setGoalMinutes] = useState('');
+  const [savingGoal, setSavingGoal] = useState(false);
+  const saveGoal = async () => {
+    setSavingGoal(true);
+    const ok = await postBooks({
+      action: 'set_reading_goal',
+      period: 'month',
+      targetBooks: goalBooks === '' ? null : Number(goalBooks),
+      targetMinutes: goalMinutes === '' ? null : Number(goalMinutes),
+    });
+    if (!ok) setActionError('That goal could not be saved. Please try again.');
+    else reload();
+    setSavingGoal(false);
+  };
 
   const [tab, setTab] = useState<BooksTab>('continue');
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -176,7 +297,7 @@ export default function LearnBooksPage() {
 
   const progressCard = (p: ProgressRow) => (
     <article key={p.id} className="flex gap-4 rounded-xl border bg-card p-5 shadow-sm">
-      <CoverTile title={p.itemTitle || 'Reading'} coverUrl={null} />
+      <CoverTile title={p.itemTitle || 'Reading'} coverUrl={p.coverUrl} />
       <div className="min-w-0 flex-1">
         <h3 className="truncate text-[14.5px] font-semibold text-foreground">
           {p.itemTitle || 'Reading in progress'}
@@ -190,7 +311,10 @@ export default function LearnBooksPage() {
           {p.courseTitle ?? ''}
         </p>
         {p.currentSection && (
-          <p className="mt-1.5 text-[12.5px] text-muted-foreground">{p.currentSection}</p>
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+            {p.currentSection}
+            {p.totalSections != null ? ` · ${p.totalSections} sections in all` : ''}
+          </p>
         )}
         <p className="mt-0.5 text-[12.5px] text-muted-foreground">
           {p.currentPage != null && p.totalPages != null
@@ -217,17 +341,48 @@ export default function LearnBooksPage() {
           </div>
         )}
         {p.contentItemId && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              setHighlightId(p.contentItemId);
-              setTab('library');
-            }}
-            className="mt-3 h-8 rounded-lg px-3 text-[12px] font-semibold"
-          >
-            <BookOpen className="mr-1.5 size-3.5" /> Continue
-          </Button>
+          <StarsRow
+            mine={ratingFor(p.contentItemId)?.mine ?? null}
+            average={ratingFor(p.contentItemId)?.average ?? null}
+            count={ratingFor(p.contentItemId)?.count ?? 0}
+            busy={ratingBusy === p.contentItemId}
+            onRate={(n) => void rateBook(p.contentItemId as string, n)}
+          />
         )}
+        <span className="mt-3 flex flex-wrap gap-2">
+          {p.contentItemId && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setHighlightId(p.contentItemId);
+                setTab('library');
+              }}
+              className="h-8 rounded-lg px-3 text-[12px] font-semibold"
+            >
+              <BookOpen className="mr-1.5 size-3.5" /> Continue
+            </Button>
+          )}
+          {p.contentItemId && !p.completedAt && p.readingStatus !== 'completed' && (
+            <>
+              <Button
+                variant="outline"
+                disabled={loggingId === p.id}
+                onClick={() => void logReading(p, 15 * 60)}
+                className="h-8 rounded-lg px-3 text-[12px] font-semibold"
+              >
+                <Clock className="mr-1.5 size-3.5" /> Log 15 min
+              </Button>
+              <Button
+                variant="outline"
+                disabled={loggingId === p.id}
+                onClick={() => void logReading(p, 0, true)}
+                className="h-8 rounded-lg px-3 text-[12px] font-semibold"
+              >
+                <CheckCircle2 className="mr-1.5 size-3.5" /> Mark finished
+              </Button>
+            </>
+          )}
+        </span>
       </div>
     </article>
   );
@@ -246,8 +401,8 @@ export default function LearnBooksPage() {
       )}
       {!blocked && (
         <div className="space-y-5">
-          {/* Stats (§6.16.7.3): overall dial, books read, hours this month */}
-          <div className="grid gap-4 sm:grid-cols-3">
+          {/* Stats (§6.16.7.3): overall dial, books read, hours this month, average rating */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-center gap-4 rounded-xl border bg-card p-4 shadow-sm">
               <ProgressDial value={overallProgress} />
               <span>
@@ -268,6 +423,89 @@ export default function LearnBooksPage() {
               </p>
               <p className="mt-1.5 text-[26px] font-bold tabular-nums text-foreground">{hoursThisMonth}</p>
               <p className="text-[12px] text-muted-foreground">Time spent reading</p>
+            </div>
+            <div className="rounded-xl border bg-card p-5 shadow-sm">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                <Star className="size-3.5" /> Average rating
+              </p>
+              <p className="mt-1.5 text-[26px] font-bold tabular-nums text-foreground">
+                {averageRating != null ? averageRating.toFixed(1) : '—'}
+              </p>
+              <p className="text-[12px] text-muted-foreground">
+                {averageRating != null ? 'Across your rated books' : 'Rate a book to start'}
+              </p>
+            </div>
+          </div>
+
+          {/* Reading goal (§6.16.7.4) */}
+          <div className="rounded-xl border bg-card p-5 shadow-sm">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+              <Target className="size-4 text-primary" /> This month&apos;s reading goal
+            </p>
+            {readingGoal && (readingGoal.targetBooks != null || readingGoal.targetMinutes != null) ? (
+              <div className="mt-3 space-y-2.5">
+                {readingGoal.targetBooks != null && (
+                  <div>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {readingGoal.booksFinished} of {readingGoal.targetBooks} books finished
+                    </p>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${Math.min(100, (readingGoal.booksFinished / Math.max(1, readingGoal.targetBooks)) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {readingGoal.targetMinutes != null && (
+                  <div>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {readingGoal.minutesRead} of {readingGoal.targetMinutes} minutes read
+                    </p>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${Math.min(100, (readingGoal.minutesRead / Math.max(1, readingGoal.targetMinutes)) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+                No goal set yet — pick a target and this card tracks it against your real reading.
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="text-[12px] text-muted-foreground">
+                Books / month
+                <input
+                  type="number"
+                  min={0}
+                  value={goalBooks}
+                  onChange={(e) => setGoalBooks(e.target.value)}
+                  placeholder={readingGoal?.targetBooks != null ? String(readingGoal.targetBooks) : '2'}
+                  className="mt-1 block h-9 w-28 rounded-lg border bg-background px-3 text-[13px] text-foreground outline-none focus:border-primary"
+                />
+              </label>
+              <label className="text-[12px] text-muted-foreground">
+                Minutes / month
+                <input
+                  type="number"
+                  min={0}
+                  value={goalMinutes}
+                  onChange={(e) => setGoalMinutes(e.target.value)}
+                  placeholder={readingGoal?.targetMinutes != null ? String(readingGoal.targetMinutes) : '300'}
+                  className="mt-1 block h-9 w-28 rounded-lg border bg-background px-3 text-[13px] text-foreground outline-none focus:border-primary"
+                />
+              </label>
+              <Button
+                onClick={() => void saveGoal()}
+                disabled={savingGoal || (goalBooks === '' && goalMinutes === '')}
+                className="h-9 rounded-lg px-4 text-[12px] font-semibold"
+              >
+                {savingGoal ? 'Saving…' : 'Save goal'}
+              </Button>
             </div>
           </div>
 
@@ -298,6 +536,30 @@ export default function LearnBooksPage() {
             ))}
           </div>
 
+          {/* Recently Finished rail (§6.16.7.5) — the latest completed
+              reads, visible from the default view. */}
+          {tab === 'continue' && finished.length > 0 && (
+            <section aria-label="Recently finished" className="space-y-2">
+              <h3 className="text-[13px] font-semibold text-foreground">Recently finished</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[...finished]
+                  .sort((a, b) => String(b.completedAt ?? b.lastReadAt ?? '').localeCompare(String(a.completedAt ?? a.lastReadAt ?? '')))
+                  .slice(0, 4)
+                  .map((p) => (
+                    <article key={p.id} className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
+                      <CoverTile title={p.itemTitle || 'Reading'} coverUrl={p.coverUrl} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium text-foreground">{p.itemTitle}</span>
+                        <span className="block text-[11.5px] text-muted-foreground">
+                          Finished{p.completedAt ? ` ${prettyDate(p.completedAt)}` : ''}
+                        </span>
+                      </span>
+                    </article>
+                  ))}
+              </div>
+            </section>
+          )}
+
           {tab === 'continue' && (
             <div className="space-y-3">
               {inProgress.length === 0 ? (
@@ -320,7 +582,7 @@ export default function LearnBooksPage() {
               ) : (
                 finished.map((p) => (
                   <article key={p.id} className="flex items-center gap-4 rounded-xl border bg-card px-5 py-4 shadow-sm">
-                    <CoverTile title={p.itemTitle || 'Book'} coverUrl={null} size="sm" />
+                    <CoverTile title={p.itemTitle || 'Book'} coverUrl={p.coverUrl} size="sm" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] font-semibold text-foreground">
                         {p.itemTitle || 'Finished read'}

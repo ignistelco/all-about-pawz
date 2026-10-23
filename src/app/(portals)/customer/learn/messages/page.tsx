@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Archive,
   ArrowLeft,
@@ -94,6 +95,7 @@ interface MessagesPayload {
   sent: SentItem[];
   contacts: Contact[];
   searchMatches: SearchMatch[];
+  contactFiles?: Record<string, { fileName: string; sharedAt: string | null }[]>;
 }
 
 interface ThreadMessage {
@@ -118,6 +120,8 @@ type Folder = 'inbox' | 'sent' | 'archived';
 export default function LearnMessagesPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<MessagesPayload>('messages');
   const [folder, setFolder] = useState<Folder>('inbox');
+  const [category, setCategory] = useState<string>('all');
+  const replyBoxRef = useRef<HTMLTextAreaElement | null>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [threadLoading, setThreadLoading] = useState(false);
   const [replyText, setReplyText] = useState('');
@@ -386,6 +390,7 @@ export default function LearnMessagesPage() {
             <div className="border-t px-5 py-4">
               <div className="flex items-end gap-2">
                 <textarea
+                  ref={replyBoxRef}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   rows={2}
@@ -408,6 +413,68 @@ export default function LearnMessagesPage() {
               </div>
             </div>
           </section>
+
+          {/* Contact panel (§6.16.9.3.1–9.3.4) */}
+          {(() => {
+            const convo = [...conversations, ...archived].find((c) => c.id === thread.id);
+            const others = (convo?.participants ?? []).filter((pt) => !pt.isSelf);
+            if (others.length === 0) return null;
+            return (
+              <section aria-label="Contact panel" className="rounded-xl border bg-card p-5 shadow-sm">
+                <div className="grid gap-5 md:grid-cols-3">
+                  {others.map((pt) => (
+                    <div key={pt.userId} className="space-y-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-[14px] font-bold text-primary">
+                          {(pt.name || 'P').slice(0, 1).toUpperCase()}
+                        </span>
+                        <span>
+                          <span className="block text-[13.5px] font-semibold text-foreground">{pt.name || 'Participant'}</span>
+                          <span className="block text-[11.5px] capitalize text-muted-foreground">{(pt.role || 'participant').replaceAll('_', ' ')}</span>
+                        </span>
+                      </div>
+                      <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                        {(pt.role || 'Participant').replaceAll('_', ' ')} in this{' '}
+                        {(thread.conversationType || 'direct').replaceAll('_', ' ')} conversation
+                        {thread.courseTitle ? ` for ${thread.courseTitle}` : ''}. You reach them here —
+                        replies land in their portal inbox.
+                      </p>
+                      {(data?.contactFiles?.[pt.userId] ?? []).length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Shared files</p>
+                          <ul className="mt-1.5 space-y-1">
+                            {(data?.contactFiles?.[pt.userId] ?? []).slice(0, 4).map((f, i) => (
+                              <li key={i} className="flex items-center justify-between gap-2 text-[12.5px]">
+                                <span className="truncate font-medium text-foreground">{f.fileName}</span>
+                                <span className="shrink-0 text-[11px] text-muted-foreground">{prettyDate(f.sharedAt) ?? ''}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Quick actions</p>
+                    <div className="mt-2 grid gap-1.5">
+                      <button
+                        onClick={() => replyBoxRef.current?.focus()}
+                        className="rounded-lg border px-3 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60"
+                      >
+                        Reply in this thread
+                      </button>
+                      <Link href="/customer/learn/files" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                        Open my files
+                      </Link>
+                      <Link href="/customer/learn/share" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                        Share a file or page
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
         </div>
       )}
 
@@ -604,7 +671,31 @@ export default function LearnMessagesPage() {
               {conversations.length > 0 && (
                 <section aria-label="Conversations" className="space-y-2.5">
                   <h2 className="text-[15px] font-semibold text-foreground">Conversations</h2>
-                  {conversations.map(conversationRow)}
+                  {/* Conversation categories (§6.16.9.1.3) */}
+                  <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Conversation categories">
+                    {['all', ...Array.from(new Set(conversations.map((c) => c.conversationType || 'direct')))].map((t) => (
+                      <button
+                        key={t}
+                        role="tab"
+                        aria-selected={category === t}
+                        onClick={() => setCategory(t)}
+                        className={cn(
+                          'rounded-full px-3 py-1 text-[11.5px] font-semibold capitalize transition-colors',
+                          category === t ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {t.replaceAll('_', ' ')}
+                      </button>
+                    ))}
+                  </div>
+                  {(category === 'all'
+                    ? conversations
+                    : conversations.filter((c) => (c.conversationType || 'direct') === category)
+                  ).map(conversationRow)}
+                  {category !== 'all' &&
+                    conversations.filter((c) => (c.conversationType || 'direct') === category).length === 0 && (
+                      <p className="text-[13px] text-muted-foreground">No conversations in this category.</p>
+                    )}
                 </section>
               )}
             </div>
