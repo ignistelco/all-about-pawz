@@ -77,6 +77,7 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
   leadSourceId?: string;
   leadSourceName?: string;
   channels?: string[];
+  tags?: string[];
 }
 
 // ---- Lifecycle stages ----
@@ -226,6 +227,7 @@ const mapDirectoryCustomer = (r: any): ExtendedCustomerRecord => {
     lifecycleStage: r.lifecycle_stage || 'new_lead',
     leadSourceId: r.lead_source_id || undefined,
     channels: Array.isArray(r.channels) ? r.channels : [],
+    tags: Array.isArray(r.tags) ? r.tags : [],
     isLiveDb: true,
   };
 };
@@ -347,6 +349,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [leadSourceFilter, setLeadSourceFilter] = useState('All Lead Sources');
   const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([]);
   const [lifecycleFilter, setLifecycleFilter] = useState('All Lifecycle Stages');
+  const [tagFilter, setTagFilter] = useState('All Tags');
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [savedViews, setSavedViews] = useState<{ id: string; name: string; filters: any }[]>([]);
 
@@ -369,7 +372,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         body: JSON.stringify({
           name: name.trim(),
           entity_type: 'customers',
-          filters: { activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter, search },
+          filters: { activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter, tagFilter, search },
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -392,6 +395,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     setStaffFilter(f.staffFilter || 'All Staff');
     setLeadSourceFilter(f.leadSourceFilter || 'All Lead Sources');
     setLifecycleFilter(f.lifecycleFilter || 'All Lifecycle Stages');
+    setTagFilter(f.tagFilter || 'All Tags');
     setSearch(f.search || '');
   };
 
@@ -510,6 +514,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   );
   const staffOptions = React.useMemo(
     () => Array.from(new Set(allList.map((c) => c.assignedStaff).filter(Boolean))) as string[],
+    [allList]
+  );
+  const tagOptions = React.useMemo(
+    () => Array.from(new Set(allList.flatMap((c) => c.tags || []))).sort() as string[],
     [allList]
   );
 
@@ -664,6 +672,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     if (staffFilter !== 'All Staff' && c.assignedStaff !== staffFilter) return false;
     if (leadSourceFilter !== 'All Lead Sources' && c.leadSourceId !== leadSourceFilter) return false;
     if (lifecycleFilter !== 'All Lifecycle Stages' && (c.lifecycleStage || 'new_lead') !== lifecycleFilter) return false;
+    if (tagFilter !== 'All Tags' && !(c.tags || []).includes(tagFilter)) return false;
     return true;
   });
 
@@ -671,7 +680,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   // directory endpoint returns the whole tenant set; paging composes
   // AFTER the filters above — any filter change resets to page 1).
   const customersPager = useTablePagination(filtered, {
-    resetDeps: [search, activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter],
+    resetDeps: [search, activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter, tagFilter],
   });
 
   // Open Full Profile View
@@ -1258,17 +1267,42 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   <span>More Filters</span>
                 </button>
 
+                {/* More Filters panel (audit §1.2.3d) — the additional
+                    filters grouped under the one control the tree names:
+                    lifecycle stage + customer tags, both over real
+                    directory fields. */}
                 {showMoreFilters && (
-                  <FilterSelect
-                    aria-label="Filter by lifecycle stage"
-                    value={lifecycleFilter}
-                    onChange={(v) => setLifecycleFilter(v)}
-                  >
-                    <option>All Lifecycle Stages</option>
-                    {LIFECYCLE_STAGES.map((st) => (
-                      <option key={st.value} value={st.value}>{st.label}</option>
-                    ))}
-                  </FilterSelect>
+                  <div className="flex items-center gap-2 flex-wrap rounded-md border border-border bg-muted/30 px-2 py-1.5">
+                    <FilterSelect
+                      aria-label="Filter by lifecycle stage"
+                      value={lifecycleFilter}
+                      onChange={(v) => setLifecycleFilter(v)}
+                    >
+                      <option>All Lifecycle Stages</option>
+                      {LIFECYCLE_STAGES.map((st) => (
+                        <option key={st.value} value={st.value}>{st.label}</option>
+                      ))}
+                    </FilterSelect>
+                    <FilterSelect
+                      aria-label="Filter by tag"
+                      value={tagFilter}
+                      onChange={(v) => setTagFilter(v)}
+                    >
+                      <option>All Tags</option>
+                      {tagOptions.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </FilterSelect>
+                    {(lifecycleFilter !== 'All Lifecycle Stages' || tagFilter !== 'All Tags') && (
+                      <button
+                        type="button"
+                        onClick={() => { setLifecycleFilter('All Lifecycle Stages'); setTagFilter('All Tags'); }}
+                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline underline-offset-2 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

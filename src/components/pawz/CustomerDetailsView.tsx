@@ -1017,7 +1017,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     next_follow_up_at: '',
     lead_status: '',
     conversion_date: '',
+    preferred_location_id: '',
   });
+  // Preferred Location (audit §1.2.3a) — crm_customers.preferred_location_id
+  // is the customer's location boundary: the Customers directory filter keys
+  // off it. It was read-only-by-omission (no surface could assign it); this
+  // picker writes it through the same PATCH as the rest of Lead Info.
+  const [locationOptions, setLocationOptions] = useState<{ id: string; name: string }[]>([]);
   const [leadSaving, setLeadSaving] = useState(false);
   const [leadSavedTick, setLeadSavedTick] = useState(false);
   // Lead Owner picker (1.15) — real staff from crm_staff via the staff
@@ -1059,6 +1065,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setStaffOptions((d?.staff || []).map((s: any) => ({ id: s.id, name: s.displayName || [s.firstName, s.lastName].filter(Boolean).join(' ') || s.id }))))
       .catch(() => {});
+    fetch('/api/admin/crm/locations')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLocationOptions((d?.locations || []).map((l: any) => ({ id: l.id, name: l.name || l.id }))))
+      .catch(() => {});
     if (crmId) {
       fetch(`/api/admin/crm/customers/${crmId}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -1075,6 +1085,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             next_follow_up_at: row.next_follow_up_at ? String(row.next_follow_up_at).slice(0, 10) : '',
             lead_status: row.lead_status || '',
             conversion_date: row.conversion_date ? String(row.conversion_date).slice(0, 10) : '',
+            preferred_location_id: row.preferred_location_id || '',
           });
         })
         .catch(() => {});
@@ -1110,6 +1121,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         next_follow_up_at: leadInfo.next_follow_up_at || null,
         lead_status: leadInfo.lead_status || null,
         conversion_date: leadInfo.conversion_date || null,
+        preferred_location_id: leadInfo.preferred_location_id || null,
       };
       const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
         method: 'PATCH',
@@ -2515,6 +2527,22 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     ))}
                     {leadInfo.lead_owner_id && !staffOptions.some((s) => s.id === leadInfo.lead_owner_id) && (
                       <option value={leadInfo.lead_owner_id}>Current owner (inactive)</option>
+                    )}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Preferred Location</span>
+                  <select
+                    value={leadInfo.preferred_location_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, preferred_location_id: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— No location assigned —</option>
+                    {locationOptions.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                    {leadInfo.preferred_location_id && !locationOptions.some((l) => l.id === leadInfo.preferred_location_id) && (
+                      <option value={leadInfo.preferred_location_id}>Current location (inactive)</option>
                     )}
                   </select>
                 </label>

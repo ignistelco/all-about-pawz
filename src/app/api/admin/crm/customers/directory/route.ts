@@ -69,6 +69,10 @@ export async function GET(req: NextRequest) {
                           FROM public.crm_customer_pets cp
                           JOIN public.crm_pets pt ON pt.id = cp.pet_id AND pt.tenant_id = c.tenant_id
                          WHERE cp.customer_id = c.id AND cp.tenant_id = c.tenant_id), '[]'::jsonb) AS pets,
+              COALESCE((SELECT jsonb_agg(t.name ORDER BY t.name)
+                          FROM public.crm_customer_tag_assignments ta
+                          JOIN public.crm_tags t ON t.id = ta.tag_id AND t.tenant_id = c.tenant_id
+                         WHERE ta.customer_id = c.id AND ta.tenant_id = c.tenant_id), '[]'::jsonb) AS tags,
               (SELECT COUNT(*)::int FROM public.crm_appointments a
                 WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id) AS appointment_count,
               COALESCE((SELECT jsonb_agg(cs.ch ORDER BY cs.ch) FROM (
