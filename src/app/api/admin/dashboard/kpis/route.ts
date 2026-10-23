@@ -25,6 +25,16 @@ export const dynamic = "force-dynamic";
 //                    customers whose 2nd appointment starts within 30 days
 //                    of the 1st, over customers with ≥1 completed/confirmed
 //                    appointment in the last 30 days
+//   vaccinations expiring (30d) → crm_pet_vaccinations.expires_on — this
+//                    count previously existed ONLY on the orphaned
+//                    /api/admin/dashboard route whose sole consumer
+//                    (hooks/useQueries.ts) no component imports, so the
+//                    dashboard never rendered it (audit §1.1.8). NOTE:
+//                    the column is expires_on; the orphan route's
+//                    expires_at variant throws against the live schema
+//                    and its silent catch masked that as a permanent 0.
+//   unsigned documents → crm_documents status='unsigned' OR signed_at
+//                    IS NULL — same orphan-route history (audit §1.1.9)
 // Rates are null when their denominator is 0 — the UI renders "No data yet"
 // instead of a fabricated 0%. Query failures are logged, never swallowed
 // silently (the previous version's silent catches hid two dead columns:
@@ -56,6 +66,8 @@ export async function GET(req: NextRequest) {
     let noShowCounts = { noShow: 0, completed: 0, cancelled: 0, confirmed: 0, total: 0 };
     let rebookRate30d: number | null = null;
     let rebookCounts = { totalCustomers: 0, rebookCustomers: 0 };
+    let vaccinationsExpiring = 0;
+    let unsignedDocuments = 0;
 
     try {
       todayAppointments = safeCount(
@@ -169,6 +181,28 @@ export async function GET(req: NextRequest) {
         : null;
     } catch (e) { console.error("[kpis] rebookRate30d failed:", e); }
 
+    try {
+      vaccinationsExpiring = safeCount(
+        await client.query(
+          `SELECT COUNT(*)::text AS count FROM public.crm_pet_vaccinations
+            WHERE expires_on IS NOT NULL AND expires_on <= CURRENT_DATE + INTERVAL '30 days'
+              AND tenant_id = $1`,
+          [tenant],
+        ).then(r => r.rows),
+      );
+    } catch (e) { console.error("[kpis] vaccinationsExpiring failed:", e); }
+
+    try {
+      unsignedDocuments = safeCount(
+        await client.query(
+          `SELECT COUNT(*)::text AS count FROM public.crm_documents
+            WHERE (status = 'unsigned' OR signed_at IS NULL)
+              AND tenant_id = $1`,
+          [tenant],
+        ).then(r => r.rows),
+      );
+    } catch (e) { console.error("[kpis] unsignedDocuments failed:", e); }
+
     return NextResponse.json({
       data: {
         todayAppointments,
@@ -180,6 +214,8 @@ export async function GET(req: NextRequest) {
         noShowCounts,
         rebookRate30d,
         rebookCounts,
+        vaccinationsExpiring,
+        unsignedDocuments,
       },
     });
   });
