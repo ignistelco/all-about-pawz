@@ -39,10 +39,16 @@ export async function POST(req: Request) {
   const niche = [kind, platform].filter(Boolean).join(" · ");
 
   try {
-    const existing = await pgQueryStrict<{ id: string }>(
-      `SELECT id FROM public.affiliate_profiles WHERE email = $1 LIMIT 1`,
+    const existing = await pgQueryStrict<{ id: string; status: string }>(
+      `SELECT id, status FROM public.affiliate_profiles WHERE email = $1 LIMIT 1`,
       [email],
     );
+    if (existing.length) {
+      // Already on file — answer with the application's REAL status
+      // (an approved affiliate re-applying is not "pending", and a
+      // rejected applicant is not told their review is still open).
+      return NextResponse.json({ ok: true, status: existing[0].status });
+    }
     if (!existing.length) {
       const created = await pgQueryStrict<{ id: string }>(
         `INSERT INTO public.affiliate_profiles
