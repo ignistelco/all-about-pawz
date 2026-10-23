@@ -37,7 +37,7 @@ export async function GET() {
   try {
     const charges = await withPg((client) =>
       listOwnerSessionCharges(client, identity),
-    ).catch(() => null)
+    )
     if (!charges) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

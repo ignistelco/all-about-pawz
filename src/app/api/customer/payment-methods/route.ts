@@ -100,7 +100,7 @@ export async function DELETE(req: NextRequest) {
     const stripeCustomerId = await stripeCustomerIdFor(user.email)
     if (!stripeCustomerId) return NextResponse.json({ error: "not_found" }, { status: 404 })
 
-    const pm = await stripe.paymentMethods.retrieve(id).catch(() => null)
+    const pm = await stripe.paymentMethods.retrieve(id)
     if (!pm || pm.customer !== stripeCustomerId) {
       return NextResponse.json({ error: "not_found" }, { status: 404 })
     }
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     const stripeCustomerId = await stripeCustomerIdFor(user.email)
     if (!stripeCustomerId) return NextResponse.json({ error: "not_found" }, { status: 404 })
 
-    const pm = await stripe.paymentMethods.retrieve(String(body.id)).catch(() => null)
+    const pm = await stripe.paymentMethods.retrieve(String(body.id))
     if (!pm || pm.customer !== stripeCustomerId) {
       return NextResponse.json({ error: "not_found" }, { status: 404 })
     }

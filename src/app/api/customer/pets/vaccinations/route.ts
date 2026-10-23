@@ -34,7 +34,7 @@ async function resolveCustomer(user: any, tenant: string) {
       "customers",
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
-    .catch(() => [])) as any[]
+    ) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
@@ -46,7 +46,7 @@ async function resolveCustomer(user: any, tenant: string) {
 async function ownedDog(user: any, dogId: string, tenant: string) {
   const customer = await resolveCustomer(user, tenant)
   if (!customer) return null
-  const dog = (await repo.get("dogs", dogId).catch(() => null)) as any
+  const dog = (await repo.get("dogs", dogId)) as any
   return dog && dog.customerId === customer.id ? dog : null
 }
 

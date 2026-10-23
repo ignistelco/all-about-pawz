@@ -31,7 +31,7 @@ async function paidSpendByCustomer(): Promise<Map<string, number>> {
       if (r.source_customer_id) map.set(String(r.source_customer_id), spent);
     }
     return map;
-  }).catch(() => new Map<string, number>()) as Promise<Map<string, number>>;
+  }) as Promise<Map<string, number>>;
 }
 
 // GET /api/customers - List customers with dogs & bookings
@@ -41,9 +41,9 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get("search") || "";
 
     const [customers, dogs, bookings, spend] = await Promise.all([
-      repo.list("customers").catch(() => []),
-      repo.list("dogs").catch(() => []),
-      repo.list("bookings").catch(() => []),
+      repo.list("customers"),
+      repo.list("dogs"),
+      repo.list("bookings"),
       paidSpendByCustomer(),
     ]);
 
@@ -178,7 +178,7 @@ export async function POST(req: NextRequest) {
     // is the Stripe webhook after payment actually clears.
     let invited = false;
     if (!found) {
-      const adminCaller = await isAdmin().catch(() => false);
+      const adminCaller = await isAdmin();
       if (adminCaller) {
         try {
           const result = await enrollCustomer({ email, source: "walkin", referenceId: customer?.id });

@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const customerId = searchParams.get("customerId");
 
-    const dogs = await repo.list("dogs").catch(() => []);
+    const dogs = await repo.list("dogs");
     if (customerId) {
       const filtered = dogs.filter((d: any) => d.customerId === customerId);
       return NextResponse.json({ dogs: filtered });

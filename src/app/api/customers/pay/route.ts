@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       phone: row.phone,
       appCustomerId: row.id,
     })
-  }).catch(() => null)
+  })
 
   const paymentNumber = bookingId
     ? `PAY-${String(bookingId).slice(0, 8).toUpperCase()}`
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       manualMethodName: method || "manual",
       processorTransactionId: method ? `manual:${method}` : "manual",
     }),
-  ).catch(() => null)
+  )
 
   // If linked to a booking, update its payment status
   if (bookingId) {

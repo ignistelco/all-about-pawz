@@ -56,7 +56,7 @@ async function latestGate(userId: string): Promise<GateRow | null> {
       WHERE tenant_id = $1 AND learner_user_id = $2
       ORDER BY created_at DESC LIMIT 1`,
     [LMS_TENANT, userId],
-  ).catch(() => [] as GateRow[]);
+  );
   return rows[0] ?? null;
 }
 
@@ -76,12 +76,12 @@ async function courseOptions(userId: string) {
       WHERE e.learner_user_id = $1
       ORDER BY c.title`,
     [userId],
-  ).catch(() => [] as { id: string; title: string }[]);
+  );
   const enrolledIds = new Set(enrolled.map((c) => c.id));
   const catalog = await pgQuery<{ id: string; title: string }>(
     `SELECT id, title FROM lms.courses WHERE is_published ORDER BY sort_order, title`,
     [],
-  ).catch(() => [] as { id: string; title: string }[]);
+  );
   return [
     ...enrolled.map((c) => ({ id: c.id, title: c.title, enrolled: true })),
     ...catalog.filter((c) => !enrolledIds.has(c.id)).map((c) => ({ id: c.id, title: c.title, enrolled: false })),
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
         WHERE tenant_id = $1 AND learner_user_id = $2 AND course_id = $3 AND session_status = 'active'
         ORDER BY created_at DESC LIMIT 1`,
       [LMS_TENANT, userId, courseId],
-    ).catch(() => [] as { id: string }[]);
+    );
     if (sessions[0]) {
       out.session = { id: sessions[0].id, courseId };
       out.messages = await pgQuery(
@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
           WHERE session_id = $1
           ORDER BY created_at ASC LIMIT 60`,
         [sessions[0].id],
-      ).catch(() => []);
+      );
     }
   }
   return noStore(out);
@@ -174,7 +174,7 @@ async function retrieveChunks(message: string, courseId: string): Promise<ChunkR
           AND (${clauses})
         LIMIT 14`,
       patterns,
-    ).catch(() => [] as ChunkRow[]);
+    );
   }
   if (!candidates.length) {
     // No keyword hit: fall back to the course's own material, if any.
@@ -186,7 +186,7 @@ async function retrieveChunks(message: string, courseId: string): Promise<ChunkR
           AND ch.course_id = $1
         ORDER BY ch.chunk_index ASC LIMIT 4`,
       [courseId],
-    ).catch(() => [] as ChunkRow[]);
+    );
     return candidates;
   }
   const scored = candidates
@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
        VALUES ($1, $2, 'granted', 'teaching_only', now())
        RETURNING id`,
       [LMS_TENANT, userId],
-    ).catch(() => [] as { id: string }[]);
+    );
     if (!rows[0]) return noStore({ error: "consent_write_failed" }, 500);
     return noStore({ consent: "granted" });
   }
@@ -227,13 +227,13 @@ export async function POST(req: NextRequest) {
          (tenant_id, learner_user_id, consent_status, consent_scope, revoked_at)
        VALUES ($1, $2, 'revoked', 'teaching_only', now())`,
       [LMS_TENANT, userId],
-    ).catch(() => []);
+    );
     await pgQuery(
       `UPDATE lms.ai_teaching_sessions
           SET session_status = 'ended', ended_at = now(), updated_at = now()
         WHERE tenant_id = $1 AND learner_user_id = $2 AND session_status = 'active'`,
       [LMS_TENANT, userId],
-    ).catch(() => []);
+    );
     return noStore({ consent: "revoked" });
   }
 
@@ -263,7 +263,7 @@ export async function POST(req: NextRequest) {
               SELECT 1 FROM lms.enrollments e
                WHERE e.course_id = c.id AND e.learner_user_id = $2))`,
     [courseId, userId],
-  ).catch(() => [] as { id: string; title: string; description: string | null; enrolled: boolean }[]);
+  );
   const course = courseRows[0];
   if (!course) return noStore({ error: "course_not_available" }, 404);
 
@@ -275,7 +275,7 @@ export async function POST(req: NextRequest) {
       WHERE tenant_id = $1 AND learner_user_id = $2 AND course_id = $3 AND session_status = 'active'
       ORDER BY created_at DESC LIMIT 1`,
     [LMS_TENANT, userId, courseId],
-  ).catch(() => [] as { id: string; updated_at: string }[]);
+  );
   if (sessions[0]) {
     const idleMs = Date.now() - new Date(sessions[0].updated_at).getTime();
     if (idleMs > 24 * 60 * 60 * 1000) {
@@ -284,7 +284,7 @@ export async function POST(req: NextRequest) {
             SET session_status = 'ended', ended_at = now(), updated_at = now()
           WHERE id = $1`,
         [sessions[0].id],
-      ).catch(() => []);
+      );
     } else {
       sessionId = sessions[0].id;
     }
@@ -293,14 +293,14 @@ export async function POST(req: NextRequest) {
     const enrollment = await pgQuery<{ id: string }>(
       `SELECT id FROM lms.enrollments WHERE course_id = $1 AND learner_user_id = $2 LIMIT 1`,
       [courseId, userId],
-    ).catch(() => [] as { id: string }[]);
+    );
     const created = await pgQuery<{ id: string }>(
       `INSERT INTO lms.ai_teaching_sessions
          (tenant_id, learner_user_id, course_id, enrollment_id, consent_gate_id, session_status)
        VALUES ($1, $2, $3, $4, $5, 'active')
        RETURNING id`,
       [LMS_TENANT, userId, courseId, enrollment[0]?.id ?? null, gate?.id ?? null],
-    ).catch(() => [] as { id: string }[]);
+    );
     sessionId = created[0]?.id ?? null;
   }
   if (!sessionId) return noStore({ error: "session_create_failed" }, 500);
@@ -313,20 +313,20 @@ export async function POST(req: NextRequest) {
       WHERE session_id = $1
       ORDER BY created_at DESC LIMIT 10`,
     [sessionId],
-  ).catch(() => [] as { role: string; content: string }[]);
+  );
 
   await pgQuery(
     `INSERT INTO lms.ai_tutor_messages (tenant_id, session_id, learner_user_id, message_role, message_content)
      VALUES ($1, $2, $3, 'learner', $4)`,
     [LMS_TENANT, sessionId, userId, message],
-  ).catch(() => []);
+  );
 
   // Grounding: retrieved course material + the course's own facts.
   const chunks = await retrieveChunks(message, courseId);
   const moduleRows = await pgQuery<{ title: string }>(
     `SELECT title FROM lms.modules WHERE course_id = $1 ORDER BY sort_order LIMIT 40`,
     [courseId],
-  ).catch(() => [] as { title: string }[]);
+  );
   const excerptText = chunks
     .map((ch) => `[From "${ch.doc_title}"${ch.section_heading ? ` — ${ch.section_heading}` : ""}]\n${ch.content}`)
     .join("\n\n")
@@ -360,13 +360,13 @@ export async function POST(req: NextRequest) {
     `INSERT INTO lms.ai_tutor_messages (tenant_id, session_id, learner_user_id, message_role, message_content)
      VALUES ($1, $2, $3, 'ai', $4)`,
     [LMS_TENANT, sessionId, userId, reply],
-  ).catch(() => []);
+  );
   await pgQuery(
     `UPDATE lms.ai_teaching_sessions
         SET total_turns = total_turns + 1, updated_at = now()
       WHERE id = $1`,
     [sessionId],
-  ).catch(() => []);
+  );
 
   return noStore({ reply, sessionId });
 }

@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
         "customers",
         `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),${tenantArm})&limit=5`,
       )
-      .catch(() => [])) as any[]
+      ) as any[]
     const customer = customers.find(
       (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
     )
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
         "dogs",
         `customerId=eq.${encodeURIComponent(String(customer.id))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
       )
-      .catch(() => [])) as any[]
+      ) as any[]
 
     const myDogs = (dogs as any[])
       .filter((d) => d.customerId === customer.id)

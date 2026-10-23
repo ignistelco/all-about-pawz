@@ -49,7 +49,7 @@ async function learnerTenant(userId: string): Promise<string> {
     `SELECT tenant_id FROM lms.enrollments WHERE learner_user_id = $1
       ORDER BY enrolled_at DESC LIMIT 1`,
     [userId],
-  ).catch(() => [] as { tenant_id: string }[]);
+  );
   return rows[0]?.tenant_id ? String(rows[0].tenant_id) : LMS_TENANT;
 }
 
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
           WHERE tenant_id = $1 AND learner_user_id = $2 AND session_status = 'active'
           ORDER BY created_at DESC LIMIT 1`,
         [tenant, userId],
-      ).catch(() => [] as { id: string }[]);
+      );
       const sessionId = sessions[0]?.id ? String(sessions[0].id) : null;
 
       const inserted = await pgQueryStrict<{ id: string }>(
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
                   session_status = 'escalated', updated_at = now()
             WHERE id = $1::uuid`,
           [sessionId, note || "Learner raised their hand from the Learn home page."],
-        ).catch(() => []);
+        );
         await pgQuery(
           `INSERT INTO lms.ai_tutor_messages
              (tenant_id, session_id, learner_user_id, message_role, message_content, message_type)
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
             userId,
             note || "I raised my hand — I need help from my instructor.",
           ],
-        ).catch(() => []);
+        );
       }
       return noStore({ ok: true, routingId: String(inserted[0].id), sessionId }, 201);
     }
@@ -209,7 +209,7 @@ export async function POST(req: NextRequest) {
              ON p.conversation_id = c.id AND p.user_id = $1 AND p.left_at IS NULL
           WHERE c.id = $2::uuid AND NOT c.is_archived LIMIT 1`,
         [userId, conversationId],
-      ).catch(() => [] as { id: string }[]);
+      );
       if (!okRows[0]) return noStore({ error: "conversation_not_found" }, 404);
     } else {
       const recent = await pgQuery<{ id: string }>(
@@ -219,7 +219,7 @@ export async function POST(req: NextRequest) {
           WHERE NOT c.is_archived
           ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1`,
         [userId],
-      ).catch(() => [] as { id: string }[]);
+      );
       if (recent[0]) {
         conversationId = String(recent[0].id);
       } else {
@@ -252,7 +252,7 @@ export async function POST(req: NextRequest) {
     await pgQuery(
       `UPDATE lms.conversations SET last_message_at = now(), updated_at = now() WHERE id = $1::uuid`,
       [conversationId],
-    ).catch(() => []);
+    );
     return noStore(
       {
         ok: true,

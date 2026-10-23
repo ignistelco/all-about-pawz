@@ -41,7 +41,7 @@ async function hasStoragePathColumn(): Promise<boolean> {
       WHERE table_schema = 'lms' AND table_name = 'file_uploads'
         AND column_name = 'storage_path'`,
     [],
-  ).catch(() => [] as { column_name: string }[]);
+  );
   return cols.length > 0;
 }
 

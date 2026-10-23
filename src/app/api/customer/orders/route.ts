@@ -79,14 +79,14 @@ export async function GET(req: NextRequest) {
         "commerce_orders",
         `tenant_id=eq.${tenant}&or=(email.ilike.${emailIlike},customer_email.ilike.${emailIlike}${idPart})`,
       )
-      .catch(() => [])) as any[];
+      ) as any[];
     const items = orders.length
       ? await repo
           .listWhere(
             "commerce_order_items",
             `tenant_id=eq.${tenant}&order_id=in.(${orders.map((o: any) => encodeURIComponent(String(o.id))).join(",")})`,
           )
-          .catch(() => [])
+          
       : [];
 
     // Per-seller shipment progress for checkout-split orders: the
@@ -120,7 +120,7 @@ export async function GET(req: NextRequest) {
            FROM public.sellers
           WHERE tenant_id = $1 AND id::text = ANY($2::text[])`,
         [tenant, [...splitSellerIds]],
-      ).catch(() => []);
+      );
       for (const s of sellerRows) {
         const name = s.display_name || s.legal_name || s.slug;
         if (name) sellerNames.set(String(s.id), String(name));

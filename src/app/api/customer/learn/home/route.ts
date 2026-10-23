@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
       `SELECT DISTINCT course_id, tenant_id FROM lms.enrollments
         WHERE learner_user_id = $1 AND status NOT IN ('dropped', 'withdrawn', 'cancelled')`,
       [userId],
-    ).catch(() => []);
+    );
     const courseIds = enrollmentRows.map((r) => String(r.course_id));
 
     const [
@@ -86,19 +86,19 @@ export async function GET(req: NextRequest) {
           WHERE lb.learner_user_id = $1
           ORDER BY lb.awarded_at DESC LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT total_points, points_this_week, points_this_month, last_earned_at
            FROM lms.learner_points WHERE learner_user_id = $1
           ORDER BY updated_at DESC LIMIT 1`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, points, reason, source_type, created_at
            FROM lms.point_transactions WHERE learner_user_id = $1
           ORDER BY created_at DESC LIMIT 10`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT sp.id, sp.competency_level, sp.progress_percentage,
                 sp.last_assessment_score, sp.assessment_count, sp.is_signed_off,
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
           WHERE sp.learner_user_id = $1
           ORDER BY sp.progress_percentage DESC LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT a.id, a.ai_confidence_score, a.final_competency_level,
                 a.status, a.created_at, s.name AS skill_name
@@ -117,14 +117,14 @@ export async function GET(req: NextRequest) {
           WHERE a.learner_user_id = $1 AND a.ai_confidence_score IS NOT NULL
           ORDER BY a.created_at DESC LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT enrollment_id, current_streak_days, longest_streak_days,
                 last_active_date, streak_type
            FROM lms.streak_tracking WHERE learner_user_id = $1
           ORDER BY updated_at DESC`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT s.id, s.submitted_at, s.is_late, s.status, s.file_urls,
                 a.title AS assignment_title, c.title AS course_title
@@ -134,7 +134,7 @@ export async function GET(req: NextRequest) {
           WHERE s.learner_user_id = $1
           ORDER BY s.submitted_at DESC LIMIT 10`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT n.id, n.note_body, n.ai_summary, n.created_at, n.updated_at,
                 c.title AS course_title
@@ -143,7 +143,7 @@ export async function GET(req: NextRequest) {
           WHERE n.learner_user_id = $1
           ORDER BY n.updated_at DESC LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT rp.id, rp.content_item_id, rp.course_id, rp.reading_status,
                 rp.progress_percentage, rp.current_page, rp.total_pages,
@@ -157,7 +157,7 @@ export async function GET(req: NextRequest) {
           ORDER BY rp.last_read_at DESC NULLS LAST, rp.updated_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT i.id, i.title, i.item_type, i.sort_order, i.is_required,
                 i.content_item_id, l.name AS list_name
@@ -166,13 +166,13 @@ export async function GET(req: NextRequest) {
           ORDER BY l.created_at, i.sort_order
           LIMIT 50`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, name, display_name, avatar_url, tone_default, course_id
            FROM lms.ai_instructor_personas WHERE is_active
           ORDER BY created_at ASC LIMIT 10`,
         [],
-      ).catch(() => []),
+      ),
     ]);
 
     // Windowed schedule + due work + the lesson sequence. Course-scoped
@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
                 AND s.starts_at < $2::timestamptz
               ORDER BY s.starts_at LIMIT 50`,
             [courseIds, windowEnd],
-          ).catch(() => [])
+          )
         : Promise.resolve([] as Record<string, any>[]),
       pgQuery<Record<string, any>>(
         `SELECT e.id, e.title, e.event_type, e.start_time, e.end_time, e.location
@@ -200,7 +200,7 @@ export async function GET(req: NextRequest) {
             AND e.start_time < $2::timestamptz
           ORDER BY e.start_time LIMIT 50`,
         [userId, windowEnd],
-      ).catch(() => []),
+      ),
       courseIds.length
         ? pgQuery<Record<string, any>>(
             `SELECT a.id, a.title, a.assignment_type, a.due_date,
@@ -214,7 +214,7 @@ export async function GET(req: NextRequest) {
                 AND a.due_date < $3::timestamptz
               ORDER BY a.due_date LIMIT 25`,
             [courseIds, userId, windowEnd],
-          ).catch(() => [])
+          )
         : Promise.resolve([] as Record<string, any>[]),
       courseIds.length
         ? pgQuery<Record<string, any>>(
@@ -231,7 +231,7 @@ export async function GET(req: NextRequest) {
               ORDER BY c.title, m.sort_order, l.sort_order
               LIMIT 12`,
             [userId, courseIds],
-          ).catch(() => [])
+          )
         : Promise.resolve([] as Record<string, any>[]),
     ]);
 
