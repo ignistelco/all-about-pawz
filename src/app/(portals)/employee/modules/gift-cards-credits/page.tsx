@@ -11,9 +11,10 @@ import { cn } from '@/lib/utils';
 // staff: what is left on a card, what credit a customer holds, and the
 // location's outstanding totals — from
 // GET /api/employee/modules/gift-cards-credits. Searching a card number
-// is the Check Card Balance act. Read-only: issuing, adding value, and
-// redeeming settle through the register; this surface reports balances
-// truthfully and moves no value. The API enforces the assignment; a
+// is the Check Card Balance act. Staff at write level also work the
+// book here: Issue a card, Issue a credit, Redeem against a card or a
+// credit, and Add value to a card — the same acts, in the same shapes,
+// as the admin finance actions. The API enforces the assignment; a
 // person without it gets the plain not-part-of-your-role state.
 // ============================================================================
 
@@ -93,6 +94,20 @@ export default function EmployeeGiftCardsCreditsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notAssigned, setNotAssigned] = useState(false);
   const [q, setQ] = useState('');
+  const [accessLevel, setAccessLevel] = useState<string>('read');
+  const [customers, setCustomers] = useState<{ id: string; name: string | null; email: string | null }[]>([]);
+  const [cardAmount, setCardAmount] = useState('');
+  const [cardCustomer, setCardCustomer] = useState('');
+  const [cardRecipient, setCardRecipient] = useState('');
+  const [creditAmount, setCreditAmount] = useState('');
+  const [creditCustomer, setCreditCustomer] = useState('');
+  const [creditExpires, setCreditExpires] = useState('');
+  const [issuing, setIssuing] = useState<'card' | 'credit' | null>(null);
+  const [rowAmount, setRowAmount] = useState<Record<string, string>>({});
+  const [actingKey, setActingKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
+  const canWrite = accessLevel === 'write' || accessLevel === 'full';
 
   const load = useCallback(
     async (search: string) => {
@@ -114,6 +129,11 @@ export default function EmployeeGiftCardsCreditsPage() {
         setCards(Array.isArray(j.cards) ? j.cards : []);
         setCredits(Array.isArray(j.credits) ? j.credits : []);
         if (j.summary) setSummary(j.summary);
+        if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
+        if (Array.isArray(j.customers)) {
+          setCustomers(j.customers);
+          setCreditCustomer((cur) => cur || j.customers[0]?.id || '');
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load gift cards & credits');
       } finally {
@@ -122,6 +142,84 @@ export default function EmployeeGiftCardsCreditsPage() {
     },
     [userId],
   );
+
+  const issue = async (which: 'card' | 'credit') => {
+    if (!userId || issuing) return;
+    const amount = parseFloat(which === 'card' ? cardAmount : creditAmount);
+    if (!(amount > 0)) {
+      setActError('Enter an amount greater than $0.');
+      return;
+    }
+    if (which === 'credit' && !creditCustomer) {
+      setActError('Pick the customer the credit goes to.');
+      return;
+    }
+    setIssuing(which);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/employee/modules/gift-cards-credits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          action: which === 'card' ? 'issue_card' : 'issue_credit',
+          amount,
+          customer_id: which === 'card' ? cardCustomer || undefined : creditCustomer,
+          recipient_name: which === 'card' ? cardRecipient.trim() || undefined : undefined,
+          expires_at: which === 'credit' ? creditExpires || undefined : undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to issue');
+      setNotice(
+        which === 'card'
+          ? `Gift card ${j.cardNumber} issued — ${money(amount)} on it.`
+          : `Store credit ${j.creditNumber} issued — ${money(amount)}.`,
+      );
+      if (which === 'card') {
+        setCardAmount('');
+        setCardRecipient('');
+      } else {
+        setCreditAmount('');
+        setCreditExpires('');
+      }
+      await load(q);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to issue');
+    } finally {
+      setIssuing(null);
+    }
+  };
+
+  const rowAct = async (kind: 'card' | 'credit', id: string, action: 'redeem' | 'add_value', label: string) => {
+    if (!userId || actingKey) return;
+    const amount = parseFloat(rowAmount[id] || '');
+    if (!(amount > 0)) {
+      setActError('Enter an amount greater than $0.');
+      return;
+    }
+    const key = `${kind}:${id}:${action}`;
+    setActingKey(key);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/employee/modules/gift-cards-credits/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, kind, action, amount }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to apply');
+      setNotice(`${label}: ${money(amount)} applied — new balance ${money(j.balance)}.`);
+      setRowAmount((m) => ({ ...m, [id]: '' }));
+      await load(q);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to apply');
+    } finally {
+      setActingKey(null);
+    }
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -150,6 +248,78 @@ export default function EmployeeGiftCardsCreditsPage() {
           <SummaryCard label="Cards in play" value={String(summary.cards_active)} />
           <SummaryCard label="Credits outstanding" value={money(summary.credits_outstanding)} />
           <SummaryCard label="Credits open" value={String(summary.credits_active)} />
+        </div>
+      )}
+
+      {canWrite && !notAssigned && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="bg-card border border-border rounded-xl shadow-card p-4 space-y-3">
+            <p className="text-[13px] font-semibold text-foreground">Issue a gift card</p>
+            <div className="flex items-end gap-3 flex-wrap">
+              <label className="block w-28">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Amount</span>
+                <input value={cardAmount} onChange={(e) => setCardAmount(e.target.value)} inputMode="decimal" placeholder="0.00" className={inputCls} />
+              </label>
+              <label className="block min-w-[160px] flex-1">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Buyer / holder</span>
+                <select value={cardCustomer} onChange={(e) => setCardCustomer(e.target.value)} className={inputCls}>
+                  <option value="">No customer</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name || c.email || 'Customer'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block min-w-[140px] flex-1">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Recipient (a gift)</span>
+                <input value={cardRecipient} onChange={(e) => setCardRecipient(e.target.value)} placeholder="Recipient name" className={inputCls} />
+              </label>
+              <button
+                onClick={() => issue('card')}
+                disabled={issuing !== null}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+              >
+                {issuing === 'card' && <Loader2 className="size-4 animate-spin" />} Issue card
+              </button>
+            </div>
+          </div>
+          <div className="bg-card border border-border rounded-xl shadow-card p-4 space-y-3">
+            <p className="text-[13px] font-semibold text-foreground">Issue store credit</p>
+            <div className="flex items-end gap-3 flex-wrap">
+              <label className="block w-28">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Amount</span>
+                <input value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} inputMode="decimal" placeholder="0.00" className={inputCls} />
+              </label>
+              <label className="block min-w-[160px] flex-1">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Customer</span>
+                <select value={creditCustomer} onChange={(e) => setCreditCustomer(e.target.value)} className={inputCls}>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name || c.email || 'Customer'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block w-40">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Expires (optional)</span>
+                <input type="date" value={creditExpires} onChange={(e) => setCreditExpires(e.target.value)} className={inputCls} />
+              </label>
+              <button
+                onClick={() => issue('credit')}
+                disabled={issuing !== null || customers.length === 0}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+              >
+                {issuing === 'credit' && <Loader2 className="size-4 animate-spin" />} Issue credit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {(notice || actError) && (
+        <div>
+          {notice && <p className="text-[13px] text-success">{notice}</p>}
+          {actError && <p className="text-[13px] text-destructive">{actError}</p>}
         </div>
       )}
 
@@ -199,27 +369,54 @@ export default function EmployeeGiftCardsCreditsPage() {
               <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
                 <div className="divide-y divide-border">
                   {cards.map((c) => (
-                    <div key={c.id} className="px-4 py-3 flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                          {c.card_number}
-                          <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', statusCls(c.status))}>
-                            {CARD_LABEL[c.status] || c.status}
-                          </span>
-                        </p>
-                        <p className="text-[12px] text-muted-foreground truncate">
-                          {c.card_format ? `${c.card_format} · ` : ''}
-                          {c.recipient_name ? `for ${c.recipient_name} · ` : ''}
-                          {c.holder_name ? `held by ${c.holder_name} · ` : ''}
-                          issued {fmtDay(c.issued_at) || '—'}
-                          {c.expires_at ? ` · expires ${fmtDay(c.expires_at)}` : ''}
-                          {c.last_used_at ? ` · last used ${fmtDay(c.last_used_at)}` : ''}
-                        </p>
+                    <div key={c.id} className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                            {c.card_number}
+                            <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', statusCls(c.status))}>
+                              {CARD_LABEL[c.status] || c.status}
+                            </span>
+                          </p>
+                          <p className="text-[12px] text-muted-foreground truncate">
+                            {c.card_format ? `${c.card_format} · ` : ''}
+                            {c.recipient_name ? `for ${c.recipient_name} · ` : ''}
+                            {c.holder_name ? `held by ${c.holder_name} · ` : ''}
+                            issued {fmtDay(c.issued_at) || '—'}
+                            {c.expires_at ? ` · expires ${fmtDay(c.expires_at)}` : ''}
+                            {c.last_used_at ? ` · last used ${fmtDay(c.last_used_at)}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-[13px] font-semibold text-foreground">{money(c.balance)}</p>
+                          <p className="text-[11px] text-muted-foreground">of {money(c.initial_value)}</p>
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-[13px] font-semibold text-foreground">{money(c.balance)}</p>
-                        <p className="text-[11px] text-muted-foreground">of {money(c.initial_value)}</p>
-                      </div>
+                      {canWrite && (c.status === 'active' || c.status === 'partially_redeemed') && (
+                        <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                          <input
+                            value={rowAmount[c.id] || ''}
+                            onChange={(e) => setRowAmount((m) => ({ ...m, [c.id]: e.target.value }))}
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            className="w-24 rounded-lg border border-border bg-background px-2 py-1.5 text-[12px] text-foreground"
+                          />
+                          <button
+                            onClick={() => rowAct('card', c.id, 'redeem', `Card ${c.card_number}`)}
+                            disabled={actingKey !== null}
+                            className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Redeem
+                          </button>
+                          <button
+                            onClick={() => rowAct('card', c.id, 'add_value', `Card ${c.card_number}`)}
+                            disabled={actingKey !== null}
+                            className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                          >
+                            Add value
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -239,23 +436,43 @@ export default function EmployeeGiftCardsCreditsPage() {
               <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
                 <div className="divide-y divide-border">
                   {credits.map((c) => (
-                    <div key={c.id} className="px-4 py-3 flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                          {c.credit_number}
-                          <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', statusCls(c.status))}>
-                            {CREDIT_LABEL[c.status] || c.status}
-                          </span>
-                        </p>
-                        <p className="text-[12px] text-muted-foreground truncate">
-                          {c.customer_name || c.customer_email || 'Customer'} · issued {fmtDay(c.issued_at) || '—'}
-                          {c.expires_at ? ` · expires ${fmtDay(c.expires_at)}` : ''}
-                        </p>
+                    <div key={c.id} className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                            {c.credit_number}
+                            <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', statusCls(c.status))}>
+                              {CREDIT_LABEL[c.status] || c.status}
+                            </span>
+                          </p>
+                          <p className="text-[12px] text-muted-foreground truncate">
+                            {c.customer_name || c.customer_email || 'Customer'} · issued {fmtDay(c.issued_at) || '—'}
+                            {c.expires_at ? ` · expires ${fmtDay(c.expires_at)}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-[13px] font-semibold text-foreground">{money(c.balance)}</p>
+                          <p className="text-[11px] text-muted-foreground">of {money(c.original_amount)}</p>
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-[13px] font-semibold text-foreground">{money(c.balance)}</p>
-                        <p className="text-[11px] text-muted-foreground">of {money(c.original_amount)}</p>
-                      </div>
+                      {canWrite && (c.status === 'active' || c.status === 'partially_used') && (
+                        <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                          <input
+                            value={rowAmount[c.id] || ''}
+                            onChange={(e) => setRowAmount((m) => ({ ...m, [c.id]: e.target.value }))}
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            className="w-24 rounded-lg border border-border bg-background px-2 py-1.5 text-[12px] text-foreground"
+                          />
+                          <button
+                            onClick={() => rowAct('credit', c.id, 'redeem', `Credit ${c.credit_number}`)}
+                            disabled={actingKey !== null}
+                            className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Redeem
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
