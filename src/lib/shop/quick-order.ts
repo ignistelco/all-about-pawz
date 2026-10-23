@@ -6,10 +6,12 @@ import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
-// Quick order — the shared single-product order writer for the quick
-// checkout surfaces (Quick Add modal PayPal flow, PDP PayPal button).
+// Quick order — the shared single-product order writer. Consumers: the
+// unified intent route (its gift-card-only finalize) and the legacy
+// /api/paypal/* server routes (no UI consumes those since the checkout
+// unification — PayPal runs through Stripe now).
 //
-// Extracted from the proven pattern in POST /api/shop/express-checkout:
+// Extracted from the proven pattern of the retired express route:
 //   1. Server-side price verification against commerce_catalog_items
 //      (client prices are NEVER trusted) — the same dual id-space
 //      resolution the express route runs (erp_products id first, then
