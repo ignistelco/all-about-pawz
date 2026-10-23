@@ -93,7 +93,7 @@ interface LessonDetail {
   quickChecks: QuickCheck[];
 }
 
-type ViewerMode = 'lesson' | 'resources' | 'checks';
+type ViewerMode = 'lesson' | 'practice' | 'quiz' | 'resources';
 
 function Paragraphs({ text }: { text: string }) {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -476,8 +476,9 @@ export default function LearnLessonViewerPage() {
               {(
                 [
                   { key: 'lesson', label: 'Lesson' },
+                  { key: 'practice', label: 'Practice' },
+                  { key: 'quiz', label: 'Quiz' },
                   { key: 'resources', label: 'Resources' },
-                  { key: 'checks', label: 'Quick Checks' },
                 ] as { key: ViewerMode; label: string }[]
               ).map((t) => (
                 <button
@@ -493,8 +494,11 @@ export default function LearnLessonViewerPage() {
                   )}
                 >
                   {t.label}
-                  {t.key === 'checks' && lesson.quickChecks.length > 0
-                    ? ` (${lesson.quickChecks.length})`
+                  {t.key === 'practice' && practiceChecks.length > 0
+                    ? ` (${practiceChecks.length})`
+                    : ''}
+                  {t.key === 'quiz' && quizChecks.length > 0
+                    ? ` (${quizChecks.length})`
                     : ''}
                   {t.key === 'resources' && resourceBlocks.length > 0
                     ? ` (${resourceBlocks.length})`
@@ -631,14 +635,25 @@ export default function LearnLessonViewerPage() {
             </section>
           )}
 
-          {mode === 'checks' && (
+          {mode === 'practice' && (
             <div className="space-y-6">
               <CheckGroup title="Practice" checks={practiceChecks} />
+              {practiceChecks.length === 0 && (
+                <LearnEmptyState icon={ListChecks} title="No practice for this lesson">
+                  This lesson has no practice checks attached. When the
+                  school adds one, it will appear here.
+                </LearnEmptyState>
+              )}
+            </div>
+          )}
+
+          {mode === 'quiz' && (
+            <div className="space-y-6">
               <CheckGroup title="Quick checks" checks={quizChecks} />
-              {lesson.quickChecks.length === 0 && (
-                <LearnEmptyState icon={ListChecks} title="No quick checks for this lesson">
-                  This lesson has no practice or quiz checks attached. When
-                  the school adds one, it will appear here.
+              {quizChecks.length === 0 && (
+                <LearnEmptyState icon={ListChecks} title="No quiz for this lesson">
+                  This lesson has no quiz checks attached. When the school
+                  adds one, it will appear here.
                 </LearnEmptyState>
               )}
             </div>
