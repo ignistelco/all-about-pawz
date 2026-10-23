@@ -87,7 +87,7 @@ async function sendInviteEmail(args: {
 <p><strong>${args.storeName}</strong> has invited you to join their seller team as <strong>${roleLabel}</strong>.</p>
 <p><a href="${link}">Accept the invitation</a> — sign in with this email address (${args.to}) and your team access activates. The link expires in 7 days.</p>
 <p>If you weren't expecting this invitation, you can ignore this email.</p>`,
-  }).catch(() => false);
+  });
 }
 
 export async function POST(req: NextRequest) {

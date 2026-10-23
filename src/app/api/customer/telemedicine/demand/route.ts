@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
             : null,
       },
     ),
-  ).catch(() => null)
+  )
 
   if (!result) {
     return NextResponse.json(

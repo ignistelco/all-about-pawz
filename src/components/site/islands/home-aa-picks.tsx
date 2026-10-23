@@ -13,7 +13,7 @@ import { getSalonFavorites } from "@/lib/shop/salon-favorites"
 export async function HomeAaPicks() {
   // Never 500 the homepage over a pooler blip — if the curation can't be
   // fetched, this band renders nothing and the rest of the page stands.
-  const favorites = await getSalonFavorites(12).catch(() => [])
+  const favorites = await getSalonFavorites(12)
   if (favorites.length === 0) return null
 
   return (

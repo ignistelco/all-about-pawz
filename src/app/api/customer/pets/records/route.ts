@@ -41,7 +41,7 @@ async function resolveCustomer(user: any, tenant: string) {
       "customers",
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
-    .catch(() => [])) as any[]
+    ) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
@@ -73,13 +73,13 @@ export async function GET(req: NextRequest) {
           "dogs",
           `customerId=eq.${encodeURIComponent(String(customer.id))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
         )
-        .catch(() => []),
+        ,
       repo
         .listWhere(
           "bookings",
           `and=(or(email.ilike.${ilikeLiteral(email)},customerId.eq.${encodeURIComponent(String(customer.id))}),${tenantArm})`,
         )
-        .catch(() => []),
+        ,
     ])
 
     // Their dogs — one record per pup, alphabetical (same order as My Pets).

@@ -399,9 +399,10 @@ async function fallbackCatalogEntries(includeProducts: boolean): Promise<Sitemap
 // Empty categories are skipped so the sitemap never lists a "no products" page.
 // ---------------------------------------------------------------------------
 async function dbCategoryEntries(now: Date): Promise<SitemapEntry[]> {
-  try {
-    const nodes = await flattenTaxonomyDb()
-    return nodes
+  // A taxonomy read failure throws to buildSitemap's caller (the sitemap
+  // route) instead of silently publishing a sitemap with no categories.
+  const nodes = await flattenTaxonomyDb()
+  return nodes
       .filter((n) => n.count > 0)
       .map((n) => {
         const depth = n.path.split("/").filter(Boolean).length
@@ -415,9 +416,6 @@ async function dbCategoryEntries(now: Date): Promise<SitemapEntry[]> {
           label: n.name,
         }
       })
-  } catch {
-    return []
-  }
 }
 
 // ---------------------------------------------------------------------------

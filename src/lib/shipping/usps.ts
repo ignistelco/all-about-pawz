@@ -61,13 +61,13 @@ export async function applyUspsTrackingToOrder(
     const result = await trackUsps(trackingNumber)
 
     if (result.unavailable || result.status === "UNKNOWN") {
-      const existing = await repo.get("commerce_orders", orderId).catch(() => null)
+      const existing = await repo.get("commerce_orders", orderId)
       return { ok: true, order: existing, result }
     }
 
     const tenant = TENANT_ID()
 
-    const existing = await repo.get("commerce_orders", orderId).catch(() => null)
+    const existing = await repo.get("commerce_orders", orderId)
     const oldStatus = (existing as any)?.fulfillment_status || "pending"
     const newStatus = result.isDelivered ? "delivered" : "shipped"
 

@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       : []
     if (ids.length === 0) return NextResponse.json({ products: [] })
 
-    const found = await Promise.all(ids.map((id) => getCatalogProductById(id).catch(() => null)))
+    const found = await Promise.all(ids.map((id) => getCatalogProductById(id)))
     const products = found
       .filter((p): p is NonNullable<typeof p> => !!p && p.visible)
       .map((p) => ({

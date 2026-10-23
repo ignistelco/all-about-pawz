@@ -53,7 +53,7 @@ export async function GET() {
     // person has an engine case it IS their live application and wins;
     // the legacy row, when one also exists for this identity, still
     // contributes the VCPR attestation made at intake.
-    const engineVet = await loadEngineVetTrack(user, ctx.veterinarian).catch(() => null);
+    const engineVet = await loadEngineVetTrack(user, ctx.veterinarian);
     if (engineVet && ctx.vetApplication?.vcpr_attestations?.length) {
       engineVet.application.vcpr_attestations = ctx.vetApplication.vcpr_attestations;
       engineVet.application.vcpr_attestation_version = ctx.vetApplication.vcpr_attestation_version;

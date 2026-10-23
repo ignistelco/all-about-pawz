@@ -4,7 +4,8 @@
 //   acct_ar_invoices, crm_unsigned_documents,
 //   crm_documents, crm_pet_vaccinations, crm_customer_pets,
 //   crm_appointment_services, crm_services, crm_staff.
-// No new tables. Every query is defensive (missing table/column -> 0/null).
+// No new tables. Failed reads throw — metrics are never computed over a
+// fabricated empty result.
 //
 // MONEY SOURCE (rebuilt 2026-10-13, verified against live data):
 // acct_ar_receipts has 0 rows, so the old LTV was $0 for every customer
@@ -23,7 +24,7 @@
 // Outstanding balance = (total − amount_paid − amount_credited −
 // deposit_paid) summed over open acct_ar_invoices for the identity set.
 // ============================================================================
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPgStrict, TENANT_ID } from "@/lib/crm/enterprise";
 
 export interface CustomerMetrics {
   lifetimeValue: number;
@@ -83,12 +84,10 @@ export interface ServiceProfile {
 }
 
 async function q<T = any>(sql: string, params: unknown[]): Promise<T[]> {
-  try {
-    const rows = await withPg((client) => client.query(sql, params).then((r) => r.rows as T[]));
-    return rows ?? [];
-  } catch {
-    return [];
-  }
+  // No fail-soft: a failed read throws (withPgStrict) so callers surface an
+  // error instead of computing flags/metrics over a fabricated empty set.
+  const rows = await withPgStrict((client) => client.query(sql, params).then((r) => r.rows as T[]));
+  return rows ?? [];
 }
 
 const num = (v: unknown) => (v == null ? 0 : Number(v) || 0);
@@ -399,7 +398,7 @@ export async function getMarketingSegments(customerId: string, metrics?: Custome
     `SELECT date_of_birth::text AS dob, lifecycle_stage AS stage
        FROM public.crm_customers WHERE tenant_id=$1 AND id=$2::uuid`,
     [t, customerId],
-  ).catch(() => [{ dob: null, stage: null }]);
+  );
 
   const now = new Date();
   let isBirthdayThisMonth = false;
@@ -452,7 +451,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
         WHERE aps.tenant_id=$1 AND a.customer_id=$2::uuid AND a.status='completed'
         GROUP BY sv.name ORDER BY COUNT(*) DESC LIMIT 1`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     q<{ name: string | null; gid: string | null; n: string }>(
       `SELECT s.display_name AS name, a.assigned_groomer_id AS gid, COUNT(*)::text AS n
          FROM public.crm_appointments a
@@ -461,7 +460,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
           AND a.assigned_groomer_id IS NOT NULL
         GROUP BY s.display_name, a.assigned_groomer_id ORDER BY COUNT(*) DESC LIMIT 1`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     q<{ name: string | null; at: string | null; total: string }>(
       `SELECT (SELECT sv.name FROM public.crm_appointment_services aps
                  LEFT JOIN public.crm_services sv ON sv.id = aps.service_id
@@ -471,7 +470,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
         WHERE a.tenant_id=$1 AND a.customer_id=$2::uuid AND a.status='completed'
         ORDER BY a.starts_at DESC LIMIT 5`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     // Average spend is over ALL completed appointments — the previous
     // version averaged only the 5 rows fetched for "last service" above,
     // which silently misstates the average for anyone with 6+ visits.
@@ -480,7 +479,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
          FROM public.crm_appointments
         WHERE tenant_id=$1 AND customer_id=$2::uuid AND status='completed'`,
       [t, customerId],
-    ).catch(() => []),
+    ),
   ]);
 
   const freqDays = await (async () => {

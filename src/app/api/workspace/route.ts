@@ -41,7 +41,7 @@ async function noteColumns(): Promise<Set<string>> {
     `SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'lms' AND table_name = 'learner_notes'`,
     [],
-  ).catch(() => [] as { column_name: string }[]);
+  );
   noteColsCache = new Set(cols.map((c) => String(c.column_name)));
   return noteColsCache;
 }
@@ -52,7 +52,7 @@ async function hasStoragePathColumn(): Promise<boolean> {
       WHERE table_schema = 'lms' AND table_name = 'file_uploads'
         AND column_name = 'storage_path'`,
     [],
-  ).catch(() => [] as { column_name: string }[]);
+  );
   return cols.length > 0;
 }
 
@@ -80,14 +80,14 @@ async function snapshot(userId: string, learnerName: string) {
         WHERE n.learner_user_id = $1
         ORDER BY n.updated_at DESC LIMIT 200`,
       [userId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id, file_name, file_type, mime_type, file_size_bytes, created_at
          FROM lms.file_uploads
         WHERE user_id = $1
         ORDER BY created_at DESC LIMIT 200`,
       [userId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT cm.id, cm.sender_id, cm.message_type, cm.body, cm.created_at, cv.title AS convo_title
          FROM lms.conversation_messages cm
@@ -98,7 +98,7 @@ async function snapshot(userId: string, learnerName: string) {
         ORDER BY cm.created_at ASC
         LIMIT 50`,
       [userId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     assignmentStates(userId, courses),
   ]);
 
@@ -264,7 +264,7 @@ export async function POST(request: NextRequest) {
       const rows = await pgQuery<{ storage_path: string | null }>(
         `SELECT storage_path FROM lms.file_uploads WHERE id = $1::uuid AND user_id = $2`,
         [String(body.id || ""), userId],
-      ).catch(() => [] as { storage_path: string | null }[]);
+      );
       await pgQuery(
         `DELETE FROM lms.file_uploads WHERE id = $1::uuid AND user_id = $2`,
         [String(body.id || ""), userId],
@@ -296,7 +296,7 @@ export async function POST(request: NextRequest) {
           WHERE NOT c.is_archived
           ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1`,
         [userId],
-      ).catch(() => [] as { id: string }[]);
+      );
       if (recent[0]) {
         conversationId = String(recent[0].id);
       } else {
@@ -313,7 +313,7 @@ export async function POST(request: NextRequest) {
             `INSERT INTO lms.conversation_participants (tenant_id, conversation_id, user_id, role)
              VALUES ($1, $2::uuid, $3, 'member')`,
             [tenant, conversationId, userId],
-          ).catch(() => undefined);
+          );
         }
       }
       if (!conversationId) {
@@ -329,7 +329,7 @@ export async function POST(request: NextRequest) {
         `UPDATE lms.conversations SET last_message_at = now(), updated_at = now()
           WHERE id = $1::uuid`,
         [conversationId],
-      ).catch(() => []);
+      );
     } else {
       return NextResponse.json({ error: "Unknown workspace action." }, { status: 400 });
     }

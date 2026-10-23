@@ -79,8 +79,8 @@ export async function GET(req: NextRequest) {
     const tenant = resolveTenantId(req)
 
     // The 'support.export' code, resolved against the acting staffer.
-    const userId = await getActorIdFromRequest(req).catch(() => null)
-    const staff = userId ? await resolveActingStaff().catch(() => null) : null
+    const userId = await getActorIdFromRequest(req)
+    const staff = userId ? await resolveActingStaff() : null
     const allowed = await hasSupportExportPermission(c as any, tenant, staff?.staffId ?? null)
     if (!allowed) {
       return NextResponse.json(

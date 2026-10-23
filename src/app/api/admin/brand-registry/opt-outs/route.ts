@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const ipAddress = requestIp(req)
 
   const action = typeof b.action === "string" ? b.action : ""

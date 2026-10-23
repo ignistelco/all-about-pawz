@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     const inList = (ids: string[]) => ids.map((id) => encodeURIComponent(String(id))).join(",");
     const crmCustomers = (await repo
       .listWhere("crm_customers", `tenant_id=eq.${tenant}&email=ilike.${ilikeLiteral(email)}`)
-      .catch(() => [])) as any[];
+      ) as any[];
     const myIds = new Set(
       crmCustomers
         .filter((c) => (c.email || "").toLowerCase() === email)
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
 
     const sales = (await repo
       .listWhere("commerce_sales", `tenant_id=eq.${tenant}&customer_id=in.(${myIdList})`)
-      .catch(() => [])) as any[];
+      ) as any[];
     const mySaleIds = sales.map((s) => String(s.id)).filter(Boolean);
     const salePart = mySaleIds.length ? `,sale_id.in.(${inList(mySaleIds)})` : "";
 
@@ -66,16 +66,16 @@ export async function GET(req: NextRequest) {
           "commerce_payments",
           `tenant_id=eq.${tenant}&or=(customer_id.in.(${myIdList})${salePart})`,
         )
-        .catch(() => []),
+        ,
       mySaleIds.length
         ? repo
             .listWhere("commerce_receipts", `tenant_id=eq.${tenant}&sale_id=in.(${inList(mySaleIds)})`)
-            .catch(() => [])
+            
         : Promise.resolve([]),
       repo
         .listWhere("acct_ar_receipts", `tenant_id=eq.${tenant}&customer_id=in.(${myIdList})`)
-        .catch(() => []),
-      repo.listWhere("commerce_payment_methods", `tenant_id=eq.${tenant}`).catch(() => []),
+        ,
+      repo.listWhere("commerce_payment_methods", `tenant_id=eq.${tenant}`),
     ]) as any[][];
 
     const depositRows = await pgQuery<any>(
@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
         WHERE customer_id = ANY($1::uuid[])
         ORDER BY created_at DESC`,
       [[...myIds]],
-    ).catch(() => [] as any[]);
+    );
 
     // Only the bookings MY deposits reference — fetched by id predicate.
     const depositBookingIds = [
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
             "bookings",
             `id=in.(${inList(depositBookingIds)})&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
           )
-          .catch(() => [])) as any[])
+          ) as any[])
       : [];
 
     const saleById = new Map(sales.map((s) => [s.id, s]));

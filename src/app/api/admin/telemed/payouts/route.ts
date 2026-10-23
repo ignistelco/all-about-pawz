@@ -73,7 +73,7 @@ export async function GET(req: Request) {
     const tenantId = resolveTenantId(req)
     const payouts = await withPg((client) =>
       getAdminPayoutsOverview(client, tenantId),
-    ).catch(() => null)
+    )
     if (!payouts) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },
@@ -126,7 +126,7 @@ export async function POST(req: Request) {
       const delayDays = Number(body?.delayDays)
       const result = await withPg((client) =>
         scheduleVetPayout(client, tenantId, actorAuthUserId, req, paymentId, delayDays),
-      ).catch(() => null)
+      )
       if (!result) {
         return NextResponse.json(
           { ok: false, error: "db_unavailable" },
@@ -172,7 +172,7 @@ export async function POST(req: Request) {
         stripePayoutId:
           typeof body?.stripePayoutId === "string" ? body.stripePayoutId : null,
       }),
-    ).catch(() => null)
+    )
     if (!result) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

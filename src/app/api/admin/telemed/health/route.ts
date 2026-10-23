@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   const tenant = resolveTenantId(req)
   const out = await withPg(async (client) => {
     return getTelemedPlatformHealth(client, tenant)
-  }).catch(() => null)
+  })
   if (!out) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

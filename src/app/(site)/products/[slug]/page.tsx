@@ -67,33 +67,27 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function ProductPage({ params }: Params) {
   const { slug } = await params
-  let result = await loadPdpDataResult(slug)
+  const result = await loadPdpDataResult(slug)
   // A transient load failure must NEVER become a cached 404 (the Oops-page
-  // regression). Retry inside the request with growing backoff — brief
-  // DB blips resolve in well under a second, and the longer slow spells
-  // (owner report 2026-10-21: product pages landing on Oops) usually
-  // clear within one or two retries — and only then throw: an errored
-  // render is never cached as the page, and the next visit retries clean.
-  for (const delay of [700, 2000, 4000]) {
-    if (result.status !== "error") break
-    await new Promise((r) => setTimeout(r, delay))
-    result = await loadPdpDataResult(slug)
-  }
+  // regression) — and it must not be waited out inside the request either.
+  // The old retry loop re-ran the whole load up to four times with growing
+  // backoff (700ms/2s/4s), multiplying a slow spell into a minute-long
+  // hang on top of the loader's own (now removed) 20s race. An errored
+  // render is never cached as the page, so the honest move is to throw
+  // immediately and let the next visit retry clean.
   if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)
   if (result.status === "missing") notFound()
   const product = result.data
 
   // REAL seller attribution (sold-by map; house shop when unassigned —
   // never a hardcoded seller string).
-  const soldByMap = await loadSoldByForItems([product.id]).catch(
-    () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-  )
+  const soldByMap = await loadSoldByForItems([product.id])
   const soldBy = soldByMap.get(product.id) ?? soldByAttribution([])
   // The PDP seller door routes to a shop for EVERY product: the
   // attributed seller's storefront, or — for platform stock — the
   // house shop (soldByAttribution leaves the house line unlinked on
   // cards/grids by design; the PDP door is the deliberate exception).
-  const houseSlug = soldBy.href ? null : await loadHouseShopSlug().catch(() => null)
+  const houseSlug = soldBy.href ? null : await loadHouseShopSlug()
   const sellerHref = soldBy.href ?? (houseSlug ? `/seller/${houseSlug}` : null)
 
   // Breadcrumb chain — the loader's real taxonomy path (crumbs render Home

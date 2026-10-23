@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const limit = parseInt(new URL(req.url).searchParams.get("limit") || "50", 10) || 50
   try {
     return await withPg(async (c) => {
-      const staff = await resolveActingStaff().catch(() => null)
+      const staff = await resolveActingStaff()
       if (!staff) return NextResponse.json({ notifications: [], unread: 0, staff: null })
       const { notifications, unread } = await listStaffNotifications(
         c as any, tenantId, staff.staffId, limit,
@@ -64,7 +64,7 @@ export async function PATCH(req: NextRequest) {
   }
   try {
     return await withPg(async (c) => {
-      const staff = await resolveActingStaff().catch(() => null)
+      const staff = await resolveActingStaff()
       if (!staff) return NextResponse.json({ ok: true, marked: 0 })
       const marked = await markStaffNotificationsRead(
         c as any, tenantId, staff.staffId, all ? { all: true } : { id: id as string },

@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ ok: false, error: "A file is required" }, { status: 400 })
   }
   const visibility = String(form.get("visibility") || "internal") === "public" ? "public" : "internal"
-  const staff = await resolveActingStaff().catch(() => null)
+  const staff = await resolveActingStaff()
 
   try {
     const out = await withPg(async (c) => {

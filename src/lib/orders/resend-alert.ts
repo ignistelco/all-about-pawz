@@ -54,7 +54,7 @@ export async function deliverOrderAlert(opts: {
     };
   }
 
-  const items = await loadOrderItems(pgClient, orderId).catch(() => []);
+  const items = await loadOrderItems(pgClient, orderId);
   const itemNames = items.map((i: any) => i.product_name).filter(Boolean) as string[];
   const firstName = String(order.customer_name || "there").split(" ")[0] || "there";
   const orderNumber = `#${String(order.id).slice(0, 8).toUpperCase()}`;

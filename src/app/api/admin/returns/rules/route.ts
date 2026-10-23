@@ -47,7 +47,7 @@ async function loadPolicyRules(tenant: string) {
     `SELECT ${POLICY_COLS} FROM public.return_policy_rules
       WHERE tenant_id = $1 ORDER BY is_active DESC, scope, window_days`,
     [tenant]
-  ).catch(() => [] as Record<string, any>[]);
+  );
 }
 
 async function loadSellerRules(tenant: string) {
@@ -72,12 +72,12 @@ export async function GET(req: NextRequest) {
         WHERE tenant_id = $1
         ORDER BY name LIMIT 1000`,
       [tenant]
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id::text AS id, COALESCE(display_name, legal_name) AS name
          FROM public.sellers WHERE tenant_id = $1 ORDER BY name`,
       [tenant]
-    ).catch(() => [] as Record<string, any>[]),
+    ),
   ]);
 
   return NextResponse.json({ policyRules, sellerRules, categories, sellers });
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
   const tenant = resolveTenantId(req);
   const body = await req.json().catch(() => ({}));
   const leg = String(body.leg || "");
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   // ── leg "policy": a platform window / legal minimum ─────────────────
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
     if (categoryId) {
       const cat = await pgQuery<{ name: string }>(
         `SELECT name FROM public.taxonomy_nodes WHERE id = $1::uuid`, [categoryId]
-      ).catch(() => [] as { name: string }[]);
+      );
       if (!cat.length) return NextResponse.json({ error: "category not found in taxonomy_nodes" }, { status: 400 });
       categoryLabel = categoryLabel || cat[0].name;
     }
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
           ? `SELECT id::text AS id FROM public.return_policy_rules WHERE tenant_id = $1 AND is_active AND NOT is_legal_minimum AND scope = 'global' LIMIT 1`
           : `SELECT id::text AS id FROM public.return_policy_rules WHERE tenant_id = $1 AND is_active AND NOT is_legal_minimum AND scope = 'category' AND category_id IS NOT DISTINCT FROM $2::uuid AND category_label IS NOT DISTINCT FROM $3 LIMIT 1`,
       isLegalMinimum || scope === "global" ? [tenant] : [tenant, categoryId, categoryId ? null : categoryLabel]
-    ).catch(() => [] as { id: string }[]);
+    );
     if (clash.length) {
       return NextResponse.json(
         { error: `An active ${isLegalMinimum ? "legal minimum" : scope === "category" ? "window for this category" : "global window"} already exists (${clash[0].id}) — edit or deactivate it instead of stacking a second one` },
@@ -198,7 +198,7 @@ export async function PATCH(req: NextRequest) {
   const leg = String(body.leg || "");
   const id = String(body.id || "").trim();
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   if (leg === "policy") {
@@ -278,7 +278,7 @@ export async function DELETE(req: NextRequest) {
   if (leg !== "policy") {
     return NextResponse.json({ error: "Only policy rules are deleted from the desk — seller rules are deactivated (PATCH is_active: false), never erased, so a seller's recorded configuration is not destroyed by oversight" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   const deleted = await pgExec(
     `DELETE FROM public.return_policy_rules WHERE tenant_id = $1 AND id = $2::uuid`,

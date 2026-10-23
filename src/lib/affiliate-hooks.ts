@@ -156,20 +156,19 @@ export async function sendAffiliateEvent(
 export async function sendAffiliateTest(
   affiliateId: string,
 ): Promise<HookDeliveryResult[]> {
-  try {
-    const subs = await loadSubscriptions(affiliateId, null);
-    const envelope = {
-      event: "ping" as const,
-      affiliate_id: affiliateId,
-      data: { message: "Test ping from your All About Pawz affiliate dashboard." },
-      timestamp: new Date().toISOString(),
-    };
-    const results: HookDeliveryResult[] = [];
-    for (const sub of subs) {
-      results.push(await deliver(sub, "ping", envelope));
-    }
-    return results;
-  } catch {
-    return [];
+  // Unlike the fire-and-forget event path, the test path REPORTS results to
+  // the dashboard — a failed subscription read throws (the route answers
+  // 503) instead of reporting a fabricated "no subscriptions" empty list.
+  const subs = await loadSubscriptions(affiliateId, null);
+  const envelope = {
+    event: "ping" as const,
+    affiliate_id: affiliateId,
+    data: { message: "Test ping from your All About Pawz affiliate dashboard." },
+    timestamp: new Date().toISOString(),
+  };
+  const results: HookDeliveryResult[] = [];
+  for (const sub of subs) {
+    results.push(await deliver(sub, "ping", envelope));
   }
+  return results;
 }

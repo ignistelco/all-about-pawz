@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
   if (!(STATUSES as readonly string[]).includes(status)) {
     return NextResponse.json({ error: `status must be one of: ${STATUSES.join(", ")}` }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   try {
     const out = await withPg(async (c) => {
@@ -168,7 +168,7 @@ export async function PATCH(req: NextRequest) {
   if (validFrom === "bad" || validTo === "bad") {
     return NextResponse.json({ error: "valid_from / valid_to must be YYYY-MM-DD dates" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   try {
     const out = await withPg(async (c) => {
@@ -229,7 +229,7 @@ export async function DELETE(req: NextRequest) {
   const tenant = resolveTenantId(req);
   const id = String(b.id || req.nextUrl.searchParams.get("id") || "");
   if (!UUID_RE.test(id)) return NextResponse.json({ error: "id must be an exemption uuid" }, { status: 400 });
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   try {
     const out = await withPg(async (c) => {

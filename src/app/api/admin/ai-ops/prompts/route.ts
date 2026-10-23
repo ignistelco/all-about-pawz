@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   const feature = b.feature ? String(b.feature).trim() : null;
   const promptText = b.prompt_text ? String(b.prompt_text) : null;
   const status = ["draft", "active", "archived"].includes(String(b.status)) ? String(b.status) : "draft";
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

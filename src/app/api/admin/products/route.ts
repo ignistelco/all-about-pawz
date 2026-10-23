@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
   // listCatalogProducts returns the unified CatalogProduct shape (joined
   // across all normalized tables). Add the brand_name/brand_slug join in JS
   // so the admin table can show the brand without a second round-trip.
-  const brands = await repo.list("commerce_brands").catch(() => [])
+  const brands = await repo.list("commerce_brands")
   const brandById = new Map<string, { name: string; slug: string }>()
   for (const b of brands) {
     if (b?.id) brandById.set(String(b.id), { name: b.name, slug: b.slug })

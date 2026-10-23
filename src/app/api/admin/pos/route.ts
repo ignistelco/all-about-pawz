@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       // Access gate: the acting cashier is the SIGNED-IN user, resolved
       // to their staff profile; their own PIN opens the register. No
       // staff profile / no PIN / wrong PIN = honest refusal, no session.
-      const user: any = await getCurrentUser().catch(() => null)
+      const user: any = await getCurrentUser()
       if (!user?.id) return NextResponse.json({ error: "Sign in to open a register." }, { status: 401 })
       const staff = await resolveRegisterStaff(String(user.id))
       if (!staff) {
@@ -134,7 +134,7 @@ export async function POST(req: NextRequest) {
       // Self-service: the signed-in staff member sets their OWN register
       // PIN on their staff profile. Stored hashed (register-pin.ts); the
       // PIN itself is never echoed back.
-      const user: any = await getCurrentUser().catch(() => null)
+      const user: any = await getCurrentUser()
       if (!user?.id) return NextResponse.json({ error: "Sign in to set your register PIN." }, { status: 401 })
       const pin = body.pin ? String(body.pin) : ""
       if (!isValidPinFormat(pin)) {

@@ -63,7 +63,7 @@ export async function getServiceProfile(customerId: string, tenantId?: string): 
         WHERE aps.tenant_id = $1 AND a.customer_id = $2::uuid AND a.status = 'completed'
         GROUP BY sv.name, aps.service_id ORDER BY COUNT(*) DESC LIMIT 1`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     pgQuery<{ name: string | null; gid: string | null; n: string }>(
       `SELECT s.display_name AS name, a.assigned_groomer_id::text AS gid, COUNT(*)::text AS n
          FROM public.crm_appointments a
@@ -72,7 +72,7 @@ export async function getServiceProfile(customerId: string, tenantId?: string): 
           AND a.assigned_groomer_id IS NOT NULL
         GROUP BY s.display_name, a.assigned_groomer_id ORDER BY COUNT(*) DESC LIMIT 1`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     pgQuery<{ name: string | null; at: string | null }>(
       `SELECT (SELECT sv.name FROM public.crm_appointment_services aps
                  LEFT JOIN public.crm_services sv ON sv.id = aps.service_id
@@ -82,7 +82,7 @@ export async function getServiceProfile(customerId: string, tenantId?: string): 
         WHERE a.tenant_id = $1 AND a.customer_id = $2::uuid AND a.status = 'completed'
         ORDER BY a.starts_at DESC LIMIT 1`,
       [t, customerId],
-    ).catch(() => []),
+    ),
     pgQuery<{ completed: string; avg_total: string | null; first_at: string | null; last_at: string | null }>(
       `SELECT COUNT(*)::text AS completed,
               AVG(total)::text AS avg_total,
@@ -91,7 +91,7 @@ export async function getServiceProfile(customerId: string, tenantId?: string): 
          FROM public.crm_appointments
         WHERE tenant_id = $1 AND customer_id = $2::uuid AND status = 'completed'`,
       [t, customerId],
-    ).catch(() => []),
+    ),
   ]);
 
   const completed = num(agg[0]?.completed);

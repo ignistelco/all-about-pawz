@@ -32,7 +32,7 @@ export async function GET(req: Request) {
     const tenantId = resolveTenantId(req)
     const feeSchedule = await withPg((client) =>
       getAdminFeeSchedule(client, tenantId),
-    ).catch(() => null)
+    )
     if (!feeSchedule) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

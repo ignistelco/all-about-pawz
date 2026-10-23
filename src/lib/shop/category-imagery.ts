@@ -183,11 +183,19 @@ async function copyToStorage(nodeId: string, sourceUrl: string): Promise<string 
         "x-upsert": "true",
       },
       body: new Uint8Array(bytes),
-      signal: AbortSignal.timeout(15_000),
+      // Same 10s budget as the source fetch above (was 15s): a storage
+      // copy that cannot land in the download leg's budget degrades —
+      // visibly, via the caller's storedIn: "source" result — instead of
+      // stalling a refresh worker.
+      signal: AbortSignal.timeout(10_000),
     })
     if (!up.ok) return null
     return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${objectPath}`
-  } catch {
+  } catch (err) {
+    // Designed degradation, not a silent one: the caller stores the
+    // supplier URL instead and reports storedIn: "source" for the node;
+    // the failure itself is logged here so it stays observable.
+    console.error(`[category-imagery] copy to storage failed for node ${nodeId}:`, err instanceof Error ? err.message : String(err))
     return null
   }
 }

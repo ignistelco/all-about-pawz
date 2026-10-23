@@ -30,17 +30,13 @@ export function useOrders(filters: OrderFilters = {}) {
       if (payment) params.set("payment", payment);
       if (search) params.set("search", search);
       params.set("limit", String(limit));
-      try {
-        const res = await api<{ orders: AdminOrder[]; total?: number }>(
-          `/api/admin/orders?${params}`,
-        );
-        return {
-          orders: res.orders ?? [],
-          total: res.total ?? res.orders?.length ?? 0,
-        };
-      } catch {
-        return { orders: [], total: 0 };
-      }
+      const res = await api<{ orders: AdminOrder[]; total?: number }>(
+        `/api/admin/orders?${params}`,
+      );
+      return {
+        orders: res.orders ?? [],
+        total: res.total ?? res.orders?.length ?? 0,
+      };
     },
     staleTime: 15_000,
   });
@@ -51,14 +47,10 @@ export function useOrder(id: string | null) {
     queryKey: ["admin", "orders", "detail", id],
     queryFn: async (): Promise<AdminOrder | null> => {
       if (!id) return null;
-      try {
-        const res = await api<{ order: AdminOrder }>(
-          `/api/admin/orders/${encodeURIComponent(id)}`,
-        );
-        return res.order;
-      } catch {
-        return null;
-      }
+      const res = await api<{ order: AdminOrder }>(
+        `/api/admin/orders/${encodeURIComponent(id)}`,
+      );
+      return res.order;
     },
     enabled: !!id,
     staleTime: 15_000,

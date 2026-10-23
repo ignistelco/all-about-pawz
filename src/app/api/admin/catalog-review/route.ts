@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
   }
 
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const ipAddress = requestIp(req)
   const recordedReason =
     action === "reject"

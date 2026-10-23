@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     const { initializeFsm } = await import("@/lib/onboarding/fsm").catch(() => ({ initializeFsm: null }))
     if (initializeFsm) await initializeFsm(caseId, { actor: "system:applicant_door" }).catch(() => {})
 
-    const found = await getCase(caseId).catch(() => null)
+    const found = await getCase(caseId)
     if (found) {
       await storeAnswer(caseId, found.gates, "G0", "U1", type).catch(() => {})
       // G2's contact answer IS the authenticated account's email, and the
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
       // at birth like the email, so it is never a step for a bound case.
       if (session.name) await storeAnswer(caseId, found.gates, "G3", "U2", session.name).catch(() => {})
       await markEmailVerifiedFromSession(caseId).catch(() => {})
-      const fresh = await getCase(caseId).catch(() => null)
+      const fresh = await getCase(caseId)
       if (fresh) {
         await linkAndMaybeVerifyAccount(caseId, fresh.kase, fresh.gates, session.id).catch(() => {})
       }
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
       welcomeSent = w.sent
     }
 
-    const after = await getCase(caseId).catch(() => null)
+    const after = await getCase(caseId)
     return NextResponse.json({
       ok: true,
       id: caseId,

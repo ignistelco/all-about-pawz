@@ -214,7 +214,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const actorId = await getActorIdFromRequest(req).catch(() => null);
+    const actorId = await getActorIdFromRequest(req);
     const ipAddress = requestIp(req);
     const out = await withPg(async (c) => {
       await c.query("BEGIN");
@@ -250,7 +250,7 @@ export async function POST(req: NextRequest) {
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "amount must be a positive number" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   const placing = action === "place_hold";
 

@@ -187,7 +187,7 @@ async function userFacts(user: ValidateUser): Promise<UserFacts> {
       `select count(*)::int as n from public.commerce_orders
        where lower(coalesce(customer_email, coalesce(email, ''))) = $1`,
       [email],
-    ).catch(() => [{ n: 0 }]),
+    ),
   ])
   const n = bookings[0]?.n ?? 0
   const latest = bookings[0]?.latest ? new Date(bookings[0].latest).getTime() : 0
@@ -354,7 +354,7 @@ async function resolveDiscount(promo: PromoRow, subtotal: number, context: Valid
     // its catalog price (the line rides priced, the discount zeroes it out).
     // When it's NOT in the cart, the discount is $0 — checkout adds the
     // add-on as a free line instead, so the total never moves.
-    const items = await listBookableServiceItems().catch(() => [])
+    const items = await listBookableServiceItems()
     const addonName = String(promo.value || "").trim().toLowerCase()
     const match = items.find(
       (i) => String(i.name).trim().toLowerCase() === addonName,
@@ -369,7 +369,7 @@ async function resolveDiscount(promo: PromoRow, subtotal: number, context: Valid
 
 async function cartServiceNames(serviceIds: string[]): Promise<string[]> {
   if (serviceIds.length === 0) return []
-  const items = await listBookableServiceItems().catch(() => [])
+  const items = await listBookableServiceItems()
   return items
     .filter((i) => serviceIds.includes(String(i.id)))
     .map((i) => String(i.name))

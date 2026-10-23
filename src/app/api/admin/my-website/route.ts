@@ -127,8 +127,8 @@ export async function GET(req: NextRequest) {
 
   const data = await withPg(async (client) => {
     const tenantId = await resolveActiveTenantId(client, req);
-    const hasKey = await templateKeyColumnExists(client).catch(() => false);
-    const hasMode = await websiteModeColumnExists(client).catch(() => false);
+    const hasKey = await templateKeyColumnExists(client);
+    const hasMode = await websiteModeColumnExists(client);
 
     const brandRes = await client.query(
       `SELECT id::text AS id, name, slug, tenant_type,
@@ -509,7 +509,11 @@ export async function PATCH(req: NextRequest) {
           `SELECT 1 FROM public.tenant_wordpress_connections
             WHERE tenant_id = $1::uuid AND status <> 'disconnected' LIMIT 1`,
           [tenantId],
-        ).catch(() => ({ rowCount: 0 }));
+        ).catch((e: any) => {
+          // Store not applied yet (42P01) reads as "not connected"; real failures surface.
+          if (e?.code === "42P01") return { rowCount: 0 };
+          throw e;
+        });
         if (!c.rowCount) {
           return {
             status: 400,

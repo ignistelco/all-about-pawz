@@ -100,8 +100,18 @@ export async function recordPartnerDocument(
   }
 }
 
-/** The seller's recorded partner documents, newest first. Fail-soft:
- *  an unapplied table reads as an honest empty list, never an error. */
+/** True when the failure is only that the documents table/columns are
+ *  not applied yet (schema applies land in Supabase on the owner's
+ *  approval) — the one case that may read as an honest empty list. */
+function isPartnerDocsSchemaMissing(e: unknown): boolean {
+  const code = (e as { code?: string } | null)?.code
+  const msg = e instanceof Error ? e.message : String(e)
+  return code === "42703" || code === "42P01" || /column .* does not exist/i.test(msg) || /relation .* does not exist/i.test(msg)
+}
+
+/** The seller's recorded partner documents, newest first. Fail-soft ONLY
+ *  for a not-yet-applied table (an honest empty list); every other failure
+ *  throws to the caller instead of masquerading as "no documents". */
 export async function listPartnerDocuments(
   c: PgQueryClient,
   tenantId: string,
@@ -118,7 +128,8 @@ export async function listPartnerDocuments(
       [tenantId, sellerId],
     );
     return res.rows;
-  } catch {
-    return [];
+  } catch (e) {
+    if (isPartnerDocsSchemaMissing(e)) return [];
+    throw e;
   }
 }

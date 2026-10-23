@@ -38,7 +38,7 @@ async function resolveCustomer(user: any, tenant: string) {
       "customers",
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
-    .catch(() => [])) as any[]
+    ) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
         "customer_notifications",
         `tenant_id=eq.${tenant}&customerId=eq.${encodeURIComponent(String(customer.id))}&order="createdAt".desc&limit=50`,
       )
-      .catch(() => [])) as any[]
+      ) as any[]
 
     // The session decides whose rows these are — never a client-sent filter.
     const mine = rows
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
           "customer_notifications",
           `tenant_id=eq.${tenant}&customerId=eq.${encodeURIComponent(String(customer.id))}&readAt=is.null`,
         )
-        .catch(() => [])) as any[]
+        ) as any[]
       const mineUnread = rows.filter((n) => n.customerId === customer.id && !n.readAt)
       for (const n of mineUnread) {
         await repo
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     if (action === "mark_read") {
       const id = String(body.id || "")
       if (!id) return noStore({ error: "id required" }, 400)
-      const row = (await repo.get("customer_notifications", id).catch(() => null)) as any
+      const row = (await repo.get("customer_notifications", id)) as any
       if (!row || row.customerId !== customer.id) {
         return noStore({ error: "not found" }, 404)
       }

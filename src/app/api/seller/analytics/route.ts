@@ -36,7 +36,7 @@ export async function GET() {
         // query, a result count, and the clicked result's href only — so
         // this block is labeled store-wide wherever it renders; it is
         // never presented as this seller's own searches.
-        searchStats(c, tenant).catch(() => null),
+        searchStats(c, tenant),
       ]);
       return { facts, insights, definitions, runs, search };
     });

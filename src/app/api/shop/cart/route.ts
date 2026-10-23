@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
     let couponApplied = false
     let couponMessage: string | undefined
     if (couponCode) {
-      const coupons = (await repo.list("commerce_coupons").catch(() => [])) as any[]
+      const coupons = (await repo.list("commerce_coupons")) as any[]
       const coupon = coupons.find((c: any) =>
         String(c.code || "").toUpperCase() === couponCode.toUpperCase() &&
         String(c.tenant_id || TENANT_ID) === TENANT_ID,
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
         // Join to commerce_promotions for the discount math.
         let promo: any = null
         if (coupon.promotion_id) {
-          promo = await repo.get("commerce_promotions", String(coupon.promotion_id)).catch(() => null)
+          promo = await repo.get("commerce_promotions", String(coupon.promotion_id))
         }
         if (promo) {
           const value = Number(promo.value || 0)

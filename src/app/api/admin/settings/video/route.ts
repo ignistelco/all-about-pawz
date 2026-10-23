@@ -222,7 +222,7 @@ export async function PUT(req: NextRequest) {
     )
   }
 
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const result = await withPg(async (client) => {
     const saved = await saveVideoSettingsDetailed(client, parsed.input)
     await writeTelemedAudit(client, {
@@ -293,7 +293,7 @@ export async function DELETE(req: NextRequest) {
   if (gate) return gate
 
   const tenantId = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const result = await withPg(async (client) => {
     const before = await getVideoSettingsState(client, tenantId)
     const cleared = await clearVideoSettings(client, tenantId)

@@ -41,8 +41,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const [bookings, emailMessages] = await Promise.all([
-      repo.list("bookings").catch(() => [] as any[]),
-      repo.list("email_messages").catch(() => [] as any[]),
+      repo.list("bookings"),
+      repo.list("email_messages"),
     ])
 
     const sentAlready = new Set(
@@ -89,13 +89,13 @@ export async function GET(req: NextRequest) {
           WHERE tenant_id = $1 AND lower(email) = $2
           ORDER BY created_at ASC LIMIT 1`,
         [TENANT_ID(), String(b.email || "").trim().toLowerCase()],
-      ).catch(() => [] as { transactional_email_opt_in: boolean | null }[])
+      )
       if (crm.length > 0 && crm[0].transactional_email_opt_in === false) { optedOut++; continue }
 
       // Name the deposit the TENANT'S rule actually charges — the
       // template never invents an amount.
       const totalCents = Number(b.totalCents ?? b.total ?? 0) || 0
-      const depCents = await bookingDepositCents(TENANT_ID(), totalCents).catch(() => 0)
+      const depCents = await bookingDepositCents(TENANT_ID(), totalCents)
       const depositLabel = depCents > 0 ? `$${(depCents / 100).toFixed(2)} deposit` : null
 
       const resumeUrl = `${SITE_URL}/book/appointment?resume=${b.id}`

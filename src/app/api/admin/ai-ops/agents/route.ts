@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   const tenant = resolveTenantId(req);
   const action = String(b.action || "");
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     if (action === "create_agent") {
       const key = String(b.key || "").trim().toLowerCase();

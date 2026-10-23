@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   const data = await withPg(async (c) => {
     const tenant = await resolveTenantId(c as any);
     return getOperatorOverview(c as any, tenant);
-  }).catch(() => null);
+  });
   if (!data) return NextResponse.json({ error: "Operator read failed." }, { status: 500 });
   return NextResponse.json({ ok: true, ...data });
 }

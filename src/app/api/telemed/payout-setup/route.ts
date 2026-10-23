@@ -48,7 +48,7 @@ export async function GET() {
         vet.id,
       )
       return { setup, connect }
-    }).catch(() => null)
+    })
     if (!out) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

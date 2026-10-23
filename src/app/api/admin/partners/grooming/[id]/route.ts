@@ -66,7 +66,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!application) return NextResponse.json({ error: "Application not found." }, { status: 404 })
     const documents = await listPartnerDocumentsSoft("groomer", id)
     const withUrls = await Promise.all(
-      documents.map(async (d) => ({ ...d, downloadUrl: await signedPartnerDocumentUrl(d.id).catch(() => null) })),
+      documents.map(async (d) => ({ ...d, downloadUrl: await signedPartnerDocumentUrl(d.id) })),
     )
     return NextResponse.json({ application, documents: withUrls })
   } catch (e) {

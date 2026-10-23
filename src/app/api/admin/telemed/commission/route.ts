@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     const tenantId = resolveTenantId(req)
     const commission = await withPg((client) =>
       getCommissionStructure(client, tenantId),
-    ).catch(() => null)
+    )
     if (!commission) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

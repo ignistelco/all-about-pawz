@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
     // Lazily sweep stale unpaid bookings (real signals stay honest).
     await abandonStaleBookings().catch(() => {})
 
-    const booking = await repo.get("bookings", bookingId).catch(() => null)
+    const booking = await repo.get("bookings", bookingId)
     if (!booking) return NextResponse.json({ error: "not_found" }, { status: 404 })
 
     const bookingEmail = String(booking.email || "").toLowerCase()

@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     // 1. The salon record — find-or-create by exact email. The booking flow
     //    IS a registration path: the customer exists from the moment they
     //    start booking, with the honest PENDING signal.
-    const existing = (await repo.list("customers").catch(() => [])) as any[]
+    const existing = (await repo.list("customers")) as any[]
     let customer = existing.find((c: any) => String(c.email || "").toLowerCase() === email)
     const derivedName = firstName || email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase())
 

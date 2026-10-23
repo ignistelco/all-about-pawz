@@ -67,264 +67,252 @@ export const metadata: Metadata = {
 }
 
 async function sellerCards(): Promise<DirectoryCard[]> {
-  try {
-    const tenant = TENANT_ID()
-    const [sellers, liveRows, houseRating, houseCover] = await Promise.all([
-      pgQuery<{
-        id: string
-        display_name: string
-        slug: string
-        seller_type: string | null
-        email: string | null
-        phone: string | null
-        website: string | null
-        street: string | null
-        city: string | null
-        state: string | null
-        zip: string | null
-      }>(
-        `SELECT s.id::text AS id, s.display_name, s.slug, s.seller_type,
-                s.email, s.phone, s.website,
-                la.street, la.city, la.state, la.zip
-           FROM public.sellers s
-           LEFT JOIN LATERAL (
-             SELECT COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
-                    city, state,
-                    COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
-               FROM public.locations
-              WHERE seller_id = s.id
-              ORDER BY created_at ASC
-              LIMIT 1
-           ) la ON true
-          WHERE s.tenant_id = $1 AND s.status = 'approved' AND COALESCE(s.slug, '') <> ''
-          ORDER BY (s.seller_type = 'first_party') DESC, s.display_name ASC`,
-        [tenant],
-      ),
-      pgQuery<{ seller_id: string }>(
-        `SELECT DISTINCT seller_id::text AS seller_id
-           FROM public.seller_live_streams
-          WHERE tenant_id = $1 AND status = 'active' AND mux_playback_id IS NOT NULL`,
-        [tenant],
-      ).catch(() => [] as { seller_id: string }[]),
-      // The house shop's rating — reviews on its own product line
-      // (commerce_products, the product_reviews id space).
-      pgQuery<{ avg: number | null; n: number }>(
-        `SELECT avg(rr.rating) AS avg, count(*)::int AS n
-           FROM public.product_reviews rr
-           JOIN public.commerce_products cp ON cp.id::text = rr."productId"
-          WHERE rr.visible = true AND cp.tenant_id = $1 AND cp.visible = true AND cp.is_hidden = false`,
-        [tenant],
-      ).catch(() => [] as { avg: number | null; n: number }[]),
-      pgQuery<{ url: string }>(
-        `SELECT m.url
-           FROM public.commerce_catalog_items ci
-           JOIN public.commerce_product_media m ON m.catalog_item_id = ci.id
-          WHERE ci.tenant_id = $1 AND ci.active = true
-            AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
-          ORDER BY ci.is_best_seller DESC, m.is_primary DESC, m.sort_order ASC
-          LIMIT 1`,
-        [tenant],
-      ).catch(() => [] as { url: string }[]),
-    ])
-    const liveSet = new Set(liveRows.map((r) => r.seller_id))
-    const hr = houseRating[0]
+  const tenant = TENANT_ID()
+  const [sellers, liveRows, houseRating, houseCover] = await Promise.all([
+    pgQuery<{
+      id: string
+      display_name: string
+      slug: string
+      seller_type: string | null
+      email: string | null
+      phone: string | null
+      website: string | null
+      street: string | null
+      city: string | null
+      state: string | null
+      zip: string | null
+    }>(
+      `SELECT s.id::text AS id, s.display_name, s.slug, s.seller_type,
+              s.email, s.phone, s.website,
+              la.street, la.city, la.state, la.zip
+         FROM public.sellers s
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
+                  city, state,
+                  COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
+             FROM public.locations
+            WHERE seller_id = s.id
+            ORDER BY created_at ASC
+            LIMIT 1
+         ) la ON true
+        WHERE s.tenant_id = $1 AND s.status = 'approved' AND COALESCE(s.slug, '') <> ''
+        ORDER BY (s.seller_type = 'first_party') DESC, s.display_name ASC`,
+      [tenant],
+    ),
+    pgQuery<{ seller_id: string }>(
+      `SELECT DISTINCT seller_id::text AS seller_id
+         FROM public.seller_live_streams
+        WHERE tenant_id = $1 AND status = 'active' AND mux_playback_id IS NOT NULL`,
+      [tenant],
+    ),
+    // The house shop's rating — reviews on its own product line
+    // (commerce_products, the product_reviews id space).
+    pgQuery<{ avg: number | null; n: number }>(
+      `SELECT avg(rr.rating) AS avg, count(*)::int AS n
+         FROM public.product_reviews rr
+         JOIN public.commerce_products cp ON cp.id::text = rr."productId"
+        WHERE rr.visible = true AND cp.tenant_id = $1 AND cp.visible = true AND cp.is_hidden = false`,
+      [tenant],
+    ),
+    pgQuery<{ url: string }>(
+      `SELECT m.url
+         FROM public.commerce_catalog_items ci
+         JOIN public.commerce_product_media m ON m.catalog_item_id = ci.id
+        WHERE ci.tenant_id = $1 AND ci.active = true
+          AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+        ORDER BY ci.is_best_seller DESC, m.is_primary DESC, m.sort_order ASC
+        LIMIT 1`,
+      [tenant],
+    ),
+  ])
+  const liveSet = new Set(liveRows.map((r) => r.seller_id))
+  const hr = houseRating[0]
 
-    const cards: DirectoryCard[] = []
-    for (const s of sellers) {
-      // The listing rule: complete contact data on the record, or the
-      // seller does not appear in the directory.
-      const contact: PartnerContact = {
-        email: s.email,
-        website: s.website,
-        phone: s.phone,
-        address: { street: s.street, city: s.city, state: s.state, zip: s.zip },
-      }
-      if (!isPartnerContactComplete(contact)) continue
-      const isHouse = s.seller_type === "first_party"
-      const storefront = await loadSellerStorefront(s.slug).catch(() => null)
-      const brands = storefront?.storefront?.brands ?? []
-      const cover = isHouse
-        ? (houseCover[0]?.url ?? storefront?.storefront?.products[0]?.image ?? null)
-        : (storefront?.storefront?.products[0]?.image ?? null)
-      cards.push({
-        id: `seller-${s.slug}`,
-        kind: "seller",
-        name: String(s.display_name ?? s.slug),
-        sub: isHouse
-          ? "The house shop · Memphis, TN"
-          : `${s.seller_type ? (SELLER_TYPE_LABELS[s.seller_type] ?? "Marketplace seller") : "Marketplace seller"} · Seller shop`,
-        city: isHouse ? "Memphis TN" : "",
-        desc: isHouse
-          ? "The All About Pawz house shop — the platform catalog sold by the Pawz team itself, plus the salon's own signature product line."
-          : `${s.seller_type ? (SELLER_TYPE_LABELS[s.seller_type] ?? "Marketplace seller") : "Marketplace seller"} selling on All About Pawz. Browse the shop for its full product range, live sales, and reviews.`,
-        tags: brands.slice(0, 3).map((b) => b.name),
-        pill: isHouse ? "The house shop" : "Seller shop",
-        live: liveSet.has(s.id),
-        rating: isHouse && hr?.avg != null && Number(hr.n) > 0 ? Math.round(Number(hr.avg) * 10) / 10 : null,
-        ratingCount: isHouse ? Number(hr?.n ?? 0) : 0,
-        footNote: liveSet.has(s.id) ? "Live now" : "Shop open",
-        cta: "View shop ↗",
-        href: `/seller/${s.slug}`,
-        coverImage: cover,
-        verified: true,
-        contact: cardContact(contact),
-      })
+  const cards: DirectoryCard[] = []
+  for (const s of sellers) {
+    // The listing rule: complete contact data on the record, or the
+    // seller does not appear in the directory.
+    const contact: PartnerContact = {
+      email: s.email,
+      website: s.website,
+      phone: s.phone,
+      address: { street: s.street, city: s.city, state: s.state, zip: s.zip },
     }
-    return cards
-  } catch {
-    return []
+    if (!isPartnerContactComplete(contact)) continue
+    const isHouse = s.seller_type === "first_party"
+    const storefront = await loadSellerStorefront(s.slug)
+    const brands = storefront?.storefront?.brands ?? []
+    const cover = isHouse
+      ? (houseCover[0]?.url ?? storefront?.storefront?.products[0]?.image ?? null)
+      : (storefront?.storefront?.products[0]?.image ?? null)
+    cards.push({
+      id: `seller-${s.slug}`,
+      kind: "seller",
+      name: String(s.display_name ?? s.slug),
+      sub: isHouse
+        ? "The house shop · Memphis, TN"
+        : `${s.seller_type ? (SELLER_TYPE_LABELS[s.seller_type] ?? "Marketplace seller") : "Marketplace seller"} · Seller shop`,
+      city: isHouse ? "Memphis TN" : "",
+      desc: isHouse
+        ? "The All About Pawz house shop — the platform catalog sold by the Pawz team itself, plus the salon's own signature product line."
+        : `${s.seller_type ? (SELLER_TYPE_LABELS[s.seller_type] ?? "Marketplace seller") : "Marketplace seller"} selling on All About Pawz. Browse the shop for its full product range, live sales, and reviews.`,
+      tags: brands.slice(0, 3).map((b) => b.name),
+      pill: isHouse ? "The house shop" : "Seller shop",
+      live: liveSet.has(s.id),
+      rating: isHouse && hr?.avg != null && Number(hr.n) > 0 ? Math.round(Number(hr.avg) * 10) / 10 : null,
+      ratingCount: isHouse ? Number(hr?.n ?? 0) : 0,
+      footNote: liveSet.has(s.id) ? "Live now" : "Shop open",
+      cta: "View shop ↗",
+      href: `/seller/${s.slug}`,
+      coverImage: cover,
+      verified: true,
+      contact: cardContact(contact),
+    })
   }
+  return cards
 }
 
 async function groomerCards(): Promise<DirectoryCard[]> {
-  try {
-    const rows = await pgQuery<{
-      name: string
-      city: string | null
-      state: string | null
-      type: string | null
-      location_type: string | null
-      email: string | null
-      phone: string | null
-      street: string | null
-      zip: string | null
-    }>(
-      `SELECT name, city, state, type, location_type, email, phone,
-              COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
-              COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
-         FROM public.locations
-        WHERE tenant_id = $1
-        ORDER BY name ASC`,
-      [TENANT_ID()],
-    )
-    const cards: DirectoryCard[] = []
-    rows.forEach((r, i) => {
-      // The listing rule: locations carry no website field today, so
-      // every location is held until its record is complete.
-      const contact: PartnerContact = {
-        email: r.email,
-        website: null,
-        phone: r.phone,
-        address: { street: r.street, city: r.city, state: r.state, zip: r.zip },
-      }
-      if (!isPartnerContactComplete(contact)) return
-      const cityLabel = [r.city, r.state].filter(Boolean).join(", ")
-      const typeLabel = r.type ?? "Grooming location"
-      cards.push({
-        id: `groomer-${i}-${r.name}`,
-        kind: "groomer" as const,
-        name: String(r.name),
-        sub: `Grooming${cityLabel ? ` · ${cityLabel}` : ""}`,
-        city: [r.city, r.state].filter(Boolean).join(" "),
-        desc: "An All About Pawz grooming location — baths, haircuts, and coat care from the Pawz grooming team. Book ahead for the services your pet needs.",
-        tags: ["Grooming", typeLabel],
-        pill: typeLabel,
-        live: false,
-        rating: null,
-        ratingCount: 0,
-        footNote: "All About Pawz location",
-        cta: "Book a groom ↗",
-        href: "/book",
-        coverImage: null,
-        verified: true,
-        contact: cardContact(contact),
-      })
+  const rows = await pgQuery<{
+    name: string
+    city: string | null
+    state: string | null
+    type: string | null
+    location_type: string | null
+    email: string | null
+    phone: string | null
+    street: string | null
+    zip: string | null
+  }>(
+    `SELECT name, city, state, type, location_type, email, phone,
+            COALESCE(NULLIF(TRIM(address_line1), ''), NULLIF(TRIM(address), '')) AS street,
+            COALESCE(NULLIF(TRIM(zip), ''), NULLIF(TRIM(postal_code), '')) AS zip
+       FROM public.locations
+      WHERE tenant_id = $1
+      ORDER BY name ASC`,
+    [TENANT_ID()],
+  )
+  const cards: DirectoryCard[] = []
+  rows.forEach((r, i) => {
+    // The listing rule: locations carry no website field today, so
+    // every location is held until its record is complete.
+    const contact: PartnerContact = {
+      email: r.email,
+      website: null,
+      phone: r.phone,
+      address: { street: r.street, city: r.city, state: r.state, zip: r.zip },
+    }
+    if (!isPartnerContactComplete(contact)) return
+    const cityLabel = [r.city, r.state].filter(Boolean).join(", ")
+    const typeLabel = r.type ?? "Grooming location"
+    cards.push({
+      id: `groomer-${i}-${r.name}`,
+      kind: "groomer" as const,
+      name: String(r.name),
+      sub: `Grooming${cityLabel ? ` · ${cityLabel}` : ""}`,
+      city: [r.city, r.state].filter(Boolean).join(" "),
+      desc: "An All About Pawz grooming location — baths, haircuts, and coat care from the Pawz grooming team. Book ahead for the services your pet needs.",
+      tags: ["Grooming", typeLabel],
+      pill: typeLabel,
+      live: false,
+      rating: null,
+      ratingCount: 0,
+      footNote: "All About Pawz location",
+      cta: "Book a groom ↗",
+      href: "/book",
+      coverImage: null,
+      verified: true,
+      contact: cardContact(contact),
     })
-    return cards
-  } catch {
-    return []
-  }
+  })
+  return cards
 }
 
 async function vetCards(): Promise<DirectoryCard[]> {
-  try {
-    // clinical.vet_referrals — the referral directory. The SQL prefilter
-    // bounds the read to records that could pass on phone / website /
-    // address (the phone leg is a cheap length superset — any 10+-digit
-    // number is 10+ raw characters; the shared predicate then enforces
-    // the exact digit count in code). The table stores no email column,
-    // so the email leg of the rule is NULL here and no practice lists
-    // until its record carries one.
-    const rows = await pgQuery<{
-      id: string
-      practice_name: string
-      address_street: string
-      address_city: string
-      address_state: string
-      address_zip: string
-      phone: string
-      website: string
-      specialties_text: string | null
-      is_emergency: boolean
-      is_24hr: boolean
-    }>(
-      `SELECT id::text AS id, practice_name, address_street, address_city,
-              address_state, address_zip, phone, website,
-              specialties::text AS specialties_text, is_emergency, is_24hr
-         FROM clinical.vet_referrals
-        WHERE tenant_id = $1 AND is_active = true
-          AND phone IS NOT NULL AND length(phone) >= 10
-          AND COALESCE(TRIM(website), '') <> ''
-          AND COALESCE(TRIM(address_street), '') <> ''
-          AND COALESCE(TRIM(address_city), '') <> ''
-          AND COALESCE(TRIM(address_state), '') <> ''
-          AND COALESCE(TRIM(address_zip), '') <> ''
-        ORDER BY data_score DESC NULLS LAST, practice_name ASC
-        LIMIT 500`,
-      [TENANT_ID()],
-    )
-    const cards: DirectoryCard[] = []
-    for (const r of rows) {
-      const contact: PartnerContact = {
-        email: null, // vet_referrals stores no email today — see header.
-        website: r.website,
-        phone: r.phone,
-        address: {
-          street: r.address_street,
-          city: r.address_city,
-          state: r.address_state,
-          zip: r.address_zip,
-        },
-      }
-      if (!isPartnerContactComplete(contact)) continue
-      const specialties: string[] = (() => {
-        const raw = (r.specialties_text ?? "").trim()
-        if (!raw) return []
-        try {
-          const parsed: unknown = JSON.parse(raw)
-          if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean)
-        } catch {
-          /* not JSON — fall through to a comma split */
-        }
-        return raw.split(",").map((x) => x.trim()).filter(Boolean)
-      })()
-      const urgent = r.is_emergency || r.is_24hr
-      cards.push({
-        id: `vet-${r.id}`,
-        kind: "vet" as const,
-        name: String(r.practice_name),
-        sub: `Veterinary practice · ${r.address_city}, ${r.address_state}`,
-        city: `${r.address_city} ${r.address_state}`,
-        desc: urgent
-          ? "Veterinary practice listed in the All About Pawz referral directory, with emergency or 24-hour care."
-          : "Veterinary practice listed in the All About Pawz referral directory.",
-        tags: [...specialties.slice(0, 3), ...(r.is_24hr ? ["24 hr"] : [])],
-        pill: urgent ? "Emergency care" : "Veterinary practice",
-        live: false,
-        rating: null,
-        ratingCount: 0,
-        footNote: "Referral directory",
-        cta: "Book a vet visit ↗",
-        href: "/book/vet",
-        coverImage: null,
-        verified: false,
-        contact: cardContact(contact),
-      })
+  // clinical.vet_referrals — the referral directory. The SQL prefilter
+  // bounds the read to records that could pass on phone / website /
+  // address (the phone leg is a cheap length superset — any 10+-digit
+  // number is 10+ raw characters; the shared predicate then enforces
+  // the exact digit count in code). The table stores no email column,
+  // so the email leg of the rule is NULL here and no practice lists
+  // until its record carries one.
+  const rows = await pgQuery<{
+    id: string
+    practice_name: string
+    address_street: string
+    address_city: string
+    address_state: string
+    address_zip: string
+    phone: string
+    website: string
+    specialties_text: string | null
+    is_emergency: boolean
+    is_24hr: boolean
+  }>(
+    `SELECT id::text AS id, practice_name, address_street, address_city,
+            address_state, address_zip, phone, website,
+            specialties::text AS specialties_text, is_emergency, is_24hr
+       FROM clinical.vet_referrals
+      WHERE tenant_id = $1 AND is_active = true
+        AND phone IS NOT NULL AND length(phone) >= 10
+        AND COALESCE(TRIM(website), '') <> ''
+        AND COALESCE(TRIM(address_street), '') <> ''
+        AND COALESCE(TRIM(address_city), '') <> ''
+        AND COALESCE(TRIM(address_state), '') <> ''
+        AND COALESCE(TRIM(address_zip), '') <> ''
+      ORDER BY data_score DESC NULLS LAST, practice_name ASC
+      LIMIT 500`,
+    [TENANT_ID()],
+  )
+  const cards: DirectoryCard[] = []
+  for (const r of rows) {
+    const contact: PartnerContact = {
+      email: null, // vet_referrals stores no email today — see header.
+      website: r.website,
+      phone: r.phone,
+      address: {
+        street: r.address_street,
+        city: r.address_city,
+        state: r.address_state,
+        zip: r.address_zip,
+      },
     }
-    return cards
-  } catch {
-    return []
+    if (!isPartnerContactComplete(contact)) continue
+    const specialties: string[] = (() => {
+      const raw = (r.specialties_text ?? "").trim()
+      if (!raw) return []
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean)
+      } catch {
+        /* not JSON — fall through to a comma split */
+      }
+      return raw.split(",").map((x) => x.trim()).filter(Boolean)
+    })()
+    const urgent = r.is_emergency || r.is_24hr
+    cards.push({
+      id: `vet-${r.id}`,
+      kind: "vet" as const,
+      name: String(r.practice_name),
+      sub: `Veterinary practice · ${r.address_city}, ${r.address_state}`,
+      city: `${r.address_city} ${r.address_state}`,
+      desc: urgent
+        ? "Veterinary practice listed in the All About Pawz referral directory, with emergency or 24-hour care."
+        : "Veterinary practice listed in the All About Pawz referral directory.",
+      tags: [...specialties.slice(0, 3), ...(r.is_24hr ? ["24 hr"] : [])],
+      pill: urgent ? "Emergency care" : "Veterinary practice",
+      live: false,
+      rating: null,
+      ratingCount: 0,
+      footNote: "Referral directory",
+      cta: "Book a vet visit ↗",
+      href: "/book/vet",
+      coverImage: null,
+      verified: false,
+      contact: cardContact(contact),
+    })
   }
+  return cards
 }
 
 export default async function PartnerDirectoryPage() {

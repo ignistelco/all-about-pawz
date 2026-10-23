@@ -34,19 +34,18 @@ export function isMissingTable(e: unknown): boolean {
 }
 
 /** The master tenant ('All About Pawz'), by its canonical slug — the
- *  same identification lib/admin/tenant-resolution uses. Null when the
- *  row can't be read (callers fail closed for tenant policy content). */
+ *  same identification lib/admin/tenant-resolution uses. Null only when
+ *  no such row exists; a failed read throws to the caller's error path. */
 export async function masterTenantId(
   client: { query: (t: string, p?: unknown[]) => Promise<{ rows: any[] }> },
 ): Promise<string | null> {
-  try {
-    const { rows } = await client.query(
-      `SELECT id::text AS id FROM public.tenants WHERE slug = 'all-about-pawz' LIMIT 1`,
-    );
-    return rows[0]?.id ?? null;
-  } catch {
-    return null;
-  }
+  // A failed read throws: callers make tenant-policy decisions from this
+  // value, so a failure must surface as an error, never as "not the master
+  // tenant" (null here means only that the row genuinely does not exist).
+  const { rows } = await client.query(
+    `SELECT id::text AS id FROM public.tenants WHERE slug = 'all-about-pawz' LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
 }
 
 export function slugify(s: string): string {

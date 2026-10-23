@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
   }
 
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const ipAddress = requestIp(req)
   const suppressionReason =
     action === "suppress" ? composeSuppressionReason(category, reason) : null

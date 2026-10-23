@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
           movement_type: action === "adjust_stock" ? "adjustment" : "restock",
           reason: p.reason || null,
           reference: p.reference || null,
-        }, { tenantId: resolveTenantId(req) }).catch(() => null);
+        }, { tenantId: resolveTenantId(req) });
         const uj = await upd.json().catch(() => null);
         return NextResponse.json({ data: uj?.data || { quantity_on_hand: newQoh }, previous: Number(balanceRow.quantity_on_hand || 0), delta });
       }
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
           reason: `PO ${poId || "manual"} receipt`,
           reference: poId || null,
           quantity_delta: applied.reduce((s, a) => s + a.quantity, 0),
-        }, { tenantId: resolveTenantId(req) }).catch(() => null);
+        }, { tenantId: resolveTenantId(req) });
         return NextResponse.json({ ok: true, applied, po_id: poId || null });
       }
       case "transfer_stock": {

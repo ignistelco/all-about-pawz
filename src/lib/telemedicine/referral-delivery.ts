@@ -375,6 +375,23 @@ export async function deliverLeadQuietly(
     return await deliverLeadToReferralVets(client, leadId, opts)
   } catch (e) {
     console.error("[referral-delivery] delivery failed (non-fatal):", e, { leadId })
+    // Class-A fix (2026-10-23): every current caller awaits this wrapper
+    // and ignores the outcome, so a returned reason alone was a silent
+    // drop. Record the failure in the telemed audit log (the module's own
+    // durable record; writeTelemedAudit never throws and logs its own
+    // failure). The lead row itself also stays visibly undelivered —
+    // status 'new', sent_to_vet_at NULL, no vet_lead_deliveries rows —
+    // so it remains retryable through the admin delivery act.
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: opts.actorId ?? null,
+      actorType: opts.actorType ?? "system",
+      action: "lead.delivery_failed",
+      reason: `referral delivery failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500),
+      details: { leadId },
+      ipAddress: opts.req ? requestIp(opts.req) : null,
+      userAgent: opts.req ? requestUserAgent(opts.req) : null,
+    })
     return { delivered: 0, state: null, reason: "delivery_error", vetIds: [] }
   }
 }

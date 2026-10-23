@@ -15,7 +15,7 @@ async function ledgerPayments(): Promise<{ createdAt: string; amount: number }[]
       [TENANT_ID()],
     )
     return res.rows.map((r: any) => ({ createdAt: new Date(r.created_at).toISOString(), amount: parseFloat(String(r.amount || "0")) || 0 }))
-  }).catch(() => []) as Promise<{ createdAt: string; amount: number }[]>
+  }) as Promise<{ createdAt: string; amount: number }[]>
 }
 
 export async function GET(req: NextRequest) {

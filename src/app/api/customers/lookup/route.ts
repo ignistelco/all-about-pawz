@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Valid email required" }, { status: 400 });
     }
 
-    const customers = (await repo.list("customers").catch(() => [])) as any[];
+    const customers = (await repo.list("customers")) as any[];
     const found = customers.find((c: any) => String(c.email || "").toLowerCase() === email);
     if (!found) {
       return NextResponse.json({ found: false }, { status: 404 });
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 
     // Their pups — what step 3 offers as ON FILE (reuse instead of
     // re-typing; the wizard UPDATEs the row rather than duplicating it).
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[];
+    const dogs = (await repo.list("dogs")) as any[];
     const theirDogs = dogs
       .filter((d: any) => d.customerId === found.id)
       .map((d: any) => ({

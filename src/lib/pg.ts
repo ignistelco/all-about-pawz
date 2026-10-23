@@ -81,8 +81,13 @@ function getPool(): Pool {
     keepAlive: true,
     connectionTimeoutMillis: 5_000, // wait up to 5s for a free conn
     // Statement-level timeout — a single bad query can't lock the pool.
-    // Default 15s; if a query exceeds this, the pool reclaims the conn.
-    query_timeout: 15_000,
+    // 8s ceiling (was 15s): one statement must fit well inside the <10s
+    // page budget, and runWithRetry does NOT re-run a statement that
+    // timed out (its cost is the query, not the connection), so a slow
+    // statement surfaces once instead of stalling a render for 15s ×
+    // retries. Genuinely long analytical work does not belong on this
+    // shared render pool.
+    query_timeout: 8_000,
     // Supabase pooler requires SSL.
     ssl: connectionString.includes("supabase.com") ? { rejectUnauthorized: false } : undefined,
   });
@@ -127,6 +132,10 @@ export async function getPgWithRetry(attempts = 4): Promise<PoolClient> {
 
 // Run a parameterized query and return rows; never throws (logs + returns []).
 const TRANSIENT = /too many clients|connection|terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots|08006|08001|08003|08004|08007/i;
+// A statement timeout (server-side SQLSTATE 57014, or the driver's own
+// query_timeout firing) means the QUERY is expensive — retrying re-pays
+// the full cost and doubles the stall. It is never retried.
+const STATEMENT_TIMEOUT = /statement timeout|query read timeout/i;
 
 async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
   let lastErr: unknown;
@@ -142,6 +151,7 @@ async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
     } catch (e) {
       lastErr = e;
       const msg = e instanceof Error ? e.message : String(e);
+      if ((e as { code?: string })?.code === "57014" || STATEMENT_TIMEOUT.test(msg)) break;
       if (!TRANSIENT.test(msg)) break;
       if (attempt < 1) {
         await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));

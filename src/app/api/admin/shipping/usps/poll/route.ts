@@ -30,7 +30,7 @@ export async function POST(_req: NextRequest) {
   if (gate) return gate
 
   try {
-    const orders = (await repo.list("commerce_orders").catch(() => [])) as any[]
+    const orders = (await repo.list("commerce_orders")) as any[]
     const toPoll = orders.filter((o: any) =>
       String(o.fulfillment_status || "") === "shipped" &&
       String(o.tracking_status || "") !== "DELIVERED" &&

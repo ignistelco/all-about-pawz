@@ -186,7 +186,6 @@ export async function activateGroomer(
                VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, 'owner', true, true) RETURNING id::text AS id`,
               [tenantId, app.contact_name, parts[0] || app.contact_name, parts.slice(1).join(" ") || null, app.email, app.phone],
             )
-            .catch(() => null)
           staffRecord = ins?.rows?.[0]?.id || null
         }
         if (await tableExists(client, "portal_permission_audit_log")) {

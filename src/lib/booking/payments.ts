@@ -95,7 +95,7 @@ export async function applyBookingPayment(opts: {
          AND notes IS NOT NULL AND notes LIKE '{%'
          AND (notes::jsonb ->> 'stripePaymentIntentId') = $2 LIMIT 1`,
       [tid, pi],
-    ).catch(() => [] as { id: string }[]) : []
+    ) : []
     if (!dup || dup.length === 0) {
       // Resolve the CRM customer so the deposits list can join it.
       let crmCustomerId: string | null = null
@@ -103,7 +103,7 @@ export async function applyBookingPayment(opts: {
         const cm = await pgQuery<{ id: string }>(
           `SELECT id FROM public.crm_customers WHERE tenant_id = $1 AND email = $2 LIMIT 1`,
           [tid, booking.email || ""],
-        ).catch(() => [] as { id: string }[])
+        )
         crmCustomerId = cm?.[0]?.id ?? null
       } catch { /* leave null */ }
       const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`
@@ -121,7 +121,7 @@ export async function applyBookingPayment(opts: {
             collected_at, method, status, deposit_type, notes)
          VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'USD', now(), 'card', 'held', 'booking', $5)`,
         [tid, depNum, crmCustomerId, (opts.amountCents / 100).toFixed(2), notes],
-      ).catch(() => 0)
+      )
     }
   } catch { /* non-fatal */ }
 

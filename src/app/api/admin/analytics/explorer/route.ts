@@ -73,7 +73,7 @@ async function logExplorer(
        VALUES ($1, 'analytics_explorer', $2, $3, $4, $5, $6::uuid)`,
       [randomUUID(), entityId, action, JSON.stringify(summary).slice(0, 2000), actor, tenant],
     );
-  }).catch(() => null);
+  });
 }
 
 // The governed runner lives in lib/analytics/explorer-run (shared with
@@ -117,9 +117,12 @@ export async function GET(req: NextRequest) {
         [tenant],
       );
       exportRuns = runs.rows;
-    } catch { /* runs store not applied yet */ }
+    } catch (e: any) {
+      // Runs store not applied yet (42P01) reads as no runs; real failures surface.
+      if (e?.code !== "42P01") throw e;
+    }
     return { saved: saved.rows, cols: cols.rows, trail: trail.rows, exportRuns };
-  }).catch(() => null);
+  });
 
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
 
@@ -175,7 +178,7 @@ export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("reports", "write");
   if (gate) return gate;
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const actor = actorId ?? "admin";
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = String(body.action ?? "");
@@ -193,7 +196,7 @@ export async function POST(req: NextRequest) {
           [savedId, tenant],
         );
         return r.rows[0] ?? null;
-      }).catch(() => null);
+      });
       if (!found) return NextResponse.json({ error: "Saved query not found" }, { status: 404 });
       const def = (found.definition ?? {}) as Row;
       sql = typeof def.sql === "string" ? def.sql : "";
@@ -231,7 +234,7 @@ export async function POST(req: NextRequest) {
         [tenant, name, JSON.stringify({ sql: checked.sql, schedule })],
       );
       return r.rows[0] ?? null;
-    }).catch(() => null);
+    });
     if (!saved) return NextResponse.json({ error: "Save failed" }, { status: 503 });
     await logExplorer(tenant, actor, "query_saved", String(saved.id), { name, sql: checked.sql!.slice(0, 500), schedule });
     return NextResponse.json({ ok: true, id: String(saved.id) });
@@ -257,7 +260,7 @@ export async function POST(req: NextRequest) {
         byTable.get(t)!.push(`${String(row.column_name)} ${String(row.data_type)}`);
       }
       return [...byTable.entries()].map(([t, cs]) => `${t}(${cs.join(", ")})`).join("\n");
-    }).catch(() => null);
+    });
     if (!schema) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
     let raw = "";
     try {
@@ -309,7 +312,7 @@ export async function POST(req: NextRequest) {
         [id, tenant],
       );
       return r.rows[0] ?? null;
-    }).catch(() => null);
+    });
     if (!deleted) return NextResponse.json({ error: "Saved query not found" }, { status: 404 });
     await logExplorer(tenant, actor, "query_deleted", id, { name: deleted.name });
     return NextResponse.json({ ok: true });

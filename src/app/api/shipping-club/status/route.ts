@@ -23,10 +23,10 @@ async function verifyPending(email: string): Promise<void> {
       WHERE lower(email) = lower($1) AND status = 'pending' AND stripe_checkout_session_id IS NOT NULL
       ORDER BY created_at DESC LIMIT 5`,
     [email],
-  ).catch(() => [])
+  )
   for (const row of rows) {
     try {
-      const session = await stripe.checkout.sessions.retrieve(row.stripe_checkout_session_id).catch(() => null)
+      const session = await stripe.checkout.sessions.retrieve(row.stripe_checkout_session_id)
       if (!session) continue
       if (session.payment_status === "paid") {
         const subId = typeof session.subscription === "string" ? session.subscription : (session.subscription as any)?.id ?? null
@@ -34,7 +34,7 @@ async function verifyPending(email: string): Promise<void> {
         let status = "active"
         let periodEnd: string | null = null
         if (subId) {
-          const sub = await stripe.subscriptions.retrieve(subId).catch(() => null)
+          const sub = await stripe.subscriptions.retrieve(subId)
           if (sub) {
             status = sub.status
             const end = (sub as any).current_period_end ?? sub.items?.data?.[0]?.current_period_end
@@ -65,6 +65,6 @@ export async function GET() {
   if (user?.email) {
     await verifyPending(String(user.email).toLowerCase()).catch(() => {})
   }
-  const member = user?.email ? await hasFreeShipping(user.email).catch(() => false) : false
+  const member = user?.email ? await hasFreeShipping(user.email) : false
   return NextResponse.json({ signedIn: Boolean(user?.email), member }, { headers: { "Cache-Control": "private, no-store" } })
 }

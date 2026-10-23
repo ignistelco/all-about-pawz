@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     if (leadId) {
       await withPg(async (client) => {
         await deliverLeadQuietly(client, leadId, { actorType: "system" })
-      }).catch(() => null)
+      })
     }
     return NextResponse.json({ ok: true, id: leadId })
   } catch (e) {

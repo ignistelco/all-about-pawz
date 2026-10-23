@@ -57,19 +57,17 @@ export interface BudgetAlertRow {
 }
 
 export async function lastBudgetAlert(c: PgClient, tenant: string): Promise<BudgetAlertRow | null> {
-  try {
-    const { rows } = await c.query(
-      `SELECT id, period, limit_usd::float AS limit_usd, observed_spend::float AS observed_spend,
-              notified_count, created_at
-         FROM public.ai_budget_alerts
-        WHERE tenant_id = $1
-        ORDER BY created_at DESC LIMIT 1`,
-      [tenant],
-    );
-    return rows[0] ?? null;
-  } catch {
-    return null; // store not applied yet — absence is "no alert recorded"
-  }
+  // Null means only "no alert recorded". A failed read throws: callers must
+  // not present a store failure as the absence of an alert.
+  const { rows } = await c.query(
+    `SELECT id, period, limit_usd::float AS limit_usd, observed_spend::float AS observed_spend,
+            notified_count, created_at
+       FROM public.ai_budget_alerts
+      WHERE tenant_id = $1
+      ORDER BY created_at DESC LIMIT 1`,
+    [tenant],
+  );
+  return rows[0] ?? null;
 }
 
 export interface BudgetCheckResult extends BudgetState {

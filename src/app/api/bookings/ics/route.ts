@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     }
     const email = String(user.email).toLowerCase()
 
-    const booking = await repo.get("bookings", bookingId).catch(() => null)
+    const booking = await repo.get("bookings", bookingId)
     if (!booking) {
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }

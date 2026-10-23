@@ -112,94 +112,90 @@ async function loadExtras(
     reviewRatingAvg: null,
     reviewRatingCount: 0,
   }
-  try {
-    const out = await withPg(async (c) => {
-      const tenant = TENANT_ID()
-      const [revRes, distRes] = isHouse
-        ? await Promise.all([
-            c.query(
-              `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
-                      rr."createdAt"::text AS created_at,
-                      cp.name AS product_name, cp.slug AS product_slug
-                 FROM public.product_reviews rr
-                 JOIN public.commerce_products cp ON cp.id::text = rr."productId"
-                WHERE rr.visible = true AND cp.tenant_id = $1
-                  AND cp.visible = true AND cp.is_hidden = false
-                ORDER BY rr."createdAt" DESC
-                LIMIT 6`,
-              [tenant],
-            ),
-            c.query(
-              `SELECT rr.rating, count(*)::int AS n
-                 FROM public.product_reviews rr
-                 JOIN public.commerce_products cp ON cp.id::text = rr."productId"
-                WHERE rr.visible = true AND cp.tenant_id = $1
-                  AND cp.visible = true AND cp.is_hidden = false
-                GROUP BY rr.rating`,
-              [tenant],
-            ),
-          ])
-        : await Promise.all([
-            c.query(
-              `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
-                      rr."createdAt"::text AS created_at, rr."productId" AS product_id
-                 FROM public.product_reviews rr
-                WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
-                ORDER BY rr."createdAt" DESC
-                LIMIT 6`,
-              [productIds],
-            ),
-            c.query(
-              `SELECT rr.rating, count(*)::int AS n
-                 FROM public.product_reviews rr
-                WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
-                GROUP BY rr.rating`,
-              [productIds],
-            ),
-          ])
-      const nameById = new Map(gridProducts.map((p) => [p.id, { name: p.name, slug: p.slug }]))
-      const reviews: ExactReview[] = (revRes.rows as any[]).flatMap((r) => {
-        const productName = r.product_name ? String(r.product_name) : nameById.get(String(r.product_id))?.name
-        const productSlug = r.product_slug ? String(r.product_slug) : nameById.get(String(r.product_id))?.slug
-        if (!productName || !productSlug) return []
-        return [
-          {
-            author: String(r.author ?? "Verified buyer"),
-            rating: Number(r.rating ?? 5),
-            title: r.title ? String(r.title) : null,
-            body: String(r.body ?? ""),
-            verified: r.verified === true,
-            dateLabel: dayLabel(r.created_at ? String(r.created_at) : null) ?? "",
-            productName,
-            productSlug,
-          } satisfies ExactReview,
-        ]
-      })
-      const dist = new Map<number, number>()
-      let total = 0
-      let weighted = 0
-      for (const r of distRes.rows as any[]) {
-        dist.set(Number(r.rating), Number(r.n))
-        total += Number(r.n)
-        weighted += Number(r.rating) * Number(r.n)
-      }
-      let distribution: { stars: number; pct: number }[] = []
-      let positivePct: number | null = null
-      let reviewRatingAvg: number | null = null
-      if (total > 0) {
-        distribution = [5, 4, 3, 2, 1].map((s) => ({
-          stars: s,
-          pct: Math.round(((dist.get(s) ?? 0) / total) * 100),
-        }))
-        positivePct = Math.round((((dist.get(5) ?? 0) + (dist.get(4) ?? 0)) / total) * 100)
-        reviewRatingAvg = Math.round((weighted / total) * 10) / 10
-      }
-      return { reviews, distribution, positivePct, reviewRatingAvg, reviewRatingCount: total }
+  const out = await withPg(async (c) => {
+    const tenant = TENANT_ID()
+    const [revRes, distRes] = isHouse
+      ? await Promise.all([
+          c.query(
+            `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
+                    rr."createdAt"::text AS created_at,
+                    cp.name AS product_name, cp.slug AS product_slug
+               FROM public.product_reviews rr
+               JOIN public.commerce_products cp ON cp.id::text = rr."productId"
+              WHERE rr.visible = true AND cp.tenant_id = $1
+                AND cp.visible = true AND cp.is_hidden = false
+              ORDER BY rr."createdAt" DESC
+              LIMIT 6`,
+            [tenant],
+          ),
+          c.query(
+            `SELECT rr.rating, count(*)::int AS n
+               FROM public.product_reviews rr
+               JOIN public.commerce_products cp ON cp.id::text = rr."productId"
+              WHERE rr.visible = true AND cp.tenant_id = $1
+                AND cp.visible = true AND cp.is_hidden = false
+              GROUP BY rr.rating`,
+            [tenant],
+          ),
+        ])
+      : await Promise.all([
+          c.query(
+            `SELECT rr.rating, rr.title, rr.body, rr.author, rr.verified,
+                    rr."createdAt"::text AS created_at, rr."productId" AS product_id
+               FROM public.product_reviews rr
+              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+              ORDER BY rr."createdAt" DESC
+              LIMIT 6`,
+            [productIds],
+          ),
+          c.query(
+            `SELECT rr.rating, count(*)::int AS n
+               FROM public.product_reviews rr
+              WHERE rr.visible = true AND rr."productId" = ANY($1::text[])
+              GROUP BY rr.rating`,
+            [productIds],
+          ),
+        ])
+    const nameById = new Map(gridProducts.map((p) => [p.id, { name: p.name, slug: p.slug }]))
+    const reviews: ExactReview[] = (revRes.rows as any[]).flatMap((r) => {
+      const productName = r.product_name ? String(r.product_name) : nameById.get(String(r.product_id))?.name
+      const productSlug = r.product_slug ? String(r.product_slug) : nameById.get(String(r.product_id))?.slug
+      if (!productName || !productSlug) return []
+      return [
+        {
+          author: String(r.author ?? "Verified buyer"),
+          rating: Number(r.rating ?? 5),
+          title: r.title ? String(r.title) : null,
+          body: String(r.body ?? ""),
+          verified: r.verified === true,
+          dateLabel: dayLabel(r.created_at ? String(r.created_at) : null) ?? "",
+          productName,
+          productSlug,
+        } satisfies ExactReview,
+      ]
     })
-    return out ?? empty
-  } catch {
-    return empty
-  }
+    const dist = new Map<number, number>()
+    let total = 0
+    let weighted = 0
+    for (const r of distRes.rows as any[]) {
+      dist.set(Number(r.rating), Number(r.n))
+      total += Number(r.n)
+      weighted += Number(r.rating) * Number(r.n)
+    }
+    let distribution: { stars: number; pct: number }[] = []
+    let positivePct: number | null = null
+    let reviewRatingAvg: number | null = null
+    if (total > 0) {
+      distribution = [5, 4, 3, 2, 1].map((s) => ({
+        stars: s,
+        pct: Math.round(((dist.get(s) ?? 0) / total) * 100),
+      }))
+      positivePct = Math.round((((dist.get(5) ?? 0) + (dist.get(4) ?? 0)) / total) * 100)
+      reviewRatingAvg = Math.round((weighted / total) * 10) / 10
+    }
+    return { reviews, distribution, positivePct, reviewRatingAvg, reviewRatingCount: total }
+  })
+  return out ?? empty
 }
 
 /** The under-hero ad slot: the first active CMS banner placed for
@@ -216,36 +212,32 @@ const loadShopPromoShared = unstable_cache(
 )
 
 async function loadShopPromoFresh(): Promise<ShopPromo | null> {
-  try {
-    const rows = await pgQuery<{
-      headline: string | null
-      subheadline: string | null
-      cta_label: string | null
-      cta_url: string | null
-      image_url: string | null
-    }>(
-      `SELECT headline, subheadline, cta_label, cta_url, image_url
-         FROM public.cms_banners
-        WHERE tenant_id = $1 AND is_active = true
-          AND COALESCE(banner_type, '') <> 'promo_bar'
-          AND COALESCE(placement, 'all_pages') IN ('all_pages', 'seller_shop')
-          AND (starts_at IS NULL OR starts_at <= now())
-          AND (ends_at IS NULL OR ends_at >= now())
-        ORDER BY sort_order ASC, created_at ASC
-        LIMIT 1`,
-      [TENANT_ID()],
-    )
-    const b = rows[0]
-    if (!b || !b.headline) return null
-    return {
-      headline: b.headline,
-      subheadline: b.subheadline,
-      ctaLabel: b.cta_label,
-      ctaUrl: b.cta_url,
-      imageUrl: b.image_url,
-    }
-  } catch {
-    return null
+  const rows = await pgQuery<{
+    headline: string | null
+    subheadline: string | null
+    cta_label: string | null
+    cta_url: string | null
+    image_url: string | null
+  }>(
+    `SELECT headline, subheadline, cta_label, cta_url, image_url
+       FROM public.cms_banners
+      WHERE tenant_id = $1 AND is_active = true
+        AND COALESCE(banner_type, '') <> 'promo_bar'
+        AND COALESCE(placement, 'all_pages') IN ('all_pages', 'seller_shop')
+        AND (starts_at IS NULL OR starts_at <= now())
+        AND (ends_at IS NULL OR ends_at >= now())
+      ORDER BY sort_order ASC, created_at ASC
+      LIMIT 1`,
+    [TENANT_ID()],
+  )
+  const b = rows[0]
+  if (!b || !b.headline) return null
+  return {
+    headline: b.headline,
+    subheadline: b.subheadline,
+    ctaLabel: b.cta_label,
+    ctaUrl: b.cta_url,
+    imageUrl: b.image_url,
   }
 }
 
@@ -262,19 +254,15 @@ const loadShopVideosShared = unstable_cache(
 )
 
 async function loadShopVideosFresh(sellerId: string): Promise<{ title: string; playbackId: string }[]> {
-  try {
-    const rows = await pgQuery<{ title: string; playback_id: string }>(
-      `SELECT title, playback_id
-         FROM public.seller_shop_videos
-        WHERE seller_id = $1::uuid AND status = 'ready' AND playback_id IS NOT NULL
-        ORDER BY created_at DESC
-        LIMIT 6`,
-      [sellerId],
-    )
-    return rows.map((r) => ({ title: r.title, playbackId: r.playback_id }))
-  } catch {
-    return []
-  }
+  const rows = await pgQuery<{ title: string; playback_id: string }>(
+    `SELECT title, playback_id
+       FROM public.seller_shop_videos
+      WHERE seller_id = $1::uuid AND status = 'ready' AND playback_id IS NOT NULL
+      ORDER BY created_at DESC
+      LIMIT 6`,
+    [sellerId],
+  )
+  return rows.map((r) => ({ title: r.title, playbackId: r.playback_id }))
 }
 
 function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {

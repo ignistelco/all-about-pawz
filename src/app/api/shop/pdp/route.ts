@@ -8,7 +8,8 @@ import { displayBrand } from "@/lib/shop/supplier-blocklist"
 // GET /api/shop/pdp?slug=… — the product subset the /shop marketplace's PDP
 // overlay needs (Task 2, 2026-10-20). Backed by the REAL loader behind
 // /products/[slug] (lib/shop/pdp loadPdpData: live feed catalog first, the
-// legacy enterprise catalog second — 5min TTL + 8s fail-fast). The overlay
+// legacy enterprise catalog second — 5min TTL; a failed load throws and
+// surfaces as the 502 below, never as a fabricated 404). The overlay
 // ALSO holds pool fallback data, so a failed fetch never breaks it — this
 // endpoint simply upgrades the overlay to the full record (real variants,
 // real media, real spec copy, real seller attribution).

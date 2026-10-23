@@ -155,7 +155,7 @@ export async function getBreedEnrichment(
   const breedKey = normalizeBreedKey(breedName)
   if (!breedKey) return null
 
-  const cached = await readCache(species, breedKey).catch(() => null)
+  const cached = await readCache(species, breedKey)
   if (cached) {
     const age = Date.now() - new Date(cached.fetched_at).getTime()
     if (Number.isFinite(age) && age < FRESH_MS) {

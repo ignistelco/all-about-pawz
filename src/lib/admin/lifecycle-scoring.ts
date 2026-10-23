@@ -2,9 +2,10 @@
 // Admin lifecycle scoring — pure computation over existing tables.
 // Determines a customer's lifecycle health (1.7) and suggests lifecycle stage
 // transitions (1.8) from visit cadence, payment history, and document status.
-// No new tables. Every query is defensive (missing table/column -> neutral).
+// No new tables. Failed reads throw — scores are never computed over a
+// fabricated empty result.
 // ============================================================================
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPgStrict, TENANT_ID } from "@/lib/crm/enterprise";
 import {
   getCustomerMetrics,
   getOperationalFlags,
@@ -23,12 +24,10 @@ export interface LifecycleScore {
 }
 
 async function q<T = any>(sql: string, params: unknown[]): Promise<T[]> {
-  try {
-    const rows = await withPg((client) => client.query(sql, params).then((r) => r.rows as T[]));
-    return rows ?? [];
-  } catch {
-    return [];
-  }
+  // No fail-soft: a failed read throws (withPgStrict) so callers surface an
+  // error instead of computing flags/metrics over a fabricated empty set.
+  const rows = await withPgStrict((client) => client.query(sql, params).then((r) => r.rows as T[]));
+  return rows ?? [];
 }
 
 const num = (v: unknown) => (v == null ? 0 : Number(v) || 0);
@@ -107,7 +106,7 @@ export async function scoreLifecycle(
          FROM public.crm_appointments
         WHERE tenant_id=$1 AND customer_id=$2::uuid AND status='completed'`,
       [t, customerId],
-    ).catch(() => [{ recent: "0", prior: "0" }]);
+    );
     const recent = num(trend?.recent);
     const prior = num(trend?.prior);
     if (prior >= 2 && recent < prior * 0.5) {
@@ -164,17 +163,7 @@ export async function scoreLifecycleBatch(
 ): Promise<Record<string, LifecycleScore>> {
   const out: Record<string, LifecycleScore> = {};
   for (const id of customerIds) {
-    try {
-      out[id] = await scoreLifecycle(id);
-    } catch {
-      out[id] = {
-        health: "healthy",
-        reasons: [],
-        suggestedStage: null,
-        daysSinceLastVisit: null,
-        expectedCycleDays: 42,
-      };
-    }
+    out[id] = await scoreLifecycle(id);
   }
   return out;
 }

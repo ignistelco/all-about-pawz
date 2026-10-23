@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
     );
     const search = await searchStats(client, tenant);
     return { seeded, kpiDefs: kpiDefs.rows, metricDefs: metricDefs.rows, sellers: sellers.rows, facts: facts.rows, snapshots: snapshots.rows, categories: categories.rows, quality: quality.rows, tiers: tiers.rows, search };
-  }).catch(() => null);
+  });
 
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
 
@@ -227,7 +227,7 @@ export async function POST(req: NextRequest) {
   if (body.action !== "compute") {
     return NextResponse.json({ error: "action must be 'compute'" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
 
   const result = await withPg(async (client) => {
     const seeded = await ensureAnalyticsDefinitions(client, tenant);
@@ -249,9 +249,6 @@ export async function POST(req: NextRequest) {
       ipAddress: requestIp(req),
     });
     return { seeded, computed };
-  }).catch((e: unknown) => {
-    console.error("[analytics/sellers] compute failed:", e);
-    return null;
   });
 
   if (!result) return NextResponse.json({ error: "Compute failed" }, { status: 503 });

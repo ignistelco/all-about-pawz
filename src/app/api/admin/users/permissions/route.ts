@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
           // Saving module permissions above mirrors into this store
           // (module-grant-sync), so this is what the employee portal
           // will actually render/enforce — shown to the admin as-is.
-          const staffView = await platformGrantsForStaff(client, pu.tenant_id, pu.user_id).catch(() => null);
+          const staffView = await platformGrantsForStaff(client, pu.tenant_id, pu.user_id);
           detail.staffLinked = !!staffView;
           detail.staffId = staffView?.staffId ?? null;
           detail.employeeModules = staffView?.grants ?? {};
@@ -238,14 +238,14 @@ export async function GET(req: NextRequest) {
       // Pickers
       const tenantsR = await client.query(
         `SELECT id::text AS id, name, slug, tenant_type, status FROM public.tenants ORDER BY tenant_type, name LIMIT 100`,
-      ).catch(() => ({ rows: [] }));
+      );
       const sellersR = await client.query(
         `SELECT id::text AS id, display_name, email FROM public.sellers WHERE tenant_id = $1 ORDER BY display_name LIMIT 100`,
         [resolveTenantId(req)],
-      ).catch(() => ({ rows: [] }));
+      );
       const authR = await client.query(
         `SELECT id::text AS id, email FROM auth.users ORDER BY created_at DESC LIMIT 200`,
-      ).catch(() => ({ rows: [] }));
+      );
 
       return {
         roster,
@@ -410,7 +410,7 @@ export async function PUT(req: NextRequest) {
         const tt = await client.query(
           `SELECT tenant_type FROM public.tenants WHERE id=$1::uuid LIMIT 1`,
           [tenant],
-        ).catch(() => ({ rows: [] as any[] }));
+        );
         staffGrantSync = await syncPortalGrantsToStaff(client, {
           tenantId: tenant,
           tenantType: tt.rows[0]?.tenant_type ?? null,

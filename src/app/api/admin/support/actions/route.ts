@@ -23,8 +23,8 @@ export async function GET(req: NextRequest) {
   const tenantId = resolveTenantId(req)
   try {
     return await withPg(async (c) => {
-      const userId = await getActorIdFromRequest(req).catch(() => null)
-      const staff = userId ? await resolveActingStaff().catch(() => null) : null
+      const userId = await getActorIdFromRequest(req)
+      const staff = userId ? await resolveActingStaff() : null
       const [pending, executed, rejected, failed, authority, thresholdCents] = await Promise.all([
         listActionsByStatus(c as any, tenantId, "requested", 100),
         listActionsByStatus(c as any, tenantId, "executed", 25),

@@ -38,8 +38,6 @@ async function fetchUser(): Promise<CachedUser | null> {
       const user = data.user as CachedUser | null;
       if (user) cached = user;
       return user;
-    } catch {
-      return null;
     } finally {
       inflight = null;
     }
@@ -69,18 +67,27 @@ export function useCurrentUser() {
   const [state, setState] = useState<{
     user: CachedUser | null;
     loading: boolean;
+    error: boolean;
   }>(() => ({
     // Sync init from cache — if we already have the user, no loading flash.
     user: cached,
     loading: cached === null,
+    error: false,
   }));
 
   useEffect(() => {
     let cancelled = false;
-    fetchUser().then((user) => {
-      if (cancelled) return;
-      setState({ user, loading: false });
-    });
+    fetchUser()
+      .then((user) => {
+        if (cancelled) return;
+        setState({ user, loading: false, error: false });
+      })
+      .catch(() => {
+        // A failed read is NOT a signed-out user: surface it as an error
+        // (the last-good cache above still serves a known user instantly).
+        if (cancelled) return;
+        setState({ user: cached, loading: false, error: true });
+      });
     return () => {
       cancelled = true;
     };

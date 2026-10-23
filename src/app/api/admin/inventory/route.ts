@@ -253,7 +253,7 @@ export async function POST(req: NextRequest) {
         await c.query(
           `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
           [tenant, sku.id, wh.id],
-        ).catch(() => null)
+        )
         if (reorder !== undefined) {
           await c.query(`UPDATE public.erp_products SET reorder_point = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, [tenant, sku.product_id, reorder])
         }

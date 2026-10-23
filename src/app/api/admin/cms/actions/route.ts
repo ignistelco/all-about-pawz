@@ -549,7 +549,7 @@ export async function POST(req: NextRequest) {
             WHERE tenant_id = $1
             ORDER BY name`,
           [resolveTenantId(req)],
-        ).catch(() => []);
+        );
         const surcharges = surchargeRows.map(r => ({
           id: r.id, name: r.name, code: r.code,
           amount: r.amount !== null ? Number(r.amount) : null,

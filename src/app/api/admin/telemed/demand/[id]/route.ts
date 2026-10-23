@@ -37,10 +37,10 @@ export async function POST(
     )
   }
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const out = await withPg((client) =>
     adminRouteDemandLead(client, tenant, id, actorId, req),
-  ).catch(() => null)
+  )
   if (!out) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

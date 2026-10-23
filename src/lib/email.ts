@@ -462,7 +462,7 @@ export async function sendBookingConfirmation(b: {
   // post-booking dialog is never asked twice).
   let preCheckInComplete = false
   if (b.bookingId) {
-    const bk: any = await repo.get("bookings", b.bookingId).catch(() => null)
+    const bk: any = await repo.get("bookings", b.bookingId)
     preCheckInComplete = !!bk?.questionnaireJson
   }
   const data: AppointmentData = {
@@ -621,7 +621,7 @@ export async function sendOrderPlacedAlert(o: {
   orderId?: string
 }) {
   const salonTo = await salonAlertTo()
-  if (!salonTo) return { ok: true, skipped: true }
+  if (!salonTo) return { ok: false, skipped: true, error: "No salon alert recipient configured (alerts disabled or no alert email set) — alert not sent" }
   const notifyData = {
     customerName: o.customerName,
     email: o.email || "",
@@ -652,7 +652,7 @@ export async function sendSubscriptionAlert(s: {
   periodEnd?: string; oldPlanName?: string; promoCode?: string; chargedOn?: string
 }) {
   const salonTo = await salonAlertTo()
-  if (!salonTo) return { ok: true, skipped: true }
+  if (!salonTo) return { ok: false, skipped: true, error: "No salon alert recipient configured (alerts disabled or no alert email set) — alert not sent" }
   const notifyData = {
     event: s.event,
     memberName: s.memberName,

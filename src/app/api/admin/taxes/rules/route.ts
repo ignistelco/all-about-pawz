@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       [tenant]
     );
     return rows;
-  }).catch(() => null);
+  });
   // Table may not exist yet (owner runs tax-rules-schema.sql) — honest empty.
   return NextResponse.json({ rules: rows ?? [], tableMissing: rows === null });
 }

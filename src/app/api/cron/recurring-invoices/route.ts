@@ -90,7 +90,7 @@ async function deliverGeneratedInvoice(
     const crm = await pgQuery<{ email: string | null; first_name: string | null }>(
       `SELECT email, first_name FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
       [invoice.customerId, tenantId],
-    ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+    );
     if (crm[0]?.email) {
       customerEmail = crm[0].email;
       if (crm[0].first_name) customerName = crm[0].first_name;
@@ -99,7 +99,7 @@ async function deliverGeneratedInvoice(
       const salon = await pgQuery<{ email: string | null; first_name: string | null }>(
         `SELECT email, "firstName" AS first_name FROM public.customers WHERE id = $1 AND tenant_id = $2`,
         [invoice.customerId, tenantId],
-      ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+      );
       if (salon[0]?.email) {
         customerEmail = salon[0].email;
         if (salon[0].first_name) customerName = salon[0].first_name;
@@ -202,7 +202,7 @@ export async function GET(req: NextRequest) {
           const crm = await pgQuery<{ id: string }>(
             `SELECT id::text AS id FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
             [candidate, t.tenant_id],
-          ).catch(() => [] as { id: string }[]);
+          );
           if (crm[0]?.id) {
             customerId = crm[0].id;
           } else {
@@ -334,7 +334,7 @@ export async function GET(req: NextRequest) {
            SET metadata = metadata || $1::jsonb, updated_at = NOW()
            WHERE id = $2`,
           [JSON.stringify({ last_error: msg, last_error_at: new Date().toISOString() }), t.id],
-        ).catch(() => null);
+        );
       }
     }
 

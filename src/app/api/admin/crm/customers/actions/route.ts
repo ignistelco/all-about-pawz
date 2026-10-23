@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
           const rows = await adminList(tbl, { tenantId: resolveTenantId(req),  filters: { customer_id: dropId }, limit: 500 });
           const rj = await rows.json().catch(() => ({ data: [] }));
           for (const r of (rj?.data || [])) {
-            await adminUpdate(tbl, r.id, { customer_id: keepId }, { tenantId: resolveTenantId(req) }).catch(() => null);
+            await adminUpdate(tbl, r.id, { customer_id: keepId }, { tenantId: resolveTenantId(req) });
           }
         }
         const fin = await adminUpdate(T.customers, dropId, { status: "merged", merged_into_id: keepId, merged_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         const householdId = p.household_id || `HH-${Date.now().toString(36).toUpperCase()}`;
         let linked = 0;
         for (const cid of customerIds) {
-          const r = await adminUpdate(T.customers, cid, { household_id: householdId }, { tenantId: resolveTenantId(req) }).catch(() => null);
+          const r = await adminUpdate(T.customers, cid, { household_id: householdId }, { tenantId: resolveTenantId(req) });
           if (r && r.ok) {
             const rj = await r.clone().json().catch(() => null);
             if (rj?.data) linked++;
@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
           status: "queued",
           provider: "resend",
           metadata: { kind: isMagic ? "magic_login" : "rebooking", source: "customers_actions" },
-        }, { tenantId }).catch(() => null);
+        }, { tenantId });
         const msgJ = msgRes ? await msgRes.clone().json().catch(() => null) : null;
         const msgId = Array.isArray(msgJ?.data) ? msgJ.data[0]?.id : msgJ?.data?.id;
         if (!msgRes || !msgRes.ok || msgJ?.error || !msgId) {
@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
           html,
           tenantId,
         });
-        await adminUpdate(T.messages, msgId, { status: sent.ok ? "sent" : "failed" }, { tenantId }).catch(() => null);
+        await adminUpdate(T.messages, msgId, { status: sent.ok ? "sent" : "failed" }, { tenantId });
         if (!sent.ok) {
           return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, customer_id: customerId, emailed: false }, { status: 502 });
         }

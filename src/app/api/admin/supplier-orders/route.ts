@@ -44,7 +44,7 @@ export async function POST(req: Request) {
   const id = String(body.id || "")
   const action = String(body.action || "")
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Valid id required" }, { status: 400 })
-  const who = (await getCurrentUser().catch(() => null))?.email || "staff"
+  const who = (await getCurrentUser())?.email || "staff"
 
   const result = await withPg(async (c) => {
     const cur = await c.query(`SELECT * FROM public.commerce_supplier_orders WHERE id=$1 AND tenant_id=$2`, [id, resolveTenantId(req)])

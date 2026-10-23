@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(supplierOrderId)) {
     return NextResponse.json({ error: "Valid supplierOrderId required" }, { status: 400 })
   }
-  const who = (await getCurrentUser().catch(() => null))?.email || "staff"
+  const who = (await getCurrentUser())?.email || "staff"
 
   try {
     const result = await pushKoleSupplierOrder(supplierOrderId, resolveTenantId(req), who)

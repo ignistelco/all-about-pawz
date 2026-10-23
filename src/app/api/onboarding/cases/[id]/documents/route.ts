@@ -51,7 +51,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const auth = await authorizeCase(req, id)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
     const { kase, gates } = auth
-    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    const branch = kase.type === "veterinarian" ? await vetBranch(id) : null
     const q = caseQuestions(kase, branch).find((x) => x.id === questionId)
     const gateKey = gateKeyOverride || q?.gate || "G3"
 

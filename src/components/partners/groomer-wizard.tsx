@@ -76,7 +76,10 @@ export function GroomerWizard() {
       if (saved) {
         const res = await fetch(
           `/api/partner-applications/grooming/draft?id=${encodeURIComponent(saved.id)}&token=${encodeURIComponent(saved.token)}`,
-        ).catch(() => null)
+        ).catch(() => {
+          setError('Could not restore your saved application. Please check your connection and reload.');
+          return null;
+        })
         if (res?.ok) {
           const body = await res.json()
           if (body.status === "draft") {

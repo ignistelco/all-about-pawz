@@ -184,7 +184,7 @@ export async function GET(
             ORDER BY COALESCE("sentAt", "createdAt") DESC
             LIMIT 200`,
           [tenant, customer.sourceCustomerId],
-        ).catch(() => ({ rows: [] as any[] }));
+        );
         emailHistory = comms.rows.map((r: any) => {
           const preview = previewOf(r.body);
           return {
@@ -263,7 +263,7 @@ export async function POST(
         const shop = await client.query(
           `SELECT email FROM public.customers WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
           [customer.sourceCustomerId, tenant],
-        ).catch(() => ({ rows: [] as any[] }));
+        );
         if ((shop.rows[0] as any)?.email) email = String((shop.rows[0] as any).email);
       }
       email = email || customer.email;
@@ -272,7 +272,7 @@ export async function POST(
         `SELECT NULLIF(trim(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')), '') AS name, email
            FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
         [tenant, gate.staffId],
-      ).catch(() => ({ rows: [] as any[] }));
+      );
       const staffRow = staff.rows[0] as any;
 
       return {
@@ -370,7 +370,7 @@ export async function POST(
         ).then(() => { bell = true; }).catch(() => {});
       }
       return { ticketRef: ticket.ticketRef, messageId: msg.id, bell };
-    }).catch(() => null);
+    });
 
     return NextResponse.json({ ok: true, messageId: sent.messageId || null, thread });
   } catch (e: any) {

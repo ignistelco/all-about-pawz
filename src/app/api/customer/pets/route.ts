@@ -40,15 +40,15 @@ async function resolveCustomer(user: any, tenant: string) {
       "customers",
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
-    .catch(() => [])) as any[]
+    ) as any[]
   const scoped = customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
   if (scoped) return scoped
   // Identity is the email — it is UNIQUE across the platform
-  // (customers_email_key). If the scoped lookup came back empty (its
-  // error is swallowed above by design, a tenant stamp predates the
-  // scoping, the session carries a switched tenant), an account with
+  // (customers_email_key). If the scoped lookup came back empty (a
+  // tenant stamp predates the scoping, the session carries a switched
+  // tenant), an account with
   // this session's own email is still the account: the pet JOINS it.
   // Falling through to "create a new customer" here is how a signed-in
   // owner adding a dog got a duplicate-key 409 — the account existed
@@ -58,7 +58,7 @@ async function resolveCustomer(user: any, tenant: string) {
   if (!email) return undefined
   const byEmail = (await repo
     .listWhere("customers", `email.ilike.${ilikeLiteral(email)}&limit=5`)
-    .catch(() => [])) as any[]
+    ) as any[]
   return byEmail.find((c) => String(c.email || "").toLowerCase() === email)
 }
 
@@ -108,7 +108,7 @@ async function resolveBreedForWrite(
   breedName: string,
 ): Promise<{ breedId: string | null; breedName: string }> {
   if (!breedId) return { breedId: null, breedName }
-  const rec = await getBreedRecordById(breedId).catch(() => null)
+  const rec = await getBreedRecordById(breedId)
   if (!rec) return { breedId: null, breedName }
   return { breedId: rec.id, breedName: rec.name }
 }
@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
     const customer = await resolveCustomer(user, tenant)
     if (!customer) return noStore({ pets: [] })
 
-    const dogs = (await repo.listWhere("dogs", dogsQuery(customer.id, tenant)).catch(() => [])) as any[]
+    const dogs = (await repo.listWhere("dogs", dogsQuery(customer.id, tenant))) as any[]
     const pets = dogs
       .filter((d) => d.customerId === customer.id)
       .map(petShape)
@@ -232,7 +232,7 @@ export async function PATCH(req: NextRequest) {
     // Ownership: the pet must belong to THIS customer — never trust a bare
     // id. Fetched by id-predicate query (not a whole-table list), then the
     // owner is verified on the single returned row.
-    const dog = (await repo.get("dogs", petId).catch(() => null)) as any
+    const dog = (await repo.get("dogs", petId)) as any
     if (!dog || dog.customerId !== customer.id) {
       return NextResponse.json({ error: "Pet not found." }, { status: 404 })
     }
@@ -294,7 +294,7 @@ export async function DELETE(req: NextRequest) {
     const customer = await resolveCustomer(user, resolveTenantId(req))
     if (!customer) return NextResponse.json({ error: "Customer record not found." }, { status: 404 })
 
-    const dog = (await repo.get("dogs", petId).catch(() => null)) as any
+    const dog = (await repo.get("dogs", petId)) as any
     if (!dog || dog.customerId !== customer.id) {
       return NextResponse.json({ error: "Pet not found." }, { status: 404 })
     }

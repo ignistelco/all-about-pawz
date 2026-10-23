@@ -19,7 +19,7 @@ export async function GET() {
       sessionForSiteFlow().catch(() => ({ user: null }) as any),
     ])
     const email = session?.user?.email ? String(session.user.email).toLowerCase() : ""
-    const membership = email ? await activeMembershipFor(email).catch(() => null) : null
+    const membership = email ? await activeMembershipFor(email) : null
     return NextResponse.json({ plans, membership })
   } catch (err: any) {
     console.error("[GET /api/subscriptions/plans]", err)

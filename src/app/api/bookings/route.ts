@@ -46,10 +46,10 @@ export async function GET(req: NextRequest) {
     const groomerId = searchParams.get("groomerId");
 
     const [bookings, customers, dogs, staff] = await Promise.all([
-      repo.list("bookings").catch(() => []),
-      repo.list("customers").catch(() => []),
-      repo.list("dogs").catch(() => []),
-      repo.list("staff").catch(() => []),
+      repo.list("bookings"),
+      repo.list("customers"),
+      repo.list("dogs"),
+      repo.list("staff"),
     ]);
 
     let results = bookings.map((b: any) => {

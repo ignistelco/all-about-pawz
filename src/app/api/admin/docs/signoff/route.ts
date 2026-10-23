@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   if (decision !== "approved" && decision !== "rejected") {
     return NextResponse.json({ error: "decision must be 'approved' or 'rejected'." }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
 
   try {
     const out = await withPg(async (c) => {

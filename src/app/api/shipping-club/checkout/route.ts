@@ -29,7 +29,7 @@ async function post(req: NextRequest) {
 
   const stripe = getStripe()
   if (!stripe) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 })
-  if (await hasShippingClub(email).catch(() => false)) {
+  if (await hasShippingClub(email)) {
     return NextResponse.json({ error: "You're already a member.", code: "ALREADY_MEMBER" }, { status: 409 })
   }
 
@@ -44,7 +44,7 @@ async function post(req: NextRequest) {
   // attached customer). Before this, the session carried only
   // customer_email and Stripe minted an unlinked duplicate per signup.
   // Best-effort: any failure keeps the customer_email behavior.
-  const stripeCustomerId = await ensureStripeCustomerForEmail(email, { name: user.name || null }).catch(() => null)
+  const stripeCustomerId = await ensureStripeCustomerForEmail(email, { name: user.name || null })
 
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",

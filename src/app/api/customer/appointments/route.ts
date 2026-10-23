@@ -178,7 +178,7 @@ export async function GET(req: NextRequest) {
         "customers",
         `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),${tenantArm})&limit=5`,
       )
-      .catch(() => [])) as any[]
+      ) as any[]
     const customer = customers.find(
       (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
     )
@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
         "bookings",
         `and=(or(email.ilike.${ilikeLiteral(email)}${customerPart}),${tenantArm})`,
       )
-      .catch(() => [])) as any[]
+      ) as any[]
 
     const dogIds = [...new Set(bookings.map((b) => b.dogId).filter(Boolean).map(String))]
     const dogs = dogIds.length
@@ -198,7 +198,7 @@ export async function GET(req: NextRequest) {
             "dogs",
             `id=in.(${dogIds.map((id) => encodeURIComponent(id)).join(",")})&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
           )
-          .catch(() => [])) as any[])
+          ) as any[])
       : []
 
     const mine = (bookings as any[]).filter((b) => {
@@ -265,7 +265,7 @@ export async function POST(req: NextRequest) {
 
     if (!bookingId) return NextResponse.json({ error: "bookingId required" }, { status: 400 })
 
-    const booking = await repo.get("bookings", bookingId).catch(() => null)
+    const booking = await repo.get("bookings", bookingId)
     if (!booking) return NextResponse.json({ error: "not_found" }, { status: 404 })
     if (String(booking.email || "").toLowerCase() !== email) {
       return NextResponse.json({ error: "not_found" }, { status: 404 })
@@ -386,7 +386,7 @@ export async function POST(req: NextRequest) {
       // failure keeps the customer_email behavior.
       const stripeCustomerId = await ensureStripeCustomerForEmail(email, {
         name: booking.ownerName || user.name || null,
-      }).catch(() => null)
+      })
       try {
         const session = await stripe.checkout.sessions.create({
           mode: "payment",

@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
             customerEmail = cust.email || null;
             if (cust.legal_name) customerName = String(cust.legal_name).split(" ")[0] || customerName;
             if (!customerEmail && cust.external_customer_id) {
-              const crmRes = await adminGet("crm_customers", String(cust.external_customer_id), { tenantId }).catch(() => null);
+              const crmRes = await adminGet("crm_customers", String(cust.external_customer_id), { tenantId });
               const crmJson = crmRes ? await crmRes.json().catch(() => null) : null;
               if (crmJson?.data?.email) {
                 customerEmail = crmJson.data.email;

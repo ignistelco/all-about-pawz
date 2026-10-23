@@ -81,7 +81,7 @@ async function detail(tenant: string, id: string) {
   const documents = await Promise.all(
     rawDocs.map(async (d) => ({
       ...d,
-      downloadUrl: await signedPartnerDocumentUrl(d.id).catch(() => null),
+      downloadUrl: await signedPartnerDocumentUrl(d.id),
     })),
   );
   let wizardDocuments: PartnerDocument[] = [];

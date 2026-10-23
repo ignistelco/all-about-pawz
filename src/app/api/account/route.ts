@@ -64,7 +64,7 @@ export async function GET() {
     if (!supabaseReady) {
       return NextResponse.json({ error: "Accounts are not configured." }, { status: 503 })
     }
-    const user = await getCurrentUser().catch(() => null)
+    const user = await getCurrentUser()
     if (!user) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 })
     }
@@ -103,20 +103,20 @@ export async function GET() {
       const tenant = TENANT_ID()
       const crmRows = await sb<any[]>(
         `crm_customers?tenant_id=eq.${tenant}&email=ilike.${ilikeLiteral(email)}&select=id`,
-      ).catch(() => [])
+      )
       const crmIds = (crmRows || []).map((r) => r.id).filter(Boolean)
       if (crmIds.length > 0) {
         const inList = crmIds.map((id) => encodeURIComponent(id)).join(",")
         const raw = await sb<any[]>(
           `commerce_payments?tenant_id=eq.${tenant}&customer_id=in.(${inList})` +
             `&select=id,amount,status,created_at,payment_method_id&order=created_at.desc`,
-        ).catch(() => [])
+        )
         const methodIds = [...new Set((raw || []).map((p) => p.payment_method_id).filter(Boolean))]
         const methodNames = new Map<string, string>()
         if (methodIds.length > 0) {
           const methods = await sb<any[]>(
             `commerce_payment_methods?id=in.(${methodIds.map((id) => encodeURIComponent(id)).join(",")})&select=id,name`,
-          ).catch(() => [])
+          )
           for (const m of methods || []) methodNames.set(m.id, m.name)
         }
         payments = (raw || []).map((p) => ({

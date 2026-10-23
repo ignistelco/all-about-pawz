@@ -112,14 +112,14 @@ export default function MedRemindersPage() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive: !r.isActive }),
-    }).catch(() => null);
+    }).catch(() => setError('That reminder could not be updated. Please try again.'));
     await load();
   }
 
   async function remove(r: Reminder) {
     await fetch(`/api/customer/telemedicine/reminders/${r.id}`, {
       method: 'DELETE',
-    }).catch(() => null);
+    }).catch(() => setError('That reminder could not be removed. Please try again.'));
     await load();
   }
 

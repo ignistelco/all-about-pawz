@@ -76,7 +76,7 @@ export async function GET() {
              FROM lms.learner_profiles
             WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
           [userId],
-        ).catch(() => []),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT e.id, e.status, e.delivery_mode, e.enrolled_at, e.completed_at,
                   e.last_activity_at, e.progress_percentage,
@@ -90,13 +90,13 @@ export async function GET() {
             ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END,
                      e.enrolled_at DESC`,
           [userId],
-        ).catch(() => []),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT enrollment_id, module_id, status, progress_percentage,
                   lessons_completed, lessons_total
              FROM lms.module_progress WHERE learner_user_id = $1`,
           [userId],
-        ).catch(() => []),
+        ),
         pgQuery<{ enrollment_id: string; completed: number; total: number }>(
           `SELECT enrollment_id,
                   count(*) FILTER (WHERE status = 'completed')::int AS completed,
@@ -104,7 +104,7 @@ export async function GET() {
              FROM lms.lesson_progress WHERE learner_user_id = $1
             GROUP BY enrollment_id`,
           [userId],
-        ).catch(() => []),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT id, title, code, slug, description, course_type, difficulty_level,
                   total_estimated_hours, cover_image_url, category,
@@ -113,14 +113,14 @@ export async function GET() {
                              AND v.status = 'published') AS enrollable
              FROM lms.courses WHERE is_published
             ORDER BY sort_order, title`,
-        ).catch(() => []),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT enrollment_id, current_streak_days, longest_streak_days,
                   last_active_date, streak_type
              FROM lms.streak_tracking WHERE learner_user_id = $1
             ORDER BY updated_at DESC`,
           [userId],
-        ).catch(() => []),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT id, content_item_id, course_id, lesson_id, resource_id,
                   reading_status, progress_percentage, current_page, total_pages,
@@ -129,7 +129,7 @@ export async function GET() {
             ORDER BY last_read_at DESC NULLS LAST, updated_at DESC
             LIMIT 25`,
           [userId],
-        ).catch(() => []),
+        ),
       ]);
 
     // Modules for the enrolled courses (published only, in curriculum order),
@@ -145,7 +145,7 @@ export async function GET() {
             WHERE m.is_published AND m.course_id = ANY($1::uuid[])
             ORDER BY m.sort_order, m.title`,
           [courseIds],
-        ).catch(() => [])
+        )
       : [];
 
     const progressByKey = new Map<string, Record<string, any>>();
@@ -288,7 +288,7 @@ export async function GET() {
           ORDER BY published_at DESC NULLS LAST, created_at DESC
           LIMIT 10`,
         [courseIds],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, sender_type, message_body, is_read, created_at
            FROM lms.in_app_messages
@@ -296,7 +296,7 @@ export async function GET() {
           ORDER BY created_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT c.id, c.title, c.conversation_type, c.last_message_at
            FROM lms.conversations c
@@ -306,7 +306,7 @@ export async function GET() {
           ORDER BY c.last_message_at DESC NULLS LAST
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, title, notification_type, category, priority, is_read, created_at
            FROM lms.notification_center
@@ -314,7 +314,7 @@ export async function GET() {
           ORDER BY created_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, title, notification_type, priority, is_read, created_at
            FROM lms.user_notifications
@@ -322,14 +322,14 @@ export async function GET() {
           ORDER BY created_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, category, preferred_channel, enabled
            FROM lms.notification_preferences
           WHERE user_id = $1
           ORDER BY category`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, reminder_type, scheduled_for, delivered
            FROM lms.learner_reminders
@@ -337,7 +337,7 @@ export async function GET() {
           ORDER BY scheduled_for DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, check_in_date, mood_rating, stress_level, sleep_quality, follow_up_status
            FROM lms.learner_wellness_checkins
@@ -345,7 +345,7 @@ export async function GET() {
           ORDER BY check_in_date DESC
           LIMIT 10`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, check_in_date, check_in_type, topics_discussed, mood_assessment
            FROM lms.navigator_check_ins
@@ -353,14 +353,14 @@ export async function GET() {
           ORDER BY check_in_date DESC
           LIMIT 10`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, resource_name, resource_type, organization_name, service_area
            FROM lms.community_resources
           WHERE is_active
           ORDER BY resource_name
           LIMIT 25`,
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, resource_name, resource_type, provider_organization,
                 contact_phone, contact_email, city, state
@@ -368,7 +368,7 @@ export async function GET() {
           WHERE is_active
           ORDER BY resource_name
           LIMIT 25`,
-      ).catch(() => []),
+      ),
     ]);
 
     const announcements = announcementRows.map((r) => ({
@@ -461,7 +461,7 @@ export async function GET() {
           ORDER BY sort_order, name
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, file_name, file_type, file_size_bytes, upload_status,
                 is_starred, download_count, created_at
@@ -470,7 +470,7 @@ export async function GET() {
           ORDER BY created_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, resource_type, access_level, is_password_protected,
                 expires_at, max_views, current_views, is_active
@@ -479,7 +479,7 @@ export async function GET() {
           ORDER BY created_at DESC
           LIMIT 25`,
         [userId],
-      ).catch(() => []),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT id, total_files, total_size_bytes, storage_limit_bytes,
                 last_calculated_at
@@ -487,7 +487,7 @@ export async function GET() {
           WHERE user_id = $1
           LIMIT 1`,
         [userId],
-      ).catch(() => []),
+      ),
     ]);
 
     const fileFolders = fileFolderRows.map((r) => ({

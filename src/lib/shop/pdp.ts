@@ -62,24 +62,22 @@ function composeLegacyQa(p: {
 
 export async function loadPdpData(slug: string): Promise<PdpData | null> {
   // The PDP route resolves the slug in BOTH generateMetadata and the page
-  // component — without this wrapper the legacy fallback (full-catalog +
-  // full-review-table reads) ran twice per view. Cached 5min with SWR.
-  // Hard 8s timeout: if DB is throttled/hanging, fail fast to notFound()
-  // instead of spinning forever (Oct 2026 incident).
-  const timeout = new Promise<null>((_, reject) =>
-    setTimeout(() => reject(new Error("[pdp] timeout after 8s")), 8000)
-  );
-  return cached(`pdp:${slug.toLowerCase()}`, 300_000, () =>
-    Promise.race([loadPdpDataUncached(slug), timeout]).catch((err) => {
-      console.error("[pdp] loadPdpData failed fast:", err instanceof Error ? err.message : String(err));
-      return null;
-    })
-  );
-}
-
-async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
-  const r = await loadPdpDataUncachedTracked(slug)
-  return r.status === "ok" ? r.data : null
+  // component — without this wrapper the legacy fallback ran twice per
+  // view. Cached 5min with SWR (lib/cache): rejections are never cached,
+  // and a stale entry keeps serving last-good while a refresh runs — so a
+  // failed load surfaces as a thrown error on a cold key and as last-good
+  // data on a warm one, never as a fabricated "no such product". (The old
+  // shape raced the load against an 8s timer and caught the rejection to
+  // null, which callers read as "missing" — a DB slowdown became a 404.)
+  // No timeout race: statement costs are bounded at the pg layer (lib/pg
+  // query_timeout; statement timeouts are not retried), and the tracked
+  // loader below reports the failure verdict itself.
+  return cached(`pdp:${slug.toLowerCase()}`, 300_000, async () => {
+    const r = await loadPdpDataUncachedTracked(slug)
+    if (r.status === "ok") return r.data
+    if (r.status === "missing") return null
+    throw new Error(`[pdp] product load failed for ${slug}`)
+  });
 }
 
 // "missing" and "failed" are DIFFERENT outcomes (Jaizon 2026-10-21: valid
@@ -94,21 +92,19 @@ export type PdpLoadResult =
   | { status: "error" }
 
 export async function loadPdpDataResult(slug: string): Promise<PdpLoadResult> {
-  // 20s ceiling (was 9s): during database slow episodes the underlying
-  // queries legitimately take 10-20s; a 9s cap turned every slow spell
-  // into a guaranteed Oops page for every product (owner report
-  // 2026-10-21). A completed slow render caches via ISR; an errored
-  // one helps nobody.
-  const timeout = new Promise<PdpLoadResult>((resolve) =>
-    setTimeout(() => resolve({ status: "error" }), 20000)
-  )
-  return Promise.race([
-    loadPdpDataUncachedTracked(slug).catch((err) => {
-      console.error("[pdp] loadPdpDataResult failed:", err instanceof Error ? err.message : String(err))
-      return { status: "error" } as PdpLoadResult
-    }),
-    timeout,
-  ])
+  // No ceiling race (a 20s timer used to resolve { status: "error" } while
+  // the queries kept running): the verdict is only trustworthy if the
+  // load actually finishes — the timer converted "slow" into "failed" and
+  // discarded the completed render's work. Costs are bounded per
+  // statement at the pg layer; the tracked loader reports missing vs
+  // error itself, and an unexpected throw converts to the error verdict
+  // here so the route can throw instead of caching anything.
+  try {
+    return await loadPdpDataUncachedTracked(slug)
+  } catch (err) {
+    console.error("[pdp] loadPdpDataResult failed:", err instanceof Error ? err.message : String(err))
+    return { status: "error" }
+  }
 }
 
 async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> {
@@ -166,7 +162,7 @@ async function loadPdpDataUncachedTracked(slug: string): Promise<PdpLoadResult> 
 
     return sawError ? { status: "error" } : { status: "missing" }
   } catch (err) {
-    console.error("[pdp] loadPdpDataUncached failed:", err)
+    console.error("[pdp] loadPdpDataUncachedTracked failed:", err)
     return { status: "error" }
   }
 }
@@ -202,7 +198,7 @@ async function behaviorScores(selfId: string): Promise<Scores> {
      SELECT 'coBought', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
        WHERE a.item = $1 AND b.item <> $1 AND a.event_name IN ('add_to_cart','purchase') AND b.event_name IN ('add_to_cart','purchase') GROUP BY b.item`,
     [selfId],
-  ).catch(() => [])
+  )
   for (const r of rows) {
     const n = Number(r.n)
     if (n > 0) out[r.kind as keyof Scores].set(r.item, n)
@@ -287,7 +283,13 @@ async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string 
       item.soldBy = soldByMap.get(item.id) ?? soldByAttribution([])
     }
     return merch
-  } catch {
+  } catch (err) {
+    // Merchandising enrichment only (breadcrumb + rails) — the product
+    // itself loads outside this helper and its failures surface through
+    // the tracked loader. The fallback breadcrumb is the true shop root
+    // and empty rails render as no rails; the failure is logged so the
+    // degradation is observable rather than silent.
+    console.error("[pdp] enterpriseMerch failed:", err instanceof Error ? err.message : String(err))
     return empty
   }
 }
@@ -300,15 +302,14 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
   const [allReviews, merch, variantRows] = await Promise.all([
     // Scoped to THIS product in the database. The old code listed the
     // WHOLE product_reviews table and filtered in JS on every render.
-    repo.listWhere("product_reviews", `productId=eq.${legacy.id}`).catch(() => [] as Record<string, unknown>[]),
+    // No catch: a failed reviews read must surface through the tracked
+    // loader's error verdict, not render as a product with zero reviews.
+    repo.listWhere("product_reviews", `productId=eq.${legacy.id}`),
     enterpriseMerch(String(legacy.id), legacy.taxonomyNodeIds ?? [], legacy.brand ?? null),
     // Fetch variants for CJ products (grouped by cj_pid)
     // This populates the variant selector in the buy box (color/size options)
     legacy.cjPid
-      ? getProductVariantsByCjPid(legacy.cjPid).catch((err) => {
-          console.error("[pdp] getProductVariantsByCjPid failed:", err)
-          return []
-        })
+      ? getProductVariantsByCjPid(legacy.cjPid)
       : Promise.resolve([]),
   ])
   const reviews: PdpReview[] = (allReviews as Record<string, unknown>[])

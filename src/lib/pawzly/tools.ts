@@ -213,8 +213,9 @@ export async function recordAiTask(args: {
   outputText?: string | null
   state?: string
 }): Promise<string | null> {
-  try {
-    const id = await withPg(async (c) => {
+  // withPg never rejects (a failed write resolves null), so no catch is
+  // needed to keep this record fail-soft: a failure returns null below.
+  const id = await withPg(async (c) => {
       const r = await c.query(
         `INSERT INTO public.ai_tasks (tenant_id, function, subject_type, subject_id, input, output, output_text, state)
          VALUES ($1,$2,$3,$4::uuid,$5::jsonb,$6::jsonb,$7,$8) RETURNING id`,
@@ -229,12 +230,9 @@ export async function recordAiTask(args: {
           args.state ?? "proposed",
         ],
       )
-      return r.rows[0]?.id ? String(r.rows[0].id) : null
-    })
-    return id ?? null
-  } catch {
-    return null
-  }
+    return r.rows[0]?.id ? String(r.rows[0].id) : null
+  })
+  return id ?? null
 }
 
 export async function updateAiTask(
@@ -393,7 +391,7 @@ async function toolSearchProducts(args: ToolArgs): Promise<ToolResult> {
   cards = hits.map((p) => algoliaCard(p, "Matches what you asked about"))
   if (!cards.length) {
     // Constrained fallback: the enterprise catalog search (the /shop path).
-    const ent = await searchEnterpriseProducts({ q: fullQuery, perPage: 8 }).catch(() => null)
+    const ent = await searchEnterpriseProducts({ q: fullQuery, perPage: 8 })
     if (ent) {
       cards = ent.items
         .filter((i) => i.inStock !== false)
@@ -430,7 +428,7 @@ async function toolAddToBag(args: ToolArgs, seen: Map<string, ToolCard>): Promis
     return { text: `add_to_bag was NOT executed: "${productId}" is not a product returned by search_products in this conversation. Search first, then add by the id from the results.` }
   }
   // Validate against the live catalog — the same record the PDP sells.
-  const live = await getCatalogProductById(productId).catch(() => null)
+  const live = await getCatalogProductById(productId)
   if (live && live.visible === false) {
     return { text: `"${known.name}" isn't available to buy right now, so it was not added. Tell the shopper plainly and offer the other results.` }
   }
@@ -452,12 +450,12 @@ type OnFilePet = { id: string | null; name: string; breedName: string | null; we
 async function petsOnFile(user: NonNullable<ToolExecContext["user"]>): Promise<OnFilePet[]> {
   const out: OnFilePet[] = []
   const email = String(user.email || "").toLowerCase()
-  const customers = (await repo.list("customers").catch(() => [])) as any[]
+  const customers = (await repo.list("customers")) as any[]
   const customer = customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
   if (customer) {
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+    const dogs = (await repo.list("dogs")) as any[]
     for (const d of dogs.filter((d) => d.customerId === customer.id).slice(0, 6)) {
       out.push({
         id: d.id ? String(d.id) : null,
@@ -468,7 +466,7 @@ async function petsOnFile(user: NonNullable<ToolExecContext["user"]>): Promise<O
     }
   }
   if (email) {
-    const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+    const bookings = (await repo.list("bookings")) as any[]
     for (const b of bookings) {
       if (String(b.email || "").toLowerCase() !== email || !b.dogName) continue
       if (out.some((p) => p.name.toLowerCase() === String(b.dogName).toLowerCase())) continue
@@ -483,7 +481,7 @@ async function toolListMyPets(ctx: ToolExecContext): Promise<ToolResult> {
   if (!ctx.user) {
     return { text: "The visitor is a guest — no pets on file can be shown. Invite them to sign in, or to tell you about their pet so you can help in this conversation." }
   }
-  const pets = await petsOnFile(ctx.user).catch(() => [] as OnFilePet[])
+  const pets = await petsOnFile(ctx.user)
   if (!pets.length) {
     return { text: "The signed-in shopper has no pets on file yet. This is a primary path, not an error: offer to add their pet — ask for the pet's name, species, breed and weight, then call create_pet." }
   }
@@ -520,12 +518,12 @@ async function toolCreatePet(args: ToolArgs, ctx: ToolExecContext): Promise<Tool
       "customers",
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(ctx.user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
-    .catch(() => [])) as any[]
+    ) as any[]
   let customer = customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === ctx.user!.authUserId,
   )
   if (!customer && email) {
-    const byEmail = (await repo.listWhere("customers", `email.ilike.${ilikeLiteral(email)}&limit=5`).catch(() => [])) as any[]
+    const byEmail = (await repo.listWhere("customers", `email.ilike.${ilikeLiteral(email)}&limit=5`)) as any[]
     customer = byEmail.find((c) => String(c.email || "").toLowerCase() === email)
   }
   if (!customer) {
@@ -595,7 +593,7 @@ async function toolLookupOrders(ctx: ToolExecContext): Promise<ToolResult> {
       [ctx.tenantId, customerId || "", email],
     )
     return q.rows as any[]
-  }).catch(() => null)
+  })
   if (rows === null) {
     return { text: "The orders lookup couldn't reach the account data just now. Say so plainly and point them to their orders page — do not guess at any order." }
   }
@@ -622,7 +620,7 @@ async function toolGetBreedInfo(args: ToolArgs): Promise<ToolResult> {
     // branch yet. Honest unavailability — no invented breed facts.
     return { text: `Breed facts for ${breedName} aren't available in Pawzsly yet. Say so plainly and answer only in general terms you're sure of, without presenting breed specifics as sourced facts.` }
   }
-  const profile = await breeds.getBreedProfile({ species, breedName }).catch(() => null)
+  const profile = await breeds.getBreedProfile({ species, breedName })
   if (!profile) {
     return { text: `No breed profile was found for ${breedName}. Say so plainly — do not invent breed facts.` }
   }

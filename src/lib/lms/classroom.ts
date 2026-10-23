@@ -85,7 +85,7 @@ export async function classroomLearner(): Promise<ClassroomLearner | null> {
     `SELECT preferred_name FROM lms.learner_profiles
       WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
     [userId],
-  ).catch(() => [] as { preferred_name: string | null }[]);
+  );
   const name =
     profile[0]?.preferred_name || user.name || user.email || "Learner";
   return { userId, email: user.email ?? null, name: String(name) };
@@ -100,7 +100,7 @@ export async function learnerTenant(userId: string, courseId?: string): Promise<
       : `SELECT tenant_id FROM lms.enrollments
           WHERE learner_user_id = $1 ORDER BY enrolled_at DESC LIMIT 1`,
     courseId ? [userId, courseId] : [userId],
-  ).catch(() => [] as { tenant_id: string }[]);
+  );
   return rows[0]?.tenant_id ? String(rows[0].tenant_id) : LMS_TENANT;
 }
 
@@ -144,7 +144,7 @@ export async function visibleCourses(userId: string): Promise<VisibleCourse[]> {
       WHERE e.learner_user_id = $1 AND e.${ACTIVE_ENROLLMENT}
       ORDER BY e.enrolled_at DESC`,
     [userId],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   return rows.map((r) => ({
     uuid: String(r.course_id),
     numericId: numericCourseId(String(r.course_id)),
@@ -205,7 +205,7 @@ export async function publishedCatalog(userId: string): Promise<CatalogCourse[]>
                            AND e.status NOT IN ('dropped', 'withdrawn', 'cancelled'))
       ORDER BY c.sort_order, c.title`,
     [userId],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   return rows.map((r) => ({
     uuid: String(r.course_id),
     numericId: numericCourseId(String(r.course_id)),
@@ -269,20 +269,20 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
     pgQuery<Record<string, any>>(
       `SELECT description FROM lms.courses WHERE id = $1::uuid LIMIT 1`,
       [courseUuid],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id, title FROM lms.modules
         WHERE course_id = $1::uuid
         ORDER BY sort_order, title`,
       [courseUuid],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id, title, instructions, assignment_type
          FROM lms.assignments
         WHERE course_id = $1::uuid AND is_published
         ORDER BY due_date ASC NULLS LAST, title`,
       [courseUuid],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
   ]);
 
   const sections: CompanionSection[] = [];
@@ -296,7 +296,7 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
         WHERE module_id = $1::uuid
         ORDER BY sort_order, title`,
       [String(mod.id)],
-    ).catch(() => [] as Record<string, any>[]);
+    );
     for (const lesson of lessons) {
       const lessonId = String(lesson.id);
       const lessonIndex = sections.length;
@@ -307,13 +307,13 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
             WHERE lesson_id = $1::uuid
             ORDER BY sort_order, created_at`,
           [lessonId],
-        ).catch(() => [] as Record<string, any>[]),
+        ),
         pgQuery<Record<string, any>>(
           `SELECT id, title FROM lms.quizzes
             WHERE lesson_id = $1::uuid
             ORDER BY created_at`,
           [lessonId],
-        ).catch(() => [] as Record<string, any>[]),
+        ),
       ]);
 
       const textParts = blocks
@@ -342,7 +342,7 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
             WHERE qq.quiz_id = $1::uuid AND qb.is_active
             ORDER BY qq.sort_order, qq.created_at`,
           [String(quiz.id)],
-        ).catch(() => [] as Record<string, any>[]);
+        );
         if (!questions.length) {
           const idx = checks.length;
           checks.push(String(quiz.title || "Quick check"));
@@ -466,7 +466,7 @@ export async function classroomStoreReady(): Promise<boolean> {
         AND table_name IN ('classroom_days', 'classroom_day_events',
                            'classroom_attempts', 'classroom_queue')`,
     [],
-  ).catch(() => [] as { n: number }[]);
+  );
   const ready = num(rows[0]?.n) >= 4;
   storeProbe = { at: Date.now(), ready };
   return ready;
@@ -513,7 +513,7 @@ async function latestDayRow(userId: string, courseUuid: string) {
       WHERE learner_user_id = $1 AND course_id = $2::uuid
       ORDER BY opened_at DESC LIMIT 1`,
     [userId, courseUuid],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   return rows[0] ?? null;
 }
 
@@ -528,7 +528,7 @@ export async function recordDayEvent(
     `INSERT INTO lms.classroom_day_events (tenant_id, day_id, learner_user_id, event_type, payload)
      VALUES ($1, $2::uuid, $3, $4::jsonb, $5::jsonb)`,
     [tenantId, dayId, userId, eventType, JSON.stringify(payload)],
-  ).catch(() => []);
+  );
 }
 
 export async function getDaySnapshot(userId: string, course: VisibleCourse) {
@@ -541,7 +541,7 @@ export async function getDaySnapshot(userId: string, course: VisibleCourse) {
       `SELECT id, event_type, payload, created_at FROM lms.classroom_day_events
         WHERE day_id = $1::uuid ORDER BY created_at ASC`,
       [dayId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id, lesson_index, item, attempt_no, response, score, passed,
               stage, misconception, feedback, evidence_summary, work_kind,
@@ -549,13 +549,13 @@ export async function getDaySnapshot(userId: string, course: VisibleCourse) {
          FROM lms.classroom_attempts
         WHERE day_id = $1::uuid ORDER BY created_at ASC`,
       [dayId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
     pgQuery<Record<string, any>>(
       `SELECT id, reason, status, context, created_at, resolved_at
          FROM lms.classroom_queue
         WHERE day_id = $1::uuid ORDER BY created_at DESC`,
       [dayId],
-    ).catch(() => [] as Record<string, any>[]),
+    ),
   ]);
   const attempts = attemptRows.map((a) => ({
     id: String(a.id),
@@ -614,7 +614,7 @@ export async function openDay(
      VALUES ($1, $2, $3::uuid, $4::uuid, $5, 'CHECK_IN', 0, $6, 'LESSON')
      RETURNING id`,
     [course.tenantId, userId, course.uuid, course.enrollmentId, mode, currentCheck(work, 0)],
-  ).catch(() => [] as { id: string }[]);
+  );
   const id = rows[0]?.id ? String(rows[0].id) : null;
   if (id) {
     await recordDayEvent(course.tenantId, id, userId, "DAY_OPENED", { mode });
@@ -670,7 +670,7 @@ export async function commandDay(
     `UPDATE lms.classroom_days SET ${sets.join(", ")}
       WHERE id = $${params.length - 1}::uuid AND learner_user_id = $${params.length}`,
     params,
-  ).catch(() => []);
+  );
   if (eventType) await recordDayEvent(tenantId, dayId, userId, eventType, payload);
 }
 
@@ -681,7 +681,7 @@ export async function breakLockedCourse(userId: string): Promise<VisibleCourse |
       WHERE learner_user_id = $1 AND state = 'BREAK_LOCKED'
       ORDER BY opened_at DESC LIMIT 1`,
     [userId],
-  ).catch(() => [] as { course_id: string }[]);
+  );
   if (!rows[0]) return null;
   const courses = await visibleCourses(userId);
   return courses.find((c) => c.uuid === String(rows[0].course_id)) ?? null;
@@ -706,34 +706,32 @@ async function professorConversationId(
         AND c.metadata->>'courseId' = $2
       ORDER BY c.created_at ASC LIMIT 1`,
     [userId, course.uuid],
-  ).catch(() => [] as { id: string }[]);
+  );
   if (found[0]) return String(found[0].id);
   if (!create) return null;
-  try {
-    const created = await pgQueryStrict<{ id: string }>(
-      `INSERT INTO lms.conversations
-         (tenant_id, conversation_type, title, created_by, is_archived,
-          last_message_at, metadata)
-       VALUES ($1, 'course', $2, $3, false, now(), $4::jsonb)
-       RETURNING id`,
-      [
-        tenantId,
-        `${course.title} — Classroom`,
-        userId,
-        JSON.stringify({ source: "classroom_canvas", courseId: course.uuid }),
-      ],
-    );
-    const id = created[0]?.id ? String(created[0].id) : null;
-    if (!id) return null;
-    await pgQueryStrict(
-      `INSERT INTO lms.conversation_participants (tenant_id, conversation_id, user_id, role)
-       VALUES ($1, $2::uuid, $3, 'member')`,
-      [tenantId, id, userId],
-    ).catch(() => undefined);
-    return id;
-  } catch {
-    return null;
-  }
+  // A failed create throws (pgQueryStrict): returning null would read as
+  // "no conversation exists" and silently drop the professor thread.
+  const created = await pgQueryStrict<{ id: string }>(
+    `INSERT INTO lms.conversations
+       (tenant_id, conversation_type, title, created_by, is_archived,
+        last_message_at, metadata)
+     VALUES ($1, 'course', $2, $3, false, now(), $4::jsonb)
+     RETURNING id`,
+    [
+      tenantId,
+      `${course.title} — Classroom`,
+      userId,
+      JSON.stringify({ source: "classroom_canvas", courseId: course.uuid }),
+    ],
+  );
+  const id = created[0]?.id ? String(created[0].id) : null;
+  if (!id) return null;
+  await pgQueryStrict(
+    `INSERT INTO lms.conversation_participants (tenant_id, conversation_id, user_id, role)
+     VALUES ($1, $2::uuid, $3, 'member')`,
+    [tenantId, id, userId],
+  ).catch(() => undefined);
+  return id;
 }
 
 export interface ProfessorMessage {
@@ -756,7 +754,7 @@ export async function listProfessorMessages(
       ORDER BY created_at ASC
       LIMIT 200`,
     [conversationId],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   return rows.map((r) => ({
     id: String(r.id),
     // Professor turns are stored as message_type 'system' (the
@@ -807,7 +805,7 @@ export async function appendProfessorMessage(
       `UPDATE lms.conversations SET last_message_at = now(), updated_at = now()
         WHERE id = $1::uuid`,
       [conversationId],
-    ).catch(() => []);
+    );
     return true;
   } catch {
     return false;
@@ -836,7 +834,7 @@ export async function assignmentStates(
         WHERE s.learner_user_id = $1 AND a.course_id = $2::uuid
         ORDER BY s.created_at DESC`,
       [userId, course.uuid],
-    ).catch(() => [] as Record<string, any>[]);
+    );
     const seenAssignment = new Set<string>();
     for (const s of subRows) {
       const assignmentId = String(s.assignment_id);
@@ -866,7 +864,7 @@ export async function assignmentStates(
         WHERE qa.learner_user_id = $1 AND q.course_id = $2::uuid
         ORDER BY qa.created_at DESC`,
       [userId, course.uuid],
-    ).catch(() => [] as Record<string, any>[]);
+    );
     const seenQuiz = new Set<string>();
     for (const a of attemptRows) {
       const quizId = String(a.quiz_id);
@@ -899,25 +897,23 @@ export async function raiseHandEscalation(
   reason: string,
   context: Record<string, unknown>,
 ): Promise<string | null> {
-  try {
-    const rows = await pgQueryStrict<{ id: string }>(
-      `INSERT INTO lms.human_escalation_routing
-         (tenant_id, session_id, learner_user_id, escalation_type, priority,
-          assigned_role, status, escalation_context, metadata)
-       VALUES ($1, NULL, $2, 'confusion', 'normal', 'instructor', 'pending',
-               $3::jsonb, $4::jsonb)
-       RETURNING id`,
-      [
-        tenantId,
-        userId,
-        JSON.stringify({ source: "classroom_canvas_raise_hand", reason, ...context }),
-        JSON.stringify({ source: "classroom_canvas_raise_hand" }),
-      ],
-    );
-    return rows[0]?.id ? String(rows[0].id) : null;
-  } catch {
-    return null;
-  }
+  // A failed escalation write throws: returning null would let the caller
+  // record a handoff whose human-escalation row never landed.
+  const rows = await pgQueryStrict<{ id: string }>(
+    `INSERT INTO lms.human_escalation_routing
+       (tenant_id, session_id, learner_user_id, escalation_type, priority,
+        assigned_role, status, escalation_context, metadata)
+     VALUES ($1, NULL, $2, 'confusion', 'normal', 'instructor', 'pending',
+             $3::jsonb, $4::jsonb)
+     RETURNING id`,
+    [
+      tenantId,
+      userId,
+      JSON.stringify({ source: "classroom_canvas_raise_hand", reason, ...context }),
+      JSON.stringify({ source: "classroom_canvas_raise_hand" }),
+    ],
+  );
+  return rows[0]?.id ? String(rows[0].id) : null;
 }
 
 export { setLessonProgress };

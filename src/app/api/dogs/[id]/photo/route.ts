@@ -128,7 +128,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const body = await res.text().catch(() => res.statusText)
     return NextResponse.json({ error: body }, { status: res.status })
   }
-  const rows = await res.json().catch(() => [])
+  const rows = await res.json()
   const photoUrl = Array.isArray(rows) && rows[0] ? rows[0].photoUrl : null
   return NextResponse.json({ photoUrl })
 }

@@ -277,7 +277,7 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   const ctx: Ctx = {
     tenant: resolveTenantId(req),
-    actorId: await getActorIdFromRequest(req).catch(() => null),
+    actorId: await getActorIdFromRequest(req),
     ipAddress: requestIp(req),
   };
   const action = String(b.action || "").trim();

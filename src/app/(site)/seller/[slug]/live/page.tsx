@@ -39,19 +39,15 @@ type Feature = {
 }
 
 async function loadShopVideos(sellerId: string): Promise<ShopVideo[]> {
-  try {
-    const rows = await pgQuery<{ title: string; playback_id: string }>(
-      `SELECT title, playback_id
-         FROM public.seller_shop_videos
-        WHERE seller_id = $1::uuid AND status = 'ready' AND playback_id IS NOT NULL
-        ORDER BY created_at DESC
-        LIMIT 12`,
-      [sellerId],
-    )
-    return rows.map((r) => ({ title: r.title, playbackId: r.playback_id }))
-  } catch {
-    return []
-  }
+  const rows = await pgQuery<{ title: string; playback_id: string }>(
+    `SELECT title, playback_id
+       FROM public.seller_shop_videos
+      WHERE seller_id = $1::uuid AND status = 'ready' AND playback_id IS NOT NULL
+      ORDER BY created_at DESC
+      LIMIT 12`,
+    [sellerId],
+  )
+  return rows.map((r) => ({ title: r.title, playbackId: r.playback_id }))
 }
 
 function priceLabel(cents: number): string {
@@ -67,10 +63,7 @@ function dateLabel(iso: string | null): string | null {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
-  const { isPublic, seller } = await resolveShopSeller(slug).catch(() => ({
-    isPublic: false,
-    seller: null,
-  }))
+  const { isPublic, seller } = await resolveShopSeller(slug)
   const name = isPublic && seller ? seller.displayName : "Seller"
   return {
     title: `${name} — Live & Replays | All About Pawz`,
@@ -84,7 +77,7 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
   const { isPublic, seller } = await resolveShopSeller(slug)
   if (!isPublic || !seller) notFound()
 
-  const face = await withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id)).catch(() => null)
+  const face = await withPg((c) => loadSellerLiveFace(c, TENANT_ID(), seller.id))
   const videos = await loadShopVideos(seller.id)
 
   const active = face?.active ?? null

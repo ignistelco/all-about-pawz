@@ -73,7 +73,7 @@ async function ensureVetCapabilities(caseId: string, states: unknown): Promise<n
        values ($1::uuid, 'telemedicine', $2, 'UNVERIFIED')
        on conflict do nothing returning id`,
       [caseId, jurisdiction],
-    ).catch(() => [])
+    )
     made += r.length
   }
   return made
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // case's step plan (its own type + vet branch, src/lib/onboarding/
     // steps.ts). There is no global-registry fallback — a question from
     // another path's blocks can never be answered onto this case.
-    let branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    let branch = kase.type === "veterinarian" ? await vetBranch(id) : null
     let byId = new Map<string, QuestionDef>()
     const refreshUniverse = async () => {
       byId = new Map(caseQuestions(kase, branch).map((q) => [q.id, q]))
@@ -209,7 +209,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           (typeof kase.raw?.fsm_jurisdiction === "string" ? (kase.raw.fsm_jurisdiction as string) : null)
         const f = await fsmModule()
         const majority = f
-          ? await f.majorityFor(kase.type as never, jurisdiction).catch(() => 18)
+          ? await f.majorityFor(kase.type as never, jurisdiction)
           : 18
         if (ageOn(dob) < majority) {
           await setGate(id, "G1", "failed").catch(() => {})
@@ -230,7 +230,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           // exactly as the code-verification path does — the case moves
           // to ACCOUNT_VERIFIED and the remaining steps unlock.
           if (kase.userId) {
-            const linked = await linkAndMaybeVerifyAccount(id, kase, gates, kase.userId).catch(() => null)
+            const linked = await linkAndMaybeVerifyAccount(id, kase, gates, kase.userId)
             if (linked?.verified) caseState = "ACCOUNT_VERIFIED"
           }
         }
@@ -277,12 +277,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (elig) {
           results.push({ questionId, ok: true, gate: q.gate, eligibility: elig })
         } else {
-          const made = await ensureVetCapabilities(id, value).catch(() => 0)
+          const made = await ensureVetCapabilities(id, value)
           results.push({ questionId, ok: true, gate: q.gate, capabilitiesCreated: made, eligibility: "pending_e4" })
         }
         // The branch may have just been decided — replan the universe so
         // the rest of this batch is judged against the case's new path.
-        branch = await vetBranch(id).catch(() => branch)
+        branch = await vetBranch(id)
         await refreshUniverse()
         // Drive the question-flow machine: the licensed-states answer IS
         // the machine's routing event. select_state loads the rules for
@@ -336,7 +336,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       }
     }
 
-    const fresh = await authorizeCase(req, id).catch(() => null)
+    const fresh = await authorizeCase(req, id)
     return NextResponse.json({
       ok: results.every((r) => r.ok),
       caseId: id,

@@ -48,7 +48,7 @@ export async function GET() {
     if (!supabaseReady) {
       return NextResponse.json({ error: "Accounts are not configured." }, { status: 503 })
     }
-    const user = await getCurrentUser().catch(() => null)
+    const user = await getCurrentUser()
     if (!user) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 })
     }
@@ -70,7 +70,7 @@ export async function PUT(req: NextRequest) {
     if (!supabaseReady) {
       return NextResponse.json({ error: "Accounts are not configured." }, { status: 503 })
     }
-    const user = await getCurrentUser().catch(() => null)
+    const user = await getCurrentUser()
     if (!user) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 })
     }

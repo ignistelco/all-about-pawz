@@ -99,7 +99,14 @@ export async function linkSellerPortalUser(opts: {
   if (!opts.email) return "no_auth_user";
   const admin = getSupabaseAdmin();
   if (!admin) return "unavailable";
-  const authUser = await findAuthUserByEmail(admin, opts.email).catch(() => null);
+  let authUser: Awaited<ReturnType<typeof findAuthUserByEmail>>;
+  try {
+    authUser = await findAuthUserByEmail(admin, opts.email);
+  } catch {
+    // A failed lookup is not "no such user": report it through the
+    // result vocabulary the caller already surfaces for this case.
+    return "unavailable";
+  }
   if (!authUser?.id) return "no_auth_user";
   const userId = String(authUser.id);
 

@@ -187,7 +187,7 @@ export async function findEarliestOpenings(opts: {
   let day = opts.from
   for (let i = 0; i < maxDays; i++) {
     if (opts.untilExclusive && cmpYmd(day, opts.untilExclusive) >= 0) break
-    const avail = await getDayAvailability(ymdToIso(day), opts.durationMinutes ?? 120).catch(() => null)
+    const avail = await getDayAvailability(ymdToIso(day), opts.durationMinutes ?? 120)
     if (avail && !avail.closed && avail.times.length) {
       let times = avail.times
       if (cmpYmd(day, chicagoToday()) === 0) {

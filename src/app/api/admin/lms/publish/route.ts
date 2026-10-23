@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   const courses = await pgQuery<Record<string, unknown>>(
     `SELECT * FROM lms.courses WHERE id = $1`,
     [courseId],
-  ).catch(() => [] as Record<string, unknown>[]);
+  );
   const course = courses[0];
   if (!course) {
     return NextResponse.json({ error: "course_not_found" }, { status: 404 });
@@ -52,32 +52,32 @@ export async function POST(req: NextRequest) {
   const modules = await pgQuery<Record<string, unknown>>(
     `SELECT * FROM lms.modules WHERE course_id = $1 ORDER BY sort_order`,
     [courseId],
-  ).catch(() => [] as Record<string, unknown>[]);
+  );
 
   const lessons = await pgQuery<Record<string, unknown>>(
     `SELECT * FROM lms.lessons WHERE course_id = $1 ORDER BY sort_order`,
     [courseId],
-  ).catch(() => [] as Record<string, unknown>[]);
+  );
 
   const lessonIds = lessons.map((l) => String(l.id));
   const blocks = lessonIds.length
     ? await pgQuery<Record<string, unknown>>(
         `SELECT * FROM lms.content_blocks WHERE lesson_id = ANY($1::uuid[]) ORDER BY sort_order`,
         [lessonIds],
-      ).catch(() => [] as Record<string, unknown>[])
+      )
     : [];
 
   const maxRows = await pgQuery<{ max: number }>(
     `SELECT COALESCE(MAX(version_number), 0) AS max FROM lms.course_versions WHERE course_id = $1`,
     [courseId],
-  ).catch(() => [] as { max: number }[]);
+  );
   const versionNumber = Number(maxRows[0]?.max ?? 0) + 1;
 
   await pgQuery(
     `UPDATE lms.course_versions SET is_current = false, updated_at = now()
       WHERE course_id = $1 AND is_current`,
     [courseId],
-  ).catch(() => []);
+  );
 
   const created = await pgQuery<{ id: string }>(
     `INSERT INTO lms.course_versions
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
       "Published to the portal from the curriculum bench",
       JSON.stringify({ course, modules, lessons, blocks, publishedAt: new Date().toISOString() }),
     ],
-  ).catch(() => [] as { id: string }[]);
+  );
   const version = created[0];
   if (!version) {
     return NextResponse.json({ error: "version_create_failed" }, { status: 500 });
@@ -102,11 +102,11 @@ export async function POST(req: NextRequest) {
   await pgQuery(
     `UPDATE lms.modules SET is_published = true, updated_at = now() WHERE course_id = $1`,
     [courseId],
-  ).catch(() => []);
+  );
   await pgQuery(
     `UPDATE lms.lessons SET is_published = true, updated_at = now() WHERE course_id = $1`,
     [courseId],
-  ).catch(() => []);
+  );
   await pgQuery(
     `UPDATE lms.courses
         SET is_published = true,
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
             updated_at = now()
       WHERE id = $1`,
     [courseId, version.id],
-  ).catch(() => []);
+  );
 
   return NextResponse.json({
     ok: true,

@@ -48,7 +48,7 @@ export default async function SharedResourcePage({
       WHERE share_token = $1
       LIMIT 1`,
     [safeToken],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   const link = linkRows[0];
 
   if (!link || !link.is_active) {
@@ -82,7 +82,7 @@ export default async function SharedResourcePage({
     `UPDATE lms.shared_links SET current_views = COALESCE(current_views, 0) + 1
       WHERE id = $1`,
     [String(link.id)],
-  ).catch(() => []);
+  );
 
   const resourceType = str(link.resource_type);
   const resourceId = String(link.resource_id);
@@ -91,7 +91,7 @@ export default async function SharedResourcePage({
     const rows = await pgQuery<Record<string, any>>(
       `SELECT note_body, updated_at FROM lms.learner_notes WHERE id = $1::uuid LIMIT 1`,
       [resourceId],
-    ).catch(() => [] as Record<string, any>[]);
+    );
     const note = rows[0];
     if (!note) {
       return (
@@ -123,7 +123,7 @@ export default async function SharedResourcePage({
       pgQuery<Record<string, any>>(
         `SELECT name, description FROM lms.reading_lists WHERE id = $1::uuid LIMIT 1`,
         [resourceId],
-      ).catch(() => [] as Record<string, any>[]),
+      ),
       pgQuery<Record<string, any>>(
         `SELECT i.title AS own_title, ci.title AS item_title, i.item_type
            FROM lms.reading_list_items i
@@ -131,7 +131,7 @@ export default async function SharedResourcePage({
           WHERE i.reading_list_id = $1::uuid
           ORDER BY i.sort_order LIMIT 200`,
         [resourceId],
-      ).catch(() => [] as Record<string, any>[]),
+      ),
     ]);
     const list = listRows[0];
     if (!list) {
@@ -176,7 +176,7 @@ export default async function SharedResourcePage({
     const rows = await pgQuery<Record<string, any>>(
       `SELECT title, page_type, updated_at FROM lms.notebook_pages WHERE id = $1::uuid LIMIT 1`,
       [resourceId],
-    ).catch(() => [] as Record<string, any>[]);
+    );
     const page = rows[0];
     if (!page) {
       return (

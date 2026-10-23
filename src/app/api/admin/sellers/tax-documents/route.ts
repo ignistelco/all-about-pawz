@@ -204,7 +204,7 @@ export async function POST(req: NextRequest) {
   if (docType === "1099-K" && taxYear === null) {
     return NextResponse.json({ error: "A 1099-K record needs its tax_year." }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {
@@ -268,7 +268,7 @@ export async function PATCH(req: NextRequest) {
       { status: 400 }
     );
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

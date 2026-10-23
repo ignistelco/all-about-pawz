@@ -165,7 +165,7 @@ export default function LearnSharePage() {
     fetch('/api/customer/learn/sections?section=messages')
       .then(async (r) => (r.ok ? r.json() : null))
       .then((d) => setContacts((d?.contacts as Contact[]) ?? []))
-      .catch(() => setContacts([]));
+      .catch(() => setActionError('Could not load your contacts. Please try again.'));
   };
 
   const sendInvite = async () => {

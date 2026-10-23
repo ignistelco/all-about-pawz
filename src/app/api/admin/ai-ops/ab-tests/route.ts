@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   if (promptId && !UUID_RE.test(promptId)) {
     return NextResponse.json({ error: "prompt_id must be a uuid" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

@@ -79,7 +79,7 @@ export async function resolveVetConnectState(
       WHERE tenant_id = $1 AND vet_id = $2
       LIMIT 1`,
     [tenantId, vetId],
-  ).catch(() => null)
+  )
   const row = store?.rows[0]
   if (row?.stripe_account_id) {
     return {
@@ -97,7 +97,7 @@ export async function resolveVetConnectState(
       WHERE tenant_id = $1 AND id = $2
       LIMIT 1`,
     [tenantId, vetId],
-  ).catch(() => null)
+  )
   const v = vet?.rows[0]
   if (v?.stripe_connected_account_id) {
     return {
@@ -326,7 +326,7 @@ export async function syncTelemedVetConnectByStripeId(
     `SELECT tenant_id, vet_id FROM public.telemed_vet_stripe_accounts
       WHERE stripe_account_id = $1 LIMIT 1`,
     [account.id],
-  ).catch(() => null)
+  )
   let tenantId = store?.rows[0]?.tenant_id as string | undefined
   let vetId = store?.rows[0]?.vet_id as string | undefined
   if (!vetId) {
@@ -334,7 +334,7 @@ export async function syncTelemedVetConnectByStripeId(
       `SELECT tenant_id, id FROM clinical.veterinarians
         WHERE stripe_connected_account_id = $1 LIMIT 1`,
       [account.id],
-    ).catch(() => null)
+    )
     tenantId = vet?.rows[0]?.tenant_id as string | undefined
     vetId = vet?.rows[0]?.id as string | undefined
   }

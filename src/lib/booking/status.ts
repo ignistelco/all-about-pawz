@@ -92,7 +92,7 @@ export function totalCentsOf(b: any): number {
 // ---------------------------------------------------------------------------
 export async function abandonStaleBookings(): Promise<number> {
   try {
-    const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+    const bookings = (await repo.list("bookings")) as any[]
     const cutoff = Date.now() - ABANDON_AFTER_MS
     const stale = bookings.filter((b) => {
       if (String(b.status || "").toUpperCase() !== "PENDING_PAYMENT") return false
@@ -148,7 +148,7 @@ export async function abandonStaleBookings(): Promise<number> {
 export async function setCustomerSignal(email: string | null | undefined, signal: CustomerSignal): Promise<void> {
   if (!email) return
   try {
-    const rows = (await repo.list("customers").catch(() => [])) as any[]
+    const rows = (await repo.list("customers")) as any[]
     const customer = rows.find((c) => String(c.email || "").toLowerCase() === String(email).toLowerCase())
     if (!customer) return
     const current = String(customer.customerStatus || "").toUpperCase()
@@ -163,7 +163,7 @@ export async function setCustomerSignal(email: string | null | undefined, signal
 export async function recomputeCustomerSignal(email: string | null | undefined): Promise<void> {
   if (!email) return
   try {
-    const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+    const bookings = (await repo.list("bookings")) as any[]
     const mine = bookings.filter(
       (b) => String(b.email || "").toLowerCase() === String(email).toLowerCase(),
     )

@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
 
     // ---- 3. Resolve customer + write pending order (defense in depth) ----
     const sessionEmail = String(user?.email || guestEmail || "").toLowerCase()
-    const all = (await repo.list("customers").catch(() => [])) as any[]
+    const all = (await repo.list("customers")) as any[]
     const customer =
       all.find(
         (c: any) =>

@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `accessLevel must be one of none/read/write/full` }, { status: 400 });
     }
 
-    const actor = await getCurrentUser().catch(() => null);
+    const actor = await getCurrentUser();
 
     const ok = await withPg(async (client) => {
       // The grant attaches to the user's crm_staff record — find-or-create
@@ -198,7 +198,7 @@ export async function PUT(req: NextRequest) {
     };
     if (!userId) return NextResponse.json({ error: "userId is required" }, { status: 400 });
 
-    const actor = await getCurrentUser().catch(() => null);
+    const actor = await getCurrentUser();
 
     const ok = await withPg(async (client) => {
       const auth = await client.query(

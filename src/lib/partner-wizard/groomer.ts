@@ -69,7 +69,7 @@ export async function finalizeGroomerDraft(id: string): Promise<
   const invalid = validateGroomerSteps(steps)
   if (invalid) return { ok: false, status: 422, error: invalid }
 
-  const docs = await listPartnerDocuments("groomer", id).catch(() => [])
+  const docs = await listPartnerDocuments("groomer", id)
   const present = new Set(docs.map((d) => d.docType))
   const required = app.partner_type === "franchise" ? REQUIRED_DOCS_FRANCHISE : REQUIRED_DOCS_LEAD
   const missing = required.filter((t) => !present.has(t))

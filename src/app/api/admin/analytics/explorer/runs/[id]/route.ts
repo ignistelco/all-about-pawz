@@ -30,7 +30,7 @@ export async function GET(
       [id, tenant],
     );
     return rows[0] ?? null;
-  }).catch(() => null);
+  });
   if (!run) return NextResponse.json({ error: "Export run not found" }, { status: 404 });
   if (run.status !== "succeeded" || typeof run.csv_text !== "string") {
     return NextResponse.json(

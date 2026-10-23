@@ -56,7 +56,7 @@ export async function PATCH(req: NextRequest) {
   const status = String(body.status || "");
   if (!id || !status) return NextResponse.json({ error: "id and status required" }, { status: 400 });
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {
