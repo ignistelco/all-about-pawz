@@ -10,7 +10,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { Banknote, Loader2, ShieldAlert } from "lucide-react"
+import { Banknote, Landmark, Loader2, ShieldAlert } from "lucide-react"
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import {
   SellerLoading,
@@ -28,6 +28,12 @@ interface PaymentsData {
   payouts: Record<string, unknown>[]
   methods: Record<string, unknown>[]
   disputes: Record<string, unknown>[]
+  connect: {
+    stripeAccountId: string | null
+    chargesEnabled: boolean
+    payoutsEnabled: boolean
+    onboardingComplete: boolean
+  } | null
 }
 
 const OPEN_PAYOUT_STATUSES = ["pending", "approved", "on_hold"]
@@ -91,10 +97,33 @@ export default function PayoutsPage() {
     <div>
       <SellerPageHeader
         title="Payouts"
-        description="Money sent from your seller wallet to your payout method."
+        description="Money sent from your seller wallet to your connected Stripe payout account."
         actionLabel="Manage payout methods"
         actionHref="/seller/payments/methods"
       />
+
+      {data.connect && !data.connect.payoutsEnabled && (
+        <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <Landmark className="h-5 w-5 shrink-0" />
+          <span>
+            {!data.connect.stripeAccountId ? (
+              <>
+                <strong>Your payout account isn&apos;t connected yet.</strong> Payouts are sent
+                to your connected Stripe account — an approved payout can&apos;t be sent until
+                you connect one.{" "}
+              </>
+            ) : (
+              <>
+                <strong>Your Stripe payout account setup isn&apos;t finished.</strong> Approved
+                payouts stay queued until Stripe enables payouts on your account.{" "}
+              </>
+            )}
+            <Link href="/seller/payments/methods" className="font-medium underline">
+              {data.connect.stripeAccountId ? "Finish payout setup" : "Connect your payout account"}
+            </Link>
+          </span>
+        </div>
+      )}
 
       <div className="mb-6 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">Request a payout</h2>
@@ -116,7 +145,7 @@ export default function PayoutsPage() {
               {fmtDollars(available)} is available to request
               {committed > 0 ? <> (wallet balance {fmtDollars(balance)} minus {fmtDollars(committed)} already committed to open payouts)</> : null}.
               A request enters platform review as a pending payout; approved payouts are sent to your
-              default payout method after your payout-delay window.
+              connected Stripe payout account after your payout-delay window.
             </p>
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className="block">

@@ -3,6 +3,7 @@ import { withPg } from "@/lib/crm/enterprise";
 import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { deriveSellerPayoutDelay } from "@/lib/sellers/payout-delay";
+import { resolveSellerConnectState } from "@/lib/sellers/connect";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,11 @@ export const dynamic = "force-dynamic";
 // wallet (§8.2 — written by the accrual engine as 'earnings' and by the
 // admin A5 hold/release actions as 'hold' / 'hold_release').
 // Money columns on seller_* tables are dollars.
+//
+// `connect` is the seller's Stripe Connect state (seller_stripe_accounts,
+// written by lib/sellers/connect.ts): the rail payouts actually execute
+// on. The Methods and Payouts surfaces render it so a seller can see —
+// before requesting anything — whether an approved payout can be sent.
 export async function GET() {
   const denied = await sellerSectionGuard("payments");
   if (denied) return denied;
@@ -52,6 +58,7 @@ export async function GET() {
         // reachable from Payments, where the tree puts it.
         scopedRows(c, "seller_disputes", sellerId, "created_at DESC"),
       ]);
+      const connect = await resolveSellerConnectState(c, tenant, sellerId);
       return {
         wallet: wallet[0] || null,
         walletTransactions,
@@ -61,6 +68,7 @@ export async function GET() {
         methods,
         fees,
         disputes,
+        connect,
       };
     });
 

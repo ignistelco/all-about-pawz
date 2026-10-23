@@ -58,13 +58,13 @@ export const dynamic = "force-dynamic";
 // row's before_state. These are the case's PAYOUT states, recorded
 // alongside whatever lifecycle the seller-facing surfaces keep.
 //
-// CONNECTED ACCOUNTS — THE HONEST GAP: no seller-keyed store records a
-// Stripe connected account id (see src/lib/sellers/payout-delay.ts for
-// the firsthand census). Every seller therefore reads
-// connected_account.recorded = false here until Sunny's schema call
-// creates the store; nothing in this desk pretends otherwise. The
-// schedule payload recorded on a tier assignment is addressed to the
-// seller's account the day that store exists.
+// CONNECTED ACCOUNTS: public.seller_stripe_accounts (migration
+// 20261082) is the seller-keyed store; its writer is the seller-facing
+// Connect onboarding in src/lib/sellers/connect.ts (BL-1, 2026-10-23),
+// and Stripe's account.updated webhook keeps the flags current. The
+// pane below reads the store per seller — recorded = false means that
+// seller has not connected yet. The schedule payload recorded on a
+// tier assignment is addressed to the seller's recorded account.
 //
 // Gate: "trust_safety" — the Trust Center's own module. Tenancy:
 // tenant_id is a predicate in every statement.
@@ -79,6 +79,10 @@ const SELLER_COLS = `
   s.id, s.display_name, s.legal_name, s.status, s.seller_type,
   s.commission_rate::float AS commission_rate,
   cap.pro_tier AS recorded_tier, cap.status AS capabilities_status,
+  sa.stripe_account_id AS connect_account_id,
+  sa.charges_enabled AS connect_charges_enabled,
+  sa.payouts_enabled AS connect_payouts_enabled,
+  sa.onboarding_complete AS connect_onboarding_complete,
   (SELECT count(*)::int FROM public.seller_disputes d
     WHERE d.tenant_id = s.tenant_id AND d.seller_id = s.id
       AND d.status IS DISTINCT FROM 'released'
@@ -116,6 +120,8 @@ export async function GET(req: NextRequest) {
            FROM public.sellers s
            LEFT JOIN public.seller_capabilities cap
              ON cap.tenant_id = s.tenant_id AND cap.seller_id = s.id
+           LEFT JOIN public.seller_stripe_accounts sa
+             ON sa.tenant_id = s.tenant_id AND sa.seller_id = s.id
           WHERE s.tenant_id = $1
           ORDER BY s.display_name ASC
           LIMIT 200`,
@@ -135,7 +141,16 @@ export async function GET(req: NextRequest) {
           capabilities_status: r.capabilities_status ?? null,
           delay_days: delayDays,
           delay_source: source,
-          connected_account: { recorded: false, note: CONNECTED_ACCOUNT_NOTE },
+          connected_account: r.connect_account_id
+            ? {
+                recorded: true,
+                stripe_account_id: String(r.connect_account_id),
+                charges_enabled: Boolean(r.connect_charges_enabled),
+                payouts_enabled: Boolean(r.connect_payouts_enabled),
+                onboarding_complete: Boolean(r.connect_onboarding_complete),
+                note: "Connected account recorded in seller_stripe_accounts.",
+              }
+            : { recorded: false, note: CONNECTED_ACCOUNT_NOTE },
           open_cases: r.open_cases ?? 0,
           frozen_cases: r.frozen_cases ?? 0,
         };
@@ -299,6 +314,19 @@ export async function POST(req: NextRequest) {
           [tenant, sellerId, tier]
         );
         const { delayDays, source } = deriveDelayFromRecord(policy, tier);
+        // The schedule change is addressed to the seller's recorded
+        // connected account when one exists (seller_stripe_accounts —
+        // the writer landed with BL-1), so the recorded call is
+        // executable as-is; target stays null for an unconnected
+        // seller, whose account is born with its window at onboarding.
+        const { rows: acctRows } = await c.query(
+          `SELECT stripe_account_id FROM public.seller_stripe_accounts
+            WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
+          [tenant, sellerId]
+        );
+        const connectAccountId = acctRows[0]?.stripe_account_id
+          ? String(acctRows[0].stripe_account_id)
+          : null;
         await writeSellerAudit(c, {
           tenantId: tenant,
           sellerId,
@@ -316,6 +344,7 @@ export async function POST(req: NextRequest) {
             stripe_call: delayDays
               ? {
                   api: "accounts.update",
+                  target: connectAccountId,
                   params: buildPayoutScheduleUpdatePayload({ delayDays }),
                 }
               : null,

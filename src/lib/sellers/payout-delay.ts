@@ -36,16 +36,15 @@ import {
 //   an ADMIN-ASSIGNED RECORD until the A4 KPI machinery computes one.
 //   Nothing here computes or invents a score.
 //
-// CONNECTED ACCOUNT STATE — THE HONEST GAP:
-//   No seller-keyed store records a Stripe connected account id
-//   (firsthand: sellers has no stripe/connect column; the only account
-//   stores are tenant-level — tenant_stripe_accounts and
-//   tenants.stripe_connect_account_id, the FRANCHISE businesses' own
-//   accounts — plus veterinarians.stripe_connected_account_id in the
-//   telemedicine domain; seller_payment_methods is a card record with
-//   brand/last4 and no account id). The derivation therefore reports
-//   connectedAccount.recorded = false for every seller until Sunny's
-//   schema call creates the store; the Trust Center pane says so.
+// CONNECTED ACCOUNT STATE:
+//   public.seller_stripe_accounts (migration 20261082) is the seller's
+//   connected-account store — one row per (tenant_id, seller_id) with
+//   Stripe's own flags. Its writer is lib/sellers/connect.ts (BL-1,
+//   2026-10-23): seller-facing Connect onboarding creates the account
+//   and the row; the account.updated webhook and the on-demand sync
+//   keep the flags current. The derivation below reads the store, so
+//   connectedAccount.recorded is the seller's real state — false means
+//   THIS seller has not connected yet, never "no store exists".
 // ---------------------------------------------------------------------------
 
 type PgClientLike = {
@@ -126,14 +125,19 @@ export interface SellerPayoutDelay {
   delayDays: PayoutDelayDays | null;
   /** How the delay was derived — or why none could be. */
   source: "tier" | "default_tier" | "unconfigured";
+  /** The seller's real Connect state from seller_stripe_accounts. */
   connectedAccount: {
-    recorded: false;
+    recorded: boolean;
+    stripeAccountId: string | null;
+    chargesEnabled: boolean;
+    payoutsEnabled: boolean;
+    onboardingComplete: boolean;
     note: string;
   };
 }
 
 export const CONNECTED_ACCOUNT_NOTE =
-  "No connected account recorded — no seller connected-account store exists yet (schema decision pending). Tenant/franchise Connect accounts live in tenant_stripe_accounts and are a different actor.";
+  "Connected accounts live in seller_stripe_accounts — written by seller Connect onboarding (lib/sellers/connect.ts) and kept current by Stripe's account.updated webhook. recorded = false means this seller has not connected yet. Tenant/franchise Connect accounts live in tenant_stripe_accounts and are a different actor.";
 
 /**
  * Derive one seller's payout delay from the RECORDED tier + the tenant's
@@ -157,12 +161,36 @@ export async function deriveSellerPayoutDelay(
   const recordedTier = cap?.pro_tier ? String(cap.pro_tier) : null;
   const capabilitiesStatus = cap?.status ? String(cap.status) : null;
   const { delayDays, source } = deriveDelayFromRecord(pol, recordedTier);
+  const { rows: acctRows } = await client.query(
+    `SELECT stripe_account_id, charges_enabled, payouts_enabled,
+            onboarding_complete
+       FROM public.seller_stripe_accounts
+      WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
+    [tenantId, sellerId],
+  );
+  const acct = acctRows[0];
   return {
     sellerId,
     recordedTier,
     capabilitiesStatus,
     delayDays,
     source,
-    connectedAccount: { recorded: false, note: CONNECTED_ACCOUNT_NOTE },
+    connectedAccount: acct?.stripe_account_id
+      ? {
+          recorded: true,
+          stripeAccountId: String(acct.stripe_account_id),
+          chargesEnabled: Boolean(acct.charges_enabled),
+          payoutsEnabled: Boolean(acct.payouts_enabled),
+          onboardingComplete: Boolean(acct.onboarding_complete),
+          note: "Connected account recorded in seller_stripe_accounts.",
+        }
+      : {
+          recorded: false,
+          stripeAccountId: null,
+          chargesEnabled: false,
+          payoutsEnabled: false,
+          onboardingComplete: false,
+          note: CONNECTED_ACCOUNT_NOTE,
+        },
   };
 }

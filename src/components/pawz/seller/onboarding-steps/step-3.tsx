@@ -6,6 +6,12 @@
 // creates the seller_payment_methods row from those last fours only —
 // the full numbers are never stored on this platform.
 //
+// Below the form, the Stripe Connect panel (SellerConnectPanel) is the
+// step's money leg (BL-1): the last-four record above is the platform's
+// method of record, but payouts execute to the seller's connected
+// Stripe Express account — created and kept current by
+// lib/sellers/connect.ts, which is what payout preflight reads.
+//
 // Resume/edit: the saved step (and the default payment method it
 // created) are read back on open. The last fours on file are shown and
 // the number fields become optional — leaving them blank keeps the
@@ -17,6 +23,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { OnboardingShell } from "@/components/pawz/seller/OnboardingWizard"
 import { sellerPost } from "@/components/pawz/seller/SellerData"
+import { SellerConnectPanel } from "@/components/pawz/seller/SellerConnectPanel"
 
 interface BankSeed {
   bankName: string
@@ -138,6 +145,9 @@ export default function Step3Page() {
           </p>
         </div>
       )}
+      <div className="mt-6">
+        <SellerConnectPanel returnTo="wizard" />
+      </div>
     </OnboardingShell>
   )
 }
