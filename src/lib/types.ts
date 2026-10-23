@@ -68,6 +68,7 @@ export type DawgNavSection =
   | "docs"
   | "ai-ops"
   | "audit"
+  | "identity-grants"
   | "my-website"
   | "website-templates"
   | "franchise"

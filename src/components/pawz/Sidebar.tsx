@@ -71,6 +71,7 @@ import {
   BadgeDollarSign,
   Undo2,
   Lock,
+  KeyRound,
 } from 'lucide-react';
 import {
   Tooltip,
@@ -267,6 +268,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         items: [
           { id: 'ai-ops', label: 'AI Ops', icon: Terminal },
           { id: 'audit', label: 'Audit Log', icon: FileSearch },
+          { id: 'identity-grants', label: 'Identity Grants', icon: KeyRound },
           { id: 'docs', label: 'Document Center', icon: BookOpen },
         ],
       },
