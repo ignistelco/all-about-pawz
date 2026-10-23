@@ -80,6 +80,37 @@ export async function scoreLifecycle(
     escalate("at_risk", `Outstanding balance $${m.outstandingBalance.toFixed(2)}`);
   }
 
+  // Communication issues (audit §1.7.3e) — scored from crm_messages, the
+  // store every CRM send writes: failed deliveries, and outbound threads
+  // the customer never answers. (The header has named this rule since the
+  // scorer was written; the signal itself was never computed.)
+  {
+    const [comms] = await q<{ failed: string; outbound60: string; inbound60: string; last_outbound_age_days: string | null }>(
+      `SELECT COUNT(*) FILTER (WHERE (failed_at IS NOT NULL OR status = 'failed')
+                                AND created_at >= NOW() - INTERVAL '90 days')::text AS failed,
+              COUNT(*) FILTER (WHERE direction = 'outbound'
+                                AND created_at >= NOW() - INTERVAL '60 days')::text AS outbound60,
+              COUNT(*) FILTER (WHERE direction IN ('inbound', 'incoming')
+                                AND created_at >= NOW() - INTERVAL '60 days')::text AS inbound60,
+              (EXTRACT(EPOCH FROM (NOW() - MAX(created_at) FILTER (WHERE direction = 'outbound'))) / 86400)::text AS last_outbound_age_days
+         FROM public.crm_messages
+        WHERE tenant_id = $1 AND customer_id = $2::uuid`,
+      [t, customerId],
+    ).catch(() => [{ failed: "0", outbound60: "0", inbound60: "0", last_outbound_age_days: null }]);
+    const failed = num(comms?.failed);
+    const outbound60 = num(comms?.outbound60);
+    const inbound60 = num(comms?.inbound60);
+    const lastOutboundAge = comms?.last_outbound_age_days == null ? null : num(comms.last_outbound_age_days);
+    if (failed >= 2) {
+      escalate("at_risk", `Communication issues: ${failed} failed message deliveries in 90 days`);
+    } else if (failed === 1) {
+      escalate("needs_attention", "Communication issue: 1 failed message delivery in 90 days");
+    }
+    if (outbound60 >= 2 && inbound60 === 0 && lastOutboundAge != null && lastOutboundAge >= 7) {
+      escalate("at_risk", `Communication issues: no reply to the last ${outbound60} messages (60 days)`);
+    }
+  }
+
   // --- Needs-attention signals ---
   if (
     daysSinceLastVisit != null &&
