@@ -326,26 +326,38 @@ export async function GET(req: NextRequest) {
     return door(portal);
   }
 
-  // 6. Set the session cookie and redirect (relative) so the browser stays on
-  //    the origin it is on. The cookie carries Domain=.aapawz.com on the
-  //    salon's own hosts so the session is visible on BOTH apex and www —
-  //    the callback itself may be serving on www after the platform's
-  //    apex→www 308 (see cookieDomainForHost in pawz-auth).
+  // 6. Issue the session — ONLY for a flow that admits. The cookie is
+  //    set relative-redirect style so the browser stays on the origin it
+  //    is on, and it carries Domain=.aapawz.com on the salon's own hosts
+  //    so the session is visible on BOTH apex and www — the callback
+  //    itself may be serving on www after the platform's apex→www 308
+  //    (see cookieDomainForHost in pawz-auth).
+  //
+  //    ORDER IS THE FIX (the 2026-10-13 bounce, still live in this
+  //    route): this callback used to set the cookie FIRST and run the
+  //    door validation after, so a denied sign-in bounced to the door
+  //    holding a live session — portal-session then reported the person
+  //    signed in site-wide while every portal gate refused them, and
+  //    they only discovered their session by re-entering the domain.
+  //    Portal-destination flows now validate BEFORE any cookie exists;
+  //    a denial sets nothing.
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signSession(resolved), sessionCookieOptions(requestHost(req)));
-
-  // Seller new-login security notice (comms layer) — same hook as the
-  // password login: record the context, alert on a changed IP/device.
-  // Strictly after the session is issued; failure-isolated inside.
-  if (resolved.scope === "seller") {
-    await recordSellerLogin({
-      email: resolved.email,
-      ipAddress: requestIp(req),
-      userAgent: req.headers.get("user-agent"),
-    });
-  }
+  const issueSession = async (u: ResolvedPortalUser) => {
+    cookieStore.set(SESSION_COOKIE_NAME, signSession(u), sessionCookieOptions(requestHost(req)));
+    // Seller new-login security notice (comms layer) — same hook as the
+    // password login: record the context, alert on a changed IP/device.
+    // Strictly after the session is issued; failure-isolated inside.
+    if (u.scope === "seller") {
+      await recordSellerLogin({
+        email: u.email,
+        ipAddress: requestIp(req),
+        userAgent: req.headers.get("user-agent"),
+      });
+    }
+  };
 
   if (autoFlow) {
+    await issueSession(resolved);
     return redirectToPath(autoDestination(resolved));
   }
 
@@ -361,18 +373,23 @@ export async function GET(req: NextRequest) {
     (p) => p.destination === stateRow.redirectTo,
   );
   if (!isPortalDestination) {
+    await issueSession(resolved);
     console.info(
       `[auth/google/callback] OK: ${profile.email} → ${stateRow.redirectTo} (flow return; role=${resolved.role} scope=${resolved.scope})`,
     );
     return redirectToPath(stateRow.redirectTo);
   }
 
+  // Portal destination: the door decides BEFORE the session exists. A
+  // holder admitted through a non-primary grant is minted as that
+  // portal (the gate's re-primaried user).
   const validation = validatePortalAccess(portal, resolved);
   if (!validation.ok) {
     console.warn(`[auth/google/callback] bounce: validatePortalAccess denied portal=${portal} role=${resolved.role} scope=${resolved.scope} — ${validation.error}`);
     return door(portal);
   }
 
+  await issueSession(validation.user ?? resolved);
   console.info(`[auth/google/callback] OK: ${profile.email} → ${stateRow.redirectTo} (role=${resolved.role} scope=${resolved.scope})`);
   return redirectToPath(stateRow.redirectTo);
 }
