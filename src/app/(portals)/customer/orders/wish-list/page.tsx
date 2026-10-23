@@ -21,10 +21,17 @@ interface Resolved { id: string; name: string; slug: string; price: string; pric
 export default function WishListPage() {
   const ids = useWishlist((s) => s.ids);
   const toggle = useWishlist((s) => s.toggle);
+  const hydrate = useWishlist((s) => s.hydrate);
   const addToBag = useCart((s) => s.add);
   const [resolved, setResolved] = useState<Map<string, Resolved>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [addedId, setAddedId] = useState<string | null>(null);
+
+  // The account-backed list (§2.3): pull the customer's saved items from
+  // /api/customer/wishlist and merge anything saved on this device up.
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
 
   useEffect(() => {
     if (ids.length === 0) {
