@@ -84,7 +84,7 @@ type Props = {
   promo: ShopPromo | null
 }
 
-type ModalKind = "support" | "message" | "review"
+type ModalKind = "support" | "message"
 
 // The reference file's cover URL (…c8e7) is a dead Unsplash ID —
 // 404. The live ID is …c87b (the same photo); the seller's uploaded
@@ -118,14 +118,12 @@ export function SellerShopExact(props: Props) {
   const wishHas = useWishlist((s) => s.has)
   const wishToggle = useWishlist((s) => s.toggle)
 
-  const [following, setFollowing] = useState(false)
   const [filter, setFilter] = useState("All")
   const [sort, setSort] = useState("featured")
   const [toastMsg, setToastMsg] = useState("")
   const [modal, setModal] = useState<ModalKind | null>(null)
-  const [feedback, setFeedback] = useState(false)
-  const [helpful, setHelpful] = useState<Set<number>>(new Set())
-  const [reminded, setReminded] = useState(false)
+  const [feedbackText, setFeedbackText] = useState("")
+  const [sending, setSending] = useState(false)
   const [liveTab, setLiveTab] = useState<"live" | "replays">("live")
   const [loaded, setLoaded] = useState<ShopGridProduct[]>(props.products)
   const [hasMore, setHasMore] = useState(props.initialHasMore)
@@ -154,11 +152,6 @@ export function SellerShopExact(props: Props) {
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   }, [])
-
-  const setFollow = (v: boolean) => {
-    setFollowing(v)
-    toast(v ? `You're following ${name}.` : `You unfollowed ${name}.`)
-  }
 
   const share = async () => {
     try {
@@ -225,17 +218,8 @@ export function SellerShopExact(props: Props) {
     toast(`${displayTitle(p.name)} added to bag`)
   }
 
-  const toggleHelpful = (i: number) => {
-    setHelpful((prev) => {
-      const next = new Set(prev)
-      if (next.has(i)) next.delete(i)
-      else next.add(i)
-      return next
-    })
-  }
-
   const openModal = (kind: ModalKind) => {
-    setFeedback(false)
+    setFeedbackText("")
     setModal(kind)
   }
 
@@ -252,14 +236,62 @@ export function SellerShopExact(props: Props) {
       desc: "Ask a product question or get help with an order.",
       placeholder: "How can the seller help?",
     },
-    review: {
-      eyebrow: "SHOPPER NOTES",
-      title: "Share your experience.",
-      desc: "Reviews are for verified purchases.",
-      placeholder: "What did you buy and how was your experience?",
-    },
   }
   const mc = modal ? modalCopy[modal] : modalCopy.support
+
+  // The modal form files a REAL Support Desk ticket through the public
+  // intake (POST /api/support/tickets — the same endpoint the Open a
+  // Ticket page uses): the ticket lands in the desk queue with the
+  // shop's identity in the message, and the desk's reference comes
+  // back to the shopper. The form's topic labels map onto the desk's
+  // category vocabulary.
+  const TOPIC_KEYS: Record<string, string> = {
+    "Product question": "other",
+    "Order status": "orders",
+    "Shipping or delivery": "orders",
+    "Return or refund": "returns",
+    "Damaged or missing item": "orders",
+    "Live stream question": "other",
+    "Other shop support": "other",
+  }
+
+  const submitSupport = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (sending) return
+    const form = e.currentTarget
+    const fd = new FormData(form)
+    const topicLabel = String(fd.get("topic") ?? "Product question")
+    setSending(true)
+    setFeedbackText("")
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: String(fd.get("name") ?? ""),
+          email: String(fd.get("email") ?? ""),
+          topic: TOPIC_KEYS[topicLabel] ?? "other",
+          subject: `${topicLabel} — ${name}`,
+          orderNumber: String(fd.get("order") ?? ""),
+          message: `Shop: ${name} (/seller/${props.slug})\n\n${String(fd.get("message") ?? "")}`,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { ticketRef?: string; error?: string } | null
+      if (res.status === 201 && data?.ticketRef) {
+        setFeedbackText(`Request sent — your ticket reference is ${data.ticketRef}. We reply by email.`)
+        toast("Support request sent")
+        form.reset()
+      } else {
+        setFeedbackText(data?.error ?? "Could not file your request right now. Please try again in a moment.")
+        toast("Couldn't send your request")
+      }
+    } catch {
+      setFeedbackText("Could not file your request right now. Please try again in a moment.")
+      toast("Couldn't send your request")
+    } finally {
+      setSending(false)
+    }
+  }
 
   // Live feature priority: live now → next prepared stream → newest
   // in-window replay → the design's editorial scheduled card.
@@ -276,7 +308,9 @@ export function SellerShopExact(props: Props) {
           <nav className="nav" aria-label="Shop navigation">
             <a className="navlink" href="#live">LIVE &amp; REPLAYS</a>
             <a className="navlink" href="#products">SHOP PRODUCTS</a>
-            <a className="navlink" href="#reviews">REVIEWS</a>
+            {reviews.length > 0 && (
+              <a className="navlink" href="#reviews">REVIEWS</a>
+            )}
             <a className="navlink" href="#community">COMMUNITY</a>
           </nav>
           <div className="head-actions">
@@ -318,10 +352,6 @@ export function SellerShopExact(props: Props) {
               </div>
             </div>
             <div className="profile-actions">
-              <button className="btn primary" aria-pressed={following} onClick={() => setFollow(!following)}>
-                {following ? "✓ " : "＋ "}
-                <span>{following ? "Following" : "Follow shop"}</span>
-              </button>
               <button className="btn quiet" onClick={() => openModal("message")}>
                 Contact seller ↗
               </button>
@@ -487,15 +517,9 @@ export function SellerShopExact(props: Props) {
                     Watch {props.liveActive ? "live" : "replay"} <span>↗</span>
                   </a>
                 ) : (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setReminded(!reminded)
-                      toast(reminded ? "Reminder removed" : "We'll remind you before the next live")
-                    }}
-                  >
-                    {reminded ? "✓ Reminder set" : "♧ Remind me"} <span>↗</span>
-                  </button>
+                  <Link className="btn" href={`/seller/${props.slug}/live`}>
+                    Visit the live page <span>↗</span>
+                  </Link>
                 )}
               </div>
             </article>
@@ -770,9 +794,6 @@ export function SellerShopExact(props: Props) {
                   </div>
                 ))}
               </div>
-              <button className="btn primary" style={{ marginTop: 20 }} onClick={() => openModal("review")}>
-                Write a review ↗
-              </button>
             </aside>
             <div>
               <div className="section-head light">
@@ -800,13 +821,6 @@ export function SellerShopExact(props: Props) {
                           </small>
                         </div>
                       </div>
-                      <button
-                        className="review-helpful"
-                        aria-pressed={helpful.has(i)}
-                        onClick={() => toggleHelpful(i)}
-                      >
-                        {helpful.has(i) ? "♥" : "♡"} Helpful <span>{helpful.has(i) ? 1 : 0}</span>
-                      </button>
                     </div>
                     <div className="stars">{stars(r.rating)}</div>
                     <p>{r.body}</p>
@@ -831,24 +845,11 @@ export function SellerShopExact(props: Props) {
               </h2>
             </div>
             <p>
-              Build a relationship with the seller beyond a single order—get stream reminders,
-              discover new drops, and reach the right support path.
+              Build a relationship with the seller beyond a single order — and reach the
+              right support path when you need it.
             </p>
           </div>
           <div className="community-grid">
-            <article className="community-card">
-              <div className="eyebrow" style={{ color: "var(--lime)" }}>
-                YOUR NEXT SHOP UPDATE
-              </div>
-              <h3>Be here when we&apos;re live.</h3>
-              <p>
-                Follow the shop to keep its new products and scheduled streams close. Turn on
-                reminders for the events you care about.
-              </p>
-              <button className="btn" onClick={() => setFollow(!following)}>
-                {following ? `✓ Following ${name}.` : `＋ Follow ${name}.`}
-              </button>
-            </article>
             <article className="community-card">
               <div className="eyebrow">NEED A HAND?</div>
               <h3>Let&apos;s get it sorted.</h3>
@@ -884,13 +885,7 @@ export function SellerShopExact(props: Props) {
               ×
             </button>
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              setFeedback(true)
-              toast("Support request prepared")
-            }}
-          >
+          <form onSubmit={submitSupport}>
             <div className="form-grid">
               <div className="form-field">
                 <label htmlFor="supportName">Your name</label>
@@ -921,12 +916,11 @@ export function SellerShopExact(props: Props) {
                 <textarea id="supportMessage" name="message" required placeholder={mc.placeholder}></textarea>
               </div>
             </div>
-            <button className="btn primary modal-submit" type="submit">
-              Create support request ↗
+            <button className="btn primary modal-submit" type="submit" disabled={sending}>
+              {sending ? "Sending…" : "Create support request ↗"}
             </button>
-            <div className={`form-feedback${feedback ? " show" : ""}`} role="status">
-              {feedback &&
-                "Request prepared successfully. Seller messaging isn't connected yet, so nothing was sent — your text stays in this form until sending is enabled."}
+            <div className={`form-feedback${feedbackText ? " show" : ""}`} role="status">
+              {feedbackText}
             </div>
           </form>
         </div>
