@@ -376,7 +376,7 @@ export async function POST(req: NextRequest) {
         let threadTicketId: string | null = null;
         let actingStaff: Awaited<ReturnType<typeof resolveActingStaff>> = null;
         if (!isRebooking) {
-          actingStaff = await resolveActingStaff().catch(() => null);
+          actingStaff = await resolveActingStaff();
           const appended = await withPg(async (c) => {
             const name = [custRows[0].first_name, custRows[0].last_name].filter(Boolean).join(" ") || null;
             const { ticket } = await getOrCreateCustomerTicket(
@@ -397,7 +397,7 @@ export async function POST(req: NextRequest) {
               metadata: { source: "quick_action", action },
             });
             return { ticketId: ticket.id, ticketRef: ticket.ticketRef, messageId: msg.id };
-          }).catch(() => null);
+          });
           if (appended) {
             messageId = appended.messageId;
             threadTicketId = appended.ticketId;
@@ -486,7 +486,7 @@ export async function POST(req: NextRequest) {
               actorLabel: actingStaff?.name ?? null,
               detail: { messageId, source: "quick_action" },
             }).catch(() => {});
-          }).catch(() => null);
+          });
         }
         await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel: "email", subject, emailed: sent.ok }, actorUserId: actorId, ipAddress: ip });
         if (!sent.ok) {

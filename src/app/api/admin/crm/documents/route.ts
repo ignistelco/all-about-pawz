@@ -175,7 +175,7 @@ export async function POST(req: NextRequest) {
   if (!upRes.ok) {
     const t = await upRes.text().catch(() => upRes.statusText);
     // Roll the row back so the record never points at a file that isn't there.
-    await withPg(async (client) => { await client.query(`DELETE FROM public.crm_documents WHERE id = $1::uuid AND tenant_id = $2::uuid`, [docId, tenant]); }).catch(() => null);
+    await withPg(async (client) => { await client.query(`DELETE FROM public.crm_documents WHERE id = $1::uuid AND tenant_id = $2::uuid`, [docId, tenant]); });
     return NextResponse.json({ error: `Upload failed (${upRes.status}): ${t}` }, { status: 502 });
   }
 

@@ -122,7 +122,7 @@ async function refreshStockProjection(
   await pgExec(
     `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
     [tenant, skuId, warehouseId],
-  ).catch(() => 0);
+  );
 }
 
 // The orders lifecycle helpers (loadOrder / logOrderEvent) take a minimal
@@ -1806,7 +1806,7 @@ export async function POST(req: NextRequest) {
         }
         const co = coRows[0];
         const { loadOrderItems } = await import("@/lib/orders/lifecycle");
-        const itemRows = await loadOrderItems(pgLifecycleClient, orderId).catch(() => []);
+        const itemRows = await loadOrderItems(pgLifecycleClient, orderId);
         const lines = itemRows.map((i: any) => ({
           lineId: i.id, skuId: i.sku ?? null, description: i.product_name,
           quantity: Number(i.quantity), unitPrice: Number(i.unit_price),

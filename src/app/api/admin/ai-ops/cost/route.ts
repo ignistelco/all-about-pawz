@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
   if (limit !== null && (Number.isNaN(limit) || limit < 0)) {
     return NextResponse.json({ error: "monthly_limit_usd must be a non-negative number or null" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       if (limit === null) {

@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
   const modelId = b.model_id ? String(b.model_id) : null;
   const promptId = b.prompt_id ? String(b.prompt_id) : null;
   const datasetRef = b.dataset_ref ? String(b.dataset_ref).trim() : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

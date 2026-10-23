@@ -25,7 +25,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!hasText && status === null) {
     return NextResponse.json({ error: "nothing to update" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

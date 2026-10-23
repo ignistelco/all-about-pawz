@@ -58,7 +58,11 @@ export async function GET(req: NextRequest) {
           [tenant],
         );
         customerLog = rows;
-      } catch { /* store not applied yet */ }
+      } catch (e: any) {
+        // Store not applied yet (42P01 undefined table / 3F000 bad schema)
+        // reads as an empty log; real query failures surface.
+        if (e?.code !== "42P01" && e?.code !== "3F000") throw e;
+      }
       let telemedLog: any[] = [];
       try {
         const { rows } = await c.query(
@@ -71,7 +75,11 @@ export async function GET(req: NextRequest) {
           [tenant],
         );
         telemedLog = rows;
-      } catch { /* store not applied yet */ }
+      } catch (e: any) {
+        // Store not applied yet (42P01 undefined table / 3F000 bad schema)
+        // reads as an empty log; real query failures surface.
+        if (e?.code !== "42P01" && e?.code !== "3F000") throw e;
+      }
       return {
         disclosures,
         acceptanceLog,
@@ -102,7 +110,7 @@ export async function POST(req: NextRequest) {
   }
   const title = b.title ? String(b.title) : null;
   const body = b.body ? String(b.body) : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

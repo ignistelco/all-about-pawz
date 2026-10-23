@@ -85,7 +85,12 @@ async function subjectLabels(c: any, tenant: string, tasks: Row[]): Promise<Map<
       const { rows } = await c.query(
         `SELECT id, title FROM public.pawzly_chat_sessions WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
         [tenant, ids],
-      ).catch(() => ({ rows: [] as Row[] }));
+      ).catch((e: any) => {
+        // pawzly_chat_sessions may not be applied yet (42P01) — labels are
+        // enrichment; real query failures surface instead of empty labels.
+        if (e?.code === "42P01") return { rows: [] as Row[] };
+        throw e;
+      });
       fill(rows, (r) => `Chat — ${r.title ?? "session"}`);
     } else if (type === "triage_session") {
       const { rows } = await c.query(
@@ -168,7 +173,7 @@ export async function POST(req: NextRequest) {
   }
   const modelId = b.model_id ? String(b.model_id) : null;
   const promptId = b.prompt_id ? String(b.prompt_id) : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

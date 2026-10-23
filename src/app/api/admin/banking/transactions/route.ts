@@ -3,17 +3,18 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { getPgWithRetry } from "@/lib/pg";
 
-// Pool-backed runner with the exact withPg contract (fn(client) → result,
-// null on failure). withPg's session-pooler Client cannot establish SSL
-// from this runtime (the EMAXCONNSESSION/SSL failure class lib/pg was
-// built to fix); the transaction pooler in lib/pg works everywhere and a
-// checked-out PoolClient has the same .query() surface as a Client, so no
-// call site below changes.
-async function withPg<T>(fn: (client: any) => Promise<T>): Promise<T | null> {
-  let client: any;
-  try { client = await getPgWithRetry(); } catch { return null; }
+// Pool-backed runner (fn(client) → result). Failures THROW: a failed
+// read or write must surface as an error response, never as null —
+// callers turned null into fabricated empty lists, false 404s and
+// false 201s. A callback that legitimately finds nothing returns its
+// own null/empty as a RESOLVED value. withPg's session-pooler Client
+// cannot establish SSL from this runtime (the EMAXCONNSESSION/SSL
+// failure class lib/pg was built to fix); the transaction pooler in
+// lib/pg works everywhere and a checked-out PoolClient has the same
+// .query() surface as a Client, so no call site below changes.
+async function withPg<T>(fn: (client: any) => Promise<T>): Promise<T> {
+  const client = await getPgWithRetry();
   try { return await fn(client); }
-  catch (e) { console.error("[withPg->pool] Query execution failed:", e instanceof Error ? e.message : String(e)); return null; }
   finally { client.release(); }
 }
 

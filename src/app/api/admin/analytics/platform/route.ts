@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("reports", "read");
   if (gate) return gate;
   const tenant = resolveTenantId(req);
-  const result = await withPg(async (client) => platformMetrics(client, tenant)).catch(() => null);
+  const result = await withPg(async (client) => platformMetrics(client, tenant));
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
   return NextResponse.json({ section: "I1", tenant, ...result });
 }

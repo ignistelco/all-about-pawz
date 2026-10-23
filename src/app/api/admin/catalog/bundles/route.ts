@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
   }
   const slug = slugify(String(b.slug || name));
   if (!slug) return NextResponse.json({ error: "name must produce a slug" }, { status: 400 });
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

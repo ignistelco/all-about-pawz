@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   const severity = ["critical", "high", "medium", "low"].includes(String(b.severity)) ? String(b.severity) : "medium";
   const description = b.description ? String(b.description) : null;
   const modelId = b.model_id ? String(b.model_id) : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(

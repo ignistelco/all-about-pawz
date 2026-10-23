@@ -59,15 +59,16 @@ export async function GET(req: NextRequest) {
       } finally {
         await client.end().catch(() => {});
       }
-    } catch {
-      return NextResponse.json({ audit: [] });
+    } catch (e: any) {
+      console.error("[GET /api/admin/deposits?audit=1]", e);
+      return NextResponse.json({ error: e?.message || "Failed to load deposit audit events" }, { status: 500 });
     }
   }
 
   try {
     const [bookings, customers] = await Promise.all([
-      repo.list("bookings").catch(() => []),
-      repo.list("customers").catch(() => []),
+      repo.list("bookings"),
+      repo.list("customers"),
     ]);
     const bookingMap = new Map((bookings as any[]).map((b: any) => [b.id, b]));
     const customerMap = new Map((customers as any[]).map((c: any) => [c.id, c]));

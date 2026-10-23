@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   const categoryId = b.category_id ? String(b.category_id) : null;
   const from = b.effective_from ? String(b.effective_from) : null;
   const to = b.effective_to ? String(b.effective_to) : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

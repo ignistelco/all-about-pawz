@@ -23,16 +23,13 @@ export async function GET() {
   const countByStatus = async (
     table: string,
   ): Promise<Record<string, number> | null> => {
-    try {
-      const rows = await pgQuery<{ status: string; n: number }>(
-        `SELECT status, count(*)::int AS n FROM ${table} GROUP BY status`,
-      )
-      const out: Record<string, number> = {}
-      for (const r of rows) out[r.status] = Number(r.n)
-      return out
-    } catch {
-      return null
-    }
+    const rows = await pgQuery<{ status: string; n: number }>(
+      `SELECT status, count(*)::int AS n FROM ${table} GROUP BY status`,
+    )
+    if (!rows.length) return null
+    const out: Record<string, number> = {}
+    for (const r of rows) out[r.status] = Number(r.n)
+    return out
   }
 
   const [recordings, lessonVideos] = await Promise.all([

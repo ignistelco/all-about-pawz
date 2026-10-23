@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
 
   const b = await req.json().catch(() => ({}))
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const disputeId = typeof b.dispute_id === "string" ? b.dispute_id.trim() : ""
   if (!disputeId || !UUID_RE.test(disputeId)) {
     return NextResponse.json({ error: "Missing dispute id" }, { status: 400 })

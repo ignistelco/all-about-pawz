@@ -109,13 +109,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // the earlier text, not this one. (Guarded: pre-20261096 schemas
       // have no signoff column; the publish gate fails closed there.)
       if (article && article.content_type === "policy" && ("title" in b || "body" in b)) {
-        const masterId = await masterTenantId(c).catch(() => null);
+        const masterId = await masterTenantId(c);
         if (masterId && tenant !== masterId && article.signoff_status === "approved") {
           const upd = await c.query(
             `UPDATE public.doc_articles SET signoff_status = 'pending', signoff_by = NULL, signoff_at = NULL
               WHERE tenant_id = $1 AND id = $2::uuid RETURNING *`,
             [tenant, id],
-          ).catch(() => null);
+          ).catch((e: any) => {
+            // Pre-20261096 schemas have no signoff column (42703) — the
+            // reset is inapplicable there; every other failure surfaces.
+            if (e?.code === "42703") return null;
+            throw e;
+          });
           if (upd?.rows[0]) return { article: upd.rows[0] };
         }
       }

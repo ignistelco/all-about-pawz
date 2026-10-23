@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("ai_ops", "write");
   if (denied) return denied;
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   try {
     const out = await withPg(async (c) => checkAndAlertBudget(c, tenant, actorId));
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

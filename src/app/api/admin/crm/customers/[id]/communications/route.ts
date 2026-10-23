@@ -286,7 +286,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   let thread: { ticketRef: string; messageId: string; bell: boolean } | null = null;
   if (resolved.crm) {
     const crm = resolved.crm;
-    const staff = await resolveActingStaff().catch(() => null);
+    const staff = await resolveActingStaff();
     thread = await withPg(async (c) => {
       const tenant = resolveTenantId(req);
       const { ticket } = await getOrCreateCustomerTicket(
@@ -337,7 +337,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         ).then(() => { bell = true; }).catch(() => {});
       }
       return { ticketRef: ticket.ticketRef, messageId: msg.id, bell };
-    }).catch(() => null);
+    });
   }
   return NextResponse.json({ ok: true, messageId: sent.messageId || null, thread });
 }
