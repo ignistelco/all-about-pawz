@@ -259,6 +259,10 @@ function LmsTableSection({
 // ============================================================================
 
 export function GradingQueueSurface() {
+  const submissionReviewsList = useLmsList('/api/admin/lms/submission_reviews?limit=200');
+  const gradingWorkflowList = useLmsList('/api/admin/lms/grading_workflow?limit=200');
+  const gradingScalesList = useLmsList('/api/admin/lms/grading_scales?limit=200');
+  const gradeBookCategoriesList = useLmsList('/api/admin/lms/grade_book_categories?limit=200');
   const stats = [
     { label: 'Awaiting review', value: dash, sub: 'lms.submission_reviews · API pending' },
     { label: 'In workflow', value: dash, sub: 'lms.grading_workflow · API pending' },
@@ -280,7 +284,8 @@ export function GradingQueueSurface() {
         title="Submission Reviews"
         description="Instructor reviews of submissions — the grading queue itself, with scores, rubric breakdowns, and release state."
         table="submission_reviews"
-        live={false}
+        live={submissionReviewsList.live}
+        rows={submissionReviewsList.rows}
         columns={[
           { label: 'Submission', get: (r) => idShort(r.submission_id) },
           { label: 'Reviewer', get: (r) => idShort(r.reviewer_user_id) },
@@ -297,7 +302,8 @@ export function GradingQueueSurface() {
         title="Grading Workflow"
         description="Per-submission marking state — assigned marker, moderator, stage, and blind-marking flag."
         table="grading_workflow"
-        live={false}
+        live={gradingWorkflowList.live}
+        rows={gradingWorkflowList.rows}
         columns={[
           { label: 'Submission', get: (r) => idShort(r.submission_id) },
           { label: 'Stage', get: (r) => s(r.stage) },
@@ -313,7 +319,8 @@ export function GradingQueueSurface() {
         title="Grading Scales"
         description="Scale definitions (letter bands, percentage bands) courses grade against; a row with no course is the academy default."
         table="grading_scales"
-        live={false}
+        live={gradingScalesList.live}
+        rows={gradingScalesList.rows}
         columns={[
           { label: 'Scale', get: (r) => s(r.scale_name) },
           { label: 'Type', get: (r) => s(r.scale_type) },
@@ -327,7 +334,8 @@ export function GradingQueueSurface() {
         title="Grade Book Categories"
         description="The weighted categories the grade book rolls up by, per course — weights, drop-lowest rules, active state."
         table="grade_book_categories"
-        live={false}
+        live={gradeBookCategoriesList.live}
+        rows={gradeBookCategoriesList.rows}
         panelOf="grade_book"
         columns={[
           { label: 'Category', get: (r) => s(r.category_name) },
@@ -349,6 +357,8 @@ export function GradingQueueSurface() {
 // ============================================================================
 
 export function QuizAuthoringSurface() {
+  const questionVariantsList = useLmsList('/api/admin/lms/question_variants?limit=200');
+  const oralPracticalAssessmentsList = useLmsList('/api/admin/lms/oral_practical_assessments?limit=200');
   const assignments = useLmsList('/api/admin/lms/assignments?limit=200');
   const courseTitles = useCourseTitles();
   const courseName = (r: Row) => courseTitles[String(r.course_id)] || idShort(r.course_id);
@@ -400,7 +410,8 @@ export function QuizAuthoringSurface() {
         title="Question Variants"
         description="Alternate wordings of bank questions — variant text, answer options, and the correct answer, AI-generated or authored."
         table="question_variants"
-        live={false}
+        live={questionVariantsList.live}
+        rows={questionVariantsList.rows}
         panelOf="question_bank"
         columns={[
           { label: 'Question', get: (r) => idShort(r.question_id) },
@@ -415,7 +426,8 @@ export function QuizAuthoringSurface() {
         title="Oral & Practical Assessments"
         description="Hands-on skills evaluations — assessor, rubric scores, pass state, and the session recording."
         table="oral_practical_assessments"
-        live={false}
+        live={oralPracticalAssessmentsList.live}
+        rows={oralPracticalAssessmentsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Course', get: courseName },
@@ -434,6 +446,8 @@ export function QuizAuthoringSurface() {
 // ============================================================================
 
 export function RubricsSurface() {
+  const rubricsList = useLmsList('/api/admin/lms/rubrics?limit=200');
+  const rubricCriteriaList = useLmsList('/api/admin/lms/rubric_criteria?limit=200');
   return (
     <div className="space-y-8">
       <SurfaceIntro>
@@ -445,7 +459,8 @@ export function RubricsSurface() {
         title="Rubrics"
         description="Rubric definitions — title, type, max points, competency-based flag."
         table="rubrics"
-        live={false}
+        live={rubricsList.live}
+        rows={rubricsList.rows}
         columns={[
           { label: 'Rubric', get: (r) => trunc(r.title, 50) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -460,7 +475,8 @@ export function RubricsSurface() {
         title="Rubric Criteria"
         description="The criteria inside a rubric — label, description, order, max points, performance levels."
         table="rubric_criteria"
-        live={false}
+        live={rubricCriteriaList.live}
+        rows={rubricCriteriaList.rows}
         panelOf="rubrics"
         columns={[
           { label: 'Rubric', get: (r) => idShort(r.rubric_id) },
@@ -480,6 +496,9 @@ export function RubricsSurface() {
 // ============================================================================
 
 export function SubmissionsSurface() {
+  const artifactSubmissionsList = useLmsList('/api/admin/lms/artifact_submissions?limit=200');
+  const submissionAttachmentsList = useLmsList('/api/admin/lms/submission_attachments?limit=200');
+  const submissionStorageList = useLmsList('/api/admin/lms/submission_storage?limit=200');
   return (
     <div className="space-y-8">
       <SurfaceIntro>
@@ -492,7 +511,8 @@ export function SubmissionsSurface() {
         title="Artifact Submissions"
         description="Learner-submitted work artifacts (files and evidence) awaiting or past review."
         table="artifact_submissions"
-        live={false}
+        live={artifactSubmissionsList.live}
+        rows={artifactSubmissionsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Assignment', get: (r) => idShort(r.assignment_id) },
@@ -507,7 +527,8 @@ export function SubmissionsSurface() {
         title="Submission Attachments"
         description="Files attached to a submission — name, type, size, and where they live in the media library."
         table="submission_attachments"
-        live={false}
+        live={submissionAttachmentsList.live}
+        rows={submissionAttachmentsList.rows}
         panelOf="artifact_submissions"
         columns={[
           { label: 'Submission', get: (r) => idShort(r.submission_id) },
@@ -523,7 +544,8 @@ export function SubmissionsSurface() {
         title="Submission Storage"
         description="Storage records for submission files — path, MIME type, checksum, upload time."
         table="submission_storage"
-        live={false}
+        live={submissionStorageList.live}
+        rows={submissionStorageList.rows}
         panelOf="artifact_submissions"
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },

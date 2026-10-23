@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useEffect, useState } from 'react';
 
 // ============================================================================
 // LMS Cluster 3 — Learner Delivery, Study & Progress (Master Tree B.14
@@ -45,6 +46,40 @@ import React from 'react';
 // ============================================================================
 
 type Row = Record<string, any>;
+
+// ------------------------------------------------------------- data loading
+// (Same useLmsList contract as the sibling Lms*Surfaces files — added
+// 2026-10-23 with the panel wiring, LMS census fix 3: this file's
+// sections previously rendered only their "API pending" placeholder.)
+
+interface ListState {
+  rows: Row[] | null; // null = still loading (live sections only)
+  live: boolean; // true only when the API actually returned rows data
+}
+
+function useLmsList(path: string): ListState {
+  const [state, setState] = useState<ListState>({ rows: null, live: false });
+  useEffect(() => {
+    let cancelled = false;
+    fetch(path)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled) return;
+        if (d && Array.isArray(d.data) && !d._empty) {
+          setState({ rows: d.data as Row[], live: true });
+        } else {
+          setState({ rows: [], live: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setState({ rows: [], live: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [path]);
+  return state;
+}
 
 interface ColDef {
   label: string;
@@ -220,6 +255,17 @@ function SurfaceIntro({ children }: { children: React.ReactNode }) {
 // ============================================================================
 
 export function LiveCommunitySurface() {
+  const liveSessionsList = useLmsList('/api/admin/lms/live_sessions?limit=200');
+  const breakoutRoomsList = useLmsList('/api/admin/lms/breakout_rooms?limit=200');
+  const liveSessionRecordingsList = useLmsList('/api/admin/lms/live_session_recordings?limit=200');
+  const meetingRecordsList = useLmsList('/api/admin/lms/meeting_records?limit=200');
+  const meetingParticipantsList = useLmsList('/api/admin/lms/meeting_participants?limit=200');
+  const discussionsList = useLmsList('/api/admin/lms/discussions?limit=200');
+  const discussionRepliesList = useLmsList('/api/admin/lms/discussion_replies?limit=200');
+  const forumThreadsList = useLmsList('/api/admin/lms/forum_threads?limit=200');
+  const forumPostsList = useLmsList('/api/admin/lms/forum_posts?limit=200');
+  const qaThreadsList = useLmsList('/api/admin/lms/qa_threads?limit=200');
+  const mentorshipMatchesList = useLmsList('/api/admin/lms/mentorship_matches?limit=200');
   const stats = [
     { label: 'Live Sessions', value: dash, sub: 'lms.live_sessions · API pending' },
     { label: 'Meetings', value: dash, sub: 'lms.meeting_records · API pending' },
@@ -243,7 +289,8 @@ export function LiveCommunitySurface() {
         title="Live Sessions"
         description="Scheduled live teaching sessions — virtual or in-person — with their meeting links and recording settings."
         table="live_sessions"
-        live={false}
+        live={liveSessionsList.live}
+        rows={liveSessionsList.rows}
         columns={[
           { label: 'Session', get: (r) => s(r.title) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -263,7 +310,8 @@ export function LiveCommunitySurface() {
         description="Breakout rooms belonging to live sessions, with facilitators and participant caps."
         table="breakout_rooms"
         panelOf="live_sessions"
-        live={false}
+        live={breakoutRoomsList.live}
+        rows={breakoutRoomsList.rows}
         columns={[
           { label: 'Room', get: (r) => s(r.room_name) },
           { label: 'Session', get: (r) => idShort(r.live_session_id) },
@@ -281,7 +329,8 @@ export function LiveCommunitySurface() {
         description="Recordings captured from live sessions, with processing and availability state."
         table="live_session_recordings"
         panelOf="live_sessions"
-        live={false}
+        live={liveSessionRecordingsList.live}
+        rows={liveSessionRecordingsList.rows}
         columns={[
           { label: 'Session', get: (r) => idShort(r.live_session_id) },
           { label: 'Duration', get: (r) => secs(r.recording_duration_seconds) },
@@ -298,7 +347,8 @@ export function LiveCommunitySurface() {
         title="Meetings"
         description="Virtual and in-person meeting sessions for Meet — provider-agnostic, with recurrence and recording state."
         table="meeting_records"
-        live={false}
+        live={meetingRecordsList.live}
+        rows={meetingRecordsList.rows}
         columns={[
           { label: 'Meeting', get: (r) => s(r.title) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -318,7 +368,8 @@ export function LiveCommunitySurface() {
         description="Who was invited to each meeting, who joined, and how long they stayed."
         table="meeting_participants"
         panelOf="meeting_records"
-        live={false}
+        live={meetingParticipantsList.live}
+        rows={meetingParticipantsList.rows}
         columns={[
           { label: 'Meeting', get: (r) => idShort(r.meeting_id) },
           { label: 'Participant', get: (r) => idShort(r.user_id) },
@@ -335,7 +386,8 @@ export function LiveCommunitySurface() {
         title="Course Discussions"
         description="Discussion threads attached to courses and lessons."
         table="discussions"
-        live={false}
+        live={discussionsList.live}
+        rows={discussionsList.rows}
         columns={[
           { label: 'Thread', get: (r) => trunc(r.title, 60) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -352,7 +404,8 @@ export function LiveCommunitySurface() {
         description="Replies inside course discussions, including nested replies."
         table="discussion_replies"
         panelOf="discussions"
-        live={false}
+        live={discussionRepliesList.live}
+        rows={discussionRepliesList.rows}
         columns={[
           { label: 'Discussion', get: (r) => idShort(r.discussion_id) },
           { label: 'Reply To', get: (r) => idShort(r.parent_reply_id) },
@@ -367,7 +420,8 @@ export function LiveCommunitySurface() {
         title="Forum Threads"
         description="Community and Q&A board threads, with moderation and engagement counts."
         table="forum_threads"
-        live={false}
+        live={forumThreadsList.live}
+        rows={forumThreadsList.rows}
         columns={[
           { label: 'Thread', get: (r) => trunc(r.title, 60) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -386,7 +440,8 @@ export function LiveCommunitySurface() {
         description="Posts inside forum threads, including AI-generated and accepted-answer posts."
         table="forum_posts"
         panelOf="forum_threads"
-        live={false}
+        live={forumPostsList.live}
+        rows={forumPostsList.rows}
         columns={[
           { label: 'Thread', get: (r) => idShort(r.thread_id) },
           { label: 'Author', get: (r) => idShort(r.author_user_id) },
@@ -402,7 +457,8 @@ export function LiveCommunitySurface() {
         title="Q&A Threads"
         description="Learner questions with AI answers, human answers, and flags for human follow-up."
         table="qa_threads"
-        live={false}
+        live={qaThreadsList.live}
+        rows={qaThreadsList.rows}
         columns={[
           { label: 'Question', get: (r) => trunc(r.question_text, 70) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -419,7 +475,8 @@ export function LiveCommunitySurface() {
         title="Mentorship Matches"
         description="Mentor and mentee pairings, human-made or AI-matched."
         table="mentorship_matches"
-        live={false}
+        live={mentorshipMatchesList.live}
+        rows={mentorshipMatchesList.rows}
         columns={[
           { label: 'Mentor', get: (r) => idShort(r.mentor_user_id) },
           { label: 'Mentee', get: (r) => idShort(r.mentee_user_id) },

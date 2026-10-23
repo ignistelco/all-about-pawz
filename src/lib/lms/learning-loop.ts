@@ -73,6 +73,132 @@ const str = (v: unknown): string | null => (v == null ? null : String(v));
 const ACTIVE_ENROLLMENT = `status NOT IN ('dropped', 'withdrawn', 'cancelled')`;
 
 // ---------------------------------------------------------------------------
+// PROGRESS ROLLUP — lesson_progress is written per lesson, but until now
+// nothing rolled it up: lms.module_progress had readers (the portal
+// dashboard) and no writer, lms.course_completions had no writer at all,
+// and lms.check_course_completion — the schema's own completion
+// evaluator — had no caller, so the completion triggers (credential
+// issuance, skill signoffs) could never fire. reconcileProgress() is
+// that missing leg: after a lesson-progress or quiz write it recomputes
+// the touched module's row, the enrollment's overall percentage, and —
+// when the evaluator says the course is complete — records the
+// completion (idempotent on the (tenant_id, enrollment_id) unique key,
+// which is what fires those triggers) and closes the enrollment.
+// Companion-write posture matches the xAPI writes it sits beside: the
+// learning write it follows has already committed, and a rollup
+// failure is logged, never converted into a fake success.
+// ---------------------------------------------------------------------------
+
+export async function reconcileProgress(input: {
+  tenantId: string;
+  enrollmentId: string;
+  learnerUserId: string;
+  courseId: string;
+  moduleId?: string | null;
+}): Promise<void> {
+  try {
+    const { tenantId, enrollmentId, learnerUserId, courseId } = input;
+
+    if (input.moduleId) {
+      const rows = await pgQuery<{ total: number; done: number; started: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE lp.status = 'completed')::int AS done,
+                count(*) FILTER (WHERE lp.status IN ('in_progress', 'completed'))::int AS started
+           FROM lms.lessons l
+           LEFT JOIN lms.lesson_progress lp
+             ON lp.lesson_id = l.id AND lp.enrollment_id = $2
+          WHERE l.module_id = $1`,
+        [input.moduleId, enrollmentId],
+      );
+      const total = num(rows[0]?.total);
+      const done = num(rows[0]?.done);
+      const started = num(rows[0]?.started);
+      const pct = total > 0 ? Math.round((done / total) * 10000) / 100 : 0;
+      const status =
+        total > 0 && done === total ? "completed" : started > 0 ? "in_progress" : "not_started";
+      await pgQuery(
+        `INSERT INTO lms.module_progress
+           (tenant_id, enrollment_id, module_id, learner_user_id, status,
+            lessons_total, lessons_completed, progress_percentage,
+            time_spent_seconds, started_at, completed_at, last_accessed_at, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0,
+                 CASE WHEN $5 = 'not_started' THEN NULL ELSE now() END,
+                 CASE WHEN $5 = 'completed' THEN now() ELSE NULL END,
+                 now(), '{}'::jsonb)
+         ON CONFLICT (tenant_id, enrollment_id, module_id) DO UPDATE SET
+            status = EXCLUDED.status,
+            lessons_total = EXCLUDED.lessons_total,
+            lessons_completed = EXCLUDED.lessons_completed,
+            progress_percentage = EXCLUDED.progress_percentage,
+            started_at = COALESCE(lms.module_progress.started_at, EXCLUDED.started_at),
+            completed_at = CASE WHEN EXCLUDED.status = 'completed'
+                                THEN COALESCE(lms.module_progress.completed_at, now())
+                                ELSE lms.module_progress.completed_at END,
+            last_accessed_at = now(),
+            updated_at = now()`,
+        [tenantId, enrollmentId, input.moduleId, learnerUserId, status, total, done, pct],
+      );
+    }
+
+    const courseRows = await pgQuery<{ total: number; done: number }>(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE lp.status = 'completed')::int AS done
+         FROM lms.lessons l
+         LEFT JOIN lms.lesson_progress lp
+           ON lp.lesson_id = l.id AND lp.enrollment_id = $2
+        WHERE l.course_id = $1`,
+      [courseId, enrollmentId],
+    );
+    const cTotal = num(courseRows[0]?.total);
+    const cDone = num(courseRows[0]?.done);
+    const cPct = cTotal > 0 ? Math.round((cDone / cTotal) * 10000) / 100 : 0;
+    await pgQuery(
+      `UPDATE lms.enrollments
+          SET progress_percentage = $3, last_activity_at = now(), updated_at = now()
+        WHERE id = $1 AND tenant_id = $2`,
+      [enrollmentId, tenantId, cPct],
+    );
+
+    const evalRows = await pgQuery<{ ok: boolean }>(
+      `SELECT lms.check_course_completion($1, $2) AS ok`,
+      [tenantId, enrollmentId],
+    );
+    if (evalRows[0]?.ok) {
+      const inserted = await pgQuery<{ id: string }>(
+        `INSERT INTO lms.course_completions
+           (tenant_id, enrollment_id, learner_user_id, course_id,
+            completed_at, is_passed, certificate_issued, metadata)
+         VALUES ($1, $2, $3, $4, now(), true, false,
+                 '{"source":"learning-loop"}'::jsonb)
+         ON CONFLICT (tenant_id, enrollment_id) DO NOTHING
+         RETURNING id`,
+        [tenantId, enrollmentId, learnerUserId, courseId],
+      );
+      await pgQuery(
+        `UPDATE lms.enrollments
+            SET status = 'completed', completed_at = COALESCE(completed_at, now()),
+                progress_percentage = 100, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND status <> 'completed'`,
+        [enrollmentId, tenantId],
+      );
+      if (inserted[0]) {
+        await recordXapiStatement({
+          userId: learnerUserId,
+          verb: "completed",
+          objectType: "course",
+          objectId: courseId,
+          tenantId,
+          result: { completion: true },
+          context: { enrollmentId },
+        });
+      }
+    }
+  } catch (err) {
+    console.error("[learning-loop] reconcileProgress failed (learning write unaffected)", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Shared lookups
 // ---------------------------------------------------------------------------
 
@@ -268,7 +394,7 @@ export async function setLessonProgress(
   action: "start" | "complete",
 ): Promise<LessonProgressResult> {
   const rows = await pgQuery<Record<string, any>>(
-    `SELECT l.id, c.id AS course_id, c.tenant_id AS tenant_id
+    `SELECT l.id, m.id AS module_id, c.id AS course_id, c.tenant_id AS tenant_id
        FROM lms.lessons l
        JOIN lms.modules m ON m.id = l.module_id
        JOIN lms.courses c ON c.id = m.course_id
@@ -313,6 +439,15 @@ export async function setLessonProgress(
         );
       }
       await client.query("COMMIT");
+      // §13.6 — roll the lesson write up: module row, enrollment
+      // percentage, and course completion when the evaluator says so.
+      await reconcileProgress({
+        tenantId: String(lesson.tenant_id),
+        enrollmentId: enrollment.id,
+        learnerUserId,
+        courseId: String(lesson.course_id),
+        moduleId: String(lesson.module_id),
+      });
       // §6.16.12.10 — xAPI statement for the completed lesson.
       await recordXapiStatement({
         userId: learnerUserId,
@@ -350,6 +485,13 @@ export async function setLessonProgress(
       );
     }
     await client.query("COMMIT");
+    await reconcileProgress({
+      tenantId: String(lesson.tenant_id),
+      enrollmentId: enrollment.id,
+      learnerUserId,
+      courseId: String(lesson.course_id),
+      moduleId: String(lesson.module_id),
+    });
     await recordXapiStatement({
       userId: learnerUserId,
       verb: "experienced",
@@ -849,6 +991,15 @@ export async function submitQuizAttempt(
     }
 
     await client.query("COMMIT");
+
+    // §13.6 — a graded attempt can be the last requirement under the
+    // course's completion rule; reconcile the course-level state.
+    await reconcileProgress({
+      tenantId: String(quiz.tenant_id),
+      enrollmentId: enrollment.id,
+      learnerUserId,
+      courseId: String(quiz.course_id),
+    });
 
     // §6.16.12.10 — xAPI statement for the quiz attempt.
     await recordXapiStatement({

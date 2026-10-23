@@ -75,6 +75,10 @@
     {
       "path": "/api/cron/onboarding-monitor",
       "schedule": "15 6 * * *"
+    },
+    {
+      "path": "/api/cron/lms-notifications",
+      "schedule": "*/15 * * * *"
     }
   ]
 }

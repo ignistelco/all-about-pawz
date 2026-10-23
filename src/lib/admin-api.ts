@@ -13,9 +13,14 @@
  * - tenant_id is always filtered/injected unless the table lacks the column
  *   (auto-fallback: on 400 mentioning tenant_id, retry without it).
  * - Missing/unexposed tables return { data: [], total: 0, _empty: true } — never crash.
- * - LMS routes use schema "lms"; if PostgREST 404s, honest empty is returned.
+ * - LMS routes (schema "lms") are served PG-NATIVE below: PostgREST cannot
+ *   reach the lms schema (the recorded finding in lib/lms/admin-tables.ts —
+ *   every lms call through sbFetch 404'd into the honest-empty, so the
+ *   60-route admin LMS family never read or wrote a row). The pg path keeps
+ *   this module's exact response contract.
  */
 import { NextResponse } from "next/server";
+import { pgQuery } from "@/lib/pg";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
 import { resolveTenantId as resolveEnvTenantId } from "@/lib/tenant-id";
@@ -151,6 +156,186 @@ function withLegacy(payload: Record<string, any>, legacyKey?: string) {
   return payload;
 }
 
+// ============================================================================
+// PG-NATIVE LMS PATH — schema "lms" never reaches PostgREST (see header).
+// Same contract as the REST path: list { data, total }, single { data },
+// create 201 { data }, update { data }, delete { success: true }, missing
+// table -> honest empty, missing row -> 404 { error }. Identifiers are
+// validated against the live information_schema catalog before reaching
+// SQL; every value is a bound parameter (the lib/lms/admin-tables.ts
+// safety shape, generalized from its 11-table allowlist to any lms table
+// a route names).
+// ============================================================================
+
+const lmsColCache = new Map<string, Set<string>>();
+
+async function lmsColumns(table: string): Promise<Set<string>> {
+  const cached = lmsColCache.get(table);
+  if (cached) return cached;
+  const rows = await pgQuery<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'lms' AND table_name = $1`,
+    [table],
+  );
+  const cols = new Set(rows.map((r) => r.column_name));
+  lmsColCache.set(table, cols);
+  return cols;
+}
+
+async function lmsList(table: string, opts: AdminListOpts) {
+  const {
+    search = "",
+    searchCols = [],
+    limit = 100,
+    offset = 0,
+    order = "created_at.desc",
+    filters = {},
+    legacyKey,
+    noTenant = false,
+    pk = "id",
+  } = opts;
+  try {
+    const cols = await lmsColumns(table);
+    if (!cols.size) return emptyList(`lms.${table} not found`);
+    const params: unknown[] = [];
+    const clauses: string[] = [];
+    if (!noTenant && cols.has("tenant_id")) {
+      params.push(opts.tenantId || ADMIN_TENANT_ID());
+      clauses.push(`tenant_id = $${params.length}`);
+    }
+    for (const [k, v] of Object.entries(filters)) {
+      if (!cols.has(k)) continue;
+      params.push(v);
+      clauses.push(`"${k}"::text = $${params.length}`);
+    }
+    const liveSearchCols = searchCols.filter((c) => cols.has(c));
+    if (search && liveSearchCols.length) {
+      params.push(`%${search}%`);
+      clauses.push(`(${liveSearchCols.map((c) => `"${c}" ILIKE $${params.length}`).join(" OR ")})`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+
+    let orderSql = "";
+    const [orderCol, orderDir] = String(order || "").split(".");
+    if (orderCol && cols.has(orderCol)) {
+      orderSql = `ORDER BY "${orderCol}" ${orderDir === "asc" ? "ASC" : "DESC"}`;
+    } else if (cols.has(pk)) {
+      orderSql = `ORDER BY "${pk}" DESC`;
+    }
+
+    const countRows = await pgQuery<{ n: number }>(
+      `SELECT count(*)::int AS n FROM lms."${table}" ${where}`,
+      params,
+    );
+    const rows = await pgQuery<Record<string, unknown>>(
+      `SELECT * FROM lms."${table}" ${where} ${orderSql} LIMIT ${Math.max(1, Math.min(limit || 100, 500))} OFFSET ${Math.max(0, offset || 0)}`,
+      params,
+    );
+    return NextResponse.json(withLegacy({ data: rows, total: countRows[0]?.n ?? rows.length }, legacyKey));
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || `list ${table} failed` }, { status: 500 });
+  }
+}
+
+async function lmsGet(table: string, id: string, opts: AdminRowOpts) {
+  const { legacyKey, noTenant = false, pk = "id" } = opts;
+  try {
+    const cols = await lmsColumns(table);
+    if (!cols.size) return emptyList(`lms.${table} not found`);
+    if (!cols.has(pk)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const params: unknown[] = [id];
+    let sql = `SELECT * FROM lms."${table}" WHERE "${pk}"::text = $1`;
+    if (!noTenant && cols.has("tenant_id")) {
+      params.push(opts.tenantId || ADMIN_TENANT_ID());
+      sql += ` AND tenant_id = $${params.length}`;
+    }
+    sql += ` LIMIT 1`;
+    const rows = await pgQuery<Record<string, unknown>>(sql, params);
+    if (!rows.length) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json(withLegacy({ data: rows[0] }, legacyKey));
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || `get ${table} failed` }, { status: 500 });
+  }
+}
+
+async function lmsCreate(table: string, body: any, opts: AdminRowOpts) {
+  const { legacyKey, noTenant = false, pk = "id" } = opts;
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  try {
+    const cols = await lmsColumns(table);
+    if (!cols.size) return emptyList(`lms.${table} not found`);
+    const row: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+      if (!cols.has(k)) continue;
+      if (k === pk || k === "created_at" || k === "updated_at") continue;
+      row[k] = v;
+    }
+    if (!noTenant && cols.has("tenant_id")) row.tenant_id = opts.tenantId || ADMIN_TENANT_ID();
+    const keys = Object.keys(row);
+    if (!keys.length) return NextResponse.json({ error: "No writable fields in body" }, { status: 400 });
+    const rows = await pgQuery<Record<string, unknown>>(
+      `INSERT INTO lms."${table}" (${keys.map((k) => `"${k}"`).join(", ")})
+       VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})
+       RETURNING *`,
+      keys.map((k) => row[k]),
+    );
+    return NextResponse.json(withLegacy({ data: rows[0] ?? row }, legacyKey), { status: 201 });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || `create ${table} failed` }, { status: 500 });
+  }
+}
+
+async function lmsUpdate(table: string, id: string, body: any, opts: AdminRowOpts) {
+  const { legacyKey, noTenant = false, pk = "id" } = opts;
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  try {
+    const cols = await lmsColumns(table);
+    if (!cols.size) return emptyList(`lms.${table} not found`);
+    if (!cols.has(pk)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+      if (!cols.has(k)) continue;
+      if (k === pk || k === "tenant_id" || k === "created_at") continue;
+      params.push(v);
+      sets.push(`"${k}" = $${params.length}`);
+    }
+    if (cols.has("updated_at")) sets.push(`updated_at = now()`);
+    if (!sets.length) return NextResponse.json({ error: "No writable fields in body" }, { status: 400 });
+    params.push(id);
+    let sql = `UPDATE lms."${table}" SET ${sets.join(", ")} WHERE "${pk}"::text = $${params.length}`;
+    if (!noTenant && cols.has("tenant_id")) {
+      params.push(opts.tenantId || ADMIN_TENANT_ID());
+      sql += ` AND tenant_id = $${params.length}`;
+    }
+    sql += ` RETURNING *`;
+    const rows = await pgQuery<Record<string, unknown>>(sql, params);
+    if (!rows.length) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json(withLegacy({ data: rows[0] }, legacyKey));
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || `update ${table} failed` }, { status: 500 });
+  }
+}
+
+async function lmsDelete(table: string, id: string, opts: AdminRowOpts) {
+  const { noTenant = false, pk = "id" } = opts;
+  try {
+    const cols = await lmsColumns(table);
+    if (!cols.size) return emptyList(`lms.${table} not found`);
+    if (!cols.has(pk)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const params: unknown[] = [id];
+    let sql = `DELETE FROM lms."${table}" WHERE "${pk}"::text = $1`;
+    if (!noTenant && cols.has("tenant_id")) {
+      params.push(opts.tenantId || ADMIN_TENANT_ID());
+      sql += ` AND tenant_id = $${params.length}`;
+    }
+    await pgQuery(sql, params);
+    return NextResponse.json({ success: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || `delete ${table} failed` }, { status: 500 });
+  }
+}
+
 export async function adminList(table: string, opts: AdminListOpts = {}) {
   const {
     schema = "public",
@@ -164,6 +349,8 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
     noTenant = false,
     pk = "id",
   } = opts;
+
+  if (schema === "lms") return lmsList(table, opts);
 
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
 
@@ -205,6 +392,7 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
 
 export async function adminGet(table: string, id: string, opts: AdminRowOpts = {}) {
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
+  if (schema === "lms") return lmsGet(table, id, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
   const params = new URLSearchParams();
   params.set("select", "*");
@@ -229,6 +417,7 @@ export async function adminGet(table: string, id: string, opts: AdminRowOpts = {
 
 export async function adminCreate(table: string, body: any, opts: AdminRowOpts = {}) {
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
+  if (schema === "lms") return lmsCreate(table, body, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   const row: Record<string, any> = { ...body };
@@ -254,6 +443,7 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
 
 export async function adminUpdate(table: string, id: string, body: any, opts: AdminRowOpts = {}) {
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
+  if (schema === "lms") return lmsUpdate(table, id, body, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   const row: Record<string, any> = { ...body };
@@ -284,6 +474,7 @@ export async function adminUpdate(table: string, id: string, body: any, opts: Ad
 
 export async function adminDelete(table: string, id: string, opts: AdminRowOpts = {}) {
   const { schema = "public", noTenant = false, pk = "id" } = opts;
+  if (schema === "lms") return lmsDelete(table, id, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
   const params = new URLSearchParams();
   params.set(pk, `eq.${id}`);

@@ -284,6 +284,9 @@ function LmsTableSection({
 // ============================================================================
 
 export function SkillsRegistrySurface() {
+  const skillProgressList = useLmsList('/api/admin/lms/skill_progress?limit=200');
+  const skillSignoffsList = useLmsList('/api/admin/lms/skill_signoffs?limit=200');
+  const skillSignoffEventsList = useLmsList('/api/admin/lms/skill_signoff_events?limit=200');
   const skills = useLmsList('/api/admin/lms/skills?limit=200');
   const domains = useLmsList('/api/admin/lms/skill_domains?limit=200');
   const domainNames = useSkillDomainNames();
@@ -357,7 +360,8 @@ export function SkillsRegistrySurface() {
         title="Skill Progress"
         description="Per-learner progress against skills — competency level, progress, assessment history, and sign-off state."
         table="skill_progress"
-        live={false}
+        live={skillProgressList.live}
+        rows={skillProgressList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Skill', get: (r) => idShort(r.skill_id) },
@@ -374,7 +378,8 @@ export function SkillsRegistrySurface() {
         title="Skill Sign-offs"
         description="Instructor sign-offs certifying a learner's skill — level, method, verification, and safety-critical flags."
         table="skill_signoffs"
-        live={false}
+        live={skillSignoffsList.live}
+        rows={skillSignoffsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Skill', get: (r) => idShort(r.skill_id) },
@@ -391,7 +396,8 @@ export function SkillsRegistrySurface() {
         title="Skill Sign-off Events"
         description="The event stream behind skill sign-offs — who signed, at what level, with what evidence and status."
         table="skill_signoff_events"
-        live={false}
+        live={skillSignoffEventsList.live}
+        rows={skillSignoffEventsList.rows}
         panelOf="skill_signoffs"
         columns={[
           { label: 'Skill', get: (r) => idShort(r.skill_id) },
@@ -415,6 +421,12 @@ export function SkillsRegistrySurface() {
 // ============================================================================
 
 export function CredentialsSurface() {
+  const credentialDefinitionsList = useLmsList('/api/admin/lms/credential_definitions?limit=200');
+  const credentialDefinitionSkillsList = useLmsList('/api/admin/lms/credential_definition_skills?limit=200');
+  const credentialRequirementsList = useLmsList('/api/admin/lms/credential_requirements?limit=200');
+  const credentialVerificationsList = useLmsList('/api/admin/lms/credential_verifications?limit=200');
+  const credentialSyncLogList = useLmsList('/api/admin/lms/credential_sync_log?limit=200');
+  const salonConversionsList = useLmsList('/api/admin/lms/salon_conversions?limit=200');
   const credentials = useLmsList('/api/admin/lms/credentials?limit=200');
   const pathwayNames = usePathwayNames();
   const pathwayName = (r: Row) =>
@@ -451,7 +463,8 @@ export function CredentialsSurface() {
         title="Credential Definitions"
         description="The credential types that can be issued — code, pathway, required clock hours, validity, and state-board recognition."
         table="credential_definitions"
-        live={false}
+        live={credentialDefinitionsList.live}
+        rows={credentialDefinitionsList.rows}
         columns={[
           { label: 'Code', get: (r) => s(r.code) },
           { label: 'Credential', get: (r) => trunc(r.title, 50) },
@@ -468,7 +481,8 @@ export function CredentialsSurface() {
         title="Credential Definition Skills"
         description="The skills attached to a credential definition — the level each must reach and whether it is safety-critical."
         table="credential_definition_skills"
-        live={false}
+        live={credentialDefinitionSkillsList.live}
+        rows={credentialDefinitionSkillsList.rows}
         panelOf="credential_definitions"
         columns={[
           { label: 'Credential Definition', get: (r) => idShort(r.credential_definition_id) },
@@ -482,7 +496,8 @@ export function CredentialsSurface() {
         title="Credential Requirements"
         description="What a credential requires — a skill, clock hours, or a course/module completion; exactly one target per row."
         table="credential_requirements"
-        live={false}
+        live={credentialRequirementsList.live}
+        rows={credentialRequirementsList.rows}
         panelOf="credential_definitions"
         columns={[
           { label: 'Credential Definition', get: (r) => idShort(r.credential_definition_id) },
@@ -517,7 +532,8 @@ export function CredentialsSurface() {
         title="Credential Verifications"
         description="Verification events and results for issued credentials — method, outcome, and who verified."
         table="credential_verifications"
-        live={false}
+        live={credentialVerificationsList.live}
+        rows={credentialVerificationsList.rows}
         columns={[
           { label: 'Credential', get: (r) => idShort(r.credential_id) },
           { label: 'Method', get: (r) => s(r.verification_method) },
@@ -531,7 +547,8 @@ export function CredentialsSurface() {
         title="Credential Sync Log"
         description="Syncs of credentials to external and verification systems — status, external reference, and any error."
         table="credential_sync_log"
-        live={false}
+        live={credentialSyncLogList.live}
+        rows={credentialSyncLogList.rows}
         columns={[
           { label: 'Credential', get: (r) => idShort(r.credential_id) },
           { label: 'Sync Type', get: (r) => s(r.sync_type) },
@@ -546,7 +563,8 @@ export function CredentialsSurface() {
         title="Salon Conversions"
         description="Credential → salon software license conversions (the platform bridge payoff) — salon, converted learner, navigator, and outcome."
         table="salon_conversions"
-        live={false}
+        live={salonConversionsList.live}
+        rows={salonConversionsList.rows}
         columns={[
           { label: 'Salon Customer', get: (r) => idShort(r.salon_customer_id) },
           { label: 'Branch', get: (r) => idShort(r.salon_branch_id) },
@@ -568,6 +586,12 @@ export function CredentialsSurface() {
 // ============================================================================
 
 export function BadgesGamificationSurface() {
+  const learnerBadgesList = useLmsList('/api/admin/lms/learner_badges?limit=200');
+  const learnerPointsList = useLmsList('/api/admin/lms/learner_points?limit=200');
+  const pointTransactionsList = useLmsList('/api/admin/lms/point_transactions?limit=200');
+  const leaderboardsList = useLmsList('/api/admin/lms/leaderboards?limit=200');
+  const leaderboardSnapshotsList = useLmsList('/api/admin/lms/leaderboard_snapshots?limit=200');
+  const gamificationSettingsList = useLmsList('/api/admin/lms/gamification_settings?limit=200');
   const badges = useLmsList('/api/admin/lms/badges?limit=200');
 
   const badgeRows = badges.live ? badges.rows ?? [] : [];
@@ -618,7 +642,8 @@ export function BadgesGamificationSurface() {
         title="Learner Badges"
         description="Badges earned by learners — who earned which badge, when, awarded by whom, and display state."
         table="learner_badges"
-        live={false}
+        live={learnerBadgesList.live}
+        rows={learnerBadgesList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Badge', get: (r) => idShort(r.badge_id) },
@@ -633,7 +658,8 @@ export function BadgesGamificationSurface() {
         title="Learner Points"
         description="Point balances per learner — totals, this week and this month, and when points were last earned."
         table="learner_points"
-        live={false}
+        live={learnerPointsList.live}
+        rows={learnerPointsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Total Points', get: (r) => num(r.total_points), right: true },
@@ -647,7 +673,8 @@ export function BadgesGamificationSurface() {
         title="Point Transactions"
         description="The point earning and spending ledger — every movement, its reason, and where it came from."
         table="point_transactions"
-        live={false}
+        live={pointTransactionsList.live}
+        rows={pointTransactionsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Points', get: (r) => signedPoints(r.points), right: true },
@@ -661,7 +688,8 @@ export function BadgesGamificationSurface() {
         title="Leaderboards"
         description="Leaderboard definitions and standings — scope (course or cohort), type, period, and ranked participants."
         table="leaderboards"
-        live={false}
+        live={leaderboardsList.live}
+        rows={leaderboardsList.rows}
         columns={[
           { label: 'Type', get: (r) => s(r.leaderboard_type) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -676,7 +704,8 @@ export function BadgesGamificationSurface() {
         title="Leaderboard Snapshots"
         description="Historical leaderboard snapshots kept for trend tracking — the rankings as they stood on each snapshot date."
         table="leaderboard_snapshots"
-        live={false}
+        live={leaderboardSnapshotsList.live}
+        rows={leaderboardSnapshotsList.rows}
         panelOf="leaderboards"
         columns={[
           { label: 'Leaderboard', get: (r) => idShort(r.leaderboard_id) },
@@ -691,7 +720,8 @@ export function BadgesGamificationSurface() {
         title="Gamification Settings"
         description="The tenant's gamification configuration — points, leaderboards, contests, and the rewards marketplace, each on or off, and the leaderboard scope."
         table="gamification_settings"
-        live={false}
+        live={gamificationSettingsList.live}
+        rows={gamificationSettingsList.rows}
         columns={[
           { label: 'Points', get: (r) => boolYN(r.points_enabled) },
           { label: 'Leaderboards', get: (r) => boolYN(r.leaderboards_enabled) },
