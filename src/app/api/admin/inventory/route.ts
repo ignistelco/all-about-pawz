@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
                 p.reorder_point::float AS reorder_point,
                 p.metadata->>'supplier_product_type' AS type,
                 mv.bin_locations AS bin_locations,
-                cat.catalog_item_id, cat.slug, cat.image, cat.media
+                cat.catalog_item_id, cat.slug, cat.image, cat.media, cat.seller_id, cat.seller_name
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
            LEFT JOIN LATERAL (
@@ -83,6 +83,9 @@ export async function GET(req: NextRequest) {
            LEFT JOIN LATERAL (
              SELECT ci.id AS catalog_item_id,
                     ci.metadata->>'slug' AS slug,
+                    ci.metadata->>'seller_id' AS seller_id,
+                    (SELECT s2.display_name FROM public.sellers s2
+                      WHERE s2.id::text = ci.metadata->>'seller_id') AS seller_name,
                     (SELECT m.url FROM public.commerce_product_media m
                       WHERE m.catalog_item_id = ci.id
                       ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
@@ -99,7 +102,11 @@ export async function GET(req: NextRequest) {
            ) cat ON true
           WHERE p.tenant_id = $1
             AND (p.metadata->>'fulfillment_type' = 'in_store' OR mv.on_hand IS NOT NULL)
-            AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
+            AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2 OR p.brand ILIKE $2
+              OR EXISTS (SELECT 1 FROM public.commerce_catalog_items ci2
+                           JOIN public.sellers sel ON sel.id::text = ci2.metadata->>'seller_id'
+                          WHERE ci2.sku_id = s.id AND ci2.tenant_id = p.tenant_id
+                            AND sel.display_name ILIKE $2))
           ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
         [tenant, like, whId],
       )
@@ -115,7 +122,11 @@ export async function GET(req: NextRequest) {
              ) mv ON true
             WHERE p.tenant_id = $1
               AND (p.metadata->>'fulfillment_type' = 'in_store' OR mv.on_hand IS NOT NULL)
-              AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)`,
+              AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2 OR p.brand ILIKE $2
+              OR EXISTS (SELECT 1 FROM public.commerce_catalog_items ci2
+                           JOIN public.sellers sel ON sel.id::text = ci2.metadata->>'seller_id'
+                          WHERE ci2.sku_id = s.id AND ci2.tenant_id = p.tenant_id
+                            AND sel.display_name ILIKE $2))`,
           [tenant, like, whId],
         )
       ).rows[0]?.n ?? rows.length
@@ -130,12 +141,15 @@ export async function GET(req: NextRequest) {
     const { rows } = await c.query(
       `SELECT p.id AS product_id, s.id AS sku_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
               s.standard_cost::float AS cost, 'Supplier direct' AS supplier, p.metadata->>'supplier_product_type' AS type,
-              cat.catalog_item_id, cat.slug, cat.image, cat.media
+              cat.catalog_item_id, cat.slug, cat.image, cat.media, cat.seller_id, cat.seller_name
          FROM public.erp_products p
          JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
          LEFT JOIN LATERAL (
            SELECT ci.id AS catalog_item_id,
                   ci.metadata->>'slug' AS slug,
+                    ci.metadata->>'seller_id' AS seller_id,
+                    (SELECT s2.display_name FROM public.sellers s2
+                      WHERE s2.id::text = ci.metadata->>'seller_id') AS seller_name,
                   (SELECT m.url FROM public.commerce_product_media m
                     WHERE m.catalog_item_id = ci.id
                     ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
@@ -151,7 +165,11 @@ export async function GET(req: NextRequest) {
             LIMIT 1
          ) cat ON true
         WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active
-          AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
+          AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2 OR p.brand ILIKE $2
+              OR EXISTS (SELECT 1 FROM public.commerce_catalog_items ci2
+                           JOIN public.sellers sel ON sel.id::text = ci2.metadata->>'seller_id'
+                          WHERE ci2.sku_id = s.id AND ci2.tenant_id = p.tenant_id
+                            AND sel.display_name ILIKE $2))
         ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
       [tenant, like],
     )
@@ -161,7 +179,11 @@ export async function GET(req: NextRequest) {
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
           WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active
-            AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)`,
+            AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2 OR p.brand ILIKE $2
+              OR EXISTS (SELECT 1 FROM public.commerce_catalog_items ci2
+                           JOIN public.sellers sel ON sel.id::text = ci2.metadata->>'seller_id'
+                          WHERE ci2.sku_id = s.id AND ci2.tenant_id = p.tenant_id
+                            AND sel.display_name ILIKE $2))`,
         [tenant, like],
       )
     ).rows[0]?.n ?? rows.length

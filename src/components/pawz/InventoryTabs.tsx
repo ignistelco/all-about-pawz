@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Search, Store, Truck, Plus, Barcode, PackagePlus, ArrowRightLeft, AlertTriangle,
-  Download, FileText, X, Loader2, ImagePlus, Package, RefreshCw,
+  Download, FileText, X, Loader2, ImagePlus, Package, RefreshCw, Flag, Ban, Rss,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -40,7 +40,38 @@ type Row = {
   supplier?: string | null;
   type?: string | null;
   bin_locations?: string | null;
+  seller_id?: string | null;
+  seller_name?: string | null;
 };
+
+// Marketplace Feed rows — seller_listings via GET /api/admin/listings
+// (§2.4.1/§2.4.4: the feed is monitored and acted on from this surface).
+type FeedRow = {
+  id: string;
+  sellerId: string;
+  seller: string;
+  productId: string | null;
+  name: string;
+  sku: string;
+  brand: string | null;
+  price: number | null;
+  status: string;
+  suppressionReason: string | null;
+  healthScore: number | null;
+  mediaCount: number;
+  submittedAt: string;
+};
+
+// The listings POST suppression causes (lib/sellers/listings-review).
+const SUPPRESSION_CATEGORIES = ['Policy violation', 'IP complaint', 'Safety recall', 'Restricted product', 'Counterfeit flag'];
+// Trust-center investigation types (lib/trust-safety INVESTIGATION_TYPES).
+const INVESTIGATION_TYPES = [
+  { id: 'counterfeit', label: 'Counterfeit' },
+  { id: 'stolen_property', label: 'Stolen property' },
+  { id: 'ip_infringement', label: 'IP infringement' },
+  { id: 'fraud_patterns', label: 'Fraud patterns' },
+  { id: 'safety_incidents', label: 'Safety incidents' },
+];
 
 type Data = {
   counts: { instore: number; dropship: number };
@@ -65,7 +96,18 @@ const money = (n: number | string | null | undefined) => (n == null ? '—' : `$
 const SNAPSHOT_PREFIX = 'aapawz:inventory-snapshot:v1:';
 
 export function InventoryTabs() {
-  const [tab, setTab] = useState<'instore' | 'dropship'>('instore');
+  const [tab, setTab] = useState<'instore' | 'dropship' | 'feed'>('instore');
+  // Marketplace Feed state (§2.4.1/§2.4.4/§2.4.6)
+  const [feed, setFeed] = useState<{ rows: FeedRow[]; counts: Record<string, number>; suppressedCount: number } | null>(null);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedMsg, setFeedMsg] = useState('');
+  const [suspendFor, setSuspendFor] = useState<string | null>(null);
+  const [suspendCategory, setSuspendCategory] = useState(SUPPRESSION_CATEGORIES[0]);
+  const [suspendDetail, setSuspendDetail] = useState('');
+  const [flagFor, setFlagFor] = useState<string | null>(null);
+  const [flagType, setFlagType] = useState('counterfeit');
+  const [flagReason, setFlagReason] = useState('');
+  const [feedBusy, setFeedBusy] = useState(false);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Data | null>(null);
@@ -86,6 +128,7 @@ export function InventoryTabs() {
   const readOnly = staleAt !== null;
 
   const load = useCallback(async () => {
+    if (tab === 'feed') return;
     const key = `${tab}:${q}:${page}`;
     setLoading(true);
     try {
@@ -123,6 +166,78 @@ export function InventoryTabs() {
   }, [tab, q, page]);
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  // Marketplace Feed — seller_listings through GET /api/admin/listings;
+  // the search box searches title / SKU / seller there (its own contract).
+  const loadFeed = useCallback(async () => {
+    setFeedLoading(true);
+    try {
+      const r = await fetch(`/api/admin/listings?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j) throw new Error(j?.error || `HTTP ${r.status}`);
+      setFeed({ rows: j.rows || [], counts: j.counts || {}, suppressedCount: j.suppressedCount || 0 });
+    } catch (e) {
+      setFeedMsg(e instanceof Error ? e.message : 'The marketplace feed could not be loaded.');
+    } finally {
+      setFeedLoading(false);
+    }
+  }, [q]);
+
+  useEffect(() => {
+    if (tab !== 'feed') return;
+    const t = setTimeout(loadFeed, 250);
+    return () => clearTimeout(t);
+  }, [tab, loadFeed]);
+
+  const feedPost = async (body: Record<string, unknown>, okMsg: string) => {
+    setFeedBusy(true);
+    setFeedMsg('');
+    try {
+      const r = await fetch('/api/admin/listings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setFeedMsg(j.error || 'The action could not be saved.'); return; }
+      setFeedMsg(okMsg);
+      setSuspendFor(null);
+      await loadFeed();
+    } catch {
+      setFeedMsg('The action could not be saved — network error.');
+    } finally {
+      setFeedBusy(false);
+    }
+  };
+
+  // §2.4.6 — flag a listing into the Trust Center: opens a
+  // seller_investigations case against the listing's seller.
+  const flagListing = async (row: FeedRow) => {
+    if (!flagReason.trim()) { setFeedMsg('Add why this listing is being flagged — it goes on the trust case.'); return; }
+    setFeedBusy(true);
+    setFeedMsg('');
+    try {
+      const r = await fetch('/api/admin/trust-safety/investigations', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          seller_id: row.sellerId,
+          investigation_type: flagType,
+          priority: 'medium',
+          notes: `Flagged from Inventory → Marketplace Feed. Listing ${row.id} "${row.name}" (SKU ${row.sku}): ${flagReason.trim()}`,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setFeedMsg(j.error || 'The trust case could not be opened.'); return; }
+      setFeedMsg(`Trust case opened for ${row.seller} — the listing flag is with the Trust Center.`);
+      setFlagFor(null);
+      setFlagReason('');
+    } catch {
+      setFeedMsg('The trust case could not be opened — network error.');
+    } finally {
+      setFeedBusy(false);
+    }
+  };
 
   async function act(body: object) {
     if (readOnly) { setMsg('Editing is paused while live inventory is unavailable.'); return; }
@@ -365,7 +480,7 @@ export function InventoryTabs() {
     }
   };
 
-  const tabBtn = (id: 'instore' | 'dropship', label: string, Icon: any, n?: number) => (
+  const tabBtn = (id: 'instore' | 'dropship' | 'feed', label: string, Icon: any, n?: number) => (
     <button
       onClick={() => { setTab(id); setPage(0); setQ(''); }}
       className={cn('flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold', tab === id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
@@ -387,6 +502,7 @@ export function InventoryTabs() {
         <div className="flex">
           {tabBtn('instore', 'In Store', Store, data?.counts.instore)}
           {tabBtn('dropship', 'Dropship', Truck, data?.counts.dropship)}
+          {tabBtn('feed', 'Marketplace Feed', Rss, feed ? Object.values(feed.counts).reduce((a, b) => a + b, 0) : undefined)}
         </div>
         <div className="my-2 flex flex-wrap items-center gap-2">
           {loading && data && (
@@ -396,23 +512,28 @@ export function InventoryTabs() {
           )}
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-            <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Search name or SKU"
+            <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder={tab === 'feed' ? 'Search listings, SKU, or seller' : 'Search name, SKU, brand, or seller'}
               className="h-9 w-64 max-w-full rounded-md border border-border bg-background pl-8 pr-3 text-sm" />
           </div>
-          <button onClick={openAdder} disabled={readOnly}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
-            <Plus className="size-4" /> Add Inventory
-          </button>
+          {tab !== 'feed' && (
+            <button onClick={openAdder} disabled={readOnly}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+              <Plus className="size-4" /> Add Inventory
+            </button>
+          )}
         </div>
       </div>
 
       <p className="px-4 pt-3 text-xs text-muted-foreground">
-        {tab === 'instore'
+        {tab === 'feed'
+          ? 'The marketplace feed: every seller listing, its review state, and its suppression state — monitored and acted on here. Suspending a listing hides it from the storefront and the PDP; the seller sees the reason.'
+          : tab === 'instore'
           ? 'Products on our shelves. Counts come off as POS and in-store pickups sell. Click a product photo to change its image.'
           : 'Supplier-shipped products. We hold no stock — the supplier ships when an order is paid. Click a product photo to change its image.'}
       </p>
 
       {/* Quick actions — tree §4 inventory */}
+      {tab !== 'feed' && (
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
         <button onClick={doRestock} disabled={readOnly} className={qaBtn}>
           <PackagePlus className="size-3.5" /> Restock
@@ -436,6 +557,7 @@ export function InventoryTabs() {
           <FileText className="size-3.5" /> Export Ledger
         </button>
       </div>
+      )}
       {msg && <p className="mx-4 mt-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{msg}</p>}
       {staleAt !== null && (
         <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
@@ -452,7 +574,113 @@ export function InventoryTabs() {
         <p className="mx-4 mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>
       )}
 
-      {!data && loading ? (
+      {/* Marketplace Feed (§2.4.1/§2.4.4) — seller_listings monitored and
+          acted on from this surface: approve/reject review, suspend
+          (suppress) with a cause, unsuspend, and flag → trust case. */}
+      {tab === 'feed' && (
+        <div className="p-4">
+          {feedMsg && <p className="mb-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{feedMsg}</p>}
+          <div className="mb-3 flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full bg-muted px-2.5 py-1">Listings: {feed ? Object.values(feed.counts).reduce((a, b) => a + b, 0) : '—'}</span>
+            <span className="rounded-full bg-muted px-2.5 py-1">Pending review: {feed?.counts['pending_review'] ?? 0}</span>
+            <span className="rounded-full bg-muted px-2.5 py-1">Approved: {feed?.counts['approved'] ?? 0}</span>
+            <span className="rounded-full bg-muted px-2.5 py-1">Suspended (suppressed): {feed?.suppressedCount ?? 0}</span>
+          </div>
+          {feedLoading && !feed ? (
+            <div className="space-y-3" aria-label="Loading marketplace feed">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-12 animate-pulse rounded-md border border-border bg-muted/30" />
+              ))}
+            </div>
+          ) : !feed || feed.rows.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">No seller listings match. Listings sellers publish appear here for monitoring, suspension, and trust flags.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="pr-3 pb-2">Listing</th>
+                    <th className="pr-3 pb-2">Seller</th>
+                    <th className="pr-3 pb-2">Price</th>
+                    <th className="pr-3 pb-2">Status</th>
+                    <th className="pr-3 pb-2">Suppression</th>
+                    <th className="pb-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {feed.rows.map((r) => (
+                    <tr key={r.id} className="border-t border-border align-top">
+                      <td className="pr-3 py-2.5">
+                        <span className="font-medium text-foreground">{r.name}</span>
+                        <span className="block text-xs text-muted-foreground">{r.sku}{r.brand ? ` · ${r.brand}` : ''} · {r.mediaCount} photo(s)</span>
+                      </td>
+                      <td className="pr-3 py-2.5">{r.seller}</td>
+                      <td className="pr-3 py-2.5 tabular-nums">{money(r.price)}</td>
+                      <td className="pr-3 py-2.5">
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium uppercase">{r.status.replace(/_/g, ' ')}</span>
+                      </td>
+                      <td className="pr-3 py-2.5 text-xs text-muted-foreground">{r.suppressionReason || '—'}</td>
+                      <td className="py-2.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {(r.status === 'pending_review' || r.status === 'draft') && (
+                            <>
+                              <button disabled={feedBusy} onClick={() => void feedPost({ action: 'approve', listingId: r.id }, `Listing "${r.name}" approved.`)}
+                                className="rounded border border-border px-2 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40">Approve</button>
+                              <button disabled={feedBusy} onClick={() => {
+                                const reason = window.prompt('Rejection reason — the seller sees it:');
+                                if (reason) void feedPost({ action: 'reject', listingId: r.id, reason }, `Listing "${r.name}" rejected.`);
+                              }} className="rounded border border-border px-2 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40">Reject</button>
+                            </>
+                          )}
+                          {r.suppressionReason ? (
+                            <button disabled={feedBusy} onClick={() => void feedPost({ action: 'unsuppress', listingId: r.id }, `Listing "${r.name}" unsuspended — visible on the storefront again.`)}
+                              className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40">
+                              <Ban className="size-3" /> Unsuspend
+                            </button>
+                          ) : (
+                            <button disabled={feedBusy} onClick={() => { setSuspendFor(r.id); setFlagFor(null); }}
+                              className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40">
+                              <Ban className="size-3" /> Suspend
+                            </button>
+                          )}
+                          <button disabled={feedBusy} onClick={() => { setFlagFor(r.id); setSuspendFor(null); }}
+                            className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-40">
+                            <Flag className="size-3" /> Flag
+                          </button>
+                        </div>
+                        {suspendFor === r.id && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 justify-end">
+                            <select value={suspendCategory} onChange={(e) => setSuspendCategory(e.target.value)} className="h-7 rounded border border-border bg-background px-1.5 text-xs">
+                              {SUPPRESSION_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                            <input value={suspendDetail} onChange={(e) => setSuspendDetail(e.target.value)} placeholder="Detail (seller sees it)" className="h-7 rounded border border-border bg-background px-2 text-xs w-44" />
+                            <button disabled={feedBusy} onClick={() => void feedPost({ action: 'suppress', listingId: r.id, category: suspendCategory, reason: suspendDetail }, `Listing "${r.name}" suspended (${suspendCategory}) — hidden from the storefront.`)}
+                              className="rounded bg-destructive px-2 py-1 text-xs font-semibold text-destructive-foreground disabled:opacity-40">Confirm suspend</button>
+                            <button onClick={() => setSuspendFor(null)} className="rounded border border-border px-2 py-1 text-xs">Cancel</button>
+                          </div>
+                        )}
+                        {flagFor === r.id && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 justify-end">
+                            <select value={flagType} onChange={(e) => setFlagType(e.target.value)} className="h-7 rounded border border-border bg-background px-1.5 text-xs">
+                              {INVESTIGATION_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                            </select>
+                            <input value={flagReason} onChange={(e) => setFlagReason(e.target.value)} placeholder="Why is this flagged?" className="h-7 rounded border border-border bg-background px-2 text-xs w-44" />
+                            <button disabled={feedBusy} onClick={() => void flagListing(r)}
+                              className="rounded bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-40">Open trust case</button>
+                            <button onClick={() => setFlagFor(null)} className="rounded border border-border px-2 py-1 text-xs">Cancel</button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab !== 'feed' && (!data && loading ? (
         <div className="space-y-3 p-4" aria-label="Loading inventory">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="h-12 animate-pulse rounded-md border border-border bg-muted/30" />
@@ -500,7 +728,7 @@ export function InventoryTabs() {
                         </button>
                         <div>
                           <div className="font-medium">{r.name}</div>
-                          <div className="text-xs text-muted-foreground">{r.brand}</div>
+                          <div className="text-xs text-muted-foreground">{r.brand}{r.seller_name ? ` · Seller: ${r.seller_name}` : ''}</div>
                         </div>
                       </div>
                     </td>
@@ -557,7 +785,7 @@ export function InventoryTabs() {
             </div>
           </div>
         </div>
-      )}
+      ))}
 
       {/* ADD INVENTORY MODAL */}
       {adder && (

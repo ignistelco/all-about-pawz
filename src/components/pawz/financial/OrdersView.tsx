@@ -80,6 +80,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     urgency: string;
     due: string;
     slaState: 'breach' | 'late' | 'due_soon' | 'on_track' | null;
+    sellerId: string | null;
     status: 'UNFULFILLED' | 'READY' | 'LOCAL_PICKUP' | 'SHIPPED' | 'DELIVERED';
   };
   const [realOrders, setRealOrders] = useState<OrderRow[]>([]);
@@ -151,6 +152,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           urgency: String(o.status || '').toUpperCase(),
           due,
           slaState,
+          sellerId: o.sellerId ?? null,
           status,
         } as OrderRow;
       });
@@ -197,6 +199,53 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       setCreateError('The order could not be created — network error.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  // Flag → case (§2.4.6): a seller-attributed order flags into the
+  // Trust Center (a seller_investigations case against its seller); an
+  // unattributed order flags into an order case on the order itself,
+  // the case system Order Details works. Either way a real case opens.
+  const [flagOrderRow, setFlagOrderRow] = useState<OrderRow | null>(null);
+  const [flagType, setFlagType] = useState('fraud_patterns');
+  const [flagReason, setFlagReason] = useState('');
+  const [flagBusy, setFlagBusy] = useState(false);
+
+  const submitFlag = async () => {
+    if (!flagOrderRow) return;
+    if (!flagReason.trim()) { setNotice('Add why this order is being flagged — it goes on the case.'); return; }
+    setFlagBusy(true);
+    try {
+      if (flagOrderRow.sellerId) {
+        const res = await fetch('/api/admin/trust-safety/investigations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            seller_id: flagOrderRow.sellerId,
+            investigation_type: flagType,
+            priority: 'medium',
+            notes: `Flagged from the Orders queue. Order ${flagOrderRow.id} (${flagOrderRow.customer}): ${flagReason.trim()}`,
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) { setNotice(j.error || 'The trust case could not be opened.'); return; }
+        setNotice(`Trust case opened for order ${flagOrderRow.id.slice(0, 8)}… — the flag is with the Trust Center.`);
+      } else {
+        const res = await fetch(`/api/admin/orders/${encodeURIComponent(flagOrderRow.id)}/cases`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject: 'Flagged from the Orders queue', reason: flagType.replace(/_/g, ' '), note: flagReason.trim() }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) { setNotice(j.error || 'The order case could not be opened.'); return; }
+        setNotice(`Order case opened on ${flagOrderRow.id.slice(0, 8)}… (no seller is attributed to this order, so the case rides the order itself).`);
+      }
+      setFlagOrderRow(null);
+      setFlagReason('');
+    } catch {
+      setNotice('The flag could not be saved — network error.');
+    } finally {
+      setFlagBusy(false);
     }
   };
 
@@ -602,7 +651,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         >
                           {ord.methodType === 'pickup' ? 'Handover' : 'Fulfill'}
                         </button>
-                        <button 
+                        <button
+                          onClick={() => { setFlagType('fraud_patterns'); setFlagReason(''); setFlagOrderRow(ord); }}
+                          className="px-2 py-1 border border-border bg-card hover:bg-accent/50 text-[10px] font-semibold uppercase cursor-pointer"
+                          title="Flag this order — opens a trust case (seller-attributed) or an order case"
+                        >
+                          Flag
+                        </button>
+                        <button
                           onClick={() => onNavigateSection?.('order-details')}
                           className="px-1.5 py-1 border border-border bg-card hover:bg-accent/50 text-[10px] cursor-pointer"
                           title="View Order Details"
@@ -632,6 +688,57 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Flag order (§2.4.6) — trust case or order case, per attribution */}
+      {flagOrderRow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !flagBusy && setFlagOrderRow(null)}>
+          <div className="w-full max-w-md bg-card border border-border p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold uppercase tracking-tight">Flag Order</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">
+              Order {flagOrderRow.id.slice(0, 8)}… · {flagOrderRow.customer}.{' '}
+              {flagOrderRow.sellerId
+                ? 'This order is seller-attributed — the flag opens a Trust Center investigation against the seller.'
+                : 'No seller is attributed to this order — the flag opens an order case on the order itself.'}
+            </p>
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Case type</label>
+            <select
+              value={flagType}
+              onChange={(e) => setFlagType(e.target.value)}
+              className="mt-1 w-full h-9 px-2 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+            >
+              <option value="counterfeit">Counterfeit</option>
+              <option value="stolen_property">Stolen property</option>
+              <option value="ip_infringement">IP infringement</option>
+              <option value="fraud_patterns">Fraud patterns</option>
+              <option value="safety_incidents">Safety incidents</option>
+            </select>
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Why is this flagged?</label>
+            <textarea
+              rows={3}
+              value={flagReason}
+              onChange={(e) => setFlagReason(e.target.value)}
+              className="mt-1 w-full p-2 text-[13px] bg-card border border-border text-foreground focus:outline-none resize-none"
+              placeholder="The reason recorded on the case…"
+            />
+            <div className="mt-5 flex gap-2">
+              <button
+                onClick={() => setFlagOrderRow(null)}
+                disabled={flagBusy}
+                className="flex-1 h-9 border border-border bg-card hover:bg-accent/50 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void submitFlag()}
+                disabled={flagBusy}
+                className="flex-1 h-9 bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                {flagBusy ? 'Opening…' : 'Open Case'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create Order (§2.1.4) — manual retail order via POST
           /api/admin/orders (customer find-or-create by email, order +
