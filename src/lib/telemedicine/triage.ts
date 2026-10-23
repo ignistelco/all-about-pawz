@@ -1,6 +1,15 @@
 import "server-only"
 import type pg from "pg"
-import { MASTER_TENANT, type TelemedIdentity } from "@/lib/telemedicine/customer"
+import {
+  MASTER_TENANT,
+  activeVcprFor,
+  getVcprRule,
+  type TelemedIdentity,
+} from "@/lib/telemedicine/customer"
+import {
+  stateNameFor,
+  type TriageCoverage,
+} from "@/lib/telemedicine/triage-disposition"
 import { deliverLeadQuietly } from "@/lib/telemedicine/referral-delivery"
 
 // ============================================================================
@@ -110,6 +119,57 @@ export function triageActionForSession(session: {
 
 /** The pipeline's urgency tiers, highest first — queue order and filters. */
 export const TRIAGE_URGENCY_TIERS = ["EMERGENCY", "URGENT", "ROUTINE", "INFO"] as const
+
+// ---------------------------------------------------------------------------
+// Coverage — the disposition model's location fact (architecture
+// document §2: the disposition is "chosen by the safety gate first, then
+// location and species"). The covered set is DATA, read here from the
+// same store the §19 booking gate enforces: clinical.state_vcpr_rules.
+// A state is covered when its rule allows virtual VCPR establishment
+// (virtual_vcpr_allowed — true in exactly 11 jurisdictions at the
+// 2026-10-23 live read: AZ, CA, DC, FL, ID, NJ, OH, RI, VA, VT, WA —
+// the document's "11 states"), or when this client+pet already holds
+// an active virtual_vcprs record (the gate's follow-up rule: follow-
+// ups ride the record into states whose rule bars NEW establishment).
+// No state supplied, or no rule row for it, is "unknown" — never
+// dressed as covered (resolveDisposition in triage-disposition.ts
+// decides what each case means; this reader only reports the fact).
+// ---------------------------------------------------------------------------
+
+export async function getTriageCoverage(
+  client: pg.Client,
+  args: {
+    stateCode: string | null
+    identity?: TelemedIdentity | null
+    crmPetId?: string | null
+  },
+): Promise<TriageCoverage> {
+  const code = args.stateCode ? args.stateCode.toUpperCase() : null
+  if (!code) return { kind: "unknown" }
+  const rule = await getVcprRule(client, code)
+  if (!rule) return { kind: "unknown" }
+  const stateName = rule.stateName || stateNameFor(code) || code
+  if (rule.virtualVcprAllowed) {
+    return {
+      kind: "covered",
+      stateCode: code,
+      stateName,
+      via: "virtual_vcpr_allowed",
+    }
+  }
+  if (args.identity && args.crmPetId) {
+    const vcpr = await activeVcprFor(client, args.identity, args.crmPetId)
+    if (vcpr) {
+      return {
+        kind: "covered",
+        stateCode: code,
+        stateName,
+        via: "active_vcpr",
+      }
+    }
+  }
+  return { kind: "outside", stateCode: code, stateName }
+}
 
 /**
  * Where a session sits in the §2.1 handoff chain, derived from its own
