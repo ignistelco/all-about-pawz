@@ -7,7 +7,7 @@ import { SITE_URL } from "@/lib/site-url"
 export const metadata: Metadata = {
   title: "Grooming Partners | All About Pawz",
   description:
-    "Join All About Pawz as a grooming partner — get grooming leads in the zip codes you serve, or open a full All About Pawz franchise.",
+    "Join All About Pawz as a grooming partner — get grooming leads in the zip codes you serve, or run your salon on Leashed, our software platform.",
   alternates: { canonical: `${SITE_URL}/partners/grooming` },
 }
 
@@ -35,16 +35,16 @@ function ApplySection() {
         </article>
 
         <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Open a franchise</h3>
+          <h3 className="text-lg font-extrabold text-stone-950">Run your salon on Leashed</h3>
           <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Run your salon on the full All About Pawz platform — your own admin portal and
-            CRM, booking and accounting built in, full branding.
+            Run your salon on Leashed, our software platform — your own admin portal and
+            CRM, booking and accounting built in, under your own brand.
           </p>
           <Link
             href="/onboarding?type=franchise"
             className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
           >
-            Apply as a franchise
+            Apply for Leashed
           </Link>
         </article>
       </div>
@@ -59,7 +59,7 @@ export default function GroomingPartnersPage() {
         hero={{
           title: "Grow your grooming business with All About Pawz",
           cta: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
-          note: "Two ways to partner — grooming leads by zip code, or a full franchise.",
+          note: "Two ways to partner — grooming leads by zip code, or your whole business on Leashed.",
           image: "/images/hero_grooming_dog_1791411047518.jpg",
           imageAlt: "A freshly groomed dog",
           card: {
@@ -75,12 +75,12 @@ export default function GroomingPartnersPage() {
         start={{
           badge: "Partner program",
           title: "Two ways to partner",
-          body: "Pick the model that fits your business — start with leads, or open a full franchise.",
+          body: "Pick the model that fits your business — start with leads, or run on Leashed.",
           link: { label: "How booking works", href: "/book" },
           cards: [
             { icon: MapPin, title: "Get leads by zip code", points: ["Apply with the zips you serve", "Grooming leads routed to your salon", "Stay fully independent"] },
-            { icon: Store, title: "Open a franchise", points: ["Your own admin portal and CRM", "Booking and accounting built in", "Full All About Pawz branding"] },
-            { icon: Handshake, title: "Grow on your terms", points: ["Set your services and availability", "Start as a lead partner anytime", "Upgrade to a franchise when ready"] },
+            { icon: Store, title: "Run on Leashed", points: ["Your own admin portal and CRM", "Booking and accounting built in", "Your salon, your brand — on our software"] },
+            { icon: Handshake, title: "Grow on your terms", points: ["Set your services and availability", "Start as a lead partner anytime", "Move up to Leashed when ready"] },
           ],
         }}
         why={{
@@ -92,13 +92,13 @@ export default function GroomingPartnersPage() {
           ],
           learn: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
           asides: [
-            { kicker: "Lead partners", quote: "Independent groomers get grooming leads for the zip codes they serve — no franchise commitment.", linkLabel: "Apply for leads", href: "/onboarding?type=groomer" },
-            { kicker: "Franchise partners", quote: "Run your salon on the full All About Pawz platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about franchising", href: "/onboarding?type=franchise" },
+            { kicker: "Lead partners", quote: "Independent groomers get grooming leads for the zip codes they serve — no software commitment.", linkLabel: "Apply for leads", href: "/onboarding?type=groomer" },
+            { kicker: "Leashed subscribers", quote: "Run your salon on Leashed, our software platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about Leashed", href: "/onboarding?type=franchise" },
           ],
         }}
         final={{
           title: "Get grooming leads in your zip codes",
-          body: "Apply as a lead-only partner today, or talk to our team about opening a franchise.",
+          body: "Apply as a lead-only partner today, or talk to our team about running your salon on Leashed.",
           cta: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
           image: "/images/grooming_woman_pet.jpg",
           imageAlt: "A groomer with a dog",

@@ -41,12 +41,12 @@ export default function PartnerHubLanding() {
               <div className="path-actions"><a className="path-link" href="/onboarding?type=veterinarian">Apply as a veterinarian <span aria-hidden="true"> ↗</span></a></div>
             </article>
             <article className="path-card dark" id="grooming">
-              <div className="number">02 · GROOMING &amp; FRANCHISES</div>
-              <h3>Grooming Partners &amp; Franchises</h3>
-              <p>Independent groomers and salon owners can take bookings through All About Pawz—or open a franchise location on the platform.</p>
+              <div className="number">02 · GROOMING &amp; LEASHED</div>
+              <h3>Grooming Partners &amp; Leashed</h3>
+              <p>Independent groomers and salon owners can take bookings through All About Pawz—or run their whole business on Leashed, our software platform.</p>
               <div className="path-actions">
                 <a className="path-link" href="/onboarding?type=groomer">Apply as a groomer ↗</a>
-                <a className="path-link secondary" href="/onboarding?type=franchise">Apply as a franchise ↗</a>
+                <a className="path-link secondary" href="/onboarding?type=franchise">Apply for Leashed ↗</a>
               </div>
             </article>
             <article className="path-card orange" id="pharmacy">
@@ -59,7 +59,7 @@ export default function PartnerHubLanding() {
               <div className="number">04 · SELLERS &amp; BRANDS</div>
               <h3>Sellers &amp; Brands</h3>
               <p>Sell on the All About Pawz marketplace. Brand authorization is verified before listings go live.</p>
-              <div className="path-actions"><a className="path-link" href="/seller">Start selling ↗</a></div>
+              <div className="path-actions"><a className="path-link" href="/become-a-seller">Start selling ↗</a></div>
             </article>
           </div>
         </div>
