@@ -12,7 +12,8 @@
 // ============================================================================
 
 import { useMemo, useState } from 'react';
-import { ExternalLink, FileAudio, FileImage, FileVideo, Layers } from 'lucide-react';
+import { Box, ExternalLink, FileAudio, FileImage, FileVideo, Layers } from 'lucide-react';
+import ModelViewer3D from '@/components/pawz/ModelViewer3D';
 import { cn } from '@/lib/utils';
 import {
   LearnEmptyState,
@@ -36,12 +37,14 @@ interface MediaRow {
   createdAt: string | null;
 }
 
-type MediaKind = 'video' | 'audio' | 'image' | 'other';
+type MediaKind = 'video' | 'audio' | 'image' | 'model3d' | 'other';
 type MediaFilter = 'all' | MediaKind;
 
 function kindOf(m: MediaRow): MediaKind {
   const t = (m.assetType || '').toLowerCase();
   const mime = (m.mimeType || '').toLowerCase();
+  const url = (m.fileUrl || '').toLowerCase();
+  if (t.includes('3d') || t.includes('model') || mime.startsWith('model/') || /\.(glb|gltf)(\?|$)/.test(url)) return 'model3d';
   if (t.includes('video') || mime.startsWith('video/')) return 'video';
   if (t.includes('audio') || t.includes('podcast') || mime.startsWith('audio/')) return 'audio';
   if (t.includes('image') || t.includes('diagram') || mime.startsWith('image/')) return 'image';
@@ -59,6 +62,7 @@ const KIND_ICON: Record<MediaKind, typeof FileVideo> = {
   video: FileVideo,
   audio: FileAudio,
   image: FileImage,
+  model3d: Box,
   other: Layers,
 };
 
@@ -70,7 +74,7 @@ export default function LearnMediaPage() {
   const [openTranscript, setOpenTranscript] = useState<string | null>(null);
 
   const counts = useMemo(() => {
-    const c: Record<MediaKind, number> = { video: 0, audio: 0, image: 0, other: 0 };
+    const c: Record<MediaKind, number> = { video: 0, audio: 0, image: 0, model3d: 0, other: 0 };
     for (const m of media) c[kindOf(m)] += 1;
     return c;
   }, [media]);
@@ -130,7 +134,9 @@ export default function LearnMediaPage() {
                 const Icon = KIND_ICON[kind];
                 return (
                   <article key={m.id} className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                    {kind === 'video' && m.fileUrl ? (
+                    {kind === 'model3d' && m.fileUrl ? (
+                      <ModelViewer3D src={m.fileUrl} title={m.title} poster={m.thumbnailUrl} />
+                    ) : kind === 'video' && m.fileUrl ? (
                       <video
                         controls
                         preload="metadata"
