@@ -19,7 +19,7 @@ const when = (iso: string | null) =>
       })
     : '—';
 
-type Lens = 'accounting' | 'seller';
+type Lens = 'accounting' | 'seller' | 'customer' | 'employee';
 
 type StoreOpt = { key: string; label: string; group: string; source: string };
 
@@ -97,6 +97,8 @@ export default function AuditPage() {
               [
                 ['accounting', 'Accounting'],
                 ['seller', 'Seller governance'],
+                ['customer', 'Customer lens'],
+                ['employee', 'Employee lens'],
               ] as [Lens, string][]
             ).map(([value, label]) => (
               <button
@@ -187,7 +189,9 @@ export default function AuditPage() {
                 ? 'Nothing has been recorded in this store yet — when the platform writes here, the entries will appear.'
                 : lens === 'seller'
                   ? 'No seller governance actions recorded yet — seller approvals, violations, appeals, investigations, listing reviews and fee changes will appear here.'
-                  : 'Actions recorded by the platform will appear here.'}
+                  : lens === 'customer' || lens === 'employee'
+                    ? `Person lens: type the ${lens}'s email or id in search to see every recorded event for them across the audit stores.`
+                    : 'Actions recorded by the platform will appear here.'}
           </p>
         </div>
       ) : (

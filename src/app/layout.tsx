@@ -9,6 +9,7 @@ import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
 import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import ImpersonationBanner from "@/components/pawz/admin/ImpersonationBanner";
+import FlagAnnouncement from "@/components/pawz/admin/FlagAnnouncement";
 import { Clarity } from "@/components/analytics/Clarity";
 import { SITE_URL } from "@/lib/site-url";
 import { localBusinessSchema, BUSINESS } from "@/lib/business";
@@ -249,6 +250,7 @@ export default function RootLayout({
             analytics consent; autocapture + $pageview + the shared track()
             fan-out all flow through it. */}
         <ImpersonationBanner />
+        <FlagAnnouncement flagKey="maintenance_banner" tone="alert" />
         <PostHogProvider>{children}</PostHogProvider>
         {/* The ONE AI drawer — the owner's reference design ("Hello from
             Pawzsly." / ASK PAWZSLY / BOOK CARE / START TRIAGE), ported

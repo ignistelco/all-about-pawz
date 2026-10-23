@@ -373,6 +373,137 @@ async function readStore(c: PgClient, def: StoreDef, q: string, tenant: string):
   })
 }
 
+/**
+ * Person lenses (K4) — every recorded event for ONE person, across the
+ * audit stores that key events to a person:
+ *   activity_log              actor (email / auth id) or "entityId"
+ *   acct_audit_log            actor_user_id
+ *   seller_audit_log          actor_id (employee lens — staff act on
+ *                             seller governance from there)
+ *   portal_permission_audit_log  portal_user_id (via portal_users)
+ *   support_ticket_events     actor_staff_id (employee lens)
+ * The person is resolved first (customer: customers id / "userId" /
+ * email; employee: crm_staff id / user_id / email) — an unresolved
+ * person is an honest empty lens, and each store is read defensively:
+ * a missing store narrows the lens, it never fails it.
+ */
+async function readPersonAudit(
+  c: PgClient,
+  kind: "customer" | "employee",
+  person: string,
+  tenant: string,
+): Promise<{ rows: Row[]; note: string | null } | null> {
+  const p = person.trim()
+  if (!p) return { rows: [], note: "A person (id or email) is required for a person lens." }
+
+  let personId: string | null = null
+  let userId: string | null = null
+  let email: string | null = null
+  let staffId: string | null = null
+  if (kind === "customer") {
+    const { rows } = await c.query(
+      `SELECT id::text AS id, "userId"::text AS user_id, email FROM public.customers
+        WHERE (tenant_id = $1::uuid OR tenant_id IS NULL)
+          AND (id::text = $2 OR "userId"::text = $2 OR lower(email) = lower($2))
+        ORDER BY (tenant_id = $1::uuid) DESC LIMIT 1`,
+      [tenant, p],
+    ).catch(() => ({ rows: [] as any[] }))
+    if (!rows[0]) return { rows: [], note: `No customer matches "${p}" in this tenant.` }
+    personId = rows[0].id; userId = rows[0].user_id ?? null; email = rows[0].email ?? null
+  } else {
+    const { rows } = await c.query(
+      `SELECT id::text AS id, user_id::text AS user_id, email FROM public.crm_staff
+        WHERE tenant_id = $1::uuid
+          AND (id::text = $2 OR user_id::text = $2 OR lower(email) = lower($2))
+        LIMIT 1`,
+      [tenant, p],
+    ).catch(() => ({ rows: [] as any[] }))
+    if (!rows[0]) return { rows: [], note: `No employee matches "${p}" in this tenant.` }
+    staffId = rows[0].id; personId = rows[0].id; userId = rows[0].user_id ?? null; email = rows[0].email ?? null
+  }
+
+  const collected: Row[] = []
+  const push = (r: Record<string, unknown>) => {
+    collected.push({
+      ts: r.ts != null ? String(r.ts) : null,
+      actor: r.actor != null ? truncate(r.actor, 80) : null,
+      action: r.action != null ? truncate(r.action, 80) : null,
+      entity: r.entity != null ? truncate(r.entity, 80) : null,
+      details: r.details != null ? truncate(r.details) : null,
+    })
+  }
+
+  // activity_log — actor is an email or auth id; entityId may be the person.
+  await c.query(
+    `SELECT "createdAt" AS ts, actor, action, entity,
+            summary AS details
+       FROM public.activity_log
+      WHERE tenant_id = $1::uuid
+        AND (actor = $2 OR actor = $3 OR "entityId" = $4)
+      ORDER BY "createdAt" DESC LIMIT ${PAGE}`,
+    [tenant, email ?? "", userId ?? "", personId ?? ""],
+  ).then((r) => r.rows.forEach(push)).catch(() => {})
+
+  // acct_audit_log — actor_user_id.
+  if (userId) {
+    await c.query(
+      `SELECT created_at AS ts, actor_user_id::text AS actor, action,
+              table_name AS entity,
+              COALESCE(after_data::text, before_data::text, record_id) AS details
+         FROM public.acct_audit_log
+        WHERE tenant_id = $1::uuid AND actor_user_id = $2::uuid
+        ORDER BY created_at DESC LIMIT ${PAGE}`,
+      [tenant, userId],
+    ).then((r) => r.rows.forEach(push)).catch(() => {})
+  }
+
+  if (kind === "employee" && userId) {
+    await c.query(
+      `SELECT created_at AS ts, actor_id::text AS actor, action,
+              entity_type AS entity, after_state::text AS details
+         FROM public.seller_audit_log
+        WHERE tenant_id = $1::uuid AND actor_id = $2::uuid
+        ORDER BY created_at DESC LIMIT ${PAGE}`,
+      [tenant, userId],
+    ).then((r) => r.rows.forEach(push)).catch(() => {})
+  }
+
+  // portal_permission_audit_log — keyed by portal_users.id.
+  const { rows: pu } = await c.query(
+    `SELECT id::text AS id FROM public.portal_users
+      WHERE ($1 <> '' AND user_id = $1::uuid) OR ($2 <> '' AND lower(email) = lower($2))
+      ORDER BY created_at ASC LIMIT 1`,
+    [userId ?? "", email ?? ""],
+  ).catch(() => ({ rows: [] as any[] }))
+  if (pu[0]?.id) {
+    await c.query(
+      `SELECT created_at AS ts, portal_user_id::text AS actor, action,
+              'portal_permissions' AS entity, details::text AS details
+         FROM public.portal_permission_audit_log
+        WHERE tenant_id = $1::uuid AND portal_user_id = $2::uuid
+        ORDER BY created_at DESC LIMIT ${PAGE}`,
+      [tenant, pu[0].id],
+    ).then((r) => r.rows.forEach(push)).catch(() => {})
+  }
+
+  if (kind === "employee" && staffId) {
+    await c.query(
+      `SELECT created_at AS ts, COALESCE(actor_label, actor_staff_id::text) AS actor,
+              event_type AS action, 'support_ticket' AS entity, detail::text AS details
+         FROM public.support_ticket_events
+        WHERE tenant_id = $1::uuid AND actor_staff_id = $2::uuid
+        ORDER BY created_at DESC LIMIT ${PAGE}`,
+      [tenant, staffId],
+    ).then((r) => r.rows.forEach(push)).catch(() => {})
+  }
+
+  collected.sort((a, b) => String(b.ts ?? "").localeCompare(String(a.ts ?? "")))
+  return {
+    rows: collected.slice(0, PAGE),
+    note: `${kind} lens for ${email ?? personId ?? p} — ${collected.length} recorded event(s) across the audit stores.`,
+  }
+}
+
 export async function GET(req: NextRequest) {
   const tenant = resolveTenantId(req);
   const denied = await requireModuleApi("administration", "read")
@@ -403,6 +534,21 @@ export async function GET(req: NextRequest) {
         source: null,
         rows: [] as Row[],
         note: `${def.schema}.${def.table} is unavailable — this store cannot be read right now.`,
+      }
+    })
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    return NextResponse.json({ pageSize: PAGE, stores, ...out })
+  }
+
+  if (lens === "customer" || lens === "employee") {
+    const person = (req.nextUrl.searchParams.get("person") || q).trim()
+    const out = await withPg(async (c) => {
+      const res = await readPersonAudit(c, lens, person, tenant)
+      if (res) return { source: `person_lens:${lens}`, rows: res.rows, note: res.note }
+      return {
+        source: null,
+        rows: [] as Row[],
+        note: "The person lens could not be read right now.",
       }
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })

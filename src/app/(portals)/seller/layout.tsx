@@ -18,6 +18,7 @@ import {
 } from '@/lib/sellers/nav';
 import type { DawgNavSection } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import FlagAnnouncement from "@/components/pawz/admin/FlagAnnouncement";
 
 // ============================================================================
 // Seller portal layout — its OWN sidebar identity (SELLER).
@@ -224,6 +225,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
           locationsList={locations.map((l) => l.name)}
         />
 
+        <FlagAnnouncement flagKey="seller_announcement" />
         <SellerQuickActionsBar section={effectiveSection} />
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {children}

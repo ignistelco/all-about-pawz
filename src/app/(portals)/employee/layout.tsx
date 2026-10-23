@@ -9,6 +9,7 @@ import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkelet
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import { cn } from '@/lib/utils';
+import FlagAnnouncement from "@/components/pawz/admin/FlagAnnouncement";
 
 // ============================================================================
 // Employee portal layout — its OWN sidebar identity (EMPLOYEE PORTAL).
@@ -111,6 +112,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
           locationsList={locations.map((l) => l.name)}
         />
 
+        <FlagAnnouncement flagKey="employee_announcement" />
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {children}
         </div>
