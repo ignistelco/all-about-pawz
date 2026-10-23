@@ -1,19 +1,32 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
-import { repo, supabaseReady } from "@/lib/repo"
+import { withPg } from "@/lib/crm/enterprise"
 
 // ============================================================================
-// /api/admin/categories — admin-gated CRUD for pet_product_categories.
+// /api/admin/categories — admin-gated CRUD for the ONE category store:
+// taxonomy_nodes (BL-13 twin-store consolidation).
 //
-//   GET   list every category (sorted by parent_id NULLS FIRST, then
-//         sort_order, then name) including the mega-menu fields.
-//   POST  create a new category with the full mega-menu payload; the
-//         server fills id + slug + timestamps.
+// This route used to CRUD pet_product_categories — the parallel category
+// universe the census names: an operator could edit it and change nothing
+// on the storefront. It now reads and writes taxonomy_nodes, the canonical
+// tree the storefront, seller catalog, and shop resolvers all read
+// (436+ nodes; /api/admin/catalog/categories is its read/gate face).
+// pet_product_categories has no writer or admin reader left here; its
+// remaining shop-nav readers are keyed to its numeric id space and are
+// retired with that nav layer, not here.
+//
+//   GET   every node for the tenant (parent-first, sort_order, name).
+//   POST  create a node; path + depth derive from the parent, in the
+//         tree's own convention (child path = parent path + '/' + slug).
 // ============================================================================
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+
+const NODE_TYPES = ["animal", "department", "category", "subcategory"] as const
+const STATUSES = ["published", "draft", "archived"] as const
 
 function slugify(s: string): string {
   return (s || "")
@@ -23,32 +36,33 @@ function slugify(s: string): string {
     .replace(/^-+|-+$/g, "")
 }
 
+const NODE_COLS = `id::text AS id, parent_id::text AS parent_id,
+  name, display_name, slug, node_type, status,
+  sort_order, is_featured, is_gated, hero_image_url,
+  product_count, depth, path, animal_id::text AS animal_id`
+
 export async function GET(_req: NextRequest) {
   const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
+  const tenant = resolveTenantId(_req)
 
-  const rows = await repo.list("pet_product_categories")
-  // Sort: top-level first, then sort_order, then name. PostgREST's
-  // CUSTOM_ORDER uses id.asc — we re-sort here for the admin tree view.
-  const sorted = [...rows].sort((a, b) => {
-    const pa = a.parent_id ? 1 : 0
-    const pb = b.parent_id ? 1 : 0
-    if (pa !== pb) return pa - pb
-    const sa = Number(a.sort_order ?? 0)
-    const sb = Number(b.sort_order ?? 0)
-    if (sa !== sb) return sa - sb
-    return String(a.name || "").localeCompare(String(b.name || ""))
+  const out = await withPg(async (c) => {
+    const { rows } = await c.query(
+      `SELECT ${NODE_COLS} FROM public.taxonomy_nodes
+        WHERE tenant_id = $1
+        ORDER BY (parent_id IS NULL) DESC, sort_order ASC NULLS LAST, name ASC`,
+      [tenant],
+    )
+    return rows
   })
-  return NextResponse.json({ categories: sorted })
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+  return NextResponse.json({ categories: out })
 }
 
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
-
-  if (!supabaseReady) {
-    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
-  }
+  const tenant = resolveTenantId(req)
 
   let body: Record<string, any>
   try {
@@ -57,37 +71,47 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
   }
 
-  const now = new Date().toISOString()
-  const id = Number.isFinite(Number(body.id)) ? Number(body.id) : undefined
-  const slug = (body.slug as string) || slugify(body.name as string)
-  if (!slug) {
+  const name = typeof body.name === "string" ? body.name.trim() : ""
+  const slug = slugify(typeof body.slug === "string" && body.slug ? body.slug : name)
+  if (!name || !slug) {
     return NextResponse.json({ error: "name (or slug) is required" }, { status: 400 })
   }
+  const nodeType = NODE_TYPES.includes(body.node_type) ? body.node_type : "category"
+  const status = STATUSES.includes(body.status) ? body.status : "draft"
+  const parentId =
+    typeof body.parent_id === "string" && body.parent_id ? body.parent_id : null
 
-  // pet_product_categories has NO created_at/updated_at columns (verified
-  // against the live schema). Only send columns the table actually has.
-  const payload: Record<string, any> = {
-    name: body.name,
-    slug,
-    parent_id: body.parent_id === "" || body.parent_id === null ? null : Number(body.parent_id),
-    hero_image: body.hero_image ?? null,
-    promo_blurb: body.promo_blurb ?? null,
-    sort_order: Number(body.sort_order ?? 0),
-    featured_in_mega_menu: !!body.featured_in_mega_menu,
-    seo_title: body.seo_title ?? null,
-    seo_description: body.seo_description ?? null,
-    is_active: body.is_active !== false,
-  }
-  if (id !== undefined) payload.id = id
-  if (body.source_url) payload.source_url = body.source_url
-  void now // (timestamps not on this table)
-
-  try {
-    const created = await repo.create("pet_product_categories", payload)
-    revalidateShop()
-    return NextResponse.json({ category: created })
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ error: `Create failed: ${msg}` }, { status: 502 })
-  }
+  const out = await withPg(async (c) => {
+    let parent: { path: string; depth: number; animal_id: string | null } | null = null
+    if (parentId) {
+      const { rows } = await c.query(
+        `SELECT path, depth, animal_id::text AS animal_id FROM public.taxonomy_nodes
+          WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+        [tenant, parentId],
+      )
+      if (!rows[0]) return { error: "Parent category not found", status: 400 as const }
+      parent = rows[0]
+    }
+    const path = parent ? `${parent.path}/${slug}` : `/shop/${slug}`
+    const depth = parent ? Number(parent.depth) + 1 : 1
+    const animalId = nodeType === "animal" ? null : (parent?.animal_id ?? null)
+    const { rows } = await c.query(
+      `INSERT INTO public.taxonomy_nodes
+         (tenant_id, parent_id, animal_id, node_type, name, display_name, slug,
+          path, depth, sort_order, is_featured, is_gated, hero_image_url, status)
+       VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, false, $12, $13)
+       RETURNING ${NODE_COLS}`,
+      [
+        tenant, parentId, animalId, nodeType, name,
+        typeof body.display_name === "string" && body.display_name ? body.display_name : name,
+        slug, path, depth, Number(body.sort_order ?? 0),
+        !!body.is_featured, body.hero_image_url ?? body.hero_image ?? null, status,
+      ],
+    )
+    return { category: rows[0] }
+  })
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+  if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status })
+  revalidateShop()
+  return NextResponse.json(out)
 }

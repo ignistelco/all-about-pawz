@@ -49,10 +49,12 @@ type Product = {
 };
 
 type Category = {
-  id: number;
+  // taxonomy_nodes ids (BL-13: /api/admin/categories serves the one
+  // category store now — uuid ids, not the retired pet tree's numbers).
+  id: string;
   name: string;
   slug: string;
-  parent_id: number | null;
+  parent_id: string | null;
 };
 
 type TaxNode = { id: string; name: string; slug: string; path: string };
@@ -1067,7 +1069,7 @@ function ProductForm({
             <select
               value={form.category_id}
               onChange={(e) =>
-                setForm({ ...form, category_id: e.target.value ? Number(e.target.value) : '' })
+                setForm({ ...form, category_id: e.target.value })
               }
               className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
             >

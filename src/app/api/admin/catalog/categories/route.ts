@@ -22,11 +22,13 @@ export const dynamic = "force-dynamic";
 //
 // THE UNIFICATION (Sunny's Working Table Order duplicate map — his text
 // is the ruling): taxonomy_nodes is THE canonical category store;
-// pet_product_categories (90 rows) / categories (101) /
-// seller_catalog_categories (0) / commerce_categories (0) are parallel
-// duplicates that consolidate into it under the cleanup program. This
-// face reads and writes ONLY the canonical store; the duplicates are
-// counted and named on the face, never written, never migrated here.
+// categories (101) / seller_catalog_categories (0) /
+// commerce_categories (0) are parallel duplicates that consolidate into
+// it under the cleanup program. This face reads and writes ONLY the
+// canonical store; the duplicates are counted and named on the face,
+// never written, never migrated here. pet_product_categories (the BL-13
+// twin) is no longer counted here: its consolidation landed — the
+// /admin/categories CRUD writes taxonomy_nodes now.
 //
 // FIRSTHAND CENSUS (2026-10-14, foreground information_schema/pg reads):
 //   taxonomy_nodes — 436 rows, ALL on the master tenant; parent_id
@@ -178,8 +180,7 @@ export async function GET(req: NextRequest) {
       const config = await readReturnsConfig(c, tenant);
 
       const { rows: dup } = await c.query(
-        `SELECT (SELECT count(*)::int FROM public.pet_product_categories) AS pet_product_categories,
-                (SELECT count(*)::int FROM public.categories) AS categories,
+        `SELECT (SELECT count(*)::int FROM public.categories) AS categories,
                 (SELECT count(*)::int FROM public.seller_catalog_categories WHERE tenant_id = $1) AS seller_catalog_categories,
                 (SELECT count(*)::int FROM public.commerce_categories WHERE tenant_id = $1) AS commerce_categories,
                 (SELECT count(*)::int FROM public.node_filters) AS node_filters,
@@ -234,12 +235,11 @@ export async function GET(req: NextRequest) {
         sources: {
           canonical: "taxonomy_nodes",
           duplicates: {
-            pet_product_categories: dup[0].pet_product_categories,
             categories: dup[0].categories,
             seller_catalog_categories: dup[0].seller_catalog_categories,
             commerce_categories: dup[0].commerce_categories,
           },
-          note: "Parallel category stores named by the Working Table Order duplicate map; they consolidate into taxonomy_nodes under the cleanup program. This face never writes them.",
+          note: "Parallel category stores named by the Working Table Order duplicate map; they consolidate into taxonomy_nodes under the cleanup program. This face never writes them. pet_product_categories — the BL-13 twin — already consolidated: its admin writer/reader retired onto taxonomy_nodes (the /admin/categories CRUD); its rows remain only as the legacy shop-nav id space until that layer retires.",
         },
         attributes: {
           filters: dup[0].node_filters,

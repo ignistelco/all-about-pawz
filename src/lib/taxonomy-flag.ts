@@ -16,6 +16,14 @@
 //
 // Override via env var NEXT_PUBLIC_TAXONOMY_ENABLED=true for per-wave
 // rollouts. Default false = production stays on old taxonomy.
+//
+// BL-13 UPDATE (2026-10-23): the twin-store consolidation retired
+// pet_product_categories as an administered store — /api/admin/categories
+// CRUD and the CMS gateway now serve taxonomy_nodes only. This flag's
+// remaining life is the shop presentation nav (mega menu + lib/shop
+// resolvers), whose raw-id joins are keyed to the old store's numeric
+// ids; that layer retires with its own rebuild, and this flag goes with
+// it. Flag VALUES are unchanged by the consolidation.
 // ---------------------------------------------------------------------------
 
 export const TAXONOMY_ENABLED =
