@@ -33,6 +33,10 @@
       "schedule": "30 12 * * *"
     },
     {
+      "path": "/api/cron/ai-budget-alerts",
+      "schedule": "15 12 * * *"
+    },
+    {
       "path": "/api/automations/abandoned-carts",
       "schedule": "30 13 * * *"
     },
