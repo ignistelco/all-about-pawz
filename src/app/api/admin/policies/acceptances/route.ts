@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
              ON v.tenant_id = a.tenant_id AND v.user_id = a.user_id
            LEFT JOIN public.customers cu
              ON cu.id = a.customer_id OR (a.user_id IS NOT NULL AND cu."userId" = a.user_id)
-           LEFT JOIN public.doc_articles da
+           LEFT JOIN public.seller_policies da
              ON da.tenant_id = a.tenant_id AND da.id::text = a.page_id::text
           WHERE a.tenant_id = $1
           ORDER BY a.accepted_at DESC

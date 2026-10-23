@@ -72,6 +72,37 @@ export default function HealthCompliancePage() {
     }
   }
 
+  // A2 insurance certificate — filed here after onboarding (and during
+  // onboarding as a Step 4 document). Same desk, same record table.
+  const [insurer, setInsurer] = useState("")
+  const [policyNumber, setPolicyNumber] = useState("")
+  const [expiresOn, setExpiresOn] = useState("")
+  const [insEvidenceUrl, setInsEvidenceUrl] = useState("")
+  const [insFiling, setInsFiling] = useState(false)
+  const [insError, setInsError] = useState<string | null>(null)
+  const liveInsurance = verifications.some(
+    (v) => field(v, "task_type") === "insurance_verification" && ["pending", "approved"].includes(String(v.status)),
+  )
+
+  const fileInsurance = async () => {
+    setInsFiling(true)
+    setInsError(null)
+    try {
+      await sellerPost("/api/seller/verification", {
+        action: "file_insurance_certificate",
+        insurer,
+        policy_number: policyNumber,
+        expires_on: expiresOn,
+        evidence_url: insEvidenceUrl,
+      })
+      onb.reload()
+    } catch (e) {
+      setInsError(e instanceof Error ? e.message : "Filing failed")
+    } finally {
+      setInsFiling(false)
+    }
+  }
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <SellerPageHeader
@@ -138,6 +169,50 @@ export default function HealthCompliancePage() {
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >
               {filing ? "Filing…" : "File background check"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!liveInsurance && (
+        <div>
+          <h2 className="mb-3 font-semibold">Insurance certificate</h2>
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <p className="text-sm text-muted-foreground">
+              File your business insurance certificate. The filing goes to the platform's
+              verification desk for review; the decision appears in your verification record above.
+            </p>
+            <input
+              value={insurer}
+              onChange={(e) => setInsurer(e.target.value)}
+              placeholder="Insurer name"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <input
+              value={policyNumber}
+              onChange={(e) => setPolicyNumber(e.target.value)}
+              placeholder="Policy number"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <input
+              value={expiresOn}
+              onChange={(e) => setExpiresOn(e.target.value)}
+              placeholder="Certificate expiry (e.g. 2027-03-31)"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <input
+              value={insEvidenceUrl}
+              onChange={(e) => setInsEvidenceUrl(e.target.value)}
+              placeholder="Certificate document URL (optional)"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            {insError && <p className="text-sm text-red-600">{insError}</p>}
+            <button
+              disabled={insFiling || !insurer.trim() || !policyNumber.trim()}
+              onClick={fileInsurance}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {insFiling ? "Filing…" : "File insurance certificate"}
             </button>
           </div>
         </div>

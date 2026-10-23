@@ -70,7 +70,9 @@ export async function GET(req: NextRequest) {
              r.store_credit_id::text AS store_credit_id,
              r.processor_reference, r.created_at::text AS created_at,
              r.processed_at::text AS processed_at, r.created_by::text AS created_by,
+             r.requires_approval, r.approved_at, r.rejected_at,
              s.customer_id::text AS customer_id,
+             s.total::float AS sale_total,
              s.metadata->>'customer_email' AS customer_email
       FROM public.commerce_refunds r
       LEFT JOIN public.commerce_sales s ON s.id = r.sale_id
@@ -149,13 +151,43 @@ export async function GET(req: NextRequest) {
       refundRate: gross > 0 ? (mtdRefunded / gross) * 100 : 0,
     };
 
-    return {
-      refunds: refunds.map((r: any) => ({
+    // Non-standard classification (D2): a refund is STANDARD when it is
+    // an ordinary processor refund against a sale, inside the sale's
+    // total, with no approval hold and no store-credit settlement.
+    // Anything else is NON-STANDARD and carries its reasons — each one
+    // a fact on the row, never a guess:
+    //   no_processor_reference  settled outside the processor (manual)
+    //   awaiting_approval       threshold-held, undecided
+    //   exceeds_sale_total      refund larger than the sale it refunds
+    //   store_credit_settled    settled as store credit, not cash
+    // The desk filters on ?classification=standard|non_standard.
+    const classified = refunds.map((r: any) => {
+      const reasons: string[] = [];
+      if (!r.processor_reference) reasons.push("no_processor_reference");
+      if (r.requires_approval && !r.approved_at && !r.rejected_at) reasons.push("awaiting_approval");
+      if (r.sale_total != null && Number(r.amount) > Number(r.sale_total)) reasons.push("exceeds_sale_total");
+      if (r.store_credit_id) reasons.push("store_credit_settled");
+      return {
         ...r,
         lines: linesByRefund.get(r.id) || [],
-      })),
+        classification: reasons.length ? "non_standard" : "standard",
+        classification_reasons: reasons,
+      };
+    });
+    const wantClass = (req.nextUrl.searchParams.get("classification") || "").trim();
+    const visible =
+      wantClass === "standard" || wantClass === "non_standard"
+        ? classified.filter((r: any) => r.classification === wantClass)
+        : classified;
+
+    return {
+      refunds: visible,
       disputes,
-      summary,
+      summary: {
+        ...summary,
+        nonStandard: classified.filter((r: any) => r.classification === "non_standard").length,
+        standard: classified.filter((r: any) => r.classification === "standard").length,
+      },
     };
   });
 

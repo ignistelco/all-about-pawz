@@ -5,6 +5,11 @@ import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { generateSellerStatements } from "@/lib/sellers/accrual";
+import {
+  readReservePolicy,
+  resolveReservePercent,
+  writeReservePercent,
+} from "@/lib/sellers/reserve";
 
 export const dynamic = "force-dynamic";
 
@@ -168,8 +173,10 @@ export async function GET(req: NextRequest) {
           ),
         ]);
 
+      const reservePolicy = await readReservePolicy(c, tenant);
       return {
         seller,
+        reserve_percent: resolveReservePercent(reservePolicy, sellerId),
         wallet: wallet.rows[0] ?? null,
         wallet_transactions: transactions.rows,
         payouts: payouts.rows,
@@ -234,13 +241,64 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ statements: out }, { status: 201 });
   }
 
+  // Reserve policy (A5/E1 · Reserve management): set or clear the
+  // percentage the accrual withholds into the wallet's held bucket —
+  // the tenant default, or one seller's override when seller_id is
+  // given. percent: null clears. The policy store is policy_settings
+  // scope "payout_reserve" (lib/sellers/reserve); application happens
+  // in the accrual, release through release_hold above.
+  if (action === "set_reserve_policy") {
+    const targetSeller = b.seller_id ? String(b.seller_id) : null;
+    if (targetSeller && !UUID_RE.test(targetSeller)) {
+      return NextResponse.json({ error: "seller_id must be a uuid" }, { status: 400 });
+    }
+    const percent =
+      b.percent === null || b.percent === undefined || b.percent === ""
+        ? null
+        : Number(b.percent);
+    if (percent !== null && (!Number.isFinite(percent) || percent < 0 || percent > 100)) {
+      return NextResponse.json({ error: "percent must be a number between 0 and 100, or null to clear" }, { status: 400 });
+    }
+    const actorId = await getActorIdFromRequest(req).catch(() => null);
+    const ipAddress = requestIp(req);
+    const out = await withPg(async (c) => {
+      await c.query("BEGIN");
+      try {
+        const before = resolveReservePercent(await readReservePolicy(c, tenant), targetSeller ?? "");
+        await writeReservePercent(c, tenant, targetSeller, percent, actorId);
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId: targetSeller,
+          actorId,
+          ipAddress,
+          action: "payout.reserve_policy_set",
+          entityType: "policy_settings",
+          entityId: null,
+          beforeState: { seller_id: targetSeller, reserve_percent: before },
+          afterState: { seller_id: targetSeller, reserve_percent: percent },
+        });
+        const policy = await readReservePolicy(c, tenant);
+        await c.query("COMMIT");
+        return {
+          default_percent: policy.defaultPercent,
+          per_seller: Object.fromEntries(policy.perSeller),
+        };
+      } catch (e) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw e;
+      }
+    });
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    return NextResponse.json({ reserve_policy: out });
+  }
+
   const sellerId = String(b.seller_id || "");
   const amount = money(Number(b.amount));
   const note = b.note ? String(b.note).slice(0, 500) : null;
 
   if (action !== "place_hold" && action !== "release_hold") {
     return NextResponse.json(
-      { error: 'Unknown action. This desk records: "place_hold", "release_hold", "generate_statements". Payout disbursement runs on the decided Connect model from the Admin Trust Center follow-on module — not from this desk.' },
+      { error: 'Unknown action. This desk records: "place_hold", "release_hold", "generate_statements", "set_reserve_policy". Payout disbursement runs on the decided Connect model from the Admin Trust Center follow-on module — not from this desk.' },
       { status: 400 }
     );
   }

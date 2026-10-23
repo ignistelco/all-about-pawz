@@ -270,6 +270,18 @@ export async function GET(req: NextRequest) {
 //                           move for a seller listing + notification.
 //   set_return_window       { node_id|null, window_days|null } — D3.
 //   set_legal_minimum       { node_id, minimum_days|null } — D3.
+//   create_node             { name, slug?, parent_id?, node_type?,
+//                           display_name?, sort_order? } — G2 lifecycle:
+//                           born 'draft'; path/depth materialized.
+//   update_node             { node_id, name?, display_name?, slug?,
+//                           sort_order?, is_featured? } — a slug change
+//                           rewrites the subtree's path prefixes.
+//   reparent_node           { node_id, new_parent_id|null } — cycle-
+//                           refused; path + depth rewritten subtree-wide.
+//   set_node_status         { node_id, status } — draft|published|archived.
+//   delete_node             { node_id } — refused while the node has
+//                           children or any product/listing/filter
+//                           attachment (archive instead).
 // Every action is guarded and audited via writeSellerAudit.
 export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("products_services", "write");
@@ -650,9 +662,291 @@ export async function POST(req: NextRequest) {
         };
       }
 
+      // ---------------------------------------------------------------
+      // TREE LIFECYCLE (G2 · Category tree + route-tree /admin/categories):
+      // the canonical taxonomy_nodes tree is created / renamed /
+      // reparented / statused / deleted HERE — previously the only
+      // full-CRUD editor in admin edited the parallel pet_product_
+      // categories store, so an operator could "manage categories" and
+      // change nothing on the storefront. Path + depth are materialized
+      // on every node; a slug change or a reparent rewrites the whole
+      // subtree's path prefix (and depth, for reparents) in the same
+      // transaction, so the storefront's path reads never see a torn
+      // tree. Deletes are guarded: a node with children or with any
+      // product/listing attachment is refused (archive it instead) —
+      // a delete can never orphan a live attachment.
+      if (action === "create_node") {
+        const name = String(b.name || "").trim();
+        if (!name) return { kind: "bad" as const, error: "name is required" };
+        const slugifyLocal = (s: string) =>
+          s.toLowerCase().trim().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120);
+        const slug = slugifyLocal(String(b.slug || name));
+        if (!slug) return { kind: "bad" as const, error: "slug is required" };
+        const nodeType = ["animal", "category", "subcategory"].includes(String(b.node_type))
+          ? String(b.node_type)
+          : "category";
+        const parentId = b.parent_id ? String(b.parent_id) : null;
+        if (parentId && !isUuid(parentId)) return { kind: "bad" as const, error: "parent_id must be a uuid" };
+        let parent: any = null;
+        if (parentId) {
+          parent = await nodeById(c, ctx.tenant, parentId);
+          if (!parent) return { kind: "missing" as const, what: "Parent category node" };
+        }
+        const { rows: sib } = await c.query(
+          `SELECT id FROM public.taxonomy_nodes
+            WHERE tenant_id = $1 AND slug = $2 AND parent_id IS NOT DISTINCT FROM $3::uuid
+            LIMIT 1`,
+          [ctx.tenant, slug, parentId],
+        );
+        if (sib.length) {
+          return { kind: "state" as const, error: `A sibling category with slug "${slug}" already exists.` };
+        }
+        const path = parent ? `${parent.path}/${slug}` : slug;
+        // depth is carried by the GET; nodeById does not select it — read it.
+        let parentDepth = 0;
+        if (parent) {
+          const { rows: pd } = await c.query(
+            `SELECT depth FROM public.taxonomy_nodes WHERE tenant_id = $1 AND id = $2::uuid`,
+            [ctx.tenant, parentId],
+          );
+          parentDepth = Number(pd[0]?.depth ?? 0);
+        }
+        const { rows: created } = await c.query(
+          `INSERT INTO public.taxonomy_nodes
+             (tenant_id, parent_id, node_type, name, display_name, slug, path, depth, sort_order, status, is_gated, is_featured)
+           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, 'draft', false, false)
+           RETURNING id`,
+          [
+            ctx.tenant,
+            parentId,
+            nodeType,
+            name,
+            String(b.display_name || name),
+            slug,
+            path,
+            parent ? parentDepth + 1 : 0,
+            Number.isFinite(Number(b.sort_order)) ? Math.trunc(Number(b.sort_order)) : 0,
+          ],
+        );
+        const newId = String(created[0].id);
+        await writeSellerAudit(c, {
+          tenantId: ctx.tenant,
+          actorId: ctx.actorId,
+          ipAddress: ctx.ipAddress,
+          action: "catalog.category_created",
+          entityType: "taxonomy_node",
+          entityId: newId,
+          afterState: { name, slug, path, parent_id: parentId, node_type: nodeType, status: "draft" },
+        });
+        return { kind: "ok" as const, node_id: newId, path, status: "draft" };
+      }
+
+      if (action === "update_node") {
+        const nodeId = String(b.node_id || "");
+        if (!isUuid(nodeId)) return { kind: "bad" as const, error: "node_id must be a uuid" };
+        const node = await nodeById(c, ctx.tenant, nodeId);
+        if (!node) return { kind: "missing" as const, what: "Category node" };
+        const sets: string[] = [];
+        const params: unknown[] = [ctx.tenant, nodeId];
+        const push = (col: string, v: unknown) => {
+          params.push(v);
+          sets.push(`${col} = $${params.length}`);
+        };
+        if (typeof b.name === "string" && b.name.trim()) push("name", b.name.trim());
+        if (typeof b.display_name === "string") push("display_name", b.display_name.trim() || null);
+        if (b.sort_order !== undefined && Number.isFinite(Number(b.sort_order))) push("sort_order", Math.trunc(Number(b.sort_order)));
+        if (b.is_featured !== undefined) push("is_featured", b.is_featured === true);
+        // Slug change: rewrite this node's path and every descendant's
+        // path prefix in the same transaction.
+        let slugChange: { from: string; to: string } | null = null;
+        if (typeof b.slug === "string" && b.slug.trim()) {
+          const slugifyLocal = (s: string) =>
+            s.toLowerCase().trim().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120);
+          const newSlug = slugifyLocal(b.slug);
+          if (newSlug && newSlug !== node.slug) {
+            const { rows: sib } = await c.query(
+              `SELECT id FROM public.taxonomy_nodes
+                WHERE tenant_id = $1 AND slug = $2 AND parent_id IS NOT DISTINCT FROM (
+                  SELECT parent_id FROM public.taxonomy_nodes WHERE tenant_id = $1 AND id = $3::uuid)
+                AND id <> $3::uuid LIMIT 1`,
+              [ctx.tenant, newSlug, nodeId],
+            );
+            if (sib.length) return { kind: "state" as const, error: `A sibling category with slug "${newSlug}" already exists.` };
+            slugChange = { from: String(node.slug), to: newSlug };
+            push("slug", newSlug);
+          }
+        }
+        if (sets.length === 0) return { kind: "bad" as const, error: "Nothing to update" };
+        const beforePath = String(node.path);
+        const beforeSlug = String(node.slug);
+        await c.query(
+          `UPDATE public.taxonomy_nodes SET ${sets.join(", ")}, updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid`,
+          params,
+        );
+        if (slugChange) {
+          const oldPath = beforePath;
+          const newPath = oldPath.slice(0, oldPath.length - slugChange.from.length) + slugChange.to;
+          await c.query(
+            `UPDATE public.taxonomy_nodes SET path = $3, updated_at = now()
+              WHERE tenant_id = $1 AND id = $2::uuid`,
+            [ctx.tenant, nodeId, newPath],
+          );
+          await c.query(
+            `UPDATE public.taxonomy_nodes
+                SET path = $3 || substr(path, $4), updated_at = now()
+              WHERE tenant_id = $1 AND path LIKE $2`,
+            [ctx.tenant, `${oldPath}/%`, newPath, oldPath.length + 1],
+          );
+          node.path = newPath;
+        }
+        await writeSellerAudit(c, {
+          tenantId: ctx.tenant,
+          actorId: ctx.actorId,
+          ipAddress: ctx.ipAddress,
+          action: "catalog.category_updated",
+          entityType: "taxonomy_node",
+          entityId: nodeId,
+          beforeState: { name: node.name, slug: beforeSlug, path: beforePath },
+          afterState: { fields: sets.map((s) => s.split(" ")[0]), slug_change: slugChange },
+        });
+        return { kind: "ok" as const, node_id: nodeId, path: node.path };
+      }
+
+      if (action === "reparent_node") {
+        const nodeId = String(b.node_id || "");
+        const newParentId = b.new_parent_id ? String(b.new_parent_id) : null;
+        if (!isUuid(nodeId)) return { kind: "bad" as const, error: "node_id must be a uuid" };
+        if (newParentId && !isUuid(newParentId)) return { kind: "bad" as const, error: "new_parent_id must be a uuid" };
+        if (newParentId === nodeId) return { kind: "bad" as const, error: "A category cannot be its own parent." };
+        const node = await nodeById(c, ctx.tenant, nodeId);
+        if (!node) return { kind: "missing" as const, what: "Category node" };
+        let parent: any = null;
+        let parentDepth = -1;
+        if (newParentId) {
+          parent = await nodeById(c, ctx.tenant, newParentId);
+          if (!parent) return { kind: "missing" as const, what: "New parent category node" };
+          // Cycle refusal: the new parent must not live inside the
+          // moved subtree.
+          if (String(parent.path) === String(node.path) || String(parent.path).startsWith(`${node.path}/`)) {
+            return { kind: "state" as const, error: "Cannot move a category under its own descendant." };
+          }
+          const { rows: pd } = await c.query(
+            `SELECT depth FROM public.taxonomy_nodes WHERE tenant_id = $1 AND id = $2::uuid`,
+            [ctx.tenant, newParentId],
+          );
+          parentDepth = Number(pd[0]?.depth ?? 0);
+        }
+        const { rows: nd } = await c.query(
+          `SELECT depth FROM public.taxonomy_nodes WHERE tenant_id = $1 AND id = $2::uuid`,
+          [ctx.tenant, nodeId],
+        );
+        const oldDepth = Number(nd[0]?.depth ?? 0);
+        const newDepth = parentDepth + 1;
+        const delta = newDepth - oldDepth;
+        const oldPath = String(node.path);
+        const newPath = parent ? `${parent.path}/${node.slug}` : String(node.slug);
+        await c.query(
+          `UPDATE public.taxonomy_nodes
+              SET parent_id = $3::uuid, path = $4, depth = $5, updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid`,
+          [ctx.tenant, nodeId, newParentId, newPath, newDepth],
+        );
+        await c.query(
+          `UPDATE public.taxonomy_nodes
+              SET path = $3 || substr(path, $4), depth = depth + $5, updated_at = now()
+            WHERE tenant_id = $1 AND path LIKE $2`,
+          [ctx.tenant, `${oldPath}/%`, newPath, oldPath.length + 1, delta],
+        );
+        await writeSellerAudit(c, {
+          tenantId: ctx.tenant,
+          actorId: ctx.actorId,
+          ipAddress: ctx.ipAddress,
+          action: "catalog.category_reparented",
+          entityType: "taxonomy_node",
+          entityId: nodeId,
+          beforeState: { path: oldPath, depth: oldDepth },
+          afterState: { path: newPath, depth: newDepth, parent_id: newParentId },
+        });
+        return { kind: "ok" as const, node_id: nodeId, path: newPath, depth: newDepth };
+      }
+
+      if (action === "set_node_status") {
+        const nodeId = String(b.node_id || "");
+        const status = String(b.status || "").trim();
+        if (!isUuid(nodeId)) return { kind: "bad" as const, error: "node_id must be a uuid" };
+        if (!["draft", "published", "archived"].includes(status)) {
+          return { kind: "bad" as const, error: "status must be draft, published or archived (the store's CHECK vocabulary)" };
+        }
+        const node = await nodeById(c, ctx.tenant, nodeId);
+        if (!node) return { kind: "missing" as const, what: "Category node" };
+        await c.query(
+          `UPDATE public.taxonomy_nodes SET status = $3, updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid`,
+          [ctx.tenant, nodeId, status],
+        );
+        await writeSellerAudit(c, {
+          tenantId: ctx.tenant,
+          actorId: ctx.actorId,
+          ipAddress: ctx.ipAddress,
+          action: "catalog.category_status_set",
+          entityType: "taxonomy_node",
+          entityId: nodeId,
+          beforeState: { status: node.status },
+          afterState: { status },
+        });
+        return { kind: "ok" as const, node_id: nodeId, status };
+      }
+
+      if (action === "delete_node") {
+        const nodeId = String(b.node_id || "");
+        if (!isUuid(nodeId)) return { kind: "bad" as const, error: "node_id must be a uuid" };
+        const node = await nodeById(c, ctx.tenant, nodeId);
+        if (!node) return { kind: "missing" as const, what: "Category node" };
+        const { rows: usage } = await c.query(
+          `SELECT
+             (SELECT count(*)::int FROM public.taxonomy_nodes WHERE tenant_id = $1 AND parent_id = $2::uuid) AS children,
+             (SELECT count(*)::int FROM public.product_taxonomy_nodes WHERE tenant_id = $1 AND taxonomy_node_id = $2::uuid) AS product_links,
+             (SELECT count(*)::int FROM public.seller_listings WHERE tenant_id = $1 AND category_id = $2::uuid) AS listings,
+             (SELECT count(*)::int FROM public.node_filters WHERE node_id = $2::uuid) AS filters`,
+          [ctx.tenant, nodeId],
+        );
+        const u = usage[0] ?? {};
+        const blockers = [
+          Number(u.children ?? 0) > 0 ? `${u.children} child categories` : null,
+          Number(u.product_links ?? 0) > 0 ? `${u.product_links} product links` : null,
+          Number(u.listings ?? 0) > 0 ? `${u.listings} seller listings` : null,
+          Number(u.filters ?? 0) > 0 ? `${u.filters} attribute filters` : null,
+        ].filter(Boolean);
+        if (blockers.length) {
+          return {
+            kind: "state" as const,
+            error: `Category "${node.name}" is in use (${blockers.join(", ")}) — reassign or archive it instead of deleting.`,
+          };
+        }
+        await c.query(
+          `DELETE FROM public.seller_category_approvals WHERE node_id = $1::uuid`,
+          [nodeId],
+        ).catch(() => undefined);
+        await c.query(
+          `DELETE FROM public.taxonomy_nodes WHERE tenant_id = $1 AND id = $2::uuid`,
+          [ctx.tenant, nodeId],
+        );
+        await writeSellerAudit(c, {
+          tenantId: ctx.tenant,
+          actorId: ctx.actorId,
+          ipAddress: ctx.ipAddress,
+          action: "catalog.category_deleted",
+          entityType: "taxonomy_node",
+          entityId: nodeId,
+          beforeState: { name: node.name, slug: node.slug, path: node.path, status: node.status },
+        });
+        return { kind: "ok" as const, node_id: nodeId, deleted: true };
+      }
+
       return {
         kind: "bad" as const,
-        error: `Unknown action "${action}". Actions: set_gated, decide_category_approval, reassign_item, reassign_listing, set_return_window, set_legal_minimum.`,
+        error: `Unknown action "${action}". Actions: set_gated, decide_category_approval, reassign_item, reassign_listing, set_return_window, set_legal_minimum, create_node, update_node, reparent_node, set_node_status, delete_node.`,
       };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

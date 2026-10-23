@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgQueryStrict } from "@/lib/pg";
+import { withPg } from "@/lib/crm/enterprise";
+import { runHealthChecks } from "@/lib/admin/health-checks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,9 +24,11 @@ export const dynamic = "force-dynamic";
 //   backups      → public.platform_backups — rows written by the tenant
 //     backup engine (src/lib/backups/engine.ts), tenant-scoped.
 //
-// There is NO uptime or latency probe anywhere in this app, so this route
-// deliberately returns none: the screen states that plainly instead of
-// rendering an invented reading. Reads use pgQueryStrict — if the
+// Uptime + integration status now have a recorded source: the health
+// checker (lib/admin/health-checks) writes the registry on a schedule
+// (/api/cron/system-health) and on demand (POST below), and appends
+// every run to activity_log — the uptime section below is derived from
+// those recorded runs, never invented. Reads use pgQueryStrict — if the
 // database cannot be read, the route 500s and the screen says the
 // recorded data could not be loaded, rather than dressing a failed read
 // up as a healthy zero.
@@ -129,6 +133,101 @@ export async function GET(req: NextRequest) {
       [tenant],
     );
 
+    // Error rates (K6): recorded failures over recorded totals, 24h
+    // and 7d — support job failures (failed + dead_letter of all jobs
+    // that finished in the window) and AI invocation errors (the
+    // gateway writes status 'success' | 'error').
+    const rate = (bad: number, total: number) => (total > 0 ? Math.round((bad / total) * 1000) / 10 : null);
+    const jobErr = await pgQueryStrict<{ window: string; bad: number; total: number }>(
+      `SELECT w.window,
+              count(*) FILTER (WHERE j.status IN ('failed', 'dead_letter'))::int AS bad,
+              count(*)::int AS total
+         FROM (VALUES ('24h', now() - interval '24 hours'), ('7d', now() - interval '7 days')) AS w(window, since)
+         LEFT JOIN public.support_jobs j
+           ON (j.tenant_id = $1 OR j.tenant_id IS NULL) AND j.updated_at >= w.since
+        GROUP BY w.window`,
+      [tenant],
+    ).catch(() => [] as { window: string; bad: number; total: number }[]);
+    const aiErr = await pgQueryStrict<{ window: string; bad: number; total: number }>(
+      `SELECT w.window,
+              count(*) FILTER (WHERE i.status = 'error')::int AS bad,
+              count(*)::int AS total
+         FROM (VALUES ('24h', now() - interval '24 hours'), ('7d', now() - interval '7 days')) AS w(window, since)
+         LEFT JOIN public.ai_invocations i
+           ON i.tenant_id = $1 AND i.created_at >= w.since
+        GROUP BY w.window`,
+      [tenant],
+    ).catch(() => [] as { window: string; bad: number; total: number }[]);
+    const errOf = (rows: { window: string; bad: number; total: number }[], w: string) => {
+      const r = rows.find((x) => x.window === w);
+      return r ? { bad: r.bad, total: r.total, ratePct: rate(r.bad, r.total) } : { bad: 0, total: 0, ratePct: null };
+    };
+    const errorRates = {
+      supportJobs: { h24: errOf(jobErr, "24h"), d7: errOf(jobErr, "7d") },
+      aiInvocations: { h24: errOf(aiErr, "24h"), d7: errOf(aiErr, "7d") },
+    };
+
+    // Uptime (K6): per integration, the share of recorded health-check
+    // runs in the last 7 days that found it healthy — computed from the
+    // activity_log run history the checker appends. No runs recorded
+    // yet reads as null (unknown), never as 100%.
+    const runRows = await pgQueryStrict<{ summary: unknown; created_at: string }>(
+      `SELECT summary, "createdAt" AS created_at FROM public.activity_log
+        WHERE entity = 'system_health' AND action = 'health_check_run'
+          AND "createdAt" >= now() - interval '7 days'
+        ORDER BY "createdAt" DESC LIMIT 200`,
+    ).catch(() => [] as { summary: unknown; created_at: string }[]);
+    const uptimeByCode = new Map<string, { healthy: number; runs: number; lastRunAt: string | null }>();
+    for (const row of runRows) {
+      let parsed: any = null;
+      try {
+        parsed = typeof row.summary === "string" ? JSON.parse(row.summary) : row.summary;
+      } catch {
+        parsed = null;
+      }
+      for (const chk of parsed?.checks ?? []) {
+        const e = uptimeByCode.get(String(chk.code)) ?? { healthy: 0, runs: 0, lastRunAt: null };
+        e.runs += 1;
+        if (chk.status === "healthy") e.healthy += 1;
+        if (!e.lastRunAt) e.lastRunAt = row.created_at;
+        uptimeByCode.set(String(chk.code), e);
+      }
+    }
+    const uptime = integrations.map((r) => {
+      const e = uptimeByCode.get(r.integration_code);
+      return {
+        code: r.integration_code,
+        runs7d: e?.runs ?? 0,
+        uptimePct7d: e && e.runs > 0 ? Math.round((e.healthy / e.runs) * 1000) / 10 : null,
+        lastRunAt: e?.lastRunAt ?? null,
+      };
+    });
+
+    // Incidents (K6): the open incident picture in one list — AI
+    // incidents not yet resolved, plus support jobs in a failed /
+    // dead-letter state — each tagged with its home store, where it is
+    // worked (J4 owns AI incidents; the support desk owns its jobs).
+    const incidents = [
+      ...recentIncidents
+        .filter((i) => !["resolved", "closed"].includes(String(i.status)))
+        .map((i) => ({
+          source: "ai_incidents",
+          title: i.title,
+          severity: i.severity,
+          status: i.status,
+          at: i.created_at,
+          surface: "/admin/ai-ops/incidents",
+        })),
+      ...recentFailedJobs.map((j) => ({
+        source: "support_jobs",
+        title: `${j.type} job ${j.status}`,
+        severity: j.status === "dead_letter" ? "high" : "medium",
+        status: j.status,
+        at: j.updated_at,
+        surface: "/admin/support",
+      })),
+    ];
+
     return NextResponse.json({
       ok: true,
       tenantId: tenant,
@@ -176,6 +275,9 @@ export async function GET(req: NextRequest) {
         errorMessage: r.error_message,
         createdAt: r.created_at,
       })),
+      errorRates,
+      uptime,
+      incidents,
     });
   } catch (e) {
     return NextResponse.json(
@@ -183,4 +285,21 @@ export async function GET(req: NextRequest) {
       { status: 500 },
     );
   }
+}
+
+// POST /api/admin/system-health — run the health checks NOW (the same
+// lib/admin/health-checks run the cron executes), recording the results
+// into the registry + run history the GET above reads.
+export async function POST(req: NextRequest) {
+  const gate = await requireModuleApi("administration", "write");
+  if (gate) return gate;
+  const tenant = resolveTenantId(req);
+  const out = await withPg(async (c) => runHealthChecks(c as any, tenant)).catch(() => null);
+  if (!out) {
+    return NextResponse.json(
+      { ok: false, error: "Health check failed — the database probe itself did not complete" },
+      { status: 503 },
+    );
+  }
+  return NextResponse.json({ ok: true, ...out });
 }

@@ -1,465 +1,361 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PromotionDealForm, type DealTarget } from '@/components/pawz/PromotionDealForm';
 
 // ============================================================================
-// Admin → Categories
+// Admin → Categories — the CANONICAL category tree manager.
 //
-// The ONE category store (BL-13 twin-store consolidation): this page
-// edits taxonomy_nodes through /api/admin/categories — the same tree the
-// storefront, the seller catalog, and the shop resolvers read. It used to
-// edit pet_product_categories, the parallel universe where an operator
-// could change categories and change nothing on the storefront; that
-// store's admin writer/reader is retired. Renders the tree with
-// indentation by parent_id (animal → department → category →
-// subcategory).
+// This page previously edited pet_product_categories through
+// /api/admin/categories — a parallel category universe the storefront
+// never reads, so an operator could change categories here and change
+// nothing on the storefront (route-tree /admin/categories · PARTIAL;
+// G2 · Category tree lifecycle). It now manages the store the storefront
+// and the seller catalog actually read — public.taxonomy_nodes — through
+// /api/admin/catalog/categories: create / rename / slug (path prefixes
+// rewritten subtree-wide server-side) / reparent / publish-archive /
+// gated toggle / guarded delete, plus the B3 gating desk (pending
+// seller_category_approvals decided in place). The parallel stores are
+// reported by that API's duplicate census and are never written here.
+//
+// The promotions deal door stays: a node's Deal button opens the deal
+// generator preset to that taxonomy node (previously the node was
+// matched by slug from the parallel store; the preset is now the node
+// itself).
 // ============================================================================
 
-type Category = {
+type NodeCounts = { items: number; product_links: number; product_links_primary: number; listings: number };
+type TaxNode = {
   id: string;
   parent_id: string | null;
-  name: string;
-  display_name?: string | null;
-  slug: string;
   node_type: string;
-  status: string;
-  sort_order?: number;
-  is_featured?: boolean;
-  hero_image_url?: string | null;
-  product_count?: number;
-  path?: string;
-};
-
-type FormState = {
   name: string;
+  display_name: string | null;
   slug: string;
-  parent_id: string;
-  node_type: string;
-  status: string;
-  hero_image: string;
+  path: string;
+  depth: number;
   sort_order: number;
+  status: string;
+  is_gated: boolean;
   is_featured: boolean;
+  counts: NodeCounts;
+};
+type Approval = {
+  seller_id: string;
+  seller_name: string | null;
+  node_id: string;
+  node_name: string;
+  node_path: string;
+  status: string;
 };
 
-const EMPTY_FORM: FormState = {
-  name: '',
-  slug: '',
-  parent_id: '',
-  node_type: 'category',
-  status: 'draft',
-  hero_image: '',
-  sort_order: 0,
-  is_featured: false,
-};
+const inputCls =
+  'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:outline-none';
+const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-gray-500 uppercase';
+
+const EMPTY_FORM = { name: '', display_name: '', slug: '', parent_id: '', node_type: 'category', sort_order: '0', is_featured: false };
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [nodes, setNodes] = useState<TaxNode[]>([]);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [totals, setTotals] = useState<{ nodes: number; published: number; gated: number } | null>(null);
+  const [duplicates, setDuplicates] = useState<Record<string, number> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editCat, setEditCat] = useState<Category | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [heroFile, setHeroFile] = useState<File | null>(null);
-  // Deal generator (category door). Deals attach to taxonomy_nodes —
-  // the tree catalog products hang from and the register resolves scope
-  // through. This page now manages that same tree, so the category IS
-  // the taxonomy node: the deal is pre-scoped to the node itself.
-  const [dealCat, setDealCat] = useState<Category | null>(null);
-  const [dealPreset, setDealPreset] = useState<DealTarget[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [showForm, setShowForm] = useState(false);
+  const [dealNode, setDealNode] = useState<TaxNode | null>(null);
 
-  function openDeal(c: Category) {
-    setDealCat(c);
-    setDealPreset([{ kind: 'taxonomy', id: c.id, label: c.name }]);
-  }
-
-  const loadCategories = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/categories', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        setCategories(Array.isArray(json.categories) ? json.categories : []);
-      }
-    } catch (e) {
-      console.error('Failed to load categories', e);
+      const res = await fetch('/api/admin/catalog/categories', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load categories');
+      setNodes(data.nodes || []);
+      setApprovals(data.approvals || []);
+      setTotals(data.totals || null);
+      setDuplicates(data.sources?.duplicates || null);
+    } catch (e: any) {
+      setError(e.message || 'Failed to load categories');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadCategories();
-  }, [loadCategories]);
+    load();
+  }, [load]);
 
-  function flash(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2500);
-  }
-
-  function openNew() {
-    setEditCat(null);
-    setForm(EMPTY_FORM);
-    setHeroFile(null);
-    setShowForm(true);
-  }
-
-  function openEdit(c: Category) {
-    setEditCat(c);
-    setForm({
-      name: c.name || '',
-      slug: c.slug || '',
-      parent_id: c.parent_id ? String(c.parent_id) : '',
-      node_type: c.node_type || 'category',
-      status: c.status || 'draft',
-      hero_image: c.hero_image_url || '',
-      sort_order: Number(c.sort_order ?? 0),
-      is_featured: !!c.is_featured,
+  const post = async (payload: Record<string, unknown>) => {
+    const res = await fetch('/api/admin/catalog/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     });
-    setHeroFile(null);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  };
+
+  const act = async (payload: Record<string, unknown>, okMsg: string) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await post(payload);
+      setNotice(okMsg);
+      await load();
+    } catch (e: any) {
+      setError(e.message || 'Action failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startCreate = (parentId = '') => {
+    setEditingId(null);
+    setForm({ ...EMPTY_FORM, parent_id: parentId });
     setShowForm(true);
-  }
+  };
 
-  async function uploadHero(): Promise<string | null> {
-    if (!heroFile) return null;
-    const fd = new FormData();
-    fd.append('file', heroFile);
-    fd.append('path', 'categories');
-    const res = await fetch('/api/admin/media', { method: 'POST', body: fd });
-    if (!res.ok) {
-      const e = await res.json().catch(() => ({}));
-      throw new Error(e.error || res.statusText);
-    }
-    const json = await res.json();
-    return json.url as string;
-  }
+  const startEdit = (n: TaxNode) => {
+    setEditingId(n.id);
+    setForm({
+      name: n.name,
+      display_name: n.display_name || '',
+      slug: n.slug,
+      parent_id: n.parent_id || '',
+      node_type: n.node_type,
+      sort_order: String(n.sort_order ?? 0),
+      is_featured: n.is_featured,
+    });
+    setShowForm(true);
+  };
 
-  async function saveCategory() {
-    if (!form.name.trim()) {
-      flash('Name is required');
-      return;
-    }
+  const save = async () => {
     setBusy(true);
+    setError(null);
+    setNotice(null);
     try {
-      let heroUrl = form.hero_image;
-      if (heroFile) {
-        const uploaded = await uploadHero();
-        if (uploaded) heroUrl = uploaded;
+      if (editingId) {
+        const node = nodes.find((n) => n.id === editingId);
+        await post({
+          action: 'update_node',
+          node_id: editingId,
+          name: form.name,
+          display_name: form.display_name,
+          slug: form.slug,
+          sort_order: Number(form.sort_order),
+          is_featured: form.is_featured,
+        });
+        if (node && (node.parent_id || '') !== form.parent_id) {
+          await post({ action: 'reparent_node', node_id: editingId, new_parent_id: form.parent_id || null });
+        }
+        setNotice('Category updated.');
+      } else {
+        await post({
+          action: 'create_node',
+          name: form.name,
+          display_name: form.display_name || undefined,
+          slug: form.slug || undefined,
+          parent_id: form.parent_id || null,
+          node_type: form.node_type,
+          sort_order: Number(form.sort_order),
+        });
+        setNotice('Category created as a draft. Publish it when it should appear on the storefront.');
       }
-
-      const payload: any = {
-        name: form.name,
-        slug: form.slug || undefined,
-        parent_id: form.parent_id || null,
-        node_type: form.node_type,
-        status: form.status,
-        hero_image_url: heroUrl || null,
-        sort_order: Number(form.sort_order ?? 0),
-        is_featured: !!form.is_featured,
-      };
-
-      const res = editCat
-        ? await fetch(`/api/admin/categories/${editCat.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          })
-        : await fetch('/api/admin/categories', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        flash(`Save failed: ${e.error || res.statusText}`);
-        return;
-      }
-      flash(editCat ? 'Category saved' : 'Category created');
       setShowForm(false);
-      setEditCat(null);
+      setEditingId(null);
       setForm(EMPTY_FORM);
-      setHeroFile(null);
-      await loadCategories();
-    } catch (e) {
-      flash(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+      await load();
+    } catch (e: any) {
+      setError(e.message || 'Save failed');
     } finally {
       setBusy(false);
     }
-  }
+  };
 
-  async function deleteCategory(c: Category) {
-    if (!confirm(`Delete ${c.name}?`)) return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/categories/${c.id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        flash(`Delete failed: ${e.error || res.statusText}`);
-        return;
-      }
-      flash('Category deleted');
-      await loadCategories();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const roots = categories.filter((c) => !c.parent_id);
-  const childrenOf = (id: string) => categories.filter((c) => c.parent_id === id);
-
-  function renderTree(cats: Category[], depth: number = 0): React.ReactNode {
-    if (depth > 3) return null; // animal → department → category → subcategory
-    return cats.map((c) => (
-      <div key={c.id}>
-        <div
-          className="flex items-center gap-3 py-2 border-b border-border last:border-0"
-          style={{ paddingLeft: depth * 20 }}
-        >
-          <span className={`text-sm font-medium ${c.status === 'archived' ? 'text-muted-foreground line-through' : ''}`}>
-            {c.name}
-          </span>
-          <span className="text-xs text-muted-foreground">/{c.slug}</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-semibold">
-            {c.node_type}
-          </span>
-          {c.status !== 'published' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">
-              {c.status.toUpperCase()}
-            </span>
-          )}
-          {c.is_featured && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">
-              MEGA
-            </span>
-          )}
-          {typeof c.sort_order === 'number' && (
-            <span className="text-[10px] text-muted-foreground">#{c.sort_order}</span>
-          )}
-          <button
-            onClick={() => openEdit(c)}
-            disabled={busy}
-            className="text-blue-600 text-xs hover:underline ml-auto"
-          >
-            Edit
-          </button>
-          <button
-            onClick={() => openDeal(c)}
-            disabled={busy}
-            className="text-foreground text-xs hover:underline font-semibold"
-          >
-            Deal
-          </button>
-          <button
-            onClick={() => deleteCategory(c)}
-            disabled={busy}
-            className="text-red-600 text-xs hover:underline"
-          >
-            Delete
-          </button>
-        </div>
-        {childrenOf(c.id).length > 0 && renderTree(childrenOf(c.id), depth + 1)}
-      </div>
-    ));
-  }
-
-  if (loading) return <div className="p-6">Loading categories...</div>;
+  const parentOptions = nodes.filter((n) => n.id !== editingId);
+  const dealPreset: DealTarget[] = dealNode ? [{ kind: 'taxonomy', id: dealNode.id, label: dealNode.name }] : [];
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-6xl p-6">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Categories</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {categories.length} categories in taxonomy_nodes — the storefront taxonomy
+          <h1 className="text-xl font-semibold text-gray-900">Categories</h1>
+          <p className="text-sm text-gray-500">
+            The canonical storefront taxonomy (taxonomy_nodes) — the same tree the shop category pages and the
+            seller catalog read. Changes here are the changes customers see.
           </p>
         </div>
-        <button
-          onClick={openNew}
-          className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold"
-        >
-          + Add Category
+        <button onClick={() => startCreate('')} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white">
+          + New category
         </button>
       </div>
+      {totals ? (
+        <p className="mb-4 text-xs text-gray-500">
+          {totals.nodes} nodes · {totals.published} published · {totals.gated} gated
+          {duplicates
+            ? ` · parallel stores (never written here): pet_product_categories ${duplicates.pet_product_categories}, categories ${duplicates.categories}, seller_catalog_categories ${duplicates.seller_catalog_categories}, commerce_categories ${duplicates.commerce_categories}`
+            : ''}
+        </p>
+      ) : null}
 
-      {toast && (
-        <div className="fixed top-4 right-4 z-50 bg-ink text-white px-4 py-2 rounded-lg shadow-lg text-sm">
-          {toast}
-        </div>
-      )}
+      {error ? <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div> : null}
+      {notice ? <div className="mb-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div> : null}
 
-      <div className="border border-border rounded-lg p-4">{renderTree(roots)}</div>
-
-      {dealCat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xl font-bold">Create a Deal — {dealCat.name}</h2>
-              <button onClick={() => setDealCat(null)} className="text-muted-foreground hover:text-foreground">✕</button>
-            </div>
-            <p className="text-xs text-muted-foreground mb-4">
-              Scoped to this taxonomy node — it covers every product under the node, subcategories included.
-            </p>
-            <PromotionDealForm presetTargets={dealPreset} onCreated={() => flash('Deal published')} />
-          </div>
-        </div>
-      )}
-
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">{editCat ? 'Edit Category' : 'New Category'}</h2>
-              <button
-                onClick={() => setShowForm(false)}
-                className="text-muted-foreground"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">Name</label>
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full border border-border rounded-lg p-2 mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">Slug</label>
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  className="w-full border border-border rounded-lg p-2 mt-1"
-                  placeholder="auto-generated"
-                />
-              </div>
-            </div>
-
+      {showForm ? (
+        <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="mb-4 text-sm font-semibold text-gray-900">{editingId ? 'Edit category' : 'New category'}</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <label className="text-xs font-bold uppercase text-muted-foreground">
-                Parent Category
-              </label>
-              <select
-                value={form.parent_id}
-                onChange={(e) => setForm({ ...form, parent_id: e.target.value })}
-                className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
-              >
-                <option value="">None (Top Level)</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
+              <label className={labelCls}>Name</label>
+              <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls}>Display name</label>
+              <input className={inputCls} value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls}>Slug</label>
+              <input className={inputCls} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="Derived from name when blank" />
+              {editingId ? <p className="mt-1 text-xs text-amber-600">Changing the slug rewrites this subtree's storefront paths.</p> : null}
+            </div>
+            <div>
+              <label className={labelCls}>Parent</label>
+              <select className={inputCls} value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+                <option value="">— Top level —</option>
+                {parentOptions.map((n) => (
+                  <option key={n.id} value={n.id}>{`${'  '.repeat(Math.min(n.depth, 6))}${n.name} (${n.path})`}</option>
                 ))}
               </select>
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">
-                  Sort Order
-                </label>
-                <input
-                  type="number"
-                  value={form.sort_order}
-                  onChange={(e) =>
-                    setForm({ ...form, sort_order: Number(e.target.value) })
-                  }
-                  className="w-full border border-border rounded-lg p-2 mt-1"
-                />
-              </div>
-              <div className="flex items-end gap-4 pb-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.is_featured}
-                    onChange={(e) =>
-                      setForm({ ...form, is_featured: e.target.checked })
-                    }
-                  />
-                  Mega Menu
-                </label>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">
-                  Node Type
-                </label>
-                <select
-                  value={form.node_type}
-                  onChange={(e) => setForm({ ...form, node_type: e.target.value })}
-                  className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
-                >
-                  <option value="animal">Animal</option>
-                  <option value="department">Department</option>
-                  <option value="category">Category</option>
-                  <option value="subcategory">Subcategory</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">
-                  Status
-                </label>
-                <select
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
-                >
-                  <option value="published">Published</option>
-                  <option value="draft">Draft</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </div>
-            </div>
-
             <div>
-              <label className="text-xs font-bold uppercase text-muted-foreground">
-                Hero Image
-              </label>
-              {form.hero_image && (
-                <img
-                  src={form.hero_image}
-                  alt=""
-                  className="w-20 h-20 object-cover rounded mt-1 mb-2"
-                />
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setHeroFile(e.target.files?.[0] || null)}
-                className="w-full border border-border rounded-lg p-2 mt-1"
-              />
-              <input
-                value={form.hero_image}
-                onChange={(e) => setForm({ ...form, hero_image: e.target.value })}
-                className="w-full border border-border rounded-lg p-2 mt-1 text-xs"
-                placeholder="…or paste a URL"
-              />
+              <label className={labelCls}>Node type</label>
+              <select className={inputCls} value={form.node_type} onChange={(e) => setForm({ ...form, node_type: e.target.value })} disabled={!!editingId}>
+                <option value="animal">animal</option>
+                <option value="category">category</option>
+                <option value="subcategory">subcategory</option>
+              </select>
             </div>
-
-            <div className="flex gap-3 pt-4 border-t">
-              <button
-                onClick={saveCategory}
-                disabled={busy}
-                className="px-6 py-2 bg-ink text-white rounded-lg text-sm font-semibold disabled:opacity-50"
-              >
-                {editCat ? 'Save' : 'Create'}
-              </button>
-              <button
-                onClick={() => setShowForm(false)}
-                className="px-6 py-2 border border-border rounded-lg text-sm font-semibold"
-              >
-                Cancel
-              </button>
+            <div>
+              <label className={labelCls}>Sort order</label>
+              <input type="number" className={inputCls} value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: e.target.value })} />
             </div>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={form.is_featured} onChange={(e) => setForm({ ...form, is_featured: e.target.checked })} disabled={!editingId} />
+              Featured
+            </label>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button onClick={save} disabled={busy || !form.name.trim()} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+              {editingId ? 'Save category' : 'Create category'}
+            </button>
+            <button onClick={() => { setShowForm(false); setEditingId(null); setForm(EMPTY_FORM); }} className="rounded-lg border border-gray-300 px-4 py-2 text-sm">
+              Cancel
+            </button>
           </div>
         </div>
-      )}
+      ) : null}
+
+      {dealNode ? (
+        <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-gray-900">Create a Deal — {dealNode.name}</h2>
+            <button onClick={() => setDealNode(null)} className="rounded-md border border-gray-300 px-2 py-1 text-xs">Close</button>
+          </div>
+          <PromotionDealForm presetTargets={dealPreset} onCreated={() => setNotice('Deal published')} />
+        </div>
+      ) : null}
+
+      <div className="rounded-xl border border-gray-200 bg-white">
+        {loading ? (
+          <p className="p-5 text-sm text-gray-400">Loading taxonomy…</p>
+        ) : nodes.length === 0 ? (
+          <p className="p-5 text-sm text-gray-500">No taxonomy nodes found for this tenant.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {nodes.map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" style={{ paddingLeft: `${1 + Math.min(n.depth, 8) * 1.25}rem` }}>
+                <div className="min-w-[220px] flex-1">
+                  <span className="text-sm font-medium text-gray-900">{n.display_name || n.name}</span>
+                  <span className="block text-xs text-gray-400">{n.path} · {n.node_type}</span>
+                </div>
+                <span className="text-xs text-gray-500">
+                  {n.counts.items} items · {n.counts.product_links} products · {n.counts.listings} listings
+                </span>
+                <select
+                  className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                  value={n.status}
+                  disabled={busy}
+                  onChange={(e) => act({ action: 'set_node_status', node_id: n.id, status: e.target.value }, `Status set to ${e.target.value}.`)}
+                >
+                  <option value="draft">draft</option>
+                  <option value="published">published</option>
+                  <option value="archived">archived</option>
+                </select>
+                <button
+                  onClick={() => act({ action: 'set_gated', node_id: n.id, is_gated: !n.is_gated }, n.is_gated ? 'Category ungated.' : 'Category gated — sellers now need approval to list here.')}
+                  disabled={busy}
+                  className={`rounded-md border px-2 py-1 text-xs ${n.is_gated ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-300 text-gray-600'}`}
+                >
+                  {n.is_gated ? 'Gated' : 'Open'}
+                </button>
+                <button onClick={() => startEdit(n)} className="rounded-md border border-gray-300 px-2 py-1 text-xs">Edit</button>
+                <button onClick={() => startCreate(n.id)} className="rounded-md border border-gray-300 px-2 py-1 text-xs">+ Child</button>
+                <button onClick={() => setDealNode(n)} className="rounded-md border border-gray-300 px-2 py-1 text-xs">Deal</button>
+                <button
+                  onClick={() => {
+                    if (window.confirm(`Delete "${n.name}"? Only an unused leaf can be deleted; the server refuses nodes with children or attachments.`)) {
+                      act({ action: 'delete_node', node_id: n.id }, 'Category deleted.');
+                    }
+                  }}
+                  disabled={busy}
+                  className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700"
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+        <h2 className="mb-2 text-sm font-semibold text-gray-900">Gated-category approvals (B3)</h2>
+        {approvals.length === 0 ? (
+          <p className="text-sm text-gray-500">No seller category approvals are waiting.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {approvals.map((a) => (
+              <li key={`${a.seller_id}-${a.node_id}`} className="flex flex-wrap items-center gap-3 py-2.5">
+                <span className="flex-1 text-sm text-gray-800">
+                  {a.seller_name || a.seller_id} → <span className="font-medium">{a.node_name}</span>
+                  <span className="block text-xs text-gray-400">{a.node_path}</span>
+                </span>
+                <button
+                  onClick={() => act({ action: 'decide_category_approval', seller_id: a.seller_id, node_id: a.node_id, decision: 'approve' }, 'Category approval granted.')}
+                  disabled={busy}
+                  className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                >
+                  Approve
+                </button>
+                <button
+                  onClick={() => act({ action: 'decide_category_approval', seller_id: a.seller_id, node_id: a.node_id, decision: 'reject' }, 'Category approval rejected.')}
+                  disabled={busy}
+                  className="rounded-md border border-gray-300 px-3 py-1.5 text-xs disabled:opacity-50"
+                >
+                  Reject
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

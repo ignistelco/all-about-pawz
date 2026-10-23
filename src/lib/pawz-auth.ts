@@ -210,6 +210,20 @@ export interface ResolvedPortalUser {
    *  The primary identity above is grants[0] by precedence; doors and the
    *  account switcher work off the full set — one identity, many portals. */
   grants?: IdentityGrant[];
+  /** K1 impersonation mark: present ONLY on a session minted by the
+   *  governed impersonation flow (/api/admin/impersonation/enter) against
+   *  an admin_impersonation_sessions record. Its presence is what makes a
+   *  session attributable to the ADMIN who started it rather than to the
+   *  target — an unmarked takeover session must never exist. */
+  impersonation?: ImpersonationClaim;
+}
+
+/** The impersonation mark carried by a minted K1 session token. */
+export interface ImpersonationClaim {
+  sessionId: string;
+  byEmail: string;
+  targetType: string;
+  targetId: string;
 }
 
 /** One adjoined portal grant on an identity (public.identity_grants). */
@@ -749,10 +763,12 @@ export interface SessionPayload {
   /** The identity's full grant set, signed with the session so portal
    *  doors + the account switcher never re-resolve against the database. */
   grants?: IdentityGrant[];
+  /** K1: the impersonation mark (see ResolvedPortalUser.impersonation). */
+  impersonation?: ImpersonationClaim;
   exp: number; // epoch seconds
 }
 
-export function signSession(user: ResolvedPortalUser): string {
+export function signSession(user: ResolvedPortalUser, ttlSeconds?: number): string {
   const payload: SessionPayload = {
     sub: user.authUserId,
     email: user.email,
@@ -764,7 +780,8 @@ export function signSession(user: ResolvedPortalUser): string {
     membershipRole: user.membershipRole,
     homeTenantId: user.homeTenantId,
     grants: user.grants,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+    impersonation: user.impersonation,
+    exp: Math.floor(Date.now() / 1000) + (ttlSeconds ?? SESSION_TTL_SECONDS),
   };
   const body = b64url(JSON.stringify(payload));
   const mac = createHmac("sha256", secret()).update(body).digest("base64url");
@@ -806,6 +823,7 @@ export function sessionFromPayload(p: SessionPayload): ResolvedPortalUser {
     membershipRole: p.membershipRole,
     homeTenantId: p.homeTenantId,
     grants: p.grants,
+    impersonation: p.impersonation,
   };
 }
 

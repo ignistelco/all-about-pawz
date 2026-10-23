@@ -5,6 +5,7 @@ import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 import { provisionSellerGrants, linkSellerPortalUser } from "@/lib/sellers/provisioning"
+import { notifySeller } from "@/lib/sellers/notify"
 import { sendEmail } from "@/lib/email"
 import { SITE_URL } from "@/lib/site-url"
 
@@ -441,6 +442,67 @@ export async function POST(req: NextRequest) {
         reason,
       })
       return { ok: true, application: { id: app.id, status: "rejected" } }
+    })
+    if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    return NextResponse.json(result, { status: "error" in result ? result.status || 400 : 200 })
+  }
+
+  // ---- Termination (A3) --------------------------------------------------
+  // A dedicated termination workflow — distinct from suspension (a
+  // reversible hold) and from the K2 status override (a field write).
+  // Termination is terminal: the seller's status moves to 'closed' (the
+  // CHECK vocabulary's terminal value), which removes the seller from
+  // every public face (storefront/directory read approved sellers only)
+  // and locks the portal shell to its most restricted state. A reason is
+  // REQUIRED — termination without a recorded reason and a notice to the
+  // seller does not happen. Notice = seller_notifications row the seller
+  // reads in-portal; the audit row carries the reason verbatim.
+  // Reinstatement is NOT a path back from termination: a terminated
+  // seller returns only through a fresh application (A1).
+  if (action === "terminate") {
+    const reason = typeof b.reason === "string" ? b.reason.trim().slice(0, 1000) : ""
+    if (!reason) {
+      return NextResponse.json(
+        { error: "A reason is required — termination without a recorded reason is refused by design." },
+        { status: 400 },
+      )
+    }
+    const result = await withPg(async (c) => {
+      const { rows: before } = await c.query(
+        `SELECT status, email, display_name, legal_name FROM public.sellers WHERE tenant_id = $1 AND id = $2`,
+        [tenant, id],
+      )
+      if (!before[0]) return { error: "Seller not found", status: 404 }
+      if (before[0].status === "closed") {
+        return { error: "Seller is already terminated (status closed).", status: 409 }
+      }
+      const { rows } = await c.query(
+        `UPDATE public.sellers
+            SET status = 'closed', updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+          RETURNING id, status`,
+        [tenant, id],
+      )
+      if (!rows[0]) return { error: "Seller not found", status: 404 }
+      await writeSellerAudit(c, {
+        tenantId: tenant, sellerId: id, actorId, ipAddress,
+        action: "seller.terminated", entityType: "seller", entityId: id,
+        beforeState: { status: before[0].status },
+        afterState: { status: "closed", reason, notice: "seller_notifications" },
+      })
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: id,
+          event: "governance",
+          type: "seller_terminated",
+          title: "Your seller account has been terminated",
+          body: `Your seller account on All About Pawz has been terminated and is now closed. Reason recorded by the platform: ${reason} If you believe this was made in error, you can appeal through your governance surface or re-apply when eligible.`,
+          link: "/seller/governance",
+        },
+        c,
+      )
+      return { ok: true, seller: rows[0], terminated: true, reason }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     return NextResponse.json(result, { status: "error" in result ? result.status || 400 : 200 })

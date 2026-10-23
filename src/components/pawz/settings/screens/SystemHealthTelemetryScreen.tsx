@@ -71,6 +71,12 @@ interface SystemHealthData {
     errorMessage: string | null;
     createdAt: string;
   }[];
+  errorRates?: {
+    supportJobs: { h24: { bad: number; total: number; ratePct: number | null }; d7: { bad: number; total: number; ratePct: number | null } };
+    aiInvocations: { h24: { bad: number; total: number; ratePct: number | null }; d7: { bad: number; total: number; ratePct: number | null } };
+  };
+  uptime?: { code: string; runs7d: number; uptimePct7d: number | null; lastRunAt: string | null }[];
+  incidents?: { source: string; title: string; severity: string; status: string; at: string; surface: string }[];
 }
 
 const fmtTs = (ts: string | null) =>
@@ -357,7 +363,18 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
             <div className="border-b lg:border-b-0 lg:border-r border-border flex flex-col">
               <div className="px-4 py-2 border-b border-border bg-muted/30 flex items-center justify-between">
                 <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Integration Health Registry</span>
-                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">PLATFORM_INTEGRATION_HEALTH_REGISTRY</span>
+                <span className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      await fetch('/api/admin/system-health', { method: 'POST' }).catch(() => null);
+                      fetchHealth();
+                    }}
+                    className="text-[9px] uppercase border border-border px-1.5 py-0.5 bg-primary text-primary-foreground font-semibold"
+                  >
+                    Run checks now
+                  </button>
+                  <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">PLATFORM_INTEGRATION_HEALTH_REGISTRY</span>
+                </span>
               </div>
               <div className="p-4 flex-1">
                 {health.integrations.length === 0 ? (
@@ -373,6 +390,7 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
                         <tr className="border-b border-border text-foreground text-[10px] uppercase font-semibold">
                           <th className="p-2">Integration</th>
                           <th className="p-2">Recorded Status</th>
+                          <th className="p-2 text-right">Uptime 7d</th>
                           <th className="p-2">Last Checked</th>
                           <th className="p-2">Last Success</th>
                           <th className="p-2 text-right">Recorded Latency</th>
@@ -388,6 +406,12 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
                               {ig.lastError && <div className="text-[10px] text-destructive">Last error: {ig.lastError}</div>}
                             </td>
                             <td className="p-2 uppercase font-semibold">{ig.status}</td>
+                            <td className="p-2 text-right">
+                              {(() => {
+                                const u = (health.uptime || []).find((x) => x.code === ig.code);
+                                return u && u.uptimePct7d != null ? `${u.uptimePct7d}% (${u.runs7d} runs)` : '—';
+                              })()}
+                            </td>
                             <td className="p-2 whitespace-nowrap">{fmtTs(ig.lastCheckedAt)}</td>
                             <td className="p-2 whitespace-nowrap">{fmtTs(ig.lastSuccessAt)}</td>
                             <td className="p-2 text-right">{ig.latencyMs == null ? '—' : `${ig.latencyMs}ms`}</td>
@@ -477,8 +501,8 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
                 {health.aiIncidents.total === 0 ? (
                   <p className="text-[13px] tabular-nums text-muted-foreground">
                     No AI incidents have been recorded for this workspace. The incident log is empty —
-                    that is a recorded fact about the log, not a measured error rate; no error-rate
-                    signal is collected in-app.
+                    that is a recorded fact about the log. Invocation error rates are measured
+                    separately in the Error Rates band below.
                   </p>
                 ) : (
                   <div className="space-y-2 tabular-nums text-[11px]">
@@ -496,6 +520,68 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
                           <span className="uppercase text-muted-foreground">{inc.severity} · {inc.status}</span>
                         </div>
                         <div className="text-muted-foreground mt-1">{fmtTs(inc.createdAt)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ERROR RATES + OPEN INCIDENTS (K6) */}
+        {health && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 border-b border-border">
+            <div className="border-b lg:border-b-0 lg:border-r border-border">
+              <div className="px-4 py-2 border-b border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Error Rates</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">RECORDED FAILURES ÷ RECORDED TOTALS</span>
+              </div>
+              <div className="p-4 tabular-nums text-[12px] space-y-2">
+                {health.errorRates ? (
+                  <>
+                    <div className="flex flex-wrap gap-x-6">
+                      <span>
+                        Support jobs 24h:{' '}
+                        <strong>{health.errorRates.supportJobs.h24.ratePct == null ? 'no jobs recorded' : `${health.errorRates.supportJobs.h24.ratePct}% (${health.errorRates.supportJobs.h24.bad}/${health.errorRates.supportJobs.h24.total})`}</strong>
+                      </span>
+                      <span>
+                        7d:{' '}
+                        <strong>{health.errorRates.supportJobs.d7.ratePct == null ? '—' : `${health.errorRates.supportJobs.d7.ratePct}% (${health.errorRates.supportJobs.d7.bad}/${health.errorRates.supportJobs.d7.total})`}</strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-6">
+                      <span>
+                        AI invocations 24h:{' '}
+                        <strong>{health.errorRates.aiInvocations.h24.ratePct == null ? 'no invocations recorded' : `${health.errorRates.aiInvocations.h24.ratePct}% (${health.errorRates.aiInvocations.h24.bad}/${health.errorRates.aiInvocations.h24.total})`}</strong>
+                      </span>
+                      <span>
+                        7d:{' '}
+                        <strong>{health.errorRates.aiInvocations.d7.ratePct == null ? '—' : `${health.errorRates.aiInvocations.d7.ratePct}% (${health.errorRates.aiInvocations.d7.bad}/${health.errorRates.aiInvocations.d7.total})`}</strong>
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">Error rates are not present in this response.</p>
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="px-4 py-2 border-b border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Open Incidents</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">AI_INCIDENTS + SUPPORT_JOBS</span>
+              </div>
+              <div className="p-4 tabular-nums text-[12px]">
+                {!health.incidents || health.incidents.length === 0 ? (
+                  <p className="text-muted-foreground">No open incidents: no unresolved AI incidents and no failed or dead-letter support jobs in the recent record.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {health.incidents.map((inc, i) => (
+                      <div key={i} className="border border-border p-2.5 bg-muted/30 flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-foreground">{inc.title}</span>
+                        <span className="uppercase text-muted-foreground">{inc.severity} · {inc.status}</span>
+                        <span className="text-muted-foreground">{fmtTs(inc.at)}</span>
+                        <a href={inc.surface} className="ml-auto underline text-[11px]">Work in {inc.source === 'ai_incidents' ? 'AI Ops' : 'Support'}</a>
                       </div>
                     ))}
                   </div>

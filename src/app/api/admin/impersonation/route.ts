@@ -23,13 +23,13 @@ import {
 //
 // WHAT "start" DOES AND DOES NOT DO (stated on the face as well): start
 // opens the governed session record — who, whom, why, from when — and the
-// oversight list below reads every record. Start does NOT mint a portal
-// session for the target: the session payload (src/lib/pawz-auth) carries
-// no impersonation claim, so a minted token would be indistinguishable
-// from the target's own session and every act inside it would attribute
-// to the target. The missing session leg is named in
-// src/lib/admin/impersonation.ts; until it lands, no unmarked takeover
-// exists anywhere — by design, not by omission.
+// oversight list below reads every record. Start itself mints nothing:
+// ENTERING is the separate deliberate act at
+// GET /api/admin/impersonation/enter?sessionId=, which mints the MARKED
+// one-hour session (SessionPayload.impersonation) once the session leg
+// specified in src/lib/admin/impersonation.ts landed — claim plumbing,
+// banner, and restore-on-exit included. No unmarked takeover exists
+// anywhere — by design, not by omission.
 //
 // GATE: requireModuleApi("administration", …) — the K tools' module.
 // Tenant comes from resolveTenantId(req); every statement is tenant-bound.
@@ -215,8 +215,9 @@ export async function POST(req: NextRequest) {
         sessionId: out.id,
         startedAt: out.startedAt,
         target: out.target,
+        enterUrl: `/api/admin/impersonation/enter?sessionId=${out.id}`,
         sessionLeg:
-          "record_only — no portal session is minted for the target (the session payload carries no impersonation claim; see src/lib/admin/impersonation.ts).",
+          "The record is open. Entering is the separate deliberate act at enterUrl: it mints a MARKED one-hour session (impersonation claim: this record + the admin of record), stashes the admin's own session for restore on exit, and refuses targets with no resolvable portal identity.",
       })
     }
 

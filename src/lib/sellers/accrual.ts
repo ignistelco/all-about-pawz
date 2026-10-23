@@ -112,6 +112,11 @@ import {
   readPayoutDelayPolicy,
   deriveSellerPayoutDelay,
 } from "@/lib/sellers/payout-delay";
+import {
+  readReservePolicy,
+  resolveReservePercent,
+  applyReserveOnCredit,
+} from "@/lib/sellers/reserve";
 
 type Client = {
   query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>;
@@ -162,6 +167,11 @@ export type AccrualSellerResult = {
   payout_id: string | null;
   delay_days: number | null;
   delay_source: string;
+  /** The reserve percentage the payout_reserve policy applied to this
+   *  credit (null = no reserve configured) and the amount withheld into
+   *  the wallet's held bucket — the A5/E1 reserve control. */
+  reserve_percent: number | null;
+  reserve_withheld: number;
 };
 
 type ResolvedFee = {
@@ -201,6 +211,7 @@ export async function accrueSellerEarnings(
   actor: { actorId: string | null; ipAddress: string | null },
 ): Promise<AccrualSummary> {
   const policy = await readPayoutDelayPolicy(client as any, tenantId);
+  const reservePolicy = await readReservePolicy(client as any, tenantId);
 
   // Claim the earnable, un-accrued orders for this tenant. The
   // destination-charge stamp rides along: a stamped order's fee is
@@ -384,6 +395,8 @@ export async function accrueSellerEarnings(
     if (delay.delayDays === null) summary.delay_unconfigured_sellers += 1;
 
     let payoutId: string | null = null;
+    const reservePercent = resolveReservePercent(reservePolicy, sellerId);
+    let reserveWithheld = 0;
     if (net > 0) {
       const { rows: methodRows } = await client.query(
         `SELECT id FROM public.seller_payment_methods
@@ -434,6 +447,18 @@ export async function accrueSellerEarnings(
           `Earnings accrual — ${sellerOrders.length} delivered order${sellerOrders.length === 1 ? "" : "s"}`,
         ],
       );
+      // Reserve control (A5/E1): the payout_reserve policy's share of
+      // this credit moves into the wallet's held bucket with its own
+      // ledger row. No configured percentage = nothing withheld. The
+      // reserve rides the platform-collected credit only — a
+      // destination-charged claim never lands in this wallet (BL-1).
+      reserveWithheld = await applyReserveOnCredit(client as any, {
+        tenantId,
+        sellerId,
+        walletId: String(wallet.id),
+        creditAmount: net,
+        percent: reservePercent,
+      });
     } else if (sellerOrders.length > 0) {
       // Zero-net counts only platform-collected claims: a seller whose
       // claim was entirely destination-charged was already paid by the
@@ -508,6 +533,8 @@ export async function accrueSellerEarnings(
         ),
         delay_days: delay.delayDays,
         delay_source: delay.source,
+        reserve_percent: reservePercent,
+        reserve_withheld: reserveWithheld,
       },
     });
 
@@ -528,6 +555,8 @@ export async function accrueSellerEarnings(
       payout_id: payoutId,
       delay_days: delay.delayDays,
       delay_source: delay.source,
+      reserve_percent: reservePercent,
+      reserve_withheld: reserveWithheld,
     });
     summary.orders_accrued += claimedOrders.length;
     summary.destination_orders += destOrders.length;

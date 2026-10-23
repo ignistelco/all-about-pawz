@@ -493,6 +493,8 @@ export async function POST(req: NextRequest) {
             RETURNING ${POLICY_COLS_PLAIN}`,
           [tenant, policyId],
         )
+      // BL-13 consolidation: every policy surface reads this same
+      // seller_policies store, so a publish here is the propagation.
         await writeSellerAudit(c, {
           tenantId: tenant,
           actorId,
@@ -526,6 +528,8 @@ export async function POST(req: NextRequest) {
           RETURNING ${POLICY_COLS_PLAIN}`,
         [tenant, policyId, version],
       )
+      // BL-13 consolidation: every policy surface reads this same
+      // seller_policies store, so a publish here is the propagation.
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -561,6 +565,7 @@ export async function POST(req: NextRequest) {
           RETURNING ${POLICY_COLS_PLAIN}`,
         [tenant, policyId],
       )
+      // BL-13 consolidation: every policy surface reads this same store.
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

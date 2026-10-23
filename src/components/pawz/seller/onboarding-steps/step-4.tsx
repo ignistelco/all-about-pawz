@@ -45,6 +45,7 @@ const DOCUMENTS = [
   { id: "government-id", label: "Government identification", detail: "Photo ID of the owner or authorized representative.", required: true },
   { id: "resale-certificate", label: "Resale tax certificate", detail: "Your state resale / seller's permit certificate, if you hold one.", required: false },
   { id: "business-registration", label: "Business registration", detail: "State registration or formation certificate.", required: false },
+  { id: "insurance-certificate", label: "Insurance certificate", detail: "Certificate of insurance for your business — reviewed at the verification desk as its own check.", required: false },
 ]
 
 interface PoRow {

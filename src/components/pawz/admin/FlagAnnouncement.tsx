@@ -1,0 +1,61 @@
+"use client";
+
+// K5 · FlagAnnouncement — the feature-flag consumer surface. One
+// instance per portal shell (and one global maintenance instance in
+// the root layout): it reads /api/portal/flags and, when its flag key
+// is enabled for the caller's audience, renders the flag's recorded
+// description as an announcement bar. Flag absent or off → renders
+// nothing (the store's contract: absence reads OFF). Announcements
+// are the enhancement surface flags gate — never a core feature.
+
+import { useEffect, useState } from "react";
+import { Megaphone } from "lucide-react";
+
+let flagsPromise: Promise<any> | null = null;
+function loadFlags() {
+  if (!flagsPromise) {
+    flagsPromise = fetch("/api/portal/flags", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { flags: {}, details: [] }))
+      .catch(() => ({ flags: {}, details: [] }));
+  }
+  return flagsPromise;
+}
+
+export default function FlagAnnouncement({
+  flagKey,
+  tone = "default",
+}: {
+  flagKey: string;
+  tone?: "default" | "alert";
+}) {
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    loadFlags().then((j) => {
+      if (!live) return;
+      if (j?.flags?.[flagKey]) {
+        const d = (j.details || []).find((x: any) => x.key === flagKey);
+        setMessage(d?.description || "Announcement");
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [flagKey]);
+
+  if (!message) return null;
+  return (
+    <div
+      className={
+        tone === "alert"
+          ? "flex items-center gap-2 bg-amber-500 px-4 py-2 text-[13px] font-medium text-amber-950"
+          : "flex items-center gap-2 bg-primary/10 px-4 py-2 text-[13px] text-foreground"
+      }
+      role="status"
+    >
+      <Megaphone className="h-4 w-4 shrink-0" />
+      <span>{message}</span>
+    </div>
+  );
+}

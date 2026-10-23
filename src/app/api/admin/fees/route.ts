@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { FEE_TYPES } from "@/lib/sellers/accrual";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,16 @@ export async function POST(req: NextRequest) {
 
   const feeType = String(b.fee_type || "").trim();
   if (!feeType) return NextResponse.json({ error: "fee_type is required" }, { status: 400 });
+  // Fee validation (E2): the accrual resolves charges per canonical fee
+  // type (lib/sellers/accrual FEE_TYPES). A schedule written under any
+  // other fee_type could never be charged — it would sit in the table
+  // as a silent no-op — so the desk refuses it at write time.
+  if (!(FEE_TYPES as readonly string[]).includes(feeType)) {
+    return NextResponse.json(
+      { error: `fee_type must be one of: ${FEE_TYPES.join(", ")} — the fee types the accrual can charge.` },
+      { status: 400 }
+    );
+  }
 
   const rate = b.rate === null || b.rate === undefined || b.rate === "" ? null : Number(b.rate);
   const flat = b.flat_amount === null || b.flat_amount === undefined || b.flat_amount === "" ? null : Number(b.flat_amount);

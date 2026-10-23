@@ -15,6 +15,8 @@ type Payout = {
   scheduled_at: string | null;
   paid_at: string | null;
   created_at: string;
+  execution_error?: string | null;
+  stripe_transfer_id?: string | null;
 };
 
 type Counts = Record<string, { n: number; total: number }>;
@@ -67,6 +69,8 @@ export default function PayoutsPage() {
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [counts, setCounts] = useState<Counts>({});
   const [finalSettlement, setFinalSettlement] = useState<Payout[]>([]);
+  const [failedPayouts, setFailedPayouts] = useState<Payout[]>([]);
+  const [schedule, setSchedule] = useState<Array<{ day: string | null; n: number; total: number; sellers: number }>>([]);
   const [filter, setFilter] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,11 +88,15 @@ export default function PayoutsPage() {
         setPayouts((j.payouts || []) as Payout[]);
         setCounts((j.counts || {}) as Counts);
         setFinalSettlement((j.final_settlement || []) as Payout[]);
+        setFailedPayouts((j.failed_payouts || []) as Payout[]);
+        setSchedule((j.schedule || []) as Array<{ day: string | null; n: number; total: number; sellers: number }>);
       })
       .catch(() => {
         setPayouts([]);
         setCounts({});
         setFinalSettlement([]);
+        setFailedPayouts([]);
+        setSchedule([]);
       })
       .finally(() => setLoading(false));
   }, [filter]);
@@ -318,6 +326,70 @@ export default function PayoutsPage() {
           <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
         ) : (
           table(payouts, 'No payouts recorded. Paid + delivered seller orders become payouts here when the earnings accrual runs — until seller orders exist, this queue is honestly empty.')
+        )}
+      </section>
+
+      <section className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
+          <h2 className="text-[14px] font-semibold">Payout schedule</h2>
+          <span className="text-[12px] text-muted-foreground">
+            What falls due when: outstanding payouts (pending, approved, on hold) grouped by scheduled
+            date. The unscheduled row is real — it holds payouts accrued while a seller&apos;s delay
+            policy was unconfigured.
+          </span>
+        </div>
+        {loading ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
+        ) : schedule.length === 0 ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">No outstanding payouts are scheduled.</div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {schedule.map((s) => (
+              <li key={s.day ?? 'unscheduled'} className="flex flex-wrap items-center gap-3 px-5 py-3 text-[13px]">
+                <span className="font-medium">{s.day ?? 'Unscheduled'}</span>
+                <span className="text-muted-foreground">
+                  {s.n} payout{s.n === 1 ? '' : 's'} · {s.sellers} seller{s.sellers === 1 ? '' : 's'}
+                </span>
+                <span className="ml-auto font-medium">${Number(s.total).toFixed(2)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
+          <h2 className="text-[14px] font-semibold">Failed payouts — repair queue</h2>
+          <span className="text-[12px] text-muted-foreground">
+            Payouts the Connect execution recorded a failure against, with the recorded failure and
+            transfer id. A transfer id with an error means the money moved at Stripe and only the
+            ledger leg failed — re-execution repairs the record, it never double-pays.
+          </span>
+        </div>
+        {loading ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
+        ) : failedPayouts.length === 0 ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">No failed payouts on record.</div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {failedPayouts.map((p) => (
+              <li key={p.id} className="px-5 py-3 text-[13px]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-medium">{p.seller_name || p.seller_id}</span>
+                  <span>${Number(p.amount).toFixed(2)}</span>
+                  <StatusBadge status={p.status} />
+                  {p.stripe_transfer_id ? (
+                    <span className="text-muted-foreground">Transfer {p.stripe_transfer_id}</span>
+                  ) : null}
+                </div>
+                {p.execution_error ? (
+                  <p className="mt-1 text-red-700">{p.execution_error}</p>
+                ) : (
+                  <p className="mt-1 text-muted-foreground">Marked failed by the processor; no execution detail recorded.</p>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

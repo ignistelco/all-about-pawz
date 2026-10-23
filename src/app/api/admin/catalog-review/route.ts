@@ -10,6 +10,7 @@ import {
   isSuppressionCategory,
   composeSuppressionReason,
 } from "@/lib/sellers/listings-review"
+import { completenessIssues } from "@/lib/sellers/listing-quality"
 
 export const dynamic = "force-dynamic"
 
@@ -80,10 +81,18 @@ export async function GET(req: NextRequest) {
               ci.metadata->>'seller_id' AS seller_id,
               s.display_name AS seller_name,
               ci.active,
+              ci.description,
+              es.barcode AS gtin,
+              (SELECT ptn.node_id::text FROM public.product_taxonomy_nodes ptn
+                WHERE ptn.product_id = es.product_id AND ptn.is_primary LIMIT 1) AS category_id,
+              (SELECT count(*)::int FROM public.commerce_product_media m
+                WHERE m.catalog_item_id = ci.id) AS media_count,
               cp.price::float AS price, ci.created_at
          FROM public.commerce_catalog_items ci
          LEFT JOIN public.sellers s
            ON s.id::text = ci.metadata->>'seller_id' AND s.tenant_id = ci.tenant_id
+         LEFT JOIN public.erp_product_skus es
+           ON es.id = ci.sku_id
          LEFT JOIN public.commerce_prices cp
            ON cp.catalog_item_id = ci.id
           AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists
@@ -108,8 +117,25 @@ export async function GET(req: NextRequest) {
       byStatus[String(r.status)] = Number(r.n)
     }
 
-    return {
-      rows: rows.map((r) => ({
+    // Completeness score (B1): every queue row carries the platform's
+    // own completeness verdict (lib/sellers/listing-quality — the same
+    // function behind the seller fix queue) computed over the item's
+    // real facts: title, description, RETAIL price, primary taxonomy
+    // category, SKU barcode (GTIN), and media count. The reviewer sees
+    // what is missing BEFORE deciding; approval of an incomplete item
+    // is a recorded choice, never an uninformed one.
+    const mapped = rows.map((r) => {
+      const issues = completenessIssues(
+        {
+          title: r.name,
+          description: r.description,
+          price: r.price,
+          category_id: r.category_id,
+          gtin: r.gtin,
+        },
+        Number(r.media_count ?? 0),
+      )
+      return {
         id: String(r.id),
         name: String(r.name ?? "Untitled"),
         slug: r.slug ? String(r.slug) : null,
@@ -119,9 +145,15 @@ export async function GET(req: NextRequest) {
         sellerId: r.seller_id ? String(r.seller_id) : null,
         seller: r.seller_name ? String(r.seller_name) : null,
         active: r.active === true,
-      })),
+        issues,
+        complete: issues.length === 0,
+      }
+    })
+    return {
+      rows: mapped,
       total,
       byStatus,
+      incompleteOnPage: mapped.filter((m) => !m.complete).length,
     }
   })
 

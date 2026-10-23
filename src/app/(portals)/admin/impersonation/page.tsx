@@ -226,9 +226,17 @@ export default function ImpersonationPage() {
                 <td className="p-2.5 text-muted-foreground">{s.reason}</td>
                 <td className="p-2.5">{when(s.startedAt)}</td>
                 <td className="p-2.5 text-right">
-                  <button disabled={busy} onClick={() => end(s)} className="px-2 py-1 border rounded text-xs hover:bg-muted">
-                    End session
-                  </button>
+                  <span className="flex justify-end gap-1.5">
+                    <a
+                      href={`/api/admin/impersonation/enter?sessionId=${s.id}`}
+                      className="px-2 py-1 border rounded text-xs bg-primary text-primary-foreground"
+                    >
+                      Enter as target
+                    </a>
+                    <button disabled={busy} onClick={() => end(s)} className="px-2 py-1 border rounded text-xs hover:bg-muted">
+                      End session
+                    </button>
+                  </span>
                 </td>
               </tr>
             ))}
