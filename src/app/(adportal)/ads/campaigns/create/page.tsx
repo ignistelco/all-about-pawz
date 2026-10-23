@@ -184,8 +184,8 @@ export default function CreateCampaignPage() {
           lifetime_budget_cents: lifetimeBudget ? Math.round(Number(lifetimeBudget) * 100) : 0,
           targeting: {
             device_mask: deviceMask,
-            languages: languagesText.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-            states: statesText.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean),
+            language_codes: languagesText.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+            state_codes: statesText.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean),
             include_logged_in: includeLoggedIn,
             include_anonymous: includeAnonymous,
           },

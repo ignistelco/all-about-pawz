@@ -97,7 +97,7 @@ INSERT INTO public.ad_tiers (code, name, priority, max_ads_per_page, frequency_c
     ('platinum', 'Platinum', 1,  2, 3),
     ('gold',     'Gold',     2,  1, 2),
     ('silver',   'Silver',   3,  1, 1),
-    ('house',    'House',    99, 99, 999999);
+    ('house',    'House',    99, 99, 32767);  -- 32767 = SMALLINT max: house is effectively uncapped
 
 -- ---------------------------------------------------------------------------
 -- 2. Placements (spec section 4). Codes only; the frontend decides where
