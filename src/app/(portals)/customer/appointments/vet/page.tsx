@@ -75,6 +75,41 @@ export default function VetAppointmentsPage() {
   const [shareEmail, setShareEmail] = useState('');
   const [shareState, setShareState] = useState<Record<string, string>>({});
   const [sharing, setSharing] = useState(false);
+  const [rescheduleFor, setRescheduleFor] = useState<string | null>(null);
+  const [newTime, setNewTime] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+  const [actState, setActState] = useState<Record<string, string>>({});
+
+  const TERMINAL = ['completed', 'in_progress', 'cancelled', 'no_show', 'failed'];
+  const changeable = (c: Consult) => !TERMINAL.includes(c.status) && !c.soapFinalizedAt;
+
+  async function consultAction(id: string, body: Record<string, unknown>) {
+    setActing(id);
+    setActState((s) => ({ ...s, [id]: '' }));
+    try {
+      const res = await fetch(`/api/customer/telemedicine/consults/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'That change could not be made.');
+      if (data.consult) {
+        setConsults((cs) => cs.map((c) => (c.id === id ? { ...c, ...data.consult } : c)));
+      }
+      setActState((s) => ({
+        ...s,
+        [id]: body.action === 'cancel' ? 'Consult cancelled.' : 'New time saved.',
+      }));
+      setRescheduleFor(null);
+      setConfirmCancel(null);
+    } catch (e: any) {
+      setActState((s) => ({ ...s, [id]: e?.message || 'That change could not be made.' }));
+    } finally {
+      setActing(null);
+    }
+  }
 
   useEffect(() => {
     Promise.all([
@@ -241,6 +276,74 @@ export default function VetAppointmentsPage() {
                     </div>
                   )}
                 </div>
+
+                {/* §3.2 actions — reschedule / cancel your own consult */}
+                {changeable(c) && (
+                  <div className="px-5 py-3.5 border-t border-border space-y-2.5">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRescheduleFor(rescheduleFor === c.id ? null : c.id)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                      >
+                        <CalendarPlus className="size-3.5" /> Reschedule
+                      </button>
+                      {confirmCancel === c.id ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={acting === c.id}
+                            onClick={() => void consultAction(c.id, { action: 'cancel' })}
+                            className="inline-flex h-9 items-center rounded-md bg-destructive px-4 text-[12px] font-semibold text-white disabled:opacity-50"
+                          >
+                            {acting === c.id ? 'Cancelling…' : 'Confirm cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancel(null)}
+                            className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-[12px] font-medium"
+                          >
+                            Keep it
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancel(c.id)}
+                          className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-[12px] font-medium text-destructive hover:border-destructive/50"
+                        >
+                          Cancel consult
+                        </button>
+                      )}
+                    </div>
+                    {rescheduleFor === c.id && (
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="datetime-local"
+                          value={newTime}
+                          onChange={(e) => setNewTime(e.target.value)}
+                          className="h-9 rounded-md border border-border bg-background px-3 text-[13px]"
+                        />
+                        <button
+                          type="button"
+                          disabled={acting === c.id || !newTime}
+                          onClick={() =>
+                            void consultAction(c.id, {
+                              action: 'reschedule',
+                              scheduledAt: new Date(newTime).toISOString(),
+                            })
+                          }
+                          className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                        >
+                          {acting === c.id ? 'Saving…' : 'Save new time'}
+                        </button>
+                      </div>
+                    )}
+                    {actState[c.id] && (
+                      <p className="text-[12px] text-muted-foreground">{actState[c.id]}</p>
+                    )}
+                  </div>
+                )}
 
                 {/* §19.6 records */}
                 <div className="px-5 py-3.5 border-t border-border space-y-2.5">
