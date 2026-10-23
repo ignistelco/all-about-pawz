@@ -9,12 +9,10 @@ import { MarketShortcuts } from "@/components/site/market/MarketShortcuts"
 import { ShopHero } from "@/components/site/shop/shop-hero"
 import {
   getProducts,
-  resolveCategory,
-  resolveFlatAlias,
   MERCH_META,
   type MerchKey,
 } from "@/lib/shop/catalog"
-import { resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { resolveTaxPath, findTaxNodeBySlug } from "@/lib/shop/taxonomy-db"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { SalonFavoritesCollection } from "@/components/site/shop/salon-favorites-collection"
 import { SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
@@ -135,17 +133,13 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
       alternates: { canonical: `${SITE_URL}/shop/collections/salon-favorites` },
     }
   }
-  const resolvedLegacy = await resolveCategory(slug || [])
-  if (!resolvedLegacy) return { title: "Shop — All About Pawz" }
-  const title = resolvedLegacy.chain.map((c) => c.displayName).join(" — ")
+  const taxNode = slug?.length ? await findTaxNodeBySlug(slug[slug.length - 1]) : null
+  if (!taxNode) return { title: "Shop — All About Pawz" }
   return {
-    title: `${title} — All About Pawz Shop`,
-    description:
-      resolvedLegacy.node.children.length > 0
-        ? `Shop ${resolvedLegacy.node.displayName} and ${resolvedLegacy.node.count} curated products at All About Pawz.`
-        : `Shop ${resolvedLegacy.node.displayName} for dogs — groomer-approved quality from All About Pawz.`,
+    title: `${taxNode.name} — All About Pawz Shop`,
+    description: `Shop ${taxNode.name.toLowerCase()} at All About Pawz — locally owned pet supply shop and grooming salon in Memphis, TN.`,
     // Filter/sort query variants consolidate onto the canonical category URL.
-    alternates: { canonical: `${SITE_URL}${resolvedLegacy.node.path}` },
+    alternates: { canonical: `${SITE_URL}${taxNode.path}` },
   }
 }
 
@@ -709,71 +703,22 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     }
   }
 
-  // ---- Category resolution (server, per request) — legacy mini-catalog ----
-  const resolvedLegacy = await resolveCategory(segments)
-
-  if (!resolvedLegacy) {
-    // Flat single-segment alias (/shop/grooming) → canonical nested path.
-    if (segments.length === 1) {
-      const alias = await resolveFlatAlias(segments[0])
-      if (alias) redirect(alias)
-      // Legacy product URL (/shop/pawz-signature-shampoo) → /products/<slug>.
-      const products = await getProducts()
-      if (products.some((p) => p.slug === segments[0])) {
-        redirect(`/products/${segments[0]}`)
-      }
+  // ---- Flat aliases + legacy product URLs (single segment only) ----
+  // /shop/<slug> naming a published taxonomy node (e.g. /shop/grooming)
+  // redirects to the node's canonical nested category page; a product
+  // slug redirects to its PDP. Everything else is a 404. The legacy
+  // pet_product_categories resolution that used to render a
+  // category-scoped PLP here was removed 2026-10-23 (FRONT 1): its scope
+  // keyed on numeric ids no product carries, so it could only render
+  // empty — taxonomy_nodes is the one category system now.
+  if (segments.length === 1) {
+    const node = await findTaxNodeBySlug(segments[0])
+    if (node?.path) redirect(node.path)
+    // Legacy product URL (/shop/pawz-signature-shampoo) → /products/<slug>.
+    const products = await getProducts()
+    if (products.some((p) => p.slug === segments[0])) {
+      redirect(`/products/${segments[0]}`)
     }
-    notFound()
   }
-
-  const { node, chain } = resolvedLegacy
-  const categoryTrail = chain.map((c) => ({ name: c.displayName, path: c.path }))
-  // Legacy tree children → the circle drill-down (owner convention: every
-  // page shows its associated category circles).
-  const legacyShortcuts =
-    node.children.length > 0 ? (
-      <MarketShortcuts
-        items={node.children.map((c) => ({
-          label: c.displayName,
-          href: c.path,
-          image: categoryImage(c.path) ?? null,
-        }))}
-      />
-    ) : undefined
-  const legacyPlp = (
-    <Plp
-      skin="market"
-      scope={{ kind: "category", node }}
-      searchParams={sp}
-      scopeLabel={node.displayName}
-    />
-  )
-
-  // ================= Template 1: parent landing (legacy) =================
-  if (node.level === 0) {
-    return (
-      <MarketCategoryPage
-        eyebrow={`ALL ABOUT PAWZ / SHOP / ${node.displayName.toUpperCase()}`}
-        title={node.displayName}
-        trail={categoryTrail}
-        count={node.count}
-        seoPath={node.path}
-        shortcuts={legacyShortcuts}
-        plp={legacyPlp}
-      />
-    )
-  }
-
-  // ================= Templates 2 + 3: legacy PLPs =================
-  return (
-    <MarketCategoryPage
-      eyebrow={`ALL ABOUT PAWZ / SHOP / ${node.displayName.toUpperCase()}`}
-      title={node.displayName}
-      trail={categoryTrail}
-      count={node.count}
-      seoPath={node.path}
-      shortcuts={legacyShortcuts}
-      plp={legacyPlp}
-    />
-  )
+  notFound()
 }

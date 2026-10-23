@@ -1288,6 +1288,35 @@ export function staticDeptKeyForLive(animalSlug: string, liveDeptSlug: string): 
   return liveDeptSlug
 }
 
+/** Resolve a bare slug to a published taxonomy node — used for flat
+ *  single-segment shop URLs (/shop/grooming) that must land on the
+ *  canonical nested category page. Slugs repeat across animals, so the
+ *  winner is the dog-subtree node when one exists (the shop's primary
+ *  catalog), else the candidate whose subtree carries the most
+ *  products, else the shallowest. Returns the node's stored shop path. */
+export async function findTaxNodeBySlug(
+  slug: string,
+): Promise<{ id: string; name: string; slug: string; path: string } | null> {
+  const rows = await pgQueryStrict<{
+    id: string
+    name: string
+    slug: string
+    path: string
+  }>(
+    `SELECT t.id, COALESCE(t.display_name, t.name) AS name, t.slug, t.path
+       FROM public.taxonomy_nodes t
+      WHERE t.status = 'published' AND t.slug = $1 AND t.path IS NOT NULL
+      ORDER BY (t.path LIKE '/shop/dog/%') DESC,
+               (SELECT count(*) FROM public.commerce_catalog_item_taxonomy x
+                  JOIN public.taxonomy_nodes d ON d.id::text = x.node_id
+                 WHERE d.path = t.path OR d.path LIKE t.path || '/%') DESC,
+               t.depth ASC
+      LIMIT 1`,
+    [slug],
+  )
+  return rows[0] ?? null
+}
+
 /** NavCategory-shaped conversion for the sidebar (same contract as
  *  buildNavTreeFromTaxonomy in shop-nav.ts, but built from LIVE data). */
 export type NavLike = {

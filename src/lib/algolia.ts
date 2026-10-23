@@ -167,7 +167,7 @@ export async function searchAlgoliaProducts(
 // ---------------------------------------------------------------------------
 
 export type AlgoliaCategoryRecord = {
-  objectID: string // `cat:<uuid>` — stable, from pet_product_categories.id
+  objectID: string // `cat:<uuid>` — stable, from taxonomy_nodes.id
   slug: string
   name: string
   display_name: string | null
