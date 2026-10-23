@@ -12,11 +12,15 @@ import { employeeUserId } from "@/lib/employee/staff";
 // own acceptances back.
 //
 // Stores (live schema, read before writing this route):
-//   public.doc_articles           — the site policy store the admin edits
-//                                   (content_type='policy', status='published';
-//                                   S1 consolidation moved site policies into
-//                                   the Document Center doc store — the real
-//                                   shop policies live here).
+//   public.seller_policies        — the ONE policy store (BL-13 twin-store
+//                                   consolidation). The site-policy set
+//                                   (category='Site policy', status=
+//                                   'published') is what staff read here;
+//                                   the same table's marketplace layers
+//                                   govern sellers on their own faces.
+//                                   The doc store's policy content-type,
+//                                   this leg's previous source, is retired
+//                                   as a policy store.
 //   public.cms_policy_acceptances — the acceptance registry (page_id,
 //                                   page_version, customer_id | user_id,
 //                                   accepted_at). The employee's own rows
@@ -28,9 +32,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 // own session-authoritative auth id. Caller must hold a crm_staff row in
 // the tenant (the B.7 staff resolution every employee route uses).
 // Read-only — authoring (H1 drafts / review / legal sign-off) is
-// admin-only by the graph, and marketplace seller policies
-// (seller_policies / seller_policy_versions) govern sellers, not staff,
-// so they are not surfaced here.
+// admin-only by the graph.
 // ============================================================================
 
 export async function GET(req: NextRequest) {
@@ -63,16 +65,16 @@ export async function GET(req: NextRequest) {
       ).catch(() => ({ rows: [] as any[] }));
       const masterId = master.rows[0]?.id ?? null;
       const policies = await client.query(
-        `SELECT id, title, body, sort AS sort_order, updated_at
-           FROM public.doc_articles
-          WHERE content_type = 'policy' AND status = 'published'
+        `SELECT id, title, body, NULL::int AS sort_order, updated_at
+           FROM public.seller_policies
+          WHERE category = 'Site policy' AND status = 'published'
             AND (tenant_id = $1
                  OR ($2::uuid IS NOT NULL AND tenant_id = $2::uuid
                      AND NOT EXISTS (
-                       SELECT 1 FROM public.doc_articles t
-                        WHERE t.tenant_id = $1 AND t.content_type = 'policy'
-                          AND t.status = 'published' AND t.slug = doc_articles.slug)))
-          ORDER BY sort ASC NULLS LAST, title ASC`,
+                       SELECT 1 FROM public.seller_policies t
+                        WHERE t.tenant_id = $1 AND t.category = 'Site policy'
+                          AND t.status = 'published' AND t.slug = seller_policies.slug)))
+          ORDER BY title ASC`,
         [tenant, masterId],
       );
 

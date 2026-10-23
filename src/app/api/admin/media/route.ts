@@ -2,18 +2,28 @@ import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
+import { withPg } from "@/lib/crm/enterprise"
+import { resolveTenantId } from "@/lib/enterprise-catalog/server-helpers"
+import { listLibraryMedia } from "@/lib/media/library"
 
 // ============================================================================
-// /api/admin/media — canonical server-side image upload proxy + the G1
-// media library over the same store.
+// /api/admin/media — canonical server-side image upload proxy + the media
+// library faces.
 //
 //   POST  multipart/form-data:
 //           file   (required, image/*, <= 10 MB)
 //           path   (optional sub-folder, default "products")
 //         Returns { url, path }.
-//   GET   ?prefix=<folder> — list the cms-media bucket: the folder list
-//         plus the objects under the prefix (name, size, updated_at,
-//         public URL). The library face (/admin/media) reads this.
+//   GET   ?prefix=<folder> — list the cms-media bucket (blob storage):
+//         the folder list plus the objects under the prefix (name, size,
+//         updated_at, public URL).
+//   GET   ?view=library[&q=] — the ONE shared media library chain
+//         (BL-13, lib/media/library.ts): the governed listing-media
+//         records (seller_listing_media, with moderation state) and the
+//         storefront catalog-media records (commerce_product_media) —
+//         the same records the seller portal's media surface reads. The
+//         library face (/admin/media) renders both faces: bucket blobs
+//         above, library records below.
 //   DELETE { path } — remove one object from cms-media.
 //
 // Used by every admin page that needs a media URL (products, brands,
@@ -55,6 +65,21 @@ async function storageList(prefix: string, limit = 200): Promise<StorageEntry[]>
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
+
+  // The shared library chain (records) — BL-13.
+  if (req.nextUrl.searchParams.get("view") === "library") {
+    const tenant = await resolveTenantId(req)
+    if (!tenant) {
+      return NextResponse.json({ error: "Tenant could not be resolved." }, { status: 400 })
+    }
+    const q = req.nextUrl.searchParams.get("q") || undefined
+    const library = await withPg((c) => listLibraryMedia(c, tenant, { q }))
+    if (!library) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    }
+    return NextResponse.json({ library })
+  }
+
   if (!supabaseReady) {
     return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
   }

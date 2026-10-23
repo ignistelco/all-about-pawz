@@ -8,10 +8,19 @@ type MediaItem = {
   mimetype: string | null; updated_at: string | null; url: string;
 };
 
-// G1 · Media library — the browse face over the cms-media bucket that
-// /api/admin/media uploads into. Preview, copy the public URL, upload
-// into the current folder, delete. Everything shown is a real storage
-// listing; an empty folder says so.
+type LibraryRow = {
+  id: string; store: 'commerce' | 'governed';
+  listing_title: string | null; seller_name: string | null;
+  media_type: string; url: string; alt_text: string | null;
+  is_primary: boolean; moderation_status: string | null;
+};
+
+// G1 · Media library — two faces over ONE library (BL-13): the bucket
+// browser (blob storage every upload lands in) and, below it, the shared
+// library chain (lib/media/library.ts) — the governed listing-media and
+// storefront catalog-media records the seller portal reads too, with
+// their moderation state. Preview, copy the public URL, upload into the
+// current folder, delete. Everything shown is real; an empty face says so.
 export default function MediaLibraryPage() {
   const [prefix, setPrefix] = useState('');
   const [folders, setFolders] = useState<string[]>([]);
@@ -22,6 +31,21 @@ export default function MediaLibraryPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [library, setLibrary] = useState<LibraryRow[]>([]);
+  const [libraryQ, setLibraryQ] = useState('');
+  const [libraryLoading, setLibraryLoading] = useState(true);
+
+  const loadLibrary = useCallback(async () => {
+    setLibraryLoading(true);
+    try {
+      const r = await fetch(`/api/admin/media?view=library${libraryQ ? `&q=${encodeURIComponent(libraryQ)}` : ''}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setLibrary(j.library || []);
+    } catch { setLibrary([]); } finally { setLibraryLoading(false); }
+  }, [libraryQ]);
+
+  useEffect(() => { loadLibrary(); }, [loadLibrary]);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -145,6 +169,63 @@ export default function MediaLibraryPage() {
             ))}
           </div>
         )}
+
+      <div className="border-t border-border pt-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">Listing &amp; catalog media</h2>
+            <p className="text-[13px] text-muted-foreground mt-1">
+              The shared library chain: the same media records the seller portal works with — governed listing
+              media (with moderation state) and storefront catalog media — read through one accessor.
+            </p>
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); void loadLibrary(); }} className="flex gap-2">
+            <input value={libraryQ} onChange={(e) => setLibraryQ(e.target.value)} placeholder="Search title, seller, URL…"
+              className="rounded-md border border-input bg-transparent px-2.5 py-1.5 text-[13px] w-56" />
+            <button type="submit" className="rounded-md border px-3 py-1.5 text-[13px] font-medium hover:bg-muted">Search</button>
+          </form>
+        </div>
+        {libraryLoading ? <p className="text-[13px] text-muted-foreground">Loading…</p>
+          : library.length === 0 ? (
+            <div className="bg-card border border-border rounded-xl px-5 py-8 text-center">
+              <p className="text-[13px] text-muted-foreground">No listing or catalog media records yet.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-5">
+              {library.map((m) => (
+                <div key={`${m.store}-${m.id}`} className="bg-card border border-border rounded-xl overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={m.url} alt={m.alt_text || m.listing_title || 'media'} className="h-36 w-full object-cover bg-muted" loading="lazy" />
+                  <div className="p-3">
+                    <p className="text-[12px] font-medium truncate" title={m.listing_title || ''}>{m.listing_title || 'Untitled'}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {m.store === 'governed' ? 'Governed listing media' : 'Storefront catalog media'}
+                      {m.seller_name ? ` · ${m.seller_name}` : ''}
+                      {m.is_primary ? ' · primary' : ''}
+                    </p>
+                    {m.moderation_status && (
+                      <p className="text-[11px] mt-0.5">
+                        <span className={`inline-flex rounded-full px-1.5 py-0.5 font-medium ${m.moderation_status === 'approved' ? 'bg-emerald-100 text-emerald-800' : m.moderation_status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                          moderation: {m.moderation_status}
+                        </span>
+                      </p>
+                    )}
+                    <div className="flex gap-2 mt-2">
+                      <button onClick={() => copy(m.url)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                        <Copy className="size-3" /> Copy URL
+                      </button>
+                      {m.store === 'governed' && (
+                        <a href="/admin/trust-safety/moderation/photos" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                          Moderate
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+      </div>
     </div>
   );
 }

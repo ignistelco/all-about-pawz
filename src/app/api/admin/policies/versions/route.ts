@@ -5,14 +5,14 @@ import { withPg } from "@/lib/crm/enterprise";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/admin/policies/versions -> marketplace policy version history.
+// GET /api/admin/policies/versions -> policy version history.
 // Backed by public.seller_policy_versions joined to public.seller_policies
 // (both exist live — verified 2026-10-13; the versions page previously
 // claimed the table did not exist and fabricated a "v1 (current)" badge for
-// every site policy). Also returns the marketplace policy registry itself
-// so the page can show each policy's real current_version. Site policies
-// (doc_articles, content_type='policy') keep their per-version history in
-// the Document Center — the page links there instead of inventing versions.
+// every site policy). Also returns the policy registry itself so the page
+// can show each policy's real current_version. Since BL-13 the site
+// policies are rows of this same store (category 'Site policy') and their
+// versions are minted here too — one history for the one store.
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("policies", "read");
   if (denied) return denied;

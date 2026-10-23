@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Search, Store, Truck, Plus, Barcode, PackagePlus, ArrowRightLeft, AlertTriangle,
-  Download, FileText, X, Loader2, ImagePlus, Package, RefreshCw,
+  Download, FileText, X, Loader2, ImagePlus, Package, RefreshCw, ShoppingBag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { MarketplaceMonitor } from '@/components/pawz/MarketplaceMonitor';
 import {
   useRestockInventory,
   useAddInventory,
@@ -26,6 +27,7 @@ type Row = {
   product_id: string;
   sku_id?: string;
   catalog_item_id?: string | null;
+  published?: boolean | null;
   slug?: string | null;
   image?: string | null;
   media?: MediaItem[];
@@ -43,7 +45,7 @@ type Row = {
 };
 
 type Data = {
-  counts: { instore: number; dropship: number };
+  counts: { instore: number; dropship: number; marketplace?: number };
   rows: Row[];
   page: number;
   pageSize: number;
@@ -65,7 +67,7 @@ const money = (n: number | string | null | undefined) => (n == null ? '—' : `$
 const SNAPSHOT_PREFIX = 'aapawz:inventory-snapshot:v1:';
 
 export function InventoryTabs() {
-  const [tab, setTab] = useState<'instore' | 'dropship'>('instore');
+  const [tab, setTab] = useState<'instore' | 'dropship' | 'marketplace'>('instore');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Data | null>(null);
@@ -86,6 +88,9 @@ export function InventoryTabs() {
   const readOnly = staleAt !== null;
 
   const load = useCallback(async () => {
+    // The marketplace tab is its own monitor (MarketplaceMonitor) with
+    // its own feed; the stock loader stands down there.
+    if (tab === 'marketplace') { setLoading(false); return; }
     const key = `${tab}:${q}:${page}`;
     setLoading(true);
     try {
@@ -365,7 +370,7 @@ export function InventoryTabs() {
     }
   };
 
-  const tabBtn = (id: 'instore' | 'dropship', label: string, Icon: any, n?: number) => (
+  const tabBtn = (id: 'instore' | 'dropship' | 'marketplace', label: string, Icon: any, n?: number) => (
     <button
       onClick={() => { setTab(id); setPage(0); setQ(''); }}
       className={cn('flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold', tab === id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
@@ -387,7 +392,9 @@ export function InventoryTabs() {
         <div className="flex">
           {tabBtn('instore', 'In Store', Store, data?.counts.instore)}
           {tabBtn('dropship', 'Dropship', Truck, data?.counts.dropship)}
+          {tabBtn('marketplace', 'Marketplace', ShoppingBag, data?.counts.marketplace)}
         </div>
+        {tab !== 'marketplace' && (
         <div className="my-2 flex flex-wrap items-center gap-2">
           {loading && data && (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
@@ -404,8 +411,13 @@ export function InventoryTabs() {
             <Plus className="size-4" /> Add Inventory
           </button>
         </div>
+        )}
       </div>
 
+      {tab === 'marketplace' ? (
+        <MarketplaceMonitor />
+      ) : (
+      <>
       <p className="px-4 pt-3 text-xs text-muted-foreground">
         {tab === 'instore'
           ? 'Products on our shelves. Counts come off as POS and in-store pickups sell. Click a product photo to change its image.'
@@ -519,6 +531,7 @@ export function InventoryTabs() {
                               <ImagePlus className="size-3.5" /> Image
                             </button>
                             <button className="text-xs underline disabled:opacity-40" disabled={readOnly} onClick={() => act({ action: 'make_dropship', productId: r.product_id })}>Make dropship</button>
+                            <button className="text-xs font-semibold underline disabled:opacity-40" disabled={readOnly || !r.sku_id} onClick={() => act({ action: r.published ? 'unpublish' : 'publish', skuId: r.sku_id })}>{r.published ? 'Unpublish' : 'Publish to shop'}</button>
                           </div>
                         </td>
                       </>
@@ -532,6 +545,7 @@ export function InventoryTabs() {
                               <ImagePlus className="size-3.5" /> Image
                             </button>
                             <button className="inline-flex items-center gap-1 text-xs font-semibold underline disabled:opacity-40" disabled={readOnly} onClick={() => act({ action: 'add_in_store', productId: r.product_id })}><Plus className="size-3" />Stock in store</button>
+                            <button className="text-xs font-semibold underline disabled:opacity-40" disabled={readOnly || !r.sku_id} onClick={() => act({ action: r.published ? 'unpublish' : 'publish', skuId: r.sku_id })}>{r.published ? 'Unpublish' : 'Publish to shop'}</button>
                           </div>
                         </td>
                       </>
@@ -557,6 +571,9 @@ export function InventoryTabs() {
             </div>
           </div>
         </div>
+      )}
+
+      </>
       )}
 
       {/* ADD INVENTORY MODAL */}

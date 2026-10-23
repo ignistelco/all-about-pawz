@@ -17,22 +17,22 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { withPg } from "@/lib/crm/enterprise";
-import { upsertDocPolicy } from "@/lib/policies/site-policies";
+import { upsertSitePolicy } from "@/lib/policies/site-policies";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Policy pages on the public site are served from the Document Center doc
-// store (doc_articles, content_type='policy') via repo.list("policies")
-// (policy-boxes island + /policies/[slug], slug = slugified title). The
-// legal-waivers and policies-page quick actions write there — through the
-// single-store writer in lib/policies/site-policies.ts — so an edit in the
-// admin is what the site renders. (S1 consolidation: public.policies is
-// retired as a write target; they used to write cms_pages before that,
-// which has no public renderer.)
+// Policy pages on the public site are served from the ONE policy store
+// (public.seller_policies) via repo.list("policies") (policy-boxes island
+// + /policies/[slug], slug = slugified title). The legal-waivers and
+// policies-page quick actions write there — through the single-store
+// writer in lib/policies/site-policies.ts — so an edit in the admin is
+// what the site renders. (BL-13 consolidation: the doc store's policy
+// content-type is retired as a policy store; public.policies was retired
+// as a write target before that.)
 async function upsertPolicy(tenant: string, title: string, body: string | null): Promise<{ id: string; slug: string; created: boolean }> {
-  const out = await withPg(async (c) => upsertDocPolicy(c, tenant, title, body));
+  const out = await withPg(async (c) => upsertSitePolicy(c, tenant, title, body));
   if (!out) throw new Error("Database unavailable");
   return { id: out.policy.id, slug: out.policy.slug, created: out.created };
 }

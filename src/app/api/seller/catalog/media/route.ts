@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
+import { listLibraryMedia } from "@/lib/media/library";
 import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
@@ -8,7 +9,10 @@ export const dynamic = "force-dynamic";
 // ---------------------------------------------------------------------------
 // /api/seller/catalog/media — listing media management (§2.6).
 //
-// Two real stores carry a listing's media:
+// BL-13: reads run through the ONE shared media library chain
+// (lib/media/library.ts) — the same accessor the admin media library
+// reads — scoped to the signed-in seller. The chain spans the two
+// record stores a listing's media lives in:
 //   - commerce_product_media — the storefront media for the seller's
 //     catalog items (what shoppers see; /api/seller/products reads the
 //     primary row as the listing image). Keyed by catalog_item_id.
@@ -51,30 +55,8 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
-      const [commerce, governed] = await Promise.all([
-        c.query(
-          `SELECT m.id, 'commerce' AS store, m.catalog_item_id::text AS product_id,
-                  NULL::text AS listing_id, ci.name AS listing_title,
-                  m.media_type, m.url, m.alt_text, m.sort_order, m.is_primary
-             FROM public.commerce_product_media m
-             JOIN public.commerce_catalog_items ci ON ci.id = m.catalog_item_id
-            WHERE m.tenant_id = $1 AND ci.tenant_id = $1
-              AND ci.metadata->>'seller_id' = $2
-            ORDER BY ci.name ASC, m.sort_order ASC`,
-          [tenant, sellerId],
-        ),
-        c.query(
-          `SELECT m.id, 'governed' AS store, sl.product_id::text AS product_id,
-                  m.listing_id::text AS listing_id, sl.title AS listing_title,
-                  'image' AS media_type, m.url, m.alt_text, m.sort_order, m.is_primary
-             FROM public.seller_listing_media m
-             JOIN public.seller_listings sl ON sl.id = m.listing_id
-            WHERE m.tenant_id = $1 AND sl.tenant_id = $1 AND sl.seller_id = $2::uuid
-            ORDER BY sl.title ASC, m.sort_order ASC`,
-          [tenant, sellerId],
-        ),
-      ]);
-      return { media: [...commerce.rows, ...governed.rows] };
+      const media = await listLibraryMedia(c, tenant, { sellerId });
+      return { media };
     });
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

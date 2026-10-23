@@ -6,51 +6,51 @@ import { PromotionDealForm, type DealTarget } from '@/components/pawz/PromotionD
 // ============================================================================
 // Admin → Categories
 //
-// Refactored to use /api/admin/categories. Adds the new mega-menu fields
-// (hero_image, promo_blurb, sort_order, featured_in_mega_menu, seo_title,
-// seo_description, is_active). Renders the tree with indentation by
-// parent_id (3 levels max).
+// The ONE category store (BL-13 twin-store consolidation): this page
+// edits taxonomy_nodes through /api/admin/categories — the same tree the
+// storefront, the seller catalog, and the shop resolvers read. It used to
+// edit pet_product_categories, the parallel universe where an operator
+// could change categories and change nothing on the storefront; that
+// store's admin writer/reader is retired. Renders the tree with
+// indentation by parent_id (animal → department → category →
+// subcategory).
 // ============================================================================
 
 type Category = {
-  id: number;
-  parent_id: number | null;
+  id: string;
+  parent_id: string | null;
   name: string;
+  display_name?: string | null;
   slug: string;
-  source_url?: string | null;
-  hero_image?: string | null;
-  promo_blurb?: string | null;
+  node_type: string;
+  status: string;
   sort_order?: number;
-  featured_in_mega_menu?: boolean;
-  seo_title?: string | null;
-  seo_description?: string | null;
-  is_active?: boolean;
+  is_featured?: boolean;
+  hero_image_url?: string | null;
+  product_count?: number;
+  path?: string;
 };
 
 type FormState = {
   name: string;
   slug: string;
   parent_id: string;
+  node_type: string;
+  status: string;
   hero_image: string;
-  promo_blurb: string;
   sort_order: number;
-  featured_in_mega_menu: boolean;
-  seo_title: string;
-  seo_description: string;
-  is_active: boolean;
+  is_featured: boolean;
 };
 
 const EMPTY_FORM: FormState = {
   name: '',
   slug: '',
   parent_id: '',
+  node_type: 'category',
+  status: 'draft',
   hero_image: '',
-  promo_blurb: '',
   sort_order: 0,
-  featured_in_mega_menu: false,
-  seo_title: '',
-  seo_description: '',
-  is_active: true,
+  is_featured: false,
 };
 
 export default function CategoriesPage() {
@@ -64,30 +64,14 @@ export default function CategoriesPage() {
   const [heroFile, setHeroFile] = useState<File | null>(null);
   // Deal generator (category door). Deals attach to taxonomy_nodes —
   // the tree catalog products hang from and the register resolves scope
-  // through. This page manages pet_product_categories (menu structure),
-  // so the taxonomy node is matched by slug; when no node carries the
-  // slug, the generator opens unscoped and the node is picked there.
+  // through. This page now manages that same tree, so the category IS
+  // the taxonomy node: the deal is pre-scoped to the node itself.
   const [dealCat, setDealCat] = useState<Category | null>(null);
   const [dealPreset, setDealPreset] = useState<DealTarget[]>([]);
-  const [dealMatched, setDealMatched] = useState<boolean | null>(null);
 
   function openDeal(c: Category) {
     setDealCat(c);
-    setDealPreset([]);
-    setDealMatched(null);
-    fetch('/api/admin/promotions/targets', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { taxonomy: [] }))
-      .then((j) => {
-        const nodes: Array<{ id: string; name: string; slug: string | null }> = Array.isArray(j.taxonomy) ? j.taxonomy : [];
-        const match = nodes.find((n) => n.slug && n.slug === c.slug);
-        if (match) {
-          setDealPreset([{ kind: 'taxonomy', id: match.id, label: match.name }]);
-          setDealMatched(true);
-        } else {
-          setDealMatched(false);
-        }
-      })
-      .catch(() => setDealMatched(false));
+    setDealPreset([{ kind: 'taxonomy', id: c.id, label: c.name }]);
   }
 
   const loadCategories = useCallback(async () => {
@@ -127,13 +111,11 @@ export default function CategoriesPage() {
       name: c.name || '',
       slug: c.slug || '',
       parent_id: c.parent_id ? String(c.parent_id) : '',
-      hero_image: c.hero_image || '',
-      promo_blurb: c.promo_blurb || '',
+      node_type: c.node_type || 'category',
+      status: c.status || 'draft',
+      hero_image: c.hero_image_url || '',
       sort_order: Number(c.sort_order ?? 0),
-      featured_in_mega_menu: !!c.featured_in_mega_menu,
-      seo_title: c.seo_title || '',
-      seo_description: c.seo_description || '',
-      is_active: c.is_active !== false,
+      is_featured: !!c.is_featured,
     });
     setHeroFile(null);
     setShowForm(true);
@@ -170,13 +152,11 @@ export default function CategoriesPage() {
         name: form.name,
         slug: form.slug || undefined,
         parent_id: form.parent_id || null,
-        hero_image: heroUrl || null,
-        promo_blurb: form.promo_blurb || null,
+        node_type: form.node_type,
+        status: form.status,
+        hero_image_url: heroUrl || null,
         sort_order: Number(form.sort_order ?? 0),
-        featured_in_mega_menu: !!form.featured_in_mega_menu,
-        seo_title: form.seo_title || null,
-        seo_description: form.seo_description || null,
-        is_active: form.is_active !== false,
+        is_featured: !!form.is_featured,
       };
 
       const res = editCat
@@ -227,21 +207,29 @@ export default function CategoriesPage() {
   }
 
   const roots = categories.filter((c) => !c.parent_id);
-  const childrenOf = (id: number) => categories.filter((c) => c.parent_id === id);
+  const childrenOf = (id: string) => categories.filter((c) => c.parent_id === id);
 
   function renderTree(cats: Category[], depth: number = 0): React.ReactNode {
-    if (depth > 2) return null; // 3 levels max
+    if (depth > 3) return null; // animal → department → category → subcategory
     return cats.map((c) => (
       <div key={c.id}>
         <div
           className="flex items-center gap-3 py-2 border-b border-border last:border-0"
           style={{ paddingLeft: depth * 20 }}
         >
-          <span className={`text-sm font-medium ${c.is_active === false ? 'text-muted-foreground line-through' : ''}`}>
+          <span className={`text-sm font-medium ${c.status === 'archived' ? 'text-muted-foreground line-through' : ''}`}>
             {c.name}
           </span>
           <span className="text-xs text-muted-foreground">/{c.slug}</span>
-          {c.featured_in_mega_menu && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-semibold">
+            {c.node_type}
+          </span>
+          {c.status !== 'published' && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">
+              {c.status.toUpperCase()}
+            </span>
+          )}
+          {c.is_featured && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">
               MEGA
             </span>
@@ -284,7 +272,7 @@ export default function CategoriesPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Categories</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {categories.length} categories in pet_product_categories
+            {categories.length} categories in taxonomy_nodes — the storefront taxonomy
           </p>
         </div>
         <button
@@ -311,11 +299,7 @@ export default function CategoriesPage() {
               <button onClick={() => setDealCat(null)} className="text-muted-foreground hover:text-foreground">✕</button>
             </div>
             <p className="text-xs text-muted-foreground mb-4">
-              {dealMatched === null
-                ? 'Matching this category to its catalog taxonomy node…'
-                : dealMatched
-                  ? 'Scoped to the matching catalog taxonomy node — it covers every product under that node, subcategories included.'
-                  : 'This menu category has no matching catalog taxonomy node, so nothing is pre-scoped. Pick the taxonomy category inside the form — deals only attach to taxonomy nodes, because those are what products hang from and what the register resolves.'}
+              Scoped to this taxonomy node — it covers every product under the node, subcategories included.
             </p>
             <PromotionDealForm presetTargets={dealPreset} onCreated={() => flash('Deal published')} />
           </div>
@@ -391,21 +375,45 @@ export default function CategoriesPage() {
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={form.featured_in_mega_menu}
+                    checked={form.is_featured}
                     onChange={(e) =>
-                      setForm({ ...form, featured_in_mega_menu: e.target.checked })
+                      setForm({ ...form, is_featured: e.target.checked })
                     }
                   />
                   Mega Menu
                 </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.is_active}
-                    onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-                  />
-                  Active
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-bold uppercase text-muted-foreground">
+                  Node Type
                 </label>
+                <select
+                  value={form.node_type}
+                  onChange={(e) => setForm({ ...form, node_type: e.target.value })}
+                  className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                >
+                  <option value="animal">Animal</option>
+                  <option value="department">Department</option>
+                  <option value="category">Category</option>
+                  <option value="subcategory">Subcategory</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase text-muted-foreground">
+                  Status
+                </label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                >
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                  <option value="archived">Archived</option>
+                </select>
               </div>
             </div>
 
@@ -432,43 +440,6 @@ export default function CategoriesPage() {
                 className="w-full border border-border rounded-lg p-2 mt-1 text-xs"
                 placeholder="…or paste a URL"
               />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold uppercase text-muted-foreground">
-                Promo Blurb
-              </label>
-              <textarea
-                value={form.promo_blurb}
-                onChange={(e) => setForm({ ...form, promo_blurb: e.target.value })}
-                rows={2}
-                className="w-full border border-border rounded-lg p-2 mt-1"
-                placeholder="Short marketing line shown in the mega menu."
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-4">
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">
-                  SEO Title
-                </label>
-                <input
-                  value={form.seo_title}
-                  onChange={(e) => setForm({ ...form, seo_title: e.target.value })}
-                  className="w-full border border-border rounded-lg p-2 mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold uppercase text-muted-foreground">
-                  SEO Description
-                </label>
-                <textarea
-                  value={form.seo_description}
-                  onChange={(e) => setForm({ ...form, seo_description: e.target.value })}
-                  rows={2}
-                  className="w-full border border-border rounded-lg p-2 mt-1"
-                />
-              </div>
             </div>
 
             <div className="flex gap-3 pt-4 border-t">

@@ -452,7 +452,7 @@ export default function CatalogCategoriesPage() {
         <div className="p-4 text-sm space-y-2 text-muted-foreground">
           <p>{data.sources.note}</p>
           <ul className="list-disc pl-5">
-            <li>pet_product_categories — {data.sources.duplicates.pet_product_categories} rows (the legacy /admin/categories page manages this store&apos;s menu structure until the cleanup repoint)</li>
+            <li>pet_product_categories — consolidated under BL-13: the /admin/categories editor now writes taxonomy_nodes; the twin&apos;s rows remain only as the legacy shop-nav id space until that layer retires</li>
             <li>categories — {data.sources.duplicates.categories} rows (landing/name map, no code path)</li>
             <li>seller_catalog_categories — {data.sources.duplicates.seller_catalog_categories} rows</li>
             <li>commerce_categories — {data.sources.duplicates.commerce_categories} rows</li>

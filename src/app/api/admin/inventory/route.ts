@@ -18,7 +18,11 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("inventory", "read")
   if (denied) return denied
   const sp = req.nextUrl.searchParams
-  const tab = sp.get("tab") === "dropship" ? "dropship" : "instore"
+  const tabParam = sp.get("tab") || "instore"
+  const tab =
+    tabParam === "dropship" || tabParam === "marketplace" || tabParam === "partners"
+      ? tabParam
+      : "instore"
   const q = (sp.get("q") || "").trim()
   const page = Math.max(0, Number(sp.get("page") || 0) || 0)
   const tenant = resolveTenantId(req)
@@ -38,12 +42,122 @@ export async function GET(req: NextRequest) {
                                            JOIN public.erp_inventory_movements m
                                              ON m.sku_id = s.id AND m.tenant_id = s.tenant_id
                                           WHERE s.tenant_id = $1))::int AS instore,
-           count(*) FILTER (WHERE p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active)::int AS dropship
+           count(*) FILTER (WHERE p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active)::int AS dropship,
+           (SELECT count(*)::int FROM public.seller_listings l WHERE l.tenant_id = $1) AS marketplace
          FROM public.erp_products p WHERE p.tenant_id = $1`,
         [tenant],
       )
     ).rows[0]
     const like = `%${q.replace(/[%_]/g, "")}%`
+
+    if (tab === "marketplace") {
+      // §2.4 directive (iv)+(v): the marketplace feed lands in this same
+      // monitored place — every seller listing, searchable by seller /
+      // SKU / product name, with seller + status filters. Decisions
+      // (approve / reject / suppress / unsuppress) are written by the
+      // ONE listings writer (/api/admin/listings) and trust-center cases
+      // by the ONE investigations writer; this surface monitors and
+      // acts through those same writers, never a parallel store.
+      const sellerFilter = (sp.get("seller") || "").trim()
+      const statusFilter = (sp.get("status") || "").trim()
+      const { rows } = await c.query(
+        `SELECT l.id::text AS id, l.seller_id::text AS seller_id,
+                s.display_name AS seller_name,
+                l.product_id::text AS product_id, ci.name AS product_name,
+                l.sku, l.title, l.description, l.brand,
+                l.price::float AS price, l.stock,
+                l.status, l.suppression_reason,
+                l.health_score::float AS health_score,
+                l.category_id::text AS category_id,
+                (SELECT count(*)::int FROM public.seller_listing_media m
+                  WHERE m.listing_id = l.id AND m.tenant_id = l.tenant_id) AS media_count,
+                (SELECT m.url FROM public.seller_listing_media m
+                  WHERE m.listing_id = l.id AND m.tenant_id = l.tenant_id
+                  ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
+                l.created_at::text AS created_at, l.updated_at::text AS updated_at
+           FROM public.seller_listings l
+           JOIN public.sellers s ON s.id = l.seller_id AND s.tenant_id = l.tenant_id
+           LEFT JOIN public.commerce_catalog_items ci
+             ON ci.id = l.product_id AND ci.tenant_id = l.tenant_id
+          WHERE l.tenant_id = $1
+            AND ($2 = '%%' OR l.title ILIKE $2 OR l.sku ILIKE $2
+                 OR s.display_name ILIKE $2 OR ci.name ILIKE $2)
+            AND ($3 = '' OR l.seller_id::text = $3 OR s.display_name ILIKE '%' || $3 || '%')
+            AND ($4 = '' OR l.status = $4)
+          ORDER BY CASE WHEN l.status = 'pending_review' THEN 0
+                        WHEN l.status = 'draft' THEN 1 ELSE 2 END,
+                   l.created_at DESC
+          LIMIT ${PAGE} OFFSET ${page * PAGE}`,
+        [tenant, like, sellerFilter, statusFilter],
+      )
+      const total = (
+        await c.query(
+          `SELECT count(*)::int AS n
+             FROM public.seller_listings l
+             JOIN public.sellers s ON s.id = l.seller_id AND s.tenant_id = l.tenant_id
+             LEFT JOIN public.commerce_catalog_items ci
+               ON ci.id = l.product_id AND ci.tenant_id = l.tenant_id
+            WHERE l.tenant_id = $1
+              AND ($2 = '%%' OR l.title ILIKE $2 OR l.sku ILIKE $2
+                   OR s.display_name ILIKE $2 OR ci.name ILIKE $2)
+              AND ($3 = '' OR l.seller_id::text = $3 OR s.display_name ILIKE '%' || $3 || '%')
+              AND ($4 = '' OR l.status = $4)`,
+          [tenant, like, sellerFilter, statusFilter],
+        )
+      ).rows[0]?.n ?? rows.length
+      const byStatusRes = await c.query(
+        `SELECT status, count(*)::int AS n FROM public.seller_listings
+          WHERE tenant_id = $1 GROUP BY status`,
+        [tenant],
+      )
+      const byStatus: Record<string, number> = {}
+      for (const r of byStatusRes.rows as { status: string; n: number }[]) {
+        byStatus[String(r.status)] = Number(r.n)
+      }
+      const suppressed = (
+        await c.query(
+          `SELECT count(*)::int AS n FROM public.seller_listings
+            WHERE tenant_id = $1 AND COALESCE(suppression_reason, '') <> ''`,
+          [tenant],
+        )
+      ).rows[0]?.n ?? 0
+      return { counts, rows, total, byStatus, suppressedCount: Number(suppressed) }
+    }
+
+    if (tab === "partners") {
+      // §2.4 directive (vii): the partner directory behind the
+      // quick-action modal — one search per partner type over that
+      // type's own store (sellers / grooming applications / the
+      // pharmacy partner record / vet applications). Read-only here;
+      // the modal's actions write through each type's own admin API.
+      const partnerType = (sp.get("type") || "seller").trim()
+      const typeQueries: Record<string, string> = {
+        seller: `SELECT id::text AS id, display_name AS name, status,
+                        'seller' AS partner_type, NULL::text AS sub
+                   FROM public.sellers
+                  WHERE tenant_id = $1 AND ($2 = '%%' OR display_name ILIKE $2)
+                  ORDER BY display_name LIMIT 50`,
+        groomer: `SELECT id::text AS id, business_name AS name, status,
+                         'groomer' AS partner_type, partner_type AS sub
+                    FROM public.grooming_partner_applications
+                   WHERE tenant_id = $1 AND status <> 'draft'
+                     AND ($2 = '%%' OR business_name ILIKE $2)
+                   ORDER BY created_at DESC LIMIT 50`,
+        pharmacy: `SELECT id::text AS id, pharmacy_name AS name, status,
+                          'pharmacy' AS partner_type, license_state AS sub
+                     FROM clinical.pharmacy_profiles
+                    WHERE tenant_id = $1 AND ($2 = '%%' OR pharmacy_name ILIKE $2)
+                    ORDER BY pharmacy_name LIMIT 50`,
+        vet: `SELECT id::text AS id, practice_name AS name, status,
+                     'vet' AS partner_type, partner_type AS sub
+                FROM clinical.vet_partner_applications
+               WHERE tenant_id = $1 AND ($2 = '%%' OR practice_name ILIKE $2)
+               ORDER BY created_at DESC LIMIT 50`,
+      }
+      const sql = typeQueries[partnerType] ?? typeQueries.seller
+      const { rows } = await c.query(sql, [tenant, like])
+      return { counts, partners: rows, partnerType, total: rows.length }
+    }
 
     if (tab === "instore") {
       // Per-location stock (20261021): quantities derive from
@@ -67,7 +181,7 @@ export async function GET(req: NextRequest) {
                 p.reorder_point::float AS reorder_point,
                 p.metadata->>'supplier_product_type' AS type,
                 mv.bin_locations AS bin_locations,
-                cat.catalog_item_id, cat.slug, cat.image, cat.media
+                cat.catalog_item_id, cat.slug, cat.image, cat.media, cat.published
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
            LEFT JOIN LATERAL (
@@ -81,7 +195,7 @@ export async function GET(req: NextRequest) {
                 AND sl.warehouse_id = $3::uuid
            ) mv ON true
            LEFT JOIN LATERAL (
-             SELECT ci.id AS catalog_item_id,
+             SELECT ci.id AS catalog_item_id, ci.ecommerce_enabled AS published,
                     ci.metadata->>'slug' AS slug,
                     (SELECT m.url FROM public.commerce_product_media m
                       WHERE m.catalog_item_id = ci.id
@@ -130,11 +244,11 @@ export async function GET(req: NextRequest) {
     const { rows } = await c.query(
       `SELECT p.id AS product_id, s.id AS sku_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
               s.standard_cost::float AS cost, 'Supplier direct' AS supplier, p.metadata->>'supplier_product_type' AS type,
-              cat.catalog_item_id, cat.slug, cat.image, cat.media
+              cat.catalog_item_id, cat.slug, cat.image, cat.media, cat.published
          FROM public.erp_products p
          JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
          LEFT JOIN LATERAL (
-           SELECT ci.id AS catalog_item_id,
+           SELECT ci.id AS catalog_item_id, ci.ecommerce_enabled AS published,
                   ci.metadata->>'slug' AS slug,
                   (SELECT m.url FROM public.commerce_product_media m
                     WHERE m.catalog_item_id = ci.id
@@ -179,6 +293,82 @@ export async function POST(req: NextRequest) {
   const num = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null)
 
   const result = await withPg(async (c) => {
+    if (b.action === "publish" || b.action === "unpublish") {
+      // §2.4 directive (i): this surface is the publish place. Publishing
+      // writes the SAME store the shop reads — commerce_catalog_items,
+      // gated on active + ecommerce_enabled (+ sellable/purchasable),
+      // in the exact shape the enterprise catalog writer inserts
+      // (lib/enterprise/catalog.ts). A first publish also lands the
+      // RETAIL price row at the SKU's unit price, as that writer does;
+      // unpublishing withdraws the ecommerce flag only — the item, its
+      // POS life, and its review state are untouched.
+      const sku = (await c.query(
+        `SELECT s.id, s.sku, s.unit_price::float AS unit_price,
+                s.standard_cost::float AS standard_cost,
+                p.id AS product_id, p.name, p.description, p.brand,
+                p.metadata->>'slug' AS slug
+           FROM public.erp_product_skus s
+           JOIN public.erp_products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id
+          WHERE s.tenant_id = $1 AND s.id = $2`,
+        [tenant, b.skuId],
+      )).rows[0]
+      if (!sku) return { error: "SKU not found" }
+      const existing = (await c.query(
+        `SELECT id FROM public.commerce_catalog_items
+          WHERE tenant_id = $1 AND sku_id = $2 LIMIT 1`,
+        [tenant, sku.id],
+      )).rows[0]
+      if (b.action === "unpublish") {
+        if (!existing) return { error: "Product is not published to ecommerce" }
+        await c.query(
+          `UPDATE public.commerce_catalog_items SET ecommerce_enabled = false
+            WHERE tenant_id = $1 AND id = $2`,
+          [tenant, existing.id],
+        )
+        return { ok: true, catalogItemId: existing.id, published: false }
+      }
+      if (existing) {
+        await c.query(
+          `UPDATE public.commerce_catalog_items
+              SET ecommerce_enabled = true, active = true,
+                  sellable = true, purchasable = true
+            WHERE tenant_id = $1 AND id = $2`,
+          [tenant, existing.id],
+        )
+        return { ok: true, catalogItemId: existing.id, published: true }
+      }
+      const slug =
+        sku.slug ||
+        `${String(sku.name || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${String(sku.sku || "").toLowerCase()}`
+      const created = (await c.query(
+        `INSERT INTO public.commerce_catalog_items
+           (tenant_id, sku_id, item_type, sku, name, description, short_description,
+            brand, unit_of_measure, taxable, tax_code_id, active, ecommerce_enabled,
+            pos_enabled, purchasable, sellable, metadata)
+         VALUES ($1, $2, 'product', $3, $4, $5, NULL,
+                 $6, 'each', true, NULL, true, true,
+                 false, true, true, $7)
+         RETURNING id`,
+        [
+          tenant, sku.id, sku.sku, sku.name, sku.description, sku.brand,
+          JSON.stringify({ slug, product_id: sku.product_id, erp_product_id: sku.product_id, sort_order: 99 }),
+        ],
+      )).rows[0]
+      const priceList = (await c.query(
+        `SELECT id FROM public.commerce_price_lists
+          WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1`,
+        [tenant],
+      )).rows[0]
+      if (priceList) {
+        await c.query(
+          `INSERT INTO public.commerce_prices
+             (tenant_id, price_list_id, catalog_item_id, price, compare_at_price, cost_price, valid_from, valid_to, shipping_cost)
+           VALUES ($1, $2, $3, $4, NULL, $5, now(), NULL, 0)`,
+          [tenant, priceList.id, created.id, sku.unit_price, sku.standard_cost],
+        )
+      }
+      return { ok: true, catalogItemId: created.id, published: true }
+    }
     if (b.action === "add_in_store") {
       const r = await c.query(
         `UPDATE public.erp_products SET metadata = jsonb_set(metadata, '{fulfillment_type}', '"in_store"'), updated_at = now()
