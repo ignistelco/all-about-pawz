@@ -437,113 +437,239 @@ body.lock {
   background: white;
   border-color: var(--ink);
 }
-/* INTENT SECTION (Teal) */
-.pawz-landing .intent {
-  background: var(--teal);
-  color: white;
-  padding: 30px 0 34px;
+/* COLLECTION GRID — PAWZ letter tiles (owner mockup home-mockup__6;
+   part of the one connected hero) */
+.pawz-landing .collection-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: #fff;
 }
-.pawz-landing .intenthead {
+.pawz-landing .grid-title {
+  position: absolute;
+  left: -9999px;
+}
+.pawz-landing .tile {
+  height: clamp(240px, 25vw, 390px);
+  position: relative;
+  overflow: hidden;
+  background: #ddd;
+  isolation: isolate;
+  display: block;
+}
+.pawz-landing .tile img {
+  position: absolute;
+  left: 0;
+  top: -5%;
+  width: 100%;
+  height: 110%;
+  object-fit: cover;
+  object-position: center 45%;
+  will-change: transform;
+  transform: scale(1.02);
+}
+.pawz-landing .tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #0009, transparent 48%);
+  pointer-events: none;
+}
+.pawz-landing .tile-label {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  color: #fff;
+  z-index: 1;
+}
+.pawz-landing .tile-label small {
+  display: block;
+  font-size: 9px;
+}
+/* CAMPAIGN BAND (owner mockup — part of the hero) */
+.pawz-landing .campaign {
+  min-height: 460px;
+  background: #171518 url(/images/home-campaign.jpg) center/cover no-repeat;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  position: relative;
+  overflow: hidden;
+  padding: 38px 4%;
+}
+.pawz-landing .campaign::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 8, 10, .80) 0%, rgba(8, 8, 10, .50) 46%, rgba(8, 8, 10, .34) 100%);
+}
+.pawz-landing .campaign-copy,
+.pawz-landing .campaign-tag {
+  position: relative;
+  z-index: 1;
+}
+.pawz-landing .campaign .eyebrow {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  font-weight: 800;
+}
+.pawz-landing .campaign h2 {
+  font-family: var(--sans);
+  font-size: clamp(40px, 4.4vw, 64px);
+  font-weight: 800;
+  line-height: .88;
+  letter-spacing: -2.8px;
+  margin: 16px 0;
+  text-transform: uppercase;
+}
+.pawz-landing .campaign p {
+  font-size: 11px;
+  line-height: 1.5;
+  max-width: 260px;
+  margin: 0 0 18px;
+}
+.pawz-landing .campaign .pill {
+  display: inline-block;
+  background: #fff;
+  color: #171619;
+  padding: 10px 16px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .5px;
+}
+.pawz-landing .campaign-tag {
+  margin-left: auto;
+  text-align: center;
+  font-weight: 900;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pawz-landing .campaign-tag small {
+  display: block;
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+/* INTRO / NEEDS BAND (Teal — the mockup hero stops at this green band) */
+.pawz-landing .intro {
+  background: var(--teal);
+  color: #f9f8f2;
+  padding: 30px 3% 26px;
+}
+.pawz-landing .intro-head {
   display: flex;
   justify-content: space-between;
   gap: 24px;
-  align-items: flex-end;
-  margin-bottom: 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #ffffff55;
 }
-.pawz-landing .intenthead h2 {
-  font: clamp(27px, 3.3vw, 42px)/1.03 var(--serif);
+.pawz-landing .intro h2 {
+  font-family: var(--sans);
+  font-size: clamp(28px, 3.2vw, 42px);
   font-weight: 400;
-  letter-spacing: -.04em;
+  letter-spacing: -1.5px;
   margin: 0;
 }
-.pawz-landing .intenthead p {
-  max-width: 270px;
-  font-size: 12px;
-  color: #c6ded9;
-  margin: 0;
-}
-.pawz-landing .intentgrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border-top: 1px solid #ffffff45;
-  border-bottom: 1px solid #ffffff45;
-}
-.pawz-landing .intentcard {
-  display: flex;
-  text-align: left;
-  gap: 12px;
-  padding: 20px 18px 18px 0;
-  margin-right: 18px;
-  border: 0;
-  border-right: 1px solid #ffffff45;
-  background: transparent;
-  color: white;
-  min-height: 115px;
-  cursor: pointer;
-}
-.pawz-landing .intentcard:last-child {
-  border: 0;
-  margin: 0;
-}
-.pawz-landing .intentnum {
-  font: 10px var(--mono);
-  color: #b6d7d1;
-  padding-top: 4px;
-}
-.pawz-landing .intentcard strong {
-  display: block;
-  font: clamp(17px, 2vw, 23px)/1.1 var(--serif);
-  font-weight: 400;
-  margin-bottom: 8px;
-}
-.pawz-landing .intentcard small {
-  font-size: 11px;
-  color: #c6ded9;
+.pawz-landing .intro-head p {
+  max-width: 310px;
+  font-size: 13px;
   line-height: 1.5;
-  display: block;
+  margin: 4px 0 0;
+  color: #d5efeb;
 }
-.pawz-landing .arrow {
-  margin-left: auto;
-  font-size: 18px;
-  transition: transform .2s;
-}
-.pawz-landing .intentcard:hover .arrow,
-.pawz-landing .intentcard[aria-pressed="true"] .arrow {
-  transform: translate(3px, -3px);
-}
-.pawz-landing .intentcard[aria-pressed="true"] strong {
-  color: var(--lime);
-}
-.pawz-landing .intentresult {
+.pawz-landing .needs {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 18px;
-  padding: 17px 19px;
-  margin-top: 20px;
-  background: #ffffff12;
-  border: 1px solid #ffffff40;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.pawz-landing .intentresult strong {
+.pawz-landing .need {
   display: block;
-  font: 20px var(--serif);
-  margin-bottom: 3px;
+  padding: 22px 18px 18px 0;
+  border-right: 1px solid #ffffff55;
+  margin-right: 18px;
+  min-height: 105px;
+  color: inherit;
 }
-.pawz-landing .intentresult p {
+.pawz-landing .need:last-child {
+  border: 0;
+  margin-right: 0;
+}
+.pawz-landing .need-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pawz-landing .need-num {
+  font-size: 10px;
+  color: #b9e4dd;
+}
+.pawz-landing .need h3 {
+  font-size: clamp(16px, 1.8vw, 23px);
+  font-weight: 400;
   margin: 0;
-  color: #dcece8;
+  letter-spacing: -.5px;
+}
+.pawz-landing .need .arrow {
+  margin-left: auto;
+  font-size: 20px;
+}
+.pawz-landing .need p {
   font-size: 12px;
+  line-height: 1.45;
+  margin: 8px 0 0 24px;
+  color: #d5efeb;
 }
-.pawz-landing .intentresult .btn {
-  color: white;
-  border-color: #ffffff75;
-  white-space: nowrap;
-  min-height: 43px;
-  padding: 10px 14px;
-}
-.pawz-landing .intentresult .btn:hover {
-  background: white;
-  color: var(--teal);
+@media (max-width: 620px) {
+  .pawz-landing .collection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pawz-landing .tile {
+    height: clamp(220px, 65vw, 330px);
+  }
+  .pawz-landing .tile-label {
+    left: 12px;
+    bottom: 12px;
+  }
+  .pawz-landing .campaign {
+    min-height: 300px;
+    padding: 30px 22px;
+  }
+  .pawz-landing .campaign h2 {
+    font-size: 42px;
+  }
+  .pawz-landing .campaign-tag {
+    font-size: 10px;
+  }
+  .pawz-landing .intro {
+    padding: 24px 18px;
+  }
+  .pawz-landing .intro-head {
+    display: block;
+  }
+  .pawz-landing .intro-head p {
+    margin-top: 10px;
+  }
+  .pawz-landing .needs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pawz-landing .need {
+    padding: 18px 12px 18px 0;
+    min-height: 115px;
+  }
+  .pawz-landing .need:nth-child(2) {
+    border-right: 0;
+    margin-right: 0;
+  }
+  .pawz-landing .need:nth-child(3),
+  .pawz-landing .need:nth-child(4) {
+    border-top: 1px solid #ffffff55;
+  }
+  .pawz-landing .need h3 {
+    font-size: 19px;
+  }
+  .pawz-landing .need p {
+    font-size: 11px;
+  }
 }
 .pawz-landing section.content {
   padding: clamp(72px, 9.5vw, 132px) 0;
@@ -1594,46 +1720,6 @@ body.lock {
   }
 .pawz-landing .hero-inner h1 {
     font-size: clamp(38px, 11vw, 68px);
-  }
-.pawz-landing .intent {
-    padding: 29px 0;
-  }
-.pawz-landing .intenthead {
-    display: block;
-  }
-.pawz-landing .intenthead h2 {
-    font-size: 34px;
-    margin-bottom: 10px;
-  }
-.pawz-landing .intenthead p {
-    max-width: 390px;
-  }
-.pawz-landing .intentgrid {
-    grid-template-columns: 1fr 1fr;
-  }
-.pawz-landing .intentcard {
-    min-height: 108px;
-    margin: 0;
-    padding: 16px 10px 14px 0;
-    border-bottom: 1px solid #ffffff45;
-  }
-.pawz-landing .intentcard:nth-child(odd) {
-    margin-right: 10px;
-  }
-.pawz-landing .intentcard:nth-child(even) {
-    padding-left: 10px;
-    margin: 0;
-    border-right: 0;
-  }
-.pawz-landing .intentcard:nth-child(n+3) {
-    border-bottom: 0;
-  }
-.pawz-landing .intentresult {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-.pawz-landing .intentresult .btn {
-    justify-self: start;
   }
 .pawz-landing section.content {
     padding: 72px 0;
