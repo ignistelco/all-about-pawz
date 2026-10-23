@@ -16,6 +16,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerConnectPanel } from "@/components/pawz/seller/SellerConnectPanel"
 import { CreditCard, Landmark, Wallet as WalletIcon, Plus, BadgeCheck, Loader2 } from "lucide-react"
 import {
   SellerLoading,
@@ -152,6 +153,9 @@ export default function MethodsPage() {
       />
       {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
       {actionError && <p className="mb-4 text-sm text-destructive">{actionError}</p>}
+      <div className="mb-6">
+        <SellerConnectPanel returnTo="methods" />
+      </div>
       <div className="space-y-6">
         {SECTIONS.map((section) => {
           const rows = forSection(section.match)
@@ -244,12 +248,14 @@ export default function MethodsPage() {
         )}
       </div>
       <p className="mt-6 text-sm text-muted-foreground">
-        Bank accounts are stored by their last four digits only. Use &ldquo;Update bank account&rdquo;
-        above to change where payouts land — the new account becomes the default — or use{" "}
+        The methods below are your payout methods of record — bank accounts are stored by their
+        last four digits only, and &ldquo;Set as default&rdquo; chooses which record a payout is
+        booked against. The payout itself is sent to your connected Stripe account (above):
+        to change the bank Stripe actually pays, update it in the Stripe Connect panel or use{" "}
         <Link href="/seller/onboarding/wizard?step=3" className="font-medium text-primary hover:underline">
           Bank Info in onboarding
         </Link>
-        . To make an existing method the default instead, use its &ldquo;Set as default&rdquo; button.
+        .
       </p>
     </div>
   )

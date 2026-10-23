@@ -6,6 +6,12 @@ import { callbackBase } from "@/lib/site-url"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
+import { buildDestinationChargeIntentPayload } from "@/lib/stripe-connect-payloads"
+import {
+  resolveSellerDestinationCharge,
+  stampDestinationChargeOnOrder,
+  type SellerDestinationCharge,
+} from "@/lib/sellers/connect"
 
 // POST /api/shop/express-checkout
 // Body: { productId, quantity?, plan?: "once" | "reship" }
@@ -203,9 +209,10 @@ export async function POST(req: NextRequest) {
     // Failure-isolated: attribution never breaks express checkout.
     // pgQueryStrict (not pgQuery — see the shop checkout note): the
     // writer must never fail silently into a "no seller" result. ----
+    let attributedSellerId: string | null = null
     if (commerceOrder?.id) {
       try {
-        await attributeCommerceOrder(
+        const attr = await attributeCommerceOrder(
           (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
           {
             tenantId: TENANT_ID,
@@ -215,10 +222,50 @@ export async function POST(req: NextRequest) {
               [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() || null,
           },
         )
+        if (attr.attributed) attributedSellerId = attr.sellerId
       } catch (e: any) {
         console.error("[shop/express-checkout] seller attribution failed:", e?.message)
       }
     }
+
+    // ---- 3c. DESTINATION CHARGE (BL-1 — the decided money model): ----
+    // ---- when this single product belongs to ONE third-party seller
+    // ---- with a charges-enabled Connect account, the PaymentIntent is
+    // ---- a destination charge built by the payload library (fee =
+    // ---- the payments layer's referral fee, resolved the accrual
+    // ---- engine's own way; net transfers to the seller at charge
+    // ---- time, locked by its payout-delay window). Otherwise today's
+    // ---- direct charge stands and the collect-then-transfer leg
+    // ---- carries the money. Failure-isolated, like attribution.  ----
+    let destinationCharge: SellerDestinationCharge | null = null
+    if (commerceOrder?.id && attributedSellerId && amountCents > 0) {
+      try {
+        const pgc = {
+          query: async (sql: string, params?: unknown[]) => ({
+            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
+          }),
+        }
+        destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
+          tenantId: TENANT_ID,
+          sellerId: attributedSellerId,
+          amountCents,
+        })
+      } catch (e: any) {
+        console.error("[shop/express-checkout] destination charge resolution failed:", e?.message)
+        destinationCharge = null
+      }
+    }
+    const destIntent = destinationCharge
+      ? buildDestinationChargeIntentPayload({
+          amountCents,
+          applicationFeeCents: destinationCharge.applicationFeeCents,
+          destinationAccountId: destinationCharge.destinationAccountId,
+          tenantId: TENANT_ID,
+          sellerId: destinationCharge.sellerId,
+          orderId: String(commerceOrder?.id || commerceOrderId),
+          description: `${name} × ${quantity} — All About Pawz`,
+        })
+      : null
 
     // ---- 4. PaymentIntent (automatic payment methods; wallets handled ----
     // ----     client-side by the Express Checkout Element)             ----
@@ -231,7 +278,13 @@ export async function POST(req: NextRequest) {
       ...(customer?.stripeCustomerId
         ? { customer: customer.stripeCustomerId }
         : { receipt_email: email || undefined }),
-      description: `${name} × ${quantity} — All About Pawz`,
+      ...(destIntent
+        ? {
+            application_fee_amount: destIntent.application_fee_amount,
+            transfer_data: destIntent.transfer_data,
+          }
+        : {}),
+      description: destIntent?.description || `${name} × ${quantity} — All About Pawz`,
       metadata: {
         flow_type: "shop",
         source: "express_checkout",
@@ -246,6 +299,9 @@ export async function POST(req: NextRequest) {
         // Affiliate attribution (BL-4): /r/[code] cookie → metadata;
         // the webhook's conversion writer resolves it when paid.
         affiliate_code: req.cookies.get(AFFILIATE_COOKIE)?.value || "",
+        // The payload library's PI metadata contract — the webhook's
+        // destination-stamp backfill keys on it.
+        ...(destIntent ? destIntent.metadata : {}),
       },
     })
 
@@ -254,6 +310,30 @@ export async function POST(req: NextRequest) {
       await repo.update("commerce_orders", commerceOrder.id, {
         stripe_payment_intent_id: paymentIntent.id,
       } as any).catch(() => {})
+    }
+
+    // Record the destination charge on the order (BL-1): the accrual
+    // engine's contract — a stamped order's net already moved at
+    // charge time, so accrual records it without creating a payout.
+    // Failure-isolated: the webhook backfill re-derives it from the
+    // PaymentIntent at paid time if this write didn't land.
+    if (commerceOrder?.id && destinationCharge) {
+      try {
+        const pgc = {
+          query: async (sql: string, params?: unknown[]) => ({
+            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
+          }),
+        }
+        await stampDestinationChargeOnOrder(pgc as any, {
+          tenantId: TENANT_ID,
+          orderId: String(commerceOrder.id),
+          sellerId: destinationCharge.sellerId,
+          stripeAccountId: destinationCharge.destinationAccountId,
+          applicationFeeCents: destinationCharge.applicationFeeCents,
+        })
+      } catch (e: any) {
+        console.error("[shop/express-checkout] destination charge stamp failed:", e?.message)
+      }
     }
 
     return NextResponse.json({
