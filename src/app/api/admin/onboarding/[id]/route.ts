@@ -216,6 +216,40 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         // G14 provisioning: auth user → portal_users (WITH user_id) →
         // own-data records → capabilities VERIFIED → ACTIVE_*.
         const provision = await provisionActivation(d, gates, detail.capabilities, actor);
+        // Leashed business tenants (engine type "franchise" — the SaaS
+        // intake): the legacy franchise branch inside provisionActivation
+        // stamps a bare tenant row and nothing else. The tenant is not
+        // real until the Leashed sequence runs: Stripe customer +
+        // subscription, sellers face, organizations bridge, owner
+        // membership + business module grants. It runs HERE — on the
+        // activation act, after approval (G13) and completed onboarding
+        // — and it is idempotent, so re-activation completes gaps
+        // instead of duplicating. A NOT_CONFIGURED outcome (no Leashed
+        // Stripe price in app_settings, or Stripe unconfigured) refuses
+        // activation with the named error BEFORE the case goes ACTIVE:
+        // no free, half-provisioned tenant. Approval and completion are
+        // separate admin acts today (approve at G13, then activate at
+        // G14); provisioning hangs on activation, the completion act.
+        let tenantProvision: unknown = null;
+        if (c.type === "franchise") {
+          const { provisionBusinessTenant } = await import("@/lib/tenants/provision");
+          const tp = await provisionBusinessTenant({
+            caseId: id,
+            businessName: d.business_name || d.applicant_name || "",
+            ownerName: d.applicant_name,
+            ownerEmail: d.applicant_email,
+            ownerPhone: d.applicant_phone,
+            actor,
+            answers: (d.answers || {}) as Record<string, unknown>,
+          });
+          if (!tp.ok) {
+            return NextResponse.json(
+              { error: tp.error, code: tp.code },
+              { status: tp.code === "INVALID_INPUT" ? 422 : 503 },
+            );
+          }
+          tenantProvision = tp;
+        }
         const caps = await activateCapabilities(c.type, detail.capabilities, actor);
         await setGateStatus(id, "G14", "passed", {
           actor,
@@ -224,7 +258,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         await transitionCase(id, "ACTIVE", { actor, reason: reason || "activated (G14)" });
         await sendDecisionEmail({ kind: "activated", ...emailOpts });
         const after = await load(id);
-        return NextResponse.json({ ok: true, provision, capabilities: caps, ...(after ? pub(after) : {}) });
+        return NextResponse.json({ ok: true, provision, tenantProvision, capabilities: caps, ...(after ? pub(after) : {}) });
       }
 
       case "restrict": {

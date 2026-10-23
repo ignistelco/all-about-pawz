@@ -10,6 +10,7 @@ import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import { cn } from '@/lib/utils';
 import FlagAnnouncement from "@/components/pawz/admin/FlagAnnouncement";
+import TenantSubscriptionGate from "@/components/portal/TenantSubscriptionGate";
 
 // ============================================================================
 // Employee portal layout — its OWN sidebar identity (EMPLOYEE PORTAL).
@@ -72,6 +73,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans">
+      <TenantSubscriptionGate />
       <Sidebar
         activeSection={activeSection}
         onSelectSection={navigate}

@@ -201,6 +201,10 @@ export async function POST(request: NextRequest) {
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
         await handleShippingClubSubscription(event)
+        await handleLeashedTenantSubscription(event)
+        break
+      case "invoice.payment_failed":
+        await handleLeashedTenantInvoiceFailed(event)
         break
       case "customer.updated":
         await handleCustomerUpdated(supabase, event)
@@ -1226,5 +1230,58 @@ async function handleShippingClubSubscription(event: Stripe.Event) {
     )
   } catch (e: any) {
     console.error("[stripe/webhook] shipping club status sync failed:", e?.message)
+  }
+}
+
+// ============================================================================
+// Leashed tenant subscriptions (design: tenant-provisioning — a business
+// tenant's whole lifecycle rides its $79/mo subscription). The tenant leg
+// is keyed on metadata.type === "leashed_tenant", stamped at creation by
+// src/lib/tenants/provision.ts, and writes tenants.subscription_status —
+// the column the enforcement read (tenantSubscriptionState) and the
+// catalog's PUBLIC_SELLER_GATE consume. Failure-isolated like every other
+// leg: a tenant sync error never fails the webhook.
+// ============================================================================
+
+async function syncLeashedTenantStatus(subscriptionId: string, status: string) {
+  const { pgQuery } = await import("@/lib/pg")
+  await pgQuery(
+    `UPDATE public.tenants SET subscription_status = $2 WHERE stripe_subscription_id = $1`,
+    [subscriptionId, status],
+  )
+}
+
+async function handleLeashedTenantSubscription(event: Stripe.Event) {
+  const sub = event.data?.object as Stripe.Subscription
+  if (sub?.metadata?.type !== "leashed_tenant") return
+  try {
+    await syncLeashedTenantStatus(
+      sub.id,
+      event.type === "customer.subscription.deleted" ? "canceled" : sub.status,
+    )
+  } catch (e: any) {
+    console.error("[stripe/webhook] leashed tenant status sync failed:", e?.message)
+  }
+}
+
+async function handleLeashedTenantInvoiceFailed(event: Stripe.Event) {
+  const inv = event.data?.object as Stripe.Invoice
+  const subscriptionId =
+    (inv as any)?.subscription ??
+    (inv as any)?.parent?.subscription_details?.subscription ??
+    null
+  if (!subscriptionId) return
+  try {
+    // Only a Leashed tenant's failed invoice moves the tenant: match on
+    // the tenant row itself (its stamped subscription id), so a failed
+    // shipping-club or shop invoice can never lock a tenant out.
+    const { pgQuery } = await import("@/lib/pg")
+    await pgQuery(
+      `UPDATE public.tenants SET subscription_status = 'past_due'
+        WHERE stripe_subscription_id = $1`,
+      [subscriptionId],
+    )
+  } catch (e: any) {
+    console.error("[stripe/webhook] leashed tenant past_due sync failed:", e?.message)
   }
 }
