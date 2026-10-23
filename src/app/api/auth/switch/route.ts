@@ -15,7 +15,9 @@ import {
 
 // ============================================================================
 // POST /api/auth/switch  { scope: "admin" | "employee" | "customer" |
-//                            "seller" | "telemed" | "pharmacy" }
+//                            "seller" | "vet" | "telemed" | "pharmacy" }
+// ("telemed" is accepted as the alias of the "vet" grant — the grant
+// vocabulary is "vet"; clients using either word reach the same grant.)
 //
 // ONE identity, many portals (owner ruling 2026-10-21). The signed session
 // carries the identity's full grant set (public.identity_grants); switching
@@ -25,7 +27,7 @@ import {
 // client can ask, the grants decide.
 // ============================================================================
 
-const SWITCHABLE = ["admin", "employee", "customer", "seller", "telemed", "pharmacy"] as const;
+const SWITCHABLE = ["admin", "employee", "customer", "seller", "vet", "telemed", "pharmacy"] as const;
 
 export async function POST(req: NextRequest) {
   const cookieStore = await cookies();
@@ -53,7 +55,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const grant = grants.find((g) => g.scope === scope);
+  const grant =
+    grants.find((g) => g.scope === scope) ??
+    // "telemed" names the portal, "vet" names the grant — same door.
+    (scope === "telemed" ? grants.find((g) => g.scope === "vet") : undefined);
   if (!grant) {
     return NextResponse.json(
       { success: false, error: "This identity does not hold that portal." },

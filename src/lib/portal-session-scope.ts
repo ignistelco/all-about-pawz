@@ -49,10 +49,13 @@ export async function sessionForPortal(
 
   // 3. The door decides, server-side — same gate the callback and the login
   //    route use. A user who does not belong to this portal gets no user.
+  //    A holder admitted through a non-primary grant is returned AS this
+  //    portal (the gate's re-primaried user), so shells reading user.scope
+  //    from their scoped endpoint see the identity they admitted.
   const validation = validatePortalAccess(portal, resolved);
   if (!validation.ok) return { user: null, error: validation.error };
 
-  return { user: resolved };
+  return { user: validation.user ?? resolved };
 }
 
 // ---------------------------------------------------------------------------
