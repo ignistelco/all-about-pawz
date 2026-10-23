@@ -550,6 +550,7 @@ export function MarketFooter({
           <span className="footrail-links" style={{ display: "inline-flex", gap: "18px" }}>
             <Link href="/opt-out">Opt Out</Link>
             <Link href="/about">Investors</Link>
+            <Link href="/sitemap">Sitemap</Link>
           </span>
         </div>
       </div>
