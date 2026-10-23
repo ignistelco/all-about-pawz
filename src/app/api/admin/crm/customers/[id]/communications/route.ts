@@ -178,7 +178,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     }
 
     rows.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
-    return NextResponse.json({ data: rows, total: rows.length });
+    // Communication filters (audit §1.3.8g/§1.3.8h): one channel filter and
+    // one type filter over the unified feed — ?channel=Email|SMS|… and
+    // ?type=<row type>, both matched against the normalized row fields.
+    const channelParam = (req.nextUrl.searchParams.get("channel") || "").trim().toLowerCase();
+    const typeParam = (req.nextUrl.searchParams.get("type") || "").trim().toLowerCase();
+    const filtered = rows.filter((r) =>
+      (!channelParam || r.channel.toLowerCase() === channelParam) &&
+      (!typeParam || r.type.toLowerCase() === typeParam));
+    return NextResponse.json({ data: filtered, total: filtered.length });
   });
 
   return result ?? NextResponse.json({ data: [], total: 0 });
