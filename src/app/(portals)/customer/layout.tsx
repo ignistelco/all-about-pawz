@@ -54,6 +54,22 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
     return unsub;
   }, []);
 
+  // The gate's memory (Journey L4): a signed-out traveler is sent to the
+  // sign-in door WITH the full destination (path + query) they were
+  // headed to, carried as ?redirect= — the same mechanism enroll (L10)
+  // and booking (L14) already use. /access-customer reads it into
+  // AuthExperience, whose email door posts it to /api/auth/login and
+  // whose Google door passes it as next=, so after sign-in the traveler
+  // returns HERE — triage ids and every other query value intact (L19) —
+  // instead of always landing on /customer/dashboard.
+  const gateDestination = () => {
+    if (typeof window === 'undefined') return '/access-customer';
+    const here = window.location.pathname + window.location.search;
+    return here.startsWith('/customer')
+      ? `/access-customer?redirect=${encodeURIComponent(here)}`
+      : '/access-customer';
+  };
+
   // Auth gate — STALE-WHILE-REVALIDATE. The persisted user paints the shell
   // INSTANTLY; the server session is the source of truth and reconciles in
   // the background. No full-screen spinner — only a first visit with no
@@ -63,7 +79,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
       useAppStore.getState().setUser(serverUser);
     } else {
       useAppStore.getState().setUser(null);
-      router.replace('/access-customer');
+      router.replace(gateDestination());
     }
   });
 
@@ -77,7 +93,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
   useEffect(() => {
     if (!session.isResolved) return;
     if (!session.user) {
-      router.replace('/access-customer');
+      router.replace(gateDestination());
     }
   }, [session.isResolved, session.user, router]);
 
