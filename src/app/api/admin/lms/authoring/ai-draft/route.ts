@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionForPortal } from "@/lib/portal-session-scope";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { pgQuery } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/admin-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,10 +18,13 @@ export const dynamic = "force-dynamic";
 //   invocation: "recorded"
 // }
 //
-// DRAFT-ONLY BY CONSTRUCTION: this route writes NOTHING to the lms schema
-// (or anywhere else). It reads no tables and creates no lesson — the draft
-// comes back in the response and a human author applies it to the lesson
-// form and saves it themselves through the authoring tool. The output
+// DRAFT-ONLY BY CONSTRUCTION: this route creates no lesson and publishes
+// nothing — the draft comes back in the response and a human author
+// applies it to the lesson form and saves it themselves through the
+// authoring tool. The one write it makes is the draft itself:
+// lms.ai_content_drafts gains the generated draft (status 'draft',
+// 2026-10-23 — before that the store had no writer at all and drafts
+// died with the request). The output
 // discipline mirrors /api/admin/course-architect (draft-only, never invent
 // source locators, human review checklist in authorNotes, never publish),
 // but the auth does NOT: that island route authenticates via a visitor
@@ -202,5 +207,29 @@ export async function POST(req: NextRequest) {
     .filter(Boolean)
     .join("\n");
 
-  return NextResponse.json({ draft, invocation: "recorded" });
+  // Persist the draft (see header). A persistence failure never loses
+  // the draft the author is looking at: it returns with
+  // persisted:false and the error is logged, not hidden.
+  let draftId: string | null = null;
+  try {
+    const rows = await pgQuery<{ id: string }>(
+      `INSERT INTO lms.ai_content_drafts
+         (tenant_id, draft_type, requested_by, generation_prompt,
+          generated_content, generation_metadata, status)
+       VALUES ($1, 'lesson', $2, $3, $4, $5::jsonb, 'draft')
+       RETURNING id`,
+      [
+        resolveTenantId(req),
+        user.authUserId,
+        prompt,
+        JSON.stringify(draft),
+        JSON.stringify({ feature: FEATURE, provider: "vercel-ai-gateway" }),
+      ],
+    );
+    draftId = rows[0]?.id ?? null;
+  } catch (e) {
+    console.error("[ai-draft] draft persistence failed", e);
+  }
+
+  return NextResponse.json({ draft, draftId, persisted: draftId != null, invocation: "recorded" });
 }
