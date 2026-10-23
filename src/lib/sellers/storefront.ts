@@ -128,12 +128,12 @@ export const CARD_SQL = `
                 cp.valid_from DESC
        LIMIT 1
     ) pr ON true
-    LEFT JOIN (
-      SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS n, avg(rr.rating) AS avg
         FROM product_reviews rr
        WHERE rr.visible = true
-       GROUP BY rr."productId"
-    ) review ON review.pid = ci.id::text
+         AND rr."productId" = ci.id::text
+    ) review ON true
 `
 
 export function toProduct(r: any): StorefrontProduct {

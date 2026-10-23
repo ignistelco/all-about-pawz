@@ -581,7 +581,8 @@ export async function updatePromo(id: string, patch: Partial<PromoInput>): Promi
 
 export async function redemptionStats(): Promise<Record<string, { total: number }>> {
   const rows = await pgQuery<{ promo_id: string; n: number }>(
-    `select promo_id, count(*)::int as n from public.promo_redemptions group by promo_id`,
+    `select promo_id, count(*)::int as n from public.promo_redemptions where tenant_id = $1 group by promo_id`,
+    [TENANT_ID()],
   )
   const out: Record<string, { total: number }> = {}
   for (const r of rows) out[r.promo_id] = { total: Number(r.n) }

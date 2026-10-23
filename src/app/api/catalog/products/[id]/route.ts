@@ -51,9 +51,9 @@ async function handleGET(
                                    WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true
                                    LIMIT 1)
           AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-         LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty
+         LEFT JOIN LATERAL (SELECT SUM(quantity) AS qty
                       FROM public.erp_inventory_movements
-                     GROUP BY sku_id) st ON st.sku_id = sku.id
+                     WHERE sku_id = sku.id) st ON true
         WHERE ci.tenant_id = $1
           AND (ci.id::text = $2 OR ci.metadata->>'slug' = $2)
         LIMIT 1`,
@@ -78,9 +78,9 @@ async function handleGET(
          JOIN public.erp_product_skus base ON base.id = ci.sku_id
          JOIN public.erp_product_skus s ON s.product_id = base.product_id
          JOIN public.erp_product_variants ev ON ev.id = s.variant_id
-         LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty
+         LEFT JOIN LATERAL (SELECT SUM(quantity) AS qty
                       FROM public.erp_inventory_movements
-                     GROUP BY sku_id) st ON st.sku_id = s.id
+                     WHERE sku_id = s.id) st ON true
         WHERE ci.id = $1
         ORDER BY s.sku`,
       [r.id],
