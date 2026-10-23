@@ -987,6 +987,38 @@ export async function GET(req: NextRequest) {
             });
           }
         }
+        // §6.16.9.3.3 — files the other participants have shared via
+        // the Share chain (their live file share-links, named from
+        // their own uploads), for the in-thread contact panel.
+        const otherUserIds = Array.from(
+          new Set(
+            Array.from(participantsByConvo.values())
+              .flat()
+              .filter((p: any) => !p.isSelf)
+              .map((p: any) => String(p.userId)),
+          ),
+        );
+        const contactFileRows = otherUserIds.length
+          ? await pgQuery<Record<string, any>>(
+              `SELECT sl.created_by, fu.file_name, sl.created_at
+                 FROM lms.shared_links sl
+                 JOIN lms.file_uploads fu
+                   ON fu.user_id = sl.created_by
+                  AND sl.resource_id ~ '^[0-9a-fA-F-]{36}$'
+                  AND fu.id = sl.resource_id::uuid
+                WHERE sl.created_by = ANY($1::uuid[])
+                ORDER BY sl.created_at DESC LIMIT 50`,
+              [otherUserIds],
+            ).catch(() => [] as Record<string, any>[])
+          : ([] as Record<string, any>[]);
+        const contactFiles: Record<string, { fileName: string; sharedAt: string | null }[]> = {};
+        for (const r of contactFileRows) {
+          const key = String(r.created_by);
+          (contactFiles[key] ??= []).push({
+            fileName: str(r.file_name) ?? "File",
+            sharedAt: iso(r.created_at),
+          });
+        }
         return noStore({
           section,
           inbox: inboxRows.map((r) => ({
@@ -1023,6 +1055,7 @@ export async function GET(req: NextRequest) {
           ].sort((a, b) => String(b.sentAt ?? "").localeCompare(String(a.sentAt ?? ""))),
           contacts: [...contactsById.values()],
           searchMatches,
+          contactFiles,
         });
       }
 
