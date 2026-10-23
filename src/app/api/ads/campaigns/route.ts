@@ -3,6 +3,12 @@ import { pgQueryStrict } from "@/lib/pg";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
 import { ensureDeveloperContext } from "@/lib/devportal-server";
+import {
+  ensureAdAccount,
+  normalizeTargeting,
+  orgIdForUser,
+  type AdTargeting,
+} from "@/lib/ads-server";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +18,13 @@ export const dynamic = "force-dynamic";
  * Campaigns belong to an organization (the same organizations table the
  * developer portal provisions) and the master tenant. GET lists the
  * signed-in user's organization campaigns with creative counts; POST
- * creates a campaign (status 'draft') plus, optionally, one ad group
- * (placements) and one creative.
+ * creates a campaign plus, optionally, one ad group and one creative.
+ *
+ * BL-5: the POST now writes the group's TARGETING (it was hardcoded
+ * '{}'), a frequency cap row (ad_frequency_caps) when one is supplied,
+ * the campaign's schedule/delivery fields, and provisions the ad
+ * account (ad_accounts) the billing writer charges. A saved audience
+ * (body.audience_id) contributes its targeting to the group.
  */
 
 const OBJECTIVES = [
@@ -24,14 +35,6 @@ const OBJECTIVES = [
   "app_installs",
   "sales",
 ] as const;
-
-async function orgIdForUser(userId: string): Promise<string | null> {
-  const rows = await pgQueryStrict<{ organization_id: string | null }>(
-    `SELECT organization_id FROM public.developer_profiles WHERE user_id = $1 LIMIT 1`,
-    [userId],
-  );
-  return rows[0]?.organization_id ?? null;
-}
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -55,6 +58,21 @@ export async function GET() {
   } catch {
     return NextResponse.json({ error: "campaigns_unavailable" }, { status: 503 });
   }
+}
+
+/** Placements are real inventory: only keys present (and active) in
+ *  ad_placements, plus the 'all' wildcard, may be written to a group. */
+async function validPlacements(input: unknown): Promise<string[] | null> {
+  if (!Array.isArray(input)) return null;
+  const wanted = [...new Set(input.map((p) => String(p).trim()).filter(Boolean))];
+  if (!wanted.length) return null;
+  const rows = await pgQueryStrict<{ key: string }>(
+    `SELECT key FROM public.ad_placements WHERE active = true`,
+  );
+  const known = new Set(rows.map((r) => r.key));
+  known.add("all");
+  const ok = wanted.filter((p) => known.has(p));
+  return ok.length ? ok : null;
 }
 
 export async function POST(req: Request) {
@@ -88,10 +106,12 @@ export async function POST(req: Request) {
     const campaignRows = await pgQueryStrict<{ id: string }>(
       `INSERT INTO public.ad_campaigns
          (organization_id, tenant_id, name, objective, delivery_goal, status, daily_budget, lifetime_budget,
-          special_category, special_category_declaration, special_category_declared_at)
+          special_category, special_category_declaration, special_category_declared_at,
+          start_date, end_date, delivery_type, cbo)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
                CASE WHEN $9 IS NULL THEN NULL ELSE 'declared' END,
-               CASE WHEN $9 IS NULL THEN NULL ELSE now() END)
+               CASE WHEN $9 IS NULL THEN NULL ELSE now() END,
+               $10, $11, $12, $13)
        RETURNING id`,
       [
         ctx.organizationId,
@@ -103,22 +123,81 @@ export async function POST(req: Request) {
         body.daily_budget != null ? Number(body.daily_budget) : null,
         body.lifetime_budget != null ? Number(body.lifetime_budget) : null,
         specialCategory,
+        body.start_date != null ? String(body.start_date) : null,
+        body.end_date != null ? String(body.end_date) : null,
+        body.delivery_type != null ? String(body.delivery_type) : null,
+        body.cbo === true,
       ],
     );
     const campaignId = campaignRows[0].id;
 
-    const placements = Array.isArray(body.placements)
-      ? body.placements.map(String)
-      : null;
+    // The ad account is provisioned with the campaign — it is the row
+    // billing writes payment methods and transactions against (K1/AB1).
+    await ensureAdAccount(
+      ctx.organizationId,
+      ctx.tenantId ?? MASTER_TENANT_ID,
+      ctx.organizationName,
+    );
+
+    // Targeting: the request's targeting object, enriched by a saved
+    // audience's targeting when audience_id names one of the org's own
+    // ad_audiences rows.
+    let targeting: AdTargeting = normalizeTargeting(body.targeting);
+    const audienceId =
+      body.audience_id != null && String(body.audience_id).trim()
+        ? String(body.audience_id).trim()
+        : null;
+    if (audienceId) {
+      const aud = await pgQueryStrict<{ targeting: unknown; criteria: unknown }>(
+        `SELECT targeting, criteria FROM public.ad_audiences
+          WHERE id = $1 AND organization_id = $2 LIMIT 1`,
+        [audienceId, ctx.organizationId],
+      );
+      if (aud[0]) {
+        const fromAudience = normalizeTargeting(aud[0].targeting ?? aud[0].criteria);
+        targeting = {
+          ...fromAudience,
+          ...targeting,
+          audience_ids: [
+            ...new Set([...(fromAudience.audience_ids ?? []), audienceId]),
+          ],
+        };
+      }
+    }
+
+    const placements = await validPlacements(body.placements);
     const groupName =
       body.group_name != null && String(body.group_name).trim()
         ? String(body.group_name).trim()
         : null;
-    if (groupName || (placements && placements.length)) {
+    const hasTargeting = Object.keys(targeting).length > 0;
+    if (groupName || placements || hasTargeting) {
       await pgQueryStrict(
         `INSERT INTO public.ad_groups (campaign_id, name, placements, targeting, status)
-         VALUES ($1, $2, $3, '{}'::jsonb, 'active')`,
-        [campaignId, groupName ?? `${name} — Group 1`, placements],
+         VALUES ($1, $2, $3, $4::jsonb, 'active')`,
+        [
+          campaignId,
+          groupName ?? `${name} — Group 1`,
+          placements,
+          JSON.stringify(targeting),
+        ],
+      );
+    }
+
+    // Frequency cap (Y14/U16): a real ad_frequency_caps row serve counts
+    // this viewer against.
+    const fc = body.frequency_cap as Record<string, unknown> | undefined;
+    const capMax = Number(fc?.max_impressions ?? NaN);
+    if (Number.isFinite(capMax) && capMax > 0) {
+      const capWindow = Number(fc?.window_hours ?? 24);
+      await pgQueryStrict(
+        `INSERT INTO public.ad_frequency_caps (campaign_id, max_impressions, window_hours, scope)
+         VALUES ($1, $2, $3, 'user')`,
+        [
+          campaignId,
+          Math.floor(capMax),
+          Number.isFinite(capWindow) && capWindow > 0 ? Math.floor(capWindow) : 24,
+        ],
       );
     }
 
@@ -128,8 +207,8 @@ export async function POST(req: Request) {
       const linkUrl = String(c.link_url ?? c.destination_url ?? "/shop");
       const creativeRows = await pgQueryStrict(
         `INSERT INTO public.ad_creatives
-           (campaign_id, headline, body, cta, image_url, link_url, destination_url, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, 'active')
+           (campaign_id, headline, body, cta, image_url, companion_image, link_url, destination_url, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 'active')
          RETURNING *`,
         [
           campaignId,
@@ -137,6 +216,7 @@ export async function POST(req: Request) {
           c.body != null ? String(c.body) : null,
           String(c.cta ?? "Learn more"),
           c.image_url != null ? String(c.image_url) : null,
+          c.companion_image != null ? String(c.companion_image) : null,
           linkUrl,
         ],
       );

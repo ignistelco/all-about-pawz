@@ -1,26 +1,63 @@
 import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant";
+import {
+  VIEWER_COOKIE,
+  campaignFrequencyCap,
+  evaluateTargeting,
+  normalizeTargeting,
+  resolveViewerKey,
+  viewerContextFromRequest,
+  viewerImpressionsInWindow,
+} from "@/lib/ads-server";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/ads/serve?placement=<shop|pdp|...>
+ * GET /api/ads/serve?placement=<key>[&state=TN]
  *
  * The ad-serving endpoint for the Ad Center (public.ad_* tables). Returns
- * up to 3 creatives from ACTIVE campaigns (status enum), inside their
- * start/end window, whose ad groups target the requested placement (a
- * campaign with no groups, or a group listing the placement or 'all',
- * matches everywhere). Rotation is ORDER BY random().
+ * up to 3 creatives from ACTIVE campaigns inside their start/end window
+ * whose placement matches (ad-group placements, campaign placements, or
+ * 'all'), whose GROUP TARGETING matches this viewer, and whose frequency
+ * cap for this viewer is not exhausted.
+ *
+ * Viewer identity (B11.4): the request carries one — the signed-in user
+ * id, or the aapw_avid anonymous cookie this route sets — and every
+ * impression row records it (ad_analytics.viewer_key), which is what the
+ * frequency-cap counts read. Targeting (ad_groups.targeting, written at
+ * campaign creation) is evaluated per request on the dimensions the
+ * request itself proves: device (User-Agent), language
+ * (Accept-Language), location (state signal: ?state= or none).
+ *
+ * Budgets: lifetime cap and DAILY cap both gate delivery — today's
+ * accrued spend is summed from ad_analytics, so a daily budget can no
+ * longer be stored-but-never-enforced (Y7).
  *
  * Every serve is recorded: one ad_analytics row per creative
- * (event_type 'impression', impressions = 1) and the creative's own
- * impressions counter is bumped. Recording is best-effort — it never
- * blocks or fails the response. No active campaigns -> { ads: [] }.
+ * (event_type 'impression', impressions = 1) and the creative's counter
+ * is bumped. Recording is best-effort — it never blocks the response.
+ * No eligible campaigns -> { ads: [] }.
  */
 export async function GET(req: Request) {
   const placement =
     new URL(req.url).searchParams.get("placement")?.trim() || "shop";
+  const viewer = viewerContextFromRequest(req);
+  const { key: viewerKey, newAnonId } = await resolveViewerKey(req);
+
+  const respond = (body: unknown, status = 200) => {
+    const res = NextResponse.json(body, { status });
+    if (newAnonId) {
+      res.cookies.set(VIEWER_COOKIE, newAnonId, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+      });
+    }
+    return res;
+  };
+
   try {
     const rows = await pgQueryStrict<{
       creative_id: string;
@@ -32,6 +69,8 @@ export async function GET(req: Request) {
       cta: string;
       image_url: string | null;
       link_url: string | null;
+      groups: Array<{ placements: string[] | null; targeting: unknown }> | null;
+      via_campaign_placement: boolean;
     }>(
       `SELECT cr.id AS creative_id,
               cr.campaign_id,
@@ -41,13 +80,25 @@ export async function GET(req: Request) {
               cr.body,
               cr.cta,
               COALESCE(cr.image_url, cr.companion_image) AS image_url,
-              COALESCE(cr.link_url, cr.destination_url) AS link_url
+              COALESCE(cr.link_url, cr.destination_url) AS link_url,
+              (SELECT jsonb_agg(jsonb_build_object('placements', g.placements, 'targeting', g.targeting))
+                 FROM public.ad_groups g WHERE g.campaign_id = c.id) AS groups,
+              EXISTS (
+                SELECT 1 FROM public.ad_campaign_placements cp
+                  JOIN public.ad_placements p ON p.id = cp.placement_id
+                 WHERE cp.campaign_id = c.id AND p.active = true
+                   AND (p.key = $1 OR p.key = 'all')
+              ) AS via_campaign_placement
          FROM public.ad_creatives cr
          JOIN public.ad_campaigns c ON c.id = cr.campaign_id
         WHERE c.tenant_id = $2
           AND c.status = 'active'
           AND cr.status = 'active'
           AND (c.lifetime_budget IS NULL OR c.lifetime_budget <= 0 OR c.spent < c.lifetime_budget)
+          AND (c.daily_budget IS NULL OR c.daily_budget <= 0 OR
+               (SELECT COALESCE(SUM(a.spend),0) FROM public.ad_analytics a
+                 WHERE a.campaign_id = c.id
+                   AND a.created_at >= date_trunc('day', now())) < c.daily_budget)
           AND (c.start_date IS NULL OR c.start_date <= now())
           AND (c.end_date IS NULL OR c.end_date >= now())
           AND (
@@ -66,14 +117,31 @@ export async function GET(req: Request) {
             )
           )
         ORDER BY random()
-        LIMIT 3`,
+        LIMIT 12`,
       [placement, MASTER_TENANT_ID],
     );
+
+    // Targeting + frequency eligibility, per campaign (a creative is
+    // eligible when any of its campaign's placement-matching groups
+    // targets this viewer, or the campaign matched via a bare campaign
+    // placement / has no groups at all).
+    const eligible: typeof rows = [];
+    const campaignChecked = new Map<string, boolean>();
+    for (const row of rows) {
+      let ok = campaignChecked.get(row.campaign_id);
+      if (ok === undefined) {
+        ok = await campaignEligible(row, placement, viewer, viewerKey);
+        campaignChecked.set(row.campaign_id, ok);
+      }
+      if (ok) eligible.push(row);
+      if (eligible.length >= 3) break;
+    }
 
     // Pricing — database-driven rate card (public.ad_rate_card): CPM in
     // cents per placement key, 'default' row as fallback. The impression's
     // cost accrues to the analytics row's spend and the campaign's spent
-    // total, which is what the budget filter above enforces.
+    // total, which is what the budget filters enforce and the billing
+    // writer later charges.
     let spendPerImpression = 0;
     try {
       const rates = await pgQueryStrict<{ cpm_cents: number }>(
@@ -89,12 +157,12 @@ export async function GET(req: Request) {
     }
 
     // Impression recording — best-effort, never blocks the response.
-    for (const row of rows) {
+    for (const row of eligible) {
       pgQueryStrict(
         `INSERT INTO public.ad_analytics
-           (campaign_id, creative_id, event_type, placement, impressions, clicks, reach, spend, conversions)
-         VALUES ($1, $2, 'impression', $3, 1, 0, 0, $4, 0)`,
-        [row.campaign_id, row.creative_id, placement, spendPerImpression],
+           (campaign_id, creative_id, event_type, placement, impressions, clicks, reach, spend, conversions, viewer_key)
+         VALUES ($1, $2, 'impression', $3, 1, 0, 0, $4, 0, $5)`,
+        [row.campaign_id, row.creative_id, placement, spendPerImpression, viewerKey],
       ).catch(() => undefined);
       pgQueryStrict(
         `UPDATE public.ad_creatives SET impressions = impressions + 1 WHERE id = $1`,
@@ -108,9 +176,9 @@ export async function GET(req: Request) {
       }
     }
 
-    return NextResponse.json({
+    return respond({
       placement,
-      ads: rows.map((row) => ({
+      ads: eligible.map((row) => ({
         creative_id: row.creative_id,
         campaign_id: row.campaign_id,
         campaign_name: row.campaign_name,
@@ -124,6 +192,51 @@ export async function GET(req: Request) {
       })),
     });
   } catch {
-    return NextResponse.json({ placement, ads: [] }, { status: 503 });
+    return respond({ placement, ads: [] }, 503);
   }
+}
+
+async function campaignEligible(
+  row: {
+    campaign_id: string;
+    groups: Array<{ placements: string[] | null; targeting: unknown }> | null;
+    via_campaign_placement: boolean;
+  },
+  placement: string,
+  viewer: ReturnType<typeof viewerContextFromRequest>,
+  viewerKey: string,
+): Promise<boolean> {
+  const groups = row.groups ?? [];
+  let targetingOk: boolean;
+  if (groups.length === 0) {
+    targetingOk = true; // No groups: the campaign matches everywhere (legacy rule).
+  } else {
+    const matching = groups.filter(
+      (g) =>
+        !g.placements ||
+        g.placements.includes(placement) ||
+        g.placements.includes("all"),
+    );
+    if (matching.length === 0) {
+      // The SQL admitted this campaign only through a bare campaign
+      // placement (ad_campaign_placements carries no targeting).
+      targetingOk = row.via_campaign_placement;
+    } else {
+      targetingOk = matching.some((g) =>
+        evaluateTargeting(normalizeTargeting(g.targeting), viewer),
+      );
+    }
+  }
+  if (!targetingOk) return false;
+
+  const cap = await campaignFrequencyCap(row.campaign_id).catch(() => null);
+  if (cap) {
+    const seen = await viewerImpressionsInWindow(
+      row.campaign_id,
+      viewerKey,
+      cap.windowHours,
+    ).catch(() => 0);
+    if (seen >= cap.maxImpressions) return false;
+  }
+  return true;
 }
