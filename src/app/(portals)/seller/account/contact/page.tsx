@@ -8,23 +8,32 @@
 import { useEffect, useState } from "react"
 import { CheckCircle2, Info } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerLoadError } from "@/components/pawz/seller/SellerData"
 
 export default function ContactPage() {
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     fetch("/api/seller/account", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) throw new Error(`Contact details failed to load (${r.status})`)
+        return r.json()
+      })
       .then((d) => {
         if (cancelled || !d?.seller) return
         setEmail(d.seller.email ?? "")
         setPhone(d.seller.phone ?? "")
       })
-      .catch(() => {})
+      .catch(() => {
+        // A failed read must never look like an empty record: the form
+        // is replaced by an error state below. (Census fix, 2026-10-23.)
+        if (!cancelled) setLoadFailed(true)
+      })
     return () => {
       cancelled = true
     }
@@ -72,6 +81,9 @@ export default function ContactPage() {
           <span>{notice.text}</span>
         </div>
       )}
+      {loadFailed ? (
+        <SellerLoadError message="Your saved contact details couldn't be loaded, so the form is hidden rather than risk overwriting them. Reload the page to try again." />
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-card p-6">
         <div>
           <label htmlFor="contact-email" className="mb-1 block text-sm font-medium">
@@ -110,6 +122,7 @@ export default function ContactPage() {
           </button>
         </div>
       </form>
+      )}
     </div>
   )
 }
