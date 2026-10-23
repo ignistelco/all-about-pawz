@@ -5,16 +5,21 @@ import Link from "next/link"
 import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { getStripePromise } from "@/lib/shop/stripe-client"
-import { PayPalButtons, usePaypalEnabled } from "@/components/site/paypal-buttons"
+import { useIncludedTaxEstimate } from "@/components/site/shop/tax-estimate"
 
 // ---------------------------------------------------------------------------
 // /checkout — the custom on-site checkout (Jaizon's custome_checkpout_page
-// design, wired live). Left: the order (real bag lines, server totals).
-// Right: payment — method tiles (Google Pay / Apple Pay via the Stripe
-// Express Checkout Element, PayPal via the PayPal SDK when configured,
-// Credit / Debit via the Stripe Payment Element), contact + shipping
-// form, all on POST /api/shop/checkout/intent's PaymentIntent. Guest
-// checkout allowed (email required). The bag clears on success.
+// design, wired live). Left: the order (real bag lines, server totals,
+// shipping line + estimated-tax breakout). Right: payment — ONE unified
+// Stripe surface on POST /api/shop/checkout/intent's single
+// PaymentIntent: the Express Checkout Element row (every wallet Stripe
+// offers this buyer — Apple Pay, Google Pay, PayPal, Link, Klarna,
+// Amazon Pay — each authenticating through Stripe and returning to this
+// page) above the Payment Element (card + the remaining methods). No
+// method tiles, no second payment rail: PayPal runs through Stripe
+// like every other method. The contact + shipping form pre-fills the
+// Payment Element's billing defaults; it is not a payment-method gate.
+// Guest checkout allowed (email required). The bag clears on success.
 // ---------------------------------------------------------------------------
 
 const CO_CSS = `
@@ -50,15 +55,6 @@ const CO_CSS = `
 .co-total-row.grand strong{font-size:25px}
 .co-payment-panel{position:sticky;top:105px}
 .co-payment-panel h2{font-size:34px}
-.co-pay-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:20px 0}
-.co-pay-option{min-height:54px;border:1px solid #dce2de;border-radius:11px;background:#fff;display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;font-weight:700;cursor:pointer;transition:.18s;color:#111}
-.co-pay-option:hover{border-color:#087f80}
-.co-pay-option.active{border:2px solid #087f80;background:#f1f8f6}
-.co-pay-icon{font-weight:800;font-size:19px;letter-spacing:-.07em}
-.co-gpay .co-pay-icon{color:#4285f4}
-.co-apple .co-pay-icon{color:#111}
-.co-paypal .co-pay-icon{color:#0877bc}
-.co-card .co-pay-icon{color:#087f80}
 .co-or{display:flex;align-items:center;gap:12px;color:#929a95;font:700 10px 'Courier New',monospace;letter-spacing:.12em;margin:21px 0}
 .co-or:before,.co-or:after{content:"";height:1px;background:#e1e5e2;flex:1}
 .co-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -79,7 +75,6 @@ const CO_CSS = `
 @media(max-width:620px){.co-wrap{padding:38px 18px 60px}.co-panel{padding:22px 18px}.co-item{grid-template-columns:64px 1fr auto;gap:11px}.co-item-art{height:64px}.co-form-grid{grid-template-columns:1fr}.co-full{grid-column:auto}.co-support{align-items:flex-start;flex-direction:column}}
 `
 
-type Tile = "gpay" | "apple" | "paypal" | "card"
 type Phase = "details" | "pay" | "success"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -110,11 +105,13 @@ type CheckoutBilling = {
 function CardPayInner({
   totalCents,
   billing,
+  orderId,
   onSuccess,
   onError,
 }: {
   totalCents: number
   billing: CheckoutBilling
+  orderId: string
   onSuccess: () => void
   onError: (m: string) => void
 }) {
@@ -133,7 +130,17 @@ function CardPayInner({
           setBusy(false)
           return
         }
-        const { error, paymentIntent } = await stripe.confirmPayment({ elements, redirect: "if_required" })
+        const { error, paymentIntent } = await stripe.confirmPayment({
+          elements,
+          // Redirect methods rendered by the Payment Element (PayPal,
+          // Klarna, Cash App Pay…) leave to authenticate and return
+          // here; the page's return handler verifies the PaymentIntent
+          // and shows the confirmation. Cards never redirect.
+          confirmParams: {
+            return_url: `${window.location.origin}/checkout?paid=1&order_id=${orderId}`,
+          },
+          redirect: "if_required",
+        })
         if (error) {
           onError(error.message || "Payment failed. Please try again.")
           setBusy(false)
@@ -179,11 +186,13 @@ function CardPayInner({
   )
 }
 
-function WalletPayInner({
+function ExpressPayInner({
+  orderId,
   onSuccess,
   onError,
   onNoWallets,
 }: {
+  orderId: string
   onSuccess: () => void
   onError: (m: string) => void
   onNoWallets: () => void
@@ -192,13 +201,47 @@ function WalletPayInner({
   const elements = useElements()
   return (
     <ExpressCheckoutElement
-      options={{ buttonHeight: 54, paymentMethods: { applePay: "always", googlePay: "always", link: "auto" } }}
+      options={{
+        buttonHeight: 54,
+        // The PDP buy box's proven configuration: every wallet Stripe
+        // offers this buyer, PayPal included — it authenticates in
+        // Stripe's PayPal flow and returns here, exactly like Google
+        // Pay. (klarna/link/amazonPay accept only "auto".)
+        paymentMethods: {
+          applePay: "always",
+          googlePay: "always",
+          link: "auto",
+          paypal: "auto",
+          klarna: "auto",
+          amazonPay: "auto",
+        },
+      }}
       onReady={({ availablePaymentMethods }) => {
         if (!availablePaymentMethods || Object.keys(availablePaymentMethods).length === 0) onNoWallets()
       }}
-      onConfirm={async () => {
+      onConfirm={async (event: any) => {
         if (!stripe || !elements) return
-        const { error, paymentIntent } = await stripe.confirmPayment({ elements, redirect: "if_required" })
+        // The buyer never re-types what the wallet already knows: the
+        // shipping details the wallet returns ride the confirmation
+        // onto the PaymentIntent, and the webhook writes them onto
+        // the order wherever checkout collected none.
+        const ship = event?.shippingAddress
+        const { error, paymentIntent } = await stripe.confirmPayment({
+          elements,
+          confirmParams: {
+            return_url: `${window.location.origin}/checkout?paid=1&order_id=${orderId}`,
+            ...(ship?.address
+              ? {
+                  shipping: {
+                    name: ship.name || event?.billingDetails?.name || "",
+                    phone: event?.billingDetails?.phone || undefined,
+                    address: ship.address,
+                  },
+                }
+              : {}),
+          },
+          redirect: "if_required",
+        })
         if (error) {
           onError(error.message || "Payment failed. Please try again.")
           return
@@ -229,8 +272,6 @@ export default function CheckoutPage() {
   const emptySubscribe = () => () => {}
   const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
 
-  const paypalEnabled = usePaypalEnabled()
-  const [tile, setTile] = useState<Tile>("card")
   const [phase, setPhase] = useState<Phase>("details")
   const [promoCode, setPromoCode] = useState("")
   const [promoNote, setPromoNote] = useState<string | null>(null)
@@ -274,7 +315,11 @@ export default function CheckoutPage() {
     [items],
   )
   const totalCents = intentData?.totalCents ?? subtotalCents
-  const method: "card" | "wallet" | "paypal" = tile === "paypal" ? "paypal" : tile === "card" ? "card" : "wallet"
+  // Estimated tax breakout for the summary — the same edge-function
+  // estimate the bag shows (tax backed OUT of the tax-inclusive total;
+  // it never changes what is charged). Failure-soft: null hides the
+  // figure and the summary falls back to the "included in prices" line.
+  const taxEstimate = useIncludedTaxEstimate(totalCents)
   const stripePromise = useMemo(() => getStripePromise(), [])
   const isPickup = deliveryMethod === "pickup"
 
@@ -284,6 +329,46 @@ export default function CheckoutPage() {
       clearCart()
     }
   }, [phase, clearCart])
+
+  // Redirect-return: PayPal / Klarna / Cash App Pay (Payment Element)
+  // and wallet redirects leave the page to authenticate and come back
+  // to /checkout?paid=1&order_id=… with Stripe's payment_intent +
+  // payment_intent_client_secret params appended. Verify the intent
+  // with Stripe.js and land on the confirmation — the webhook marks
+  // the order paid through the same path either way.
+  const returnCheckedRef = useRef(false)
+  useEffect(() => {
+    if (returnCheckedRef.current || !stripePromise) return
+    const params = new URLSearchParams(window.location.search)
+    const clientSecret = params.get("payment_intent_client_secret")
+    const orderId = params.get("order_id")
+    if (params.get("paid") !== "1" || !clientSecret || !orderId) return
+    returnCheckedRef.current = true
+    if (params.get("redirect_status") === "failed") {
+      setError("That payment didn't go through — check your details and try again.")
+      return
+    }
+    stripePromise.then(async (stripe) => {
+      if (!stripe) return
+      const { paymentIntent } = await stripe.retrievePaymentIntent(clientSecret)
+      if (paymentIntent && (paymentIntent.status === "succeeded" || paymentIntent.status === "processing")) {
+        setIntentData({
+          clientSecret: "",
+          orderId,
+          totalCents: paymentIntent.amount,
+          dueCents: paymentIntent.amount,
+          subtotalCents: paymentIntent.amount,
+          discountCents: 0,
+          giftCardAppliedCents: 0,
+          giftCardLast4: null,
+          giftCardOnly: false,
+        })
+        setPhase("success")
+      } else if (paymentIntent) {
+        setError("Your payment is still processing. We'll email you when it completes.")
+      }
+    })
+  }, [stripePromise])
 
   const orderRef = intentData ? `ORD-${intentData.orderId.replace(/-/g, "").slice(0, 8).toUpperCase()}` : null
 
@@ -395,7 +480,7 @@ export default function CheckoutPage() {
           Cart <span>/ Checkout</span>
         </div>
         <div className="co-intro">
-          <div className="co-eyebrow">Simple. Secure. PawzOS.</div>
+          <div className="co-eyebrow">Simple. Secure. All About Pawz.</div>
           <h1>Your bag is empty.</h1>
           <p>Add something for your animal first — then check out here.</p>
         </div>
@@ -468,7 +553,7 @@ export default function CheckoutPage() {
           <div className="co-crumbs">
             Cart <span>/ Checkout</span>
           </div>
-          <div className="co-eyebrow">Simple. Secure. PawzOS.</div>
+          <div className="co-eyebrow">Simple. Secure. All About Pawz.</div>
           <h1>Checkout, made easy.</h1>
           <p>Loading your order…</p>
         </div>
@@ -506,7 +591,7 @@ export default function CheckoutPage() {
         <div className="co-crumbs">
           Cart <span>/ Checkout</span>
         </div>
-        <div className="co-eyebrow">Simple. Secure. PawzOS.</div>
+        <div className="co-eyebrow">Simple. Secure. All About Pawz.</div>
         <h1>Checkout, made easy.</h1>
         <p>Review your order and choose how you’d like to pay.</p>
       </div>
@@ -616,9 +701,25 @@ export default function CheckoutPage() {
               </div>
             ) : null}
             <div className="co-total-row">
-              <span>Tax</span>
-              <strong>Included in prices</strong>
+              <span>Shipping</span>
+              <strong>{isPickup ? "Pickup at the salon" : "Complimentary"}</strong>
             </div>
+            {taxEstimate ? (
+              <div className="co-total-row">
+                <span>
+                  Estimated tax{" "}
+                  <span style={{ fontSize: 10.5 }}>
+                    (included in prices{taxEstimate.source === "taxjar" ? " · by ZIP" : ""})
+                  </span>
+                </span>
+                <strong>{formatCents(taxEstimate.taxCents)}</strong>
+              </div>
+            ) : (
+              <div className="co-total-row">
+                <span>Tax</span>
+                <strong>Included in prices</strong>
+              </div>
+            )}
             <div className="co-total-row grand">
               <span>Total due today</span>
               <strong>
@@ -646,85 +747,55 @@ export default function CheckoutPage() {
               <button type="button" className="co-back" onClick={() => setPhase("details")}>
                 ← Back to details
               </button>
-              {method === "paypal" ? (
-                <PayPalButtons
-                  createOrder={async () => {
-                    const res = await fetch("/api/paypal/create-order", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ commerceOrderId: intentData.orderId }),
-                    })
-                    const data = await res.json().catch(() => ({}))
-                    if (!res.ok || !data.paypalOrderId) throw new Error(data.error || "Could not start PayPal checkout.")
-                    return data.paypalOrderId as string
-                  }}
-                  onApprove={async (paypalOrderId) => {
-                    const res = await fetch("/api/paypal/capture", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ paypalOrderId, commerceOrderId: intentData.orderId }),
-                    })
-                    const data = await res.json().catch(() => ({}))
-                    if (!res.ok || !data.ok) throw new Error(data.error || "PayPal payment could not be completed.")
-                    setPhase("success")
-                  }}
-                  onError={setError}
-                />
-              ) : !stripePromise ? (
-                <div className="co-status err">Card and wallet payments are unavailable right now.</div>
+              {!stripePromise ? (
+                <div className="co-status err">Payments are unavailable right now.</div>
               ) : (
                 <Elements
                   key={intentData.clientSecret}
                   stripe={stripePromise}
                   options={{ clientSecret: intentData.clientSecret, appearance: { variables: { borderRadius: "10px" } } }}
                 >
-                  {method === "card" ? (
-                    <CardPayInner
-                      totalCents={intentData.dueCents}
-                      billing={{
-                        name: `${firstName} ${lastName}`.trim(),
-                        email: email.trim(),
-                        phone: phone.trim(),
-                        line1: address.trim(),
-                        line2: addressLine2.trim(),
-                        city: city.trim(),
-                        state: state.trim(),
-                        postalCode: postalCode.trim(),
-                      }}
-                      onSuccess={() => setPhase("success")}
-                      onError={setError}
-                    />
-                  ) : noWallets ? (
-                    <p style={{ fontSize: 13, color: "#68716d", lineHeight: 1.6 }}>
-                      No wallets are available on this device — go back and pay by card instead.
-                    </p>
-                  ) : (
-                    <WalletPayInner onSuccess={() => setPhase("success")} onError={setError} onNoWallets={() => setNoWallets(true)} />
-                  )}
+                  {/* ONE intent, ONE surface: the wallet row first
+                      (Apple Pay / Google Pay / PayPal / Link / Klarna /
+                      Amazon Pay — Stripe renders what this buyer has),
+                      then the Payment Element for card + the rest. */}
+                  {!noWallets ? (
+                    <>
+                      <ExpressPayInner
+                        orderId={intentData.orderId}
+                        onSuccess={() => setPhase("success")}
+                        onError={setError}
+                        onNoWallets={() => setNoWallets(true)}
+                      />
+                      <div className="co-or">OR PAY ANOTHER WAY</div>
+                    </>
+                  ) : null}
+                  <CardPayInner
+                    totalCents={intentData.dueCents}
+                    orderId={intentData.orderId}
+                    billing={{
+                      name: `${firstName} ${lastName}`.trim(),
+                      email: email.trim(),
+                      phone: phone.trim(),
+                      line1: address.trim(),
+                      line2: addressLine2.trim(),
+                      city: city.trim(),
+                      state: state.trim(),
+                      postalCode: postalCode.trim(),
+                    }}
+                    onSuccess={() => setPhase("success")}
+                    onError={setError}
+                  />
                 </Elements>
               )}
               {error ? <div className="co-status err">{error}</div> : null}
             </>
           ) : (
             <>
-              <p style={{ fontSize: 13, color: "#68716d", margin: 0 }}>Choose a payment method</p>
-              <div className="co-pay-options" role="group" aria-label="Payment method">
-                <button type="button" className={`co-pay-option co-gpay${tile === "gpay" ? " active" : ""}`} onClick={() => setTile("gpay")}>
-                  <span className="co-pay-icon">G</span> Google Pay
-                </button>
-                <button type="button" className={`co-pay-option co-apple${tile === "apple" ? " active" : ""}`} onClick={() => setTile("apple")}>
-                  <span className="co-pay-icon">●</span> Apple Pay
-                </button>
-                {paypalEnabled ? (
-                  <button type="button" className={`co-pay-option co-paypal${tile === "paypal" ? " active" : ""}`} onClick={() => setTile("paypal")}>
-                    <span className="co-pay-icon">P</span> PayPal
-                  </button>
-                ) : null}
-                <button type="button" className={`co-pay-option co-card${tile === "card" ? " active" : ""}`} onClick={() => setTile("card")}>
-                  <span className="co-pay-icon">▰</span> Credit / Debit
-                </button>
-              </div>
-              {tile === "card" ? <div className="co-or">OR PAY WITH CARD</div> : null}
+              <p style={{ fontSize: 13, color: "#68716d", margin: "0 0 20px", lineHeight: 1.6 }}>
+                Your contact and delivery details. On the next step you pay through Stripe — wallet,
+                PayPal, or card — and anything your wallet already knows is filled in for you.
+              </p>
 
               <form
                 onSubmit={(e) => {
@@ -853,7 +924,7 @@ export default function CheckoutPage() {
                   </>
                 )}
                 <button className="co-pay-submit" type="submit" disabled={busy}>
-                  {busy ? "Preparing…" : method === "paypal" ? "Continue with PayPal" : "Continue to payment"}
+                  {busy ? "Preparing…" : "Continue to payment"}
                 </button>
                 {error ? <div className="co-status err">{error}</div> : null}
               </form>

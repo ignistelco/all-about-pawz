@@ -508,6 +508,41 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         updated_at: new Date().toISOString(),
       }).eq("id", commerceOrderId)
 
+      // 2a0. WALLET DETAILS — the buyer never re-types what a wallet
+      //      already knows: when an express wallet (Apple Pay / Google
+      //      Pay / PayPal / Link via Stripe) supplied the shipping
+      //      details on the PaymentIntent and checkout never collected
+      //      an address (PDP / quick-checkout orders carry none), write
+      //      what the wallet returned onto the order BEFORE the
+      //      supplier-order queue and the receipt read shipping_address
+      //      below. An address checkout itself collected always wins —
+      //      this fills only an empty one.
+      try {
+        const ship = (session as any)?.shipping_details
+        if (ship?.address) {
+          const { data: ordShip } = await supabase
+            .from("commerce_orders")
+            .select("shipping_address")
+            .eq("id", commerceOrderId)
+            .maybeSingle()
+          if (!(ordShip as any)?.shipping_address) {
+            await supabase
+              .from("commerce_orders")
+              .update({
+                shipping_address: {
+                  name: ship.name || null,
+                  phone: ship.phone || null,
+                  address: ship.address,
+                },
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", commerceOrderId)
+          }
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] wallet shipping write failed:", e?.message)
+      }
+
       // 2a. GIFT CARD TENDER — if the order recorded a gift card
       //     application at checkout, debit the card now that the order
       //     is paid. Idempotent (the lib flips the order's debited flag
@@ -861,6 +896,11 @@ async function handlePaymentIntentSucceeded(supabase: any, event: Stripe.Event) 
       currency: pi.currency,
       payment_intent: pi.id,
       customer_details: { email: customerEmail || null },
+      // The wallet's shipping details ride the PaymentIntent (the
+      // Express Checkout Element confirm passes what the wallet
+      // returned into confirmPayment) — carried through so the shop
+      // branch can write them onto the order (see 2a0 below).
+      shipping_details: (pi as any)?.shipping ?? null,
       metadata: pi.metadata,
     }
     console.log(`[stripe/webhook] express checkout payment confirmed, routing to shop-paid path: order=${pi.metadata.commerceOrderId}`)
