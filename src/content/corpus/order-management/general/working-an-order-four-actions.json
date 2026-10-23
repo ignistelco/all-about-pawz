@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:05b12bbd-da2c-4bfa-a3a9-a9f0344aea47",
+  "slug": "working-an-order-four-actions",
+  "title": "Working an order: acknowledge, ship, update tracking, cancel",
+  "source": "seller_docs",
+  "domain": "order-management",
+  "domainTitle": "Order Management",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Open any order from Orders → Inbox to work it. Four actions are available on the order detail page, and each writes to the order immediately:\n\nAcknowledge — marks the order acknowledged, telling the platform (and the customer record) that you have taken the order in hand. Unshipped orders can also be acknowledged in bulk from Orders → Unshipped.\n\nShip — marks the order shipped. Carrier and tracking number are both required; an order cannot be marked shipped without them.\n\nUpdate tracking — available on shipped orders only, to correct the carrier or tracking number after shipping.\n\nCancel — cancels the order and stamps the cancellation on the order record.\n\nFor shipping several orders at once, Orders → Bulk Ship buys real labels through the platform's carrier setup (Shippo or USPS) and records the tracking, carrier, and label on each order. Simulated labels are rejected — if a label purchase fails, the order is not marked shipped.",
+  "passages": [
+    "Open any order from Orders → Inbox to work it. Four actions are available on the order detail page, and each writes to the order immediately:\n\nAcknowledge — marks the order acknowledged, telling the platform (and the customer record) that you have taken the order in hand. Unshipped orders can also be acknowledged in bulk from Orders → Unshipped.\n\nShip — marks the order shipped. Carrier and tracking number are both required; an order cannot be marked shipped without them.\n\nUpdate tracking — available on shipped orders only, to correct the carrier or tracking number after shipping.\n\nCancel — cancels the order and stamps the cancellation on the order record.\n\nFor shipping several orders at once, Orders → Bulk Ship buys real labels through the platform's carrier setup (Shippo or USPS) and records the tracking, carrier, and label on each order. Simulated labels are rejected — if a label purchase fails, the order is not marked shipped."
+  ],
+  "wordCount": 157,
+  "sha256": "e30cc8c084165cbe8bd2cd9905aabee11b952ad1247ca1600965422f8805ad15"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "vet:5703204a-640d-470b-adfc-64c62b6757b5",
+  "slug": "vet-5703204a",
+  "title": "GDV / Bloat Emergency",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "emergency",
+  "audience": "vet",
+  "animals": [
+    "canine"
+  ],
+  "keywords": [
+    "emergency"
+  ],
+  "body": "GDV / Bloat Emergency\n\nGastric dilatation-volvulus: distended abdomen, retching without vomit, restlessness, drooling. EMERGENCY — immediate vet/ER. Time-critical, fatal within hours without surgery.",
+  "passages": [
+    "GDV / Bloat Emergency\n\nGastric dilatation-volvulus: distended abdomen, retching without vomit, restlessness, drooling. EMERGENCY — immediate vet/ER. Time-critical, fatal within hours without surgery."
+  ],
+  "wordCount": 23,
+  "sha256": "5df83ee70a0ba1e03574b84e771a06844f4be5dc19f1691b405fcdefe5810a30"
+}

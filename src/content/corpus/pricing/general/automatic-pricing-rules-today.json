@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:aee97b76-0937-4948-bbb4-03f1f8e24832",
+  "slug": "automatic-pricing-rules-today",
+  "title": "Automatic pricing rules: what they do today",
+  "source": "seller_docs",
+  "domain": "pricing",
+  "domainTitle": "Pricing",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Pricing → Rules lets you create and delete automatic pricing (repricer) rules for your account, and the rules you create are stored on your record.\n\nBe exact about what that means today: no repricing engine runs those rules yet. A stored rule does not change any price by itself, and your prices will not move until you change them. Rules are worth recording if you want your intended strategy on file for when the engine opens — but for any price that must change now, use Pricing → Bulk Editor or edit the listing, and verify the new price on the listing.\n\nThe separate AutoPrice playbook in the Success Hub is marked \"Not launched yet\" for the same reason.",
+  "passages": [
+    "Pricing → Rules lets you create and delete automatic pricing (repricer) rules for your account, and the rules you create are stored on your record.\n\nBe exact about what that means today: no repricing engine runs those rules yet. A stored rule does not change any price by itself, and your prices will not move until you change them. Rules are worth recording if you want your intended strategy on file for when the engine opens — but for any price that must change now, use Pricing → Bulk Editor or edit the listing, and verify the new price on the listing.\n\nThe separate AutoPrice playbook in the Success Hub is marked \"Not launched yet\" for the same reason."
+  ],
+  "wordCount": 119,
+  "sha256": "6fbc502b37ad05e5c3512e89f579097ea72770337d25336240287cd4c351e2ba"
+}

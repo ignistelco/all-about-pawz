@@ -1,0 +1,22 @@
+{
+  "id": "vet:a5ea9b3d-3b8d-453b-b37b-5cebf6afe2d4",
+  "slug": "vet-a5ea9b3d",
+  "title": "Feline Hiding / Lethargy",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "behavioral",
+  "audience": "vet",
+  "animals": [
+    "feline"
+  ],
+  "keywords": [
+    "behavioral"
+  ],
+  "body": "Feline Hiding / Lethargy\n\nCats hide illness. Sudden hiding + not eating >24h: URGENT. Male cat straining to urinate: EMERGENCY (urinary blockage, fatal in 24-48h).",
+  "passages": [
+    "Feline Hiding / Lethargy\n\nCats hide illness. Sudden hiding + not eating >24h: URGENT. Male cat straining to urinate: EMERGENCY (urinary blockage, fatal in 24-48h)."
+  ],
+  "wordCount": 25,
+  "sha256": "648a4357a98643e1dfba4992dc19ab36f44e49c8e64103f99eec25212b1a71ef"
+}

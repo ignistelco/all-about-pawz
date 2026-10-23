@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:5e4eb2f5-28c3-424f-80c0-ceb7bcefd98f",
+  "slug": "advertising-the-capability-grant",
+  "title": "Advertising: the capability grant is the connection",
+  "source": "seller_docs",
+  "domain": "advertising",
+  "domainTitle": "Advertising",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Advertising on All About Pawz is granted, not connected. There is no third-party ad account to link: Advertising → Connect reads the advertising capability on your seller account, and that grant IS your connection state.\n\nIf you do not hold the grant, Advertising stays locked with that reason, and there is no enrollment form in the portal that changes it — grants are platform decisions. Ask for the grant through Messages → Support if advertising was part of your agreement.\n\nIf you hold the grant, Advertising → Business is your advertising home. Be clear-eyed about scope today: there is no campaign builder or campaign manager in Seller Center — no surface exists to create, budget, or manage a campaign, and the Create Campaign quick actions lead back to the advertising home. Advertising → SEM shows sponsored-search measures for your account when the platform has computed them; when it has not, the page is honestly empty.",
+  "passages": [
+    "Advertising on All About Pawz is granted, not connected. There is no third-party ad account to link: Advertising → Connect reads the advertising capability on your seller account, and that grant IS your connection state.\n\nIf you do not hold the grant, Advertising stays locked with that reason, and there is no enrollment form in the portal that changes it — grants are platform decisions. Ask for the grant through Messages → Support if advertising was part of your agreement.\n\nIf you hold the grant, Advertising → Business is your advertising home. Be clear-eyed about scope today: there is no campaign builder or campaign manager in Seller Center — no surface exists to create, budget, or manage a campaign, and the Create Campaign quick actions lead back to the advertising home. Advertising → SEM shows sponsored-search measures for your account when the platform has computed them; when it has not, the page is honestly empty."
+  ],
+  "wordCount": 155,
+  "sha256": "bd355a28245a980c222b5ea8ef1f1d0a4d45f8fd414d9938a0ea68a02573d91c"
+}

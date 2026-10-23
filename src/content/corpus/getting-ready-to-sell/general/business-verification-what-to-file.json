@@ -1,0 +1,19 @@
+{
+  "id": "seller-doc:40772005-0bb2-43aa-9eae-649509ecc458",
+  "slug": "business-verification-what-to-file",
+  "title": "Business verification: what to file in onboarding step 4",
+  "source": "seller_docs",
+  "domain": "getting-ready-to-sell",
+  "domainTitle": "Getting Ready to Sell",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Step 4 of onboarding is the verification filing the platform reviews before your store can sell. One step carries the whole packet:\n\nSeller type. Choose the classification that matches your business — manufacturer brand, supplier, reseller, or drop shipper. It is recorded on your seller account and shapes your review, your category permissions, and which modules you can use (for example, API access is for manufacturer brand and supplier accounts).\n\nLegal identity and tax ID. Enter your legal business name exactly as registered and your tax ID. Only the last four digits of the tax ID are stored.\n\nDocuments. Four documents are listed: tax ID document and government identification (required), plus a resale tax certificate and business registration if you hold them. Choosing a file uploads it to private storage and records its real storage path on your verification file — the review team works from the file itself.\n\nBrands. List the brand names you own or are authorized to sell. A name that matches the platform's brand registry becomes a pending brand authorization; the platform decides who may sell a brand, and listing under a brand opens only when that authorization is approved. Names that are not in the registry yet stay in your packet for the platform team to register.\n\nSaving the step files a verification task for the platform's review. Approval is the platform's decision — you will see the outcome on your account and in your notifications.",
+  "passages": [
+    "Step 4 of onboarding is the verification filing the platform reviews before your store can sell. One step carries the whole packet:\n\nSeller type. Choose the classification that matches your business — manufacturer brand, supplier, reseller, or drop shipper. It is recorded on your seller account and shapes your review, your category permissions, and which modules you can use (for example, API access is for manufacturer brand and supplier accounts).\n\nLegal identity and tax ID. Enter your legal business name exactly as registered and your tax ID. Only the last four digits of the tax ID are stored.\n\nDocuments. Four documents are listed: tax ID document and government identification (required), plus a resale tax certificate and business registration if you hold them. Choosing a file uploads it to private storage and records its real storage path on your verification file — the review team works from the file itself.",
+    "Brands. List the brand names you own or are authorized to sell. A name that matches the platform's brand registry becomes a pending brand authorization; the platform decides who may sell a brand, and listing under a brand opens only when that authorization is approved. Names that are not in the registry yet stay in your packet for the platform team to register.\n\nSaving the step files a verification task for the platform's review. Approval is the platform's decision — you will see the outcome on your account and in your notifications."
+  ],
+  "wordCount": 241,
+  "sha256": "0f384222418bc93437745bb15a60f0c3721609e0811df1749000ef48f5ffafab"
+}

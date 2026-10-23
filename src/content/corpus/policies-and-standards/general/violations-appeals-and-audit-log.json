@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:9174b488-87f1-4f58-b832-bc8059a8901d",
+  "slug": "violations-appeals-and-audit-log",
+  "title": "Violations, appeals, and your audit log",
+  "source": "seller_docs",
+  "domain": "policies-and-standards",
+  "domainTitle": "Policies & Standards",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Governance is your record of standing with the platform:\n\nViolations (Governance → Violations) — violations are recorded by the platform's Trust & Safety side and shown here read-only, with your account standing derived from them. Sellers cannot edit or clear a violation record.\n\nAppeals (Governance → Appeals) — if you believe a violation is wrong, file an appeal from the appeals page. An appeal is recorded as pending for platform decision. You may have one open appeal per violation, so make the first one complete: what happened, and what you have changed.\n\nAudit Log (Governance → Audit Log) — the trail of governance and account actions on your seller record: approvals, suspensions, violation decisions, appeal outcomes, listing reviews, and changes you make yourself in Account. If you need to reconstruct what happened to your account and when, this is the page.",
+  "passages": [
+    "Governance is your record of standing with the platform:\n\nViolations (Governance → Violations) — violations are recorded by the platform's Trust & Safety side and shown here read-only, with your account standing derived from them. Sellers cannot edit or clear a violation record.\n\nAppeals (Governance → Appeals) — if you believe a violation is wrong, file an appeal from the appeals page. An appeal is recorded as pending for platform decision. You may have one open appeal per violation, so make the first one complete: what happened, and what you have changed.\n\nAudit Log (Governance → Audit Log) — the trail of governance and account actions on your seller record: approvals, suspensions, violation decisions, appeal outcomes, listing reviews, and changes you make yourself in Account. If you need to reconstruct what happened to your account and when, this is the page."
+  ],
+  "wordCount": 141,
+  "sha256": "c59b372f9d215ce103fa5002bcdaf0c2bfd70ec3da576292c9f40950db6a5cba"
+}

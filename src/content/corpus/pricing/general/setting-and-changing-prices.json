@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:6ba5f2e4-621b-412c-bc94-e967d6d0ebf6",
+  "slug": "setting-and-changing-prices",
+  "title": "Setting and changing prices",
+  "source": "seller_docs",
+  "domain": "pricing",
+  "domainTitle": "Pricing",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "A listing's price is a price record attached to the listing — changing a price writes a new current price for that listing.\n\nTo change prices one by one, edit the listing from Catalog → Listings.\n\nTo change many at once, use Pricing → Bulk Editor: it loads your listings, you edit the prices that change, and saving writes each changed price to its listing. This is the fastest accurate way to reprice a catalog before a sale event.\n\nPricing → Overview brings the picture together: your pricing strategies and automatic-pricing rules on file, your promotions, and your product count, each read from its real store.\n\nCheck your work on the listing itself or in the bulk editor after saving — the storefront sells at the listing's current price record.",
+  "passages": [
+    "A listing's price is a price record attached to the listing — changing a price writes a new current price for that listing.\n\nTo change prices one by one, edit the listing from Catalog → Listings.\n\nTo change many at once, use Pricing → Bulk Editor: it loads your listings, you edit the prices that change, and saving writes each changed price to its listing. This is the fastest accurate way to reprice a catalog before a sale event.\n\nPricing → Overview brings the picture together: your pricing strategies and automatic-pricing rules on file, your promotions, and your product count, each read from its real store.\n\nCheck your work on the listing itself or in the bulk editor after saving — the storefront sells at the listing's current price record."
+  ],
+  "wordCount": 130,
+  "sha256": "1bc7c8ad885e0d089a9b1a45f400871741435e106702dfbc43af8c5453cd792a"
+}

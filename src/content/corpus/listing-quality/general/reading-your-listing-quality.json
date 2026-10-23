@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:88b5f64b-8b17-4312-a252-2ece38307f6c",
+  "slug": "reading-your-listing-quality",
+  "title": "Reading your listing quality",
+  "source": "seller_docs",
+  "domain": "listing-quality",
+  "domainTitle": "Listing Quality",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Catalog → Quality shows how your listings measure up, from the records the platform holds:\n• A health score for your catalog, when one has been recorded.\n• The latest listing-quality measure from your performance snapshots.\n• A fix queue built from checks over your listings, their media, and recorded insights — for example listings missing the information a complete listing carries.\n\nWork the fix queue in order, then edit the listing from Catalog → Listings. The queue reflects your governed listings; a brand-new seller with no governed listings yet sees an honest empty state here.\n\nIf a listing is suppressed, it appears under Catalog → Suppression with the platform's reason. Suppression is a platform act — you cannot lift it from the portal. Your recourse is to fix the cause and, where you dispute it, file an appeal under Governance → Appeals.",
+  "passages": [
+    "Catalog → Quality shows how your listings measure up, from the records the platform holds:\n• A health score for your catalog, when one has been recorded.\n• The latest listing-quality measure from your performance snapshots.\n• A fix queue built from checks over your listings, their media, and recorded insights — for example listings missing the information a complete listing carries.\n\nWork the fix queue in order, then edit the listing from Catalog → Listings. The queue reflects your governed listings; a brand-new seller with no governed listings yet sees an honest empty state here.\n\nIf a listing is suppressed, it appears under Catalog → Suppression with the platform's reason. Suppression is a platform act — you cannot lift it from the portal. Your recourse is to fix the cause and, where you dispute it, file an appeal under Governance → Appeals."
+  ],
+  "wordCount": 143,
+  "sha256": "6382638da89c07d58371a2ee86caf135b69683f8e162ed8aecf8c2ba5dc91d1c"
+}

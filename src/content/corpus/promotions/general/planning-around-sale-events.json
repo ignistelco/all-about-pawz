@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:613ef20f-b991-41e3-ad71-62b3b338ad78",
+  "slug": "planning-around-sale-events",
+  "title": "Planning around sale events",
+  "source": "seller_docs",
+  "domain": "promotions",
+  "domainTitle": "Promotions",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "When the platform publishes a sale event or promotion that covers your products, the sequence that works is:\n\n1. Check the promotion in Promotions → Pricing so you know the event and its window.\n2. Set your event prices ahead of time in Pricing → Bulk Editor, and confirm them on the listings.\n3. Make sure stock and shipping promises are realistic for event volume: review Inventory and Shipping → Delivery Promises.\n4. After the event, read the result in Analytics → Reports (orders and sales compute from your real order records) and restore regular prices in the bulk editor.\n\nYour featured-placement preferences (Account → Markets & Favorites) include a deals and promotions interest — keeping it current tells the platform you want consideration for future events. It records a preference; placement itself is decided by the platform on merit, ratings, and fulfillment performance.",
+  "passages": [
+    "When the platform publishes a sale event or promotion that covers your products, the sequence that works is:\n\n1. Check the promotion in Promotions → Pricing so you know the event and its window.\n2. Set your event prices ahead of time in Pricing → Bulk Editor, and confirm them on the listings.\n3. Make sure stock and shipping promises are realistic for event volume: review Inventory and Shipping → Delivery Promises.\n4. After the event, read the result in Analytics → Reports (orders and sales compute from your real order records) and restore regular prices in the bulk editor.\n\nYour featured-placement preferences (Account → Markets & Favorites) include a deals and promotions interest — keeping it current tells the platform you want consideration for future events. It records a preference; placement itself is decided by the platform on merit, ratings, and fulfillment performance."
+  ],
+  "wordCount": 144,
+  "sha256": "317034b3d709e847ef61b1559605f8b9d6c9fd9b753487dbc9c2995a2b3fd8d2"
+}

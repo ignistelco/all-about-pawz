@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:b7a51980-6e5f-456b-b980-eaaf49f995c5",
+  "slug": "why-a-page-is-empty",
+  "title": "Why a page is empty — and when that is expected",
+  "source": "seller_docs",
+  "domain": "troubleshooting",
+  "domainTitle": "Troubleshooting",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Most Seller Center pages render your real records and nothing else, so an empty page usually means the underlying record does not exist yet — not that the page is broken. A few examples:\n• Payments → Wallet is empty until earnings have accrued from a delivered order.\n• Governance → Violations is empty while you have no violations on record.\n• Catalog → Quality has no fix queue while you have no governed listings to score.\n• This library's search only finds published articles; if a search returns nothing, try a shorter term or clear it to browse everything.\n\nIf a whole section is locked in the sidebar, the lock note names the reason — an account state (applied, suspended, closed) or a missing capability grant such as advertising. Locked sections open when that state changes; they are never opened from inside the portal by the seller.\n\nWhen something looks wrong rather than empty — a record you know exists is missing, or an action fails — file it from Messages → Support. Support files a real ticket into the platform's support desk, and the conversation stays on that ticket.",
+  "passages": [
+    "Most Seller Center pages render your real records and nothing else, so an empty page usually means the underlying record does not exist yet — not that the page is broken. A few examples:\n• Payments → Wallet is empty until earnings have accrued from a delivered order.\n• Governance → Violations is empty while you have no violations on record.\n• Catalog → Quality has no fix queue while you have no governed listings to score.\n• This library's search only finds published articles; if a search returns nothing, try a shorter term or clear it to browse everything.\n\nIf a whole section is locked in the sidebar, the lock note names the reason — an account state (applied, suspended, closed) or a missing capability grant such as advertising. Locked sections open when that state changes; they are never opened from inside the portal by the seller.\n\nWhen something looks wrong rather than empty — a record you know exists is missing, or an action fails — file it from Messages → Support. Support files a real ticket into the platform's support desk, and the conversation stays on that ticket."
+  ],
+  "wordCount": 191,
+  "sha256": "847c323208523918999656703d8419a3e4b3cd66d41e37374abd36ce684140f1"
+}

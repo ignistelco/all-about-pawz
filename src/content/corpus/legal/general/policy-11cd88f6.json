@@ -1,0 +1,18 @@
+{
+  "id": "policy:11cd88f6-6b38-425f-b3d3-b5e742b98eda",
+  "slug": "policy-11cd88f6",
+  "title": "LATE ARRIVALS",
+  "source": "policy",
+  "domain": "legal",
+  "domainTitle": "Legal Policies",
+  "section": "Platform Policies",
+  "audience": "everyone",
+  "animals": [],
+  "keywords": [],
+  "body": "Arrivals more than 15 minutes late may need to be rescheduled so we can honour the appointments that follow.",
+  "passages": [
+    "Arrivals more than 15 minutes late may need to be rescheduled so we can honour the appointments that follow."
+  ],
+  "wordCount": 19,
+  "sha256": "63b585dd6450667881de2ceec610a5cac3cadea2f58c6f40165abc25aab8bd1c"
+}

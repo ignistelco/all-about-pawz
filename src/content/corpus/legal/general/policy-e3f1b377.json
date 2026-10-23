@@ -1,0 +1,18 @@
+{
+  "id": "policy:e3f1b377-574e-48a4-9261-14feb5d8be30",
+  "slug": "policy-e3f1b377",
+  "title": "VACCINATIONS",
+  "source": "policy",
+  "domain": "legal",
+  "domainTitle": "Legal Policies",
+  "section": "Platform Policies",
+  "audience": "everyone",
+  "animals": [],
+  "keywords": [],
+  "body": "Current rabies and distemper records are required for every dog on their first visit.",
+  "passages": [
+    "Current rabies and distemper records are required for every dog on their first visit."
+  ],
+  "wordCount": 14,
+  "sha256": "e538a330afe5638e7e6704aca35d9ea71b20e8181e6f3ff6fa9695bb616a709f"
+}

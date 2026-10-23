@@ -1,0 +1,23 @@
+{
+  "id": "vet:9b48e6b0-d958-4ac1-add6-e47696257272",
+  "slug": "vet-9b48e6b0",
+  "title": "Coughing / Sneezing",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "respiratory",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "respiratory"
+  ],
+  "body": "Coughing / Sneezing\n\nMild sneezing, clear discharge, normal energy: ROUTINE — monitor. Persistent cough, labored breathing, loss of appetite: URGENT — vet visit.",
+  "passages": [
+    "Coughing / Sneezing\n\nMild sneezing, clear discharge, normal energy: ROUTINE — monitor. Persistent cough, labored breathing, loss of appetite: URGENT — vet visit."
+  ],
+  "wordCount": 23,
+  "sha256": "26859f7d12243197ee887cffa5fc6ebfd74a270f6f0cdea849e39c26f345c8cc"
+}

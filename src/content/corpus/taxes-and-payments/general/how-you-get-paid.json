@@ -1,0 +1,18 @@
+{
+  "id": "seller-doc:6dfd0dae-fa6e-4403-b935-a5651216cb10",
+  "slug": "how-you-get-paid",
+  "title": "How you get paid: wallet, accrual, statements, and payouts",
+  "source": "seller_docs",
+  "domain": "taxes-and-payments",
+  "domainTitle": "Taxes & Payments",
+  "section": null,
+  "audience": "seller",
+  "animals": [],
+  "keywords": [],
+  "body": "Seller money moves through four records, all visible under Payments:\n\nWallet (Payments → Wallet) — your current seller balance record.\n\nAccrual — earnings are calculated by the platform's accrual process from orders that are paid, delivered, and attributed to your seller account. Accrual writes your wallet balance, a payout record, and the underlying ledger entries. It is run by the platform, not by a button in this portal.\n\nStatements (Payments → Statements) — the platform generates periodic statements from your accrued earnings. A statement appears here once it has been generated for a period; an empty list means no statement has been generated yet.\n\nPayouts (Payments → Payouts) — each payout record carries a status (for example pending, approved, or held) decided on the platform's payments desk. Seller Center records and shows payouts; it does not itself transfer funds to your bank. Keep your bank details current in onboarding step 3 / Account so the record the platform works from is right.\n\nIf a delivered order has not appeared in your earnings, the usual reason is attribution or timing in the accrual run — ask through Messages → Support with the order number.",
+  "passages": [
+    "Seller money moves through four records, all visible under Payments:\n\nWallet (Payments → Wallet) — your current seller balance record.\n\nAccrual — earnings are calculated by the platform's accrual process from orders that are paid, delivered, and attributed to your seller account. Accrual writes your wallet balance, a payout record, and the underlying ledger entries. It is run by the platform, not by a button in this portal.\n\nStatements (Payments → Statements) — the platform generates periodic statements from your accrued earnings. A statement appears here once it has been generated for a period; an empty list means no statement has been generated yet.\n\nPayouts (Payments → Payouts) — each payout record carries a status (for example pending, approved, or held) decided on the platform's payments desk. Seller Center records and shows payouts; it does not itself transfer funds to your bank. Keep your bank details current in onboarding step 3 / Account so the record the platform works from is right.\n\nIf a delivered order has not appeared in your earnings, the usual reason is attribution or timing in the accrual run — ask through Messages → Support with the order number."
+  ],
+  "wordCount": 193,
+  "sha256": "89ec3756bd03760f4a512a253fa68f5199b0674463d1a710677bbb444c0a4b8b"
+}

@@ -1,0 +1,23 @@
+{
+  "id": "vet:bb35af0d-4b53-41ec-bdeb-fc6a09436df4",
+  "slug": "vet-bb35af0d",
+  "title": "Itching / Hot Spots Triage",
+  "source": "vet_knowledge",
+  "domain": "veterinary",
+  "domainTitle": "Veterinary Knowledge",
+  "section": "dermatologic",
+  "audience": "vet",
+  "animals": [
+    "canine",
+    "feline"
+  ],
+  "keywords": [
+    "dermatologic"
+  ],
+  "body": "Itching / Hot Spots Triage\n\nOccasional scratching, normal skin, normal energy: ROUTINE — monitor, flea prevention, oatmeal bath. Constant scratching, hair loss, raw/red skin, hot spots, or scratching + chewing paws: URGENT — vet visit (fleas, allergies, skin infection). Hot spot oozing/spreading fast or face swelling: URGENT same-day. Scratching + lethargy or appetite loss: escalate.",
+  "passages": [
+    "Itching / Hot Spots Triage\n\nOccasional scratching, normal skin, normal energy: ROUTINE — monitor, flea prevention, oatmeal bath. Constant scratching, hair loss, raw/red skin, hot spots, or scratching + chewing paws: URGENT — vet visit (fleas, allergies, skin infection). Hot spot oozing/spreading fast or face swelling: URGENT same-day. Scratching + lethargy or appetite loss: escalate."
+  ],
+  "wordCount": 55,
+  "sha256": "8adbb94d2975c4d3579dafa58943b7de8f2a88d1d572cbb1247ab9363e7d1181"
+}
