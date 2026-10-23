@@ -4,8 +4,6 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { resolveTenantId } from "@/lib/admin-api"
 import { withPg } from "@/lib/crm/enterprise"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
-import { withPg } from "@/lib/crm/enterprise"
-import { resolveTenantId } from "@/lib/enterprise-catalog/server-helpers"
 import { listLibraryMedia } from "@/lib/media/library"
 
 // ============================================================================
