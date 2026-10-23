@@ -32,6 +32,7 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
   const [stripeConnected, setStripeConnected] = useState<boolean | null>(null);
   const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [smsStatus, setSmsStatus] = useState<string | null>(null);
   const [quickLinks, setQuickLinks] = useState<QuickLinkRow[]>([]);
   const [quickLinksLoaded, setQuickLinksLoaded] = useState(false);
 
@@ -79,6 +80,18 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
           setLastBackupAt(j.lastBackup?.completedAt || j.lastBackup?.createdAt || null);
         }
       } catch { /* no backup evidence → degraded */ }
+      try {
+        // SMS state comes from the MEASURED health registry (the probe
+        // in Settings → System Health writes twilio_sms rows): ok /
+        // not_configured / error from an actual account check, never a
+        // hardcoded claim in either direction.
+        const r = await fetch('/api/admin/system-health');
+        if (r.ok) {
+          const j = await r.json();
+          const sms = (j.integrations || []).find((i: any) => i.integration_code === 'twilio_sms');
+          if (sms) setSmsStatus(String(sms.status));
+        }
+      } catch { /* stays unknown → labelled unmeasured */ }
     })();
   }, []);
 
@@ -102,7 +115,12 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
     { service: 'portal', label: 'Customer Portal', status: settings ? 'operational' : 'degraded', icon: Users },
     { service: 'stripe', label: 'Stripe Payments', status: stripeConnected ? 'operational' : 'degraded', icon: CreditCard },
     { service: 'email', label: 'Email Service (Resend)', status: emailConfigured ? 'operational' : 'degraded', icon: Mail },
-    { service: 'sms', label: 'SMS Service (not configured)', status: 'degraded', icon: MessageSquare },
+    {
+      service: 'sms',
+      label: smsStatus === 'ok' ? 'SMS Service (Twilio)' : smsStatus === 'not_configured' ? 'SMS Service (not configured)' : smsStatus === 'error' ? 'SMS Service (check failed)' : 'SMS Service (not yet measured)',
+      status: (smsStatus === 'ok' ? 'operational' : smsStatus === 'error' ? 'down' : 'degraded') as SystemHealth['status'],
+      icon: MessageSquare,
+    },
     { service: 'backups', label: 'Database Backups', status: lastBackupAt ? 'operational' : 'degraded', icon: HardDrive },
   ];
 

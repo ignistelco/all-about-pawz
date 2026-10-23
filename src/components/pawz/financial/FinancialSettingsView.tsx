@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
 
 interface FinancialSettingsViewProps {
@@ -25,8 +25,60 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
   const [allowSelfBooking, setAllowSelfBooking] = useState(true);
   const [showInvoiceHistory, setShowInvoiceHistory] = useState(true);
 
-  const handleSaveSettings = () => {
-    alert('SYSTEM CONFIGURATION: Financial settings saved successfully. System ledger values synchronized.');
+  // Persistence (§4.0 Financial Settings — was a SHELL whose Save only
+  // alert()ed): every field now loads from and saves to the tenant
+  // settings store (cms_global_content via /api/admin/settings, the
+  // same store SettingsView writes). Keys map to the SystemSettings
+  // keys that already exist (org_business_name, booking_require_deposit,
+  // booking_deposit_flat_amount, invoice_due_days) plus fin_* keys for
+  // the fields with no prior home (base currency — previously persisted
+  // NOWHERE — fiscal year end, portal toggles).
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/admin/settings', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (!s) return;
+        if (s.org_business_name) setCompanyName(String(s.org_business_name).toUpperCase());
+        if (s.fin_base_currency) setBaseCurrency(String(s.fin_base_currency));
+        if (s.fin_fiscal_year_end) setFiscalYearEnd(String(s.fin_fiscal_year_end));
+        if (s.booking_require_deposit !== undefined) setRequireDeposit(!!s.booking_require_deposit);
+        if (s.booking_deposit_flat_amount !== undefined && s.booking_deposit_flat_amount !== null && s.booking_deposit_flat_amount !== '') setDefaultDepositAmt(Number(s.booking_deposit_flat_amount).toFixed(2));
+        if (s.invoice_due_days !== undefined && s.invoice_due_days !== null && s.invoice_due_days !== '') setPaymentTermsDays(String(s.invoice_due_days));
+        if (s.fin_portal_allow_self_booking !== undefined) setAllowSelfBooking(!!s.fin_portal_allow_self_booking);
+        if (s.fin_portal_show_invoice_history !== undefined) setShowInvoiceHistory(!!s.fin_portal_show_invoice_history);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveSettings = async () => {
+    setSaveBusy(true);
+    setSaveMsg(null);
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          org_business_name: companyName,
+          fin_base_currency: baseCurrency,
+          fin_fiscal_year_end: fiscalYearEnd,
+          booking_require_deposit: requireDeposit,
+          booking_deposit_flat_amount: Number(defaultDepositAmt) || 0,
+          invoice_due_days: Number(paymentTermsDays) || 0,
+          fin_portal_allow_self_booking: allowSelfBooking,
+          fin_portal_show_invoice_history: showInvoiceHistory,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || 'Save failed');
+      setSaveMsg('Financial settings saved — written to the tenant settings store and audited.');
+    } catch (e) {
+      setSaveMsg(e instanceof Error ? `Save failed: ${e.message}` : 'Save failed.');
+    } finally {
+      setSaveBusy(false);
+    }
   };
 
   return (
@@ -74,6 +126,12 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
           <span>ADMIN SETTINGS - CUSTOMER PORTAL</span>
         </button>
       </div>
+
+      {saveMsg && (
+        <div className="px-6 pt-4">
+          <div className="rounded-md border border-border bg-muted/40 px-4 py-2 text-[12px]">{saveMsg}</div>
+        </div>
+      )}
 
       {/* TAB CONTENT: COMPANY & CURRENCIES */}
       {activeSettingsTab === 'company' && (
@@ -127,7 +185,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md"
                     type="text"
-                    defaultValue="OKLAHOMA // UNITED STATES"
+                    defaultValue="TENNESSEE // UNITED STATES"
                     disabled
                   />
                 </div>
@@ -137,7 +195,8 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
             <div className="pt-4 border-t border-border flex justify-end">
               <button
                 onClick={handleSaveSettings}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md"
+                disabled={saveBusy}
+                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE COMPANY DETAILS
               </button>
@@ -208,7 +267,8 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
             <div className="pt-4 border-t border-border flex justify-end">
               <button
                 onClick={handleSaveSettings}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md"
+                disabled={saveBusy}
+                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE INTAKE CRITERIA
               </button>
@@ -267,7 +327,8 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
             <div className="pt-4 border-t border-border flex justify-end">
               <button
                 onClick={handleSaveSettings}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md"
+                disabled={saveBusy}
+                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE PORTAL PERMISSIONS
               </button>

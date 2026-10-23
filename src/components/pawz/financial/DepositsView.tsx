@@ -53,6 +53,8 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
   const [searchQuery, setSearchQuery] = useState('');
   const [rangeFilter, setRangeFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [amountFilter, setAmountFilter] = useState('all');
   const [locationFilter, setLocationFilter] = useState('all');
   const [showCollectModal, setShowCollectModal] = useState(false);
   const [receiptData, setReceiptData] = useState<any>(null);
@@ -139,6 +141,12 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
 
     // Type filter
     if (typeFilter !== 'all' && (dep.depositType || 'booking') !== typeFilter) return false;
+
+    // Method + amount filters (the extended "More Filters" set)
+    if (methodFilter !== 'all' && dep.method !== methodFilter) return false;
+    if (amountFilter === 'under50' && !(dep.amount < 50)) return false;
+    if (amountFilter === '50to100' && !(dep.amount >= 50 && dep.amount <= 100)) return false;
+    if (amountFilter === 'over100' && !(dep.amount > 100)) return false;
 
     // Location filter (deposits carry no location yet — honest empty state)
     if (locationFilter !== 'all' && dep.locationId !== locationFilter) return false;
@@ -400,6 +408,26 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               {locations.map((l) => (
                 <option key={l.id} value={l.id}>{l.name}</option>
               ))}
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by collection method"
+              value={methodFilter}
+              onChange={(v) => setMethodFilter(v)}
+            >
+              <option value="all">Method: All</option>
+              {Array.from(new Set(depositsList.map((d) => d.method).filter(Boolean))).sort().map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by amount band"
+              value={amountFilter}
+              onChange={(v) => setAmountFilter(v)}
+            >
+              <option value="all">Amount: All</option>
+              <option value="under50">Under $50</option>
+              <option value="50to100">$50 – $100</option>
+              <option value="over100">Over $100</option>
             </FilterSelect>
           </div>
           <div className="flex items-center gap-2 flex-wrap">

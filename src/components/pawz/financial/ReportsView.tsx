@@ -64,7 +64,7 @@ interface ReportsViewProps {
 type ReportKey = 'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger';
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) => {
-  const [activeReportTab, setActiveReportTab] = useState<'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger-audit' | 'revenue-telemetry' | 'disputes-chargebacks'>('profit-loss');
+  const [activeReportTab, setActiveReportTab] = useState<'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger-audit' | 'revenue-telemetry' | 'disputes-chargebacks' | 'scheduled-payouts'>('profit-loss');
 
   // --- Disputes (real commerce_disputes via /api/admin/disputes) ----------
   type Dispute = {
@@ -166,6 +166,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
       })
       .catch(() => {})
       .finally(() => { if (alive) setRevLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  // --- Scheduled payouts report (real /api/admin/payouts) -----------------
+  type PayoutRow = { id: string; seller_name: string | null; amount: number; status: string; scheduled_at: string | null; paid_at: string | null };
+  const [payoutRows, setPayoutRows] = useState<PayoutRow[]>([]);
+  const [payoutCounts, setPayoutCounts] = useState<Record<string, { n: number; total: number }>>({});
+  const [payoutsLoading, setPayoutsLoading] = useState(true);
+  const [payoutsError, setPayoutsError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/payouts', { cache: 'no-store' })
+      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!alive) return;
+        if (!ok) { setPayoutsError(d?.error || 'Payouts are unavailable for your permissions.'); return; }
+        setPayoutRows(d.payouts || []);
+        setPayoutCounts(d.counts || {});
+      })
+      .catch(() => { if (alive) setPayoutsError('Payouts failed to load.'); })
+      .finally(() => { if (alive) setPayoutsLoading(false); });
     return () => { alive = false; };
   }, []);
 
@@ -278,6 +299,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
           ['general-ledger-audit', '[04]', 'GENERAL LEDGER AUDIT'],
           ['revenue-telemetry', '[05]', 'REVENUE TELEMETRY'],
           ['disputes-chargebacks', '[06]', 'DISPUTES & CHARGEBACKS'],
+          ['scheduled-payouts', '[07]', 'SCHEDULED PAYOUTS'],
         ] as const).map(([tab, num, label]) => (
           <button
             key={tab}
@@ -618,6 +640,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
 
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-[13px] text-foreground pt-4">
                   <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Gross Receipts (MTD)</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">${(Number(revMtd.mtd_revenue) || 0).toFixed(2)}</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">All succeeded/captured payments, before refunds</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
                     <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">MTD Revenue</span>
                     <p className="text-base font-semibold mt-1 tabular-nums">${(Number(revMtd.mtd_revenue) || 0).toFixed(2)}</p>
                   </div>
@@ -645,6 +672,36 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
       {/* TAB CONTENT: DISPUTES & CHARGEBACKS */}
       {activeReportTab === 'disputes-chargebacks' && (
         <div className="animate-fade-in p-6 bg-muted/30 min-h-[500px] grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* CHARGEBACKS YTD — the named aggregate for this report, from
+              the live disputes list (opened in the current year). */}
+          <div className="lg:col-span-12 grid grid-cols-2 md:grid-cols-4 gap-4">
+            {(() => {
+              const yr = new Date().getFullYear();
+              const ytd = disputesList.filter((d) => d.opened_at && new Date(d.opened_at).getFullYear() === yr);
+              const ytdAmt = ytd.reduce((s, d) => s + Number(d.amount || 0), 0);
+              const open = disputesList.filter((d) => d.status === 'open' || d.status === 'under_review').length;
+              return (
+                <>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Chargebacks YTD ({yr})</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">{ytd.length}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Chargeback Amount YTD</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">${ytdAmt.toFixed(2)}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Open / Under Review</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">{open}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Source</span>
+                    <p className="text-[11px] font-semibold mt-1">commerce_disputes · live</p>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
           {/* DISPUTES INTAKE */}
           <div className="lg:col-span-5 bg-card border border-border flex flex-col">
             <div className="bg-muted/40 border-b border-border p-3 tabular-nums font-semibold text-[13px] uppercase flex justify-between items-center">
@@ -771,6 +828,69 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                 </div>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: SCHEDULED PAYOUTS — the payout schedule as a report
+          (seller_payouts via /api/admin/payouts). Execution and approval
+          stay on the Payouts door; this tab reports the schedule. */}
+      {activeReportTab === 'scheduled-payouts' && (
+        <div className="animate-fade-in p-6 bg-muted/30 min-h-[500px] space-y-6">
+          <div className="bg-card border border-border p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-4">
+              <div>
+                <span className="text-[11px] text-muted-foreground/70 uppercase">Reports // Seller Payouts</span>
+                <h2 className="text-sm font-semibold tabular-nums uppercase text-foreground">Scheduled Payouts</h2>
+              </div>
+              <a href="/admin/payouts" className="text-[11px] underline">Open the Payouts queue →</a>
+            </div>
+            {payoutsLoading ? (
+              <p className="p-8 text-center text-muted-foreground text-[13px]">Loading payout schedule…</p>
+            ) : payoutsError ? (
+              <p className="p-8 text-center text-muted-foreground text-[13px]">{payoutsError}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-[13px]">
+                  {(['pending', 'approved', 'paid', 'on_hold'] as const).map((st) => (
+                    <div key={st} className="border border-border p-3 bg-card">
+                      <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">{st.replace('_', ' ')}</span>
+                      <p className="text-base font-semibold mt-1 tabular-nums">
+                        {payoutCounts[st]?.n ?? 0} · ${Number(payoutCounts[st]?.total || 0).toFixed(2)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                {payoutRows.length === 0 ? (
+                  <p className="p-8 text-center text-muted-foreground text-[13px]">No payouts on the schedule yet.</p>
+                ) : (
+                  <div className="overflow-x-auto border border-border">
+                    <table className="w-full text-[12px]">
+                      <thead>
+                        <tr className="bg-muted/40 text-left">
+                          <th className="p-3 border-r border-border">Seller</th>
+                          <th className="p-3 border-r border-border text-right">Amount</th>
+                          <th className="p-3 border-r border-border">Status</th>
+                          <th className="p-3 border-r border-border">Scheduled</th>
+                          <th className="p-3">Paid</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payoutRows.slice(0, 100).map((p) => (
+                          <tr key={p.id} className="border-t border-border hover:bg-muted/30">
+                            <td className="p-3 border-r border-border">{p.seller_name || '—'}</td>
+                            <td className="p-3 border-r border-border text-right tabular-nums">${Number(p.amount || 0).toFixed(2)}</td>
+                            <td className="p-3 border-r border-border uppercase">{p.status}</td>
+                            <td className="p-3 border-r border-border tabular-nums">{p.scheduled_at ? new Date(p.scheduled_at).toLocaleDateString() : '—'}</td>
+                            <td className="p-3 tabular-nums">{p.paid_at ? new Date(p.paid_at).toLocaleDateString() : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

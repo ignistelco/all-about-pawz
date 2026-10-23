@@ -21,8 +21,21 @@ interface PaymentRow {
   time: string | null;
   status: string;
   details: string;
+  pet: string | null;
   staff: string;
   locationId: string | null;
+}
+
+interface DepositRegisterRow {
+  id: string;
+  customer: string;
+  pet: string;
+  service: string;
+  amount: number;
+  status: string;
+  method: string;
+  collectedDate: string;
+  targetApptDate: string;
 }
 
 interface CheckoutRow {
@@ -38,6 +51,8 @@ interface CheckoutRow {
 interface PaymentsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
   onOpenQuickPayment?: () => void;
+  /** Landing sub-view — /admin/payments/checkouts opens the queue directly (§3.2 Checkouts as its own surface). */
+  defaultSubView?: SubView;
 }
 
 const fmtMoney = (n: number) =>
@@ -46,8 +61,8 @@ const fmtMoney = (n: number) =>
 type SubView = 'overview' | 'retail' | 'ecommerce' | 'cash' | 'pending' | 'checkouts';
 type PayTab = 'all' | 'completed' | 'pending' | 'deposits' | 'cash' | 'cashcheck' | 'card' | 'online' | 'failed' | 'refunded';
 
-export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, onOpenQuickPayment }) => {
-  const [activeSubView, setActiveSubView] = useState<SubView>('overview');
+export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, onOpenQuickPayment, defaultSubView }) => {
+  const [activeSubView, setActiveSubView] = useState<SubView>(defaultSubView || 'overview');
 
   // Search + filter state — every filter actually filters the live list below.
   const [paymentsSearch, setPaymentsSearch] = useState('');
@@ -88,6 +103,38 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
   // Real checkout queue: completed appointments without a recorded payment.
   const [checkoutQueue, setCheckoutQueue] = useState<CheckoutRow[]>([]);
   const [checkoutLoading, setCheckoutLoading] = useState(true);
+
+  // §3.3 Summary extras — outstanding invoices + gift-card liability,
+  // from the Accounting cluster's shared summary API.
+  const [acctSummary, setAcctSummary] = useState<{ outstanding: { count: number; total: number }; giftCards: { liability: number; activeCount: number } } | null>(null);
+  React.useEffect(() => {
+    fetch('/api/admin/accounting/summary', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && !d.error) setAcctSummary(d); })
+      .catch(() => {});
+  }, []);
+
+  // §3.3 Register — Deposits tab: the REAL deposit registry
+  // (commerce_deposits via /api/admin/deposits, which already merges
+  // pending deposit payments into the same rows) — not a second
+  // pending-payments filter wearing a deposits label.
+  const [depositRows, setDepositRows] = useState<DepositRegisterRow[]>([]);
+  const [depositsLoading, setDepositsLoading] = useState(true);
+  React.useEffect(() => {
+    fetch('/api/admin/deposits', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { deposits: [] }))
+      .then((d: any) => {
+        const rows: DepositRegisterRow[] = (d.deposits || []).map((x: any) => ({
+          id: String(x.id), customer: String(x.customer || '—'), pet: String(x.pet || ''),
+          service: String(x.service || ''), amount: Number(x.amount) || 0,
+          status: String(x.status || ''), method: String(x.method || ''),
+          collectedDate: String(x.collectedDate || ''), targetApptDate: String(x.targetApptDate || ''),
+        }));
+        setDepositRows(rows);
+      })
+      .catch(() => setDepositRows([]))
+      .finally(() => setDepositsLoading(false));
+  }, []);
 
   const printReceipt = usePrintReceipt();
   const createInvoice = useCreateInvoiceAction();
@@ -131,6 +178,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
           time: p.time || null,
           status: String(p.status || 'UNKNOWN'),
           details: String(p.reference || ''),
+          pet: p.pet ? String(p.pet) : null,
           staff: String(p.staff || '—'),
           locationId: p.locationId || null,
         }));
@@ -222,7 +270,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
 
   const filteredPayments = paymentsList.filter((p) => {
     if (paymentsTab === 'completed' && p.status !== 'PAID') return false;
-    if ((paymentsTab === 'pending' || paymentsTab === 'deposits') && p.status !== 'PENDING' && p.status !== 'PENDING_AUTH') return false;
+    if (paymentsTab === 'pending' && p.status !== 'PENDING' && p.status !== 'PENDING_AUTH') return false;
     if (paymentsTab === 'cash' && p.method !== 'CASH') return false;
     if (paymentsTab === 'cashcheck' && p.method !== 'CASH' && p.method !== 'CHECK') return false;
     if (paymentsTab === 'card' && !CARD_METHODS.includes(p.method)) return false;
@@ -416,6 +464,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
               { label: 'Completed Payments', value: String(completedCount), caption: `Avg ticket ${fmtMoney(avgTicket)}`, icon: Check },
               { label: 'Pending / Processing', value: String(pendingCount), caption: 'Awaiting capture', tone: 'warning', icon: Shield },
               { label: 'Refunded', value: `${refundedRows.length} (${fmtMoney(refundedRows.reduce((s, p) => s + p.amount, 0))})`, caption: 'Refunds issued', tone: 'default', icon: CreditCard },
+              { label: 'Outstanding Invoices', value: acctSummary ? fmtMoney(acctSummary.outstanding.total) : '—', caption: acctSummary ? `${acctSummary.outstanding.count} open invoice(s) in AR` : 'Loading AR…', tone: 'warning', icon: FileText },
+              { label: 'Gift Cards Balance', value: acctSummary ? fmtMoney(acctSummary.giftCards.liability) : '—', caption: acctSummary ? `${acctSummary.giftCards.activeCount} active card(s) outstanding` : 'Loading gift cards…', tone: 'default', icon: CreditCard },
             ]}
           />
 
@@ -514,17 +564,54 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
 
           {paymentsTab === 'failed' ? (
             <FailedPaymentsList />
+          ) : paymentsTab === 'deposits' ? (
+            <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px] text-foreground">
+                <thead>
+                  <tr className="bg-muted/40 border-b border-border font-semibold uppercase text-[11px] tracking-wider text-muted-foreground">
+                    <th className="p-3 border-r border-border font-semibold">Deposit ID</th>
+                    <th className="p-3 border-r border-border font-semibold">Customer &amp; Pet</th>
+                    <th className="p-3 border-r border-border font-semibold">Service</th>
+                    <th className="p-3 border-r border-border font-semibold">Method</th>
+                    <th className="p-3 border-r border-border font-semibold">Collected</th>
+                    <th className="p-3 border-r border-border font-semibold">Appointment</th>
+                    <th className="p-3 border-r border-border text-right font-semibold">Amount</th>
+                    <th className="p-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border font-medium">
+                  {depositsLoading ? (
+                    <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading deposit registry…</td></tr>
+                  ) : depositRows.length === 0 ? (
+                    <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No deposits in the registry yet. Manage deposits in full at Deposits.</td></tr>
+                  ) : depositRows.map((d) => (
+                    <tr key={d.id} className="hover:bg-accent/50 transition-colors">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{d.id}</td>
+                      <td className="p-3 border-r border-border font-medium">{d.customer}{d.pet ? <div className="text-[11px] text-muted-foreground font-normal">Pet: {d.pet}</div> : null}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{d.service}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{d.method}</td>
+                      <td className="p-3 border-r border-border">{d.collectedDate || '—'}</td>
+                      <td className="p-3 border-r border-border">{d.targetApptDate || '—'}</td>
+                      <td className="p-3 border-r border-border text-right font-semibold tabular-nums">${d.amount.toFixed(2)}</td>
+                      <td className="p-3 text-center">
+                        <span className="inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase bg-muted border-border text-muted-foreground">{d.status}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden overflow-x-auto">
               <table className="w-full border-collapse text-left text-[13px] text-foreground">
                 <thead>
                   <tr className="bg-muted/40 border-b border-border font-semibold uppercase text-[11px] tracking-wider text-muted-foreground">
                     <th className="p-3 border-r border-border font-semibold">Transaction ID</th>
-                    <th className="p-3 border-r border-border font-semibold">Customer</th>
+                    <th className="p-3 border-r border-border font-semibold">Customer &amp; Pet</th>
                     <th className="p-3 border-r border-border font-semibold">Service</th>
                     <th className="p-3 border-r border-border font-semibold">Method</th>
                     <th className="p-3 border-r border-border font-semibold">Date &amp; Time</th>
-                    <th className="p-3 border-r border-border font-semibold">Staff</th>
+                    <th className="p-3 border-r border-border font-semibold">Groomer</th>
                     <th className="p-3 border-r border-border text-right font-semibold">Amount</th>
                     <th className="p-3 border-r border-border text-center font-semibold">Status</th>
                     <th className="p-3 text-center font-semibold">Actions</th>
@@ -540,7 +627,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                   ) : filteredPayments.map((p) => (
                     <tr key={p.dbId} className="hover:bg-accent/50 transition-colors">
                       <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
-                      <td className="p-3 border-r border-border font-medium">{p.customer}</td>
+                      <td className="p-3 border-r border-border font-medium">{p.customer}{p.pet ? <div className="text-[11px] text-muted-foreground font-normal">Pet: {p.pet}</div> : null}</td>
                       <td className="p-3 border-r border-border text-muted-foreground truncate max-w-[200px]">{p.service}</td>
                       <td className="p-3 border-r border-border text-muted-foreground">{p.method.replace(/_/g, ' ')}</td>
                       <td className="p-3 border-r border-border">

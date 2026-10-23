@@ -587,6 +587,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
   } | null>(null);
   const [staff, setStaff] = useState<{ id: string; name: string; role: string; todayAppointments: number; commissionRate: number | null; commissionAccrued: number }[] | null>(null);
   const [funnel, setFunnel] = useState<{ counts: LiveCounts[]; sessions: number } | null>(null);
+  // §4.3 — comparisons, forecasts and the per-location rollup from
+  // /api/admin/analytics/insights (the projections panel previously
+  // admitted no model was connected; the rollup was one hardcoded row).
+  const [insights, setInsights] = useState<any>(null);
 
   const loadAll = useCallback((days: number) => {
     fetch('/api/admin/reports/revenue')
@@ -616,6 +620,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((d) => setFunnel({ counts: d?.counts || [], sessions: Number(d?.sessions ?? 0) }))
       .catch(() => setFunnel(null));
+    fetch('/api/admin/analytics/insights')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => setInsights(d))
+      .catch(() => setInsights(null));
   }, []);
 
   useEffect(() => {
@@ -1023,6 +1031,98 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   </div>
                 </div>
 
+                {/* FORECASTS — /api/admin/analytics/insights: least-squares
+                    trend over the trailing 28 daily points, churn cohort,
+                    same-session conversion trend. Method + sample ride
+                    along so thin series read as thin. */}
+                <div className="border border-border p-3 bg-card">
+                  <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
+                    <span className="uppercase text-foreground">FORECASTS — NEXT 30 DAYS</span>
+                    <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px]">{insights ? 'LIVE MODEL' : '—'}</span>
+                  </div>
+                  {!insights ? (
+                    <div className="text-[11px] text-muted-foreground leading-tight">Loading forecasts…</div>
+                  ) : (
+                    <div className="space-y-2 text-[11px] text-muted-foreground">
+                      <div className="flex justify-between">
+                        <span>↳ Revenue projection (next 30d):</span>
+                        <span className="font-semibold text-foreground">{money(insights.forecasts.revenue.next30)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>↳ Appointments projection (next 30d):</span>
+                        <span className="font-semibold text-foreground">{Math.round(insights.forecasts.appointments.next30)} APPTS</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>↳ Staffing need (projected/day):</span>
+                        <span className="font-semibold text-foreground">
+                          {insights.forecasts.staffing.projectedAppointmentsPerDay} appts
+                          {insights.forecasts.staffing.impliedGroomerDaysPerDay != null
+                            ? ` · ≈${insights.forecasts.staffing.impliedGroomerDaysPerDay} groomer-days`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>↳ Churn risk (at risk now → projected 30d):</span>
+                        <span className="font-semibold text-foreground">
+                          {insights.forecasts.churn.atRiskNow} → {insights.forecasts.churn.projectedAtRisk30d} CLIENTS
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>↳ Booking conversion (sessions, projected):</span>
+                        <span className="font-semibold text-foreground">
+                          {insights.forecasts.conversions.rate30 != null ? `${insights.forecasts.conversions.rate30}% → ${insights.forecasts.conversions.projectedRateNext30}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="text-[10px] leading-snug border-t border-border pt-1.5">
+                        {insights.forecasts.method} Conversion scope: {insights.forecasts.conversions.scope}.
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* COMPARISONS — today vs yesterday + window-vs-prior
+                    for customers, no-shows and repeat bookings. */}
+                <div className="border border-border p-3 bg-card">
+                  <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
+                    <span className="uppercase text-foreground">COMPARISONS</span>
+                    <span className="text-muted-foreground text-[9px]">VS PRIOR PERIOD</span>
+                  </div>
+                  {!insights ? (
+                    <div className="text-[11px] text-muted-foreground leading-tight">Loading comparisons…</div>
+                  ) : (
+                    <div className="space-y-1 text-[11px] text-muted-foreground">
+                      {(() => {
+                        const cmp = insights.comparisons;
+                        const delta = (v: number | null) => v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`;
+                        return (
+                          <>
+                            <div className="flex justify-between">
+                              <span>↳ Revenue today vs yesterday:</span>
+                              <span className="font-semibold text-foreground">{money(cmp.todayVsYesterday.revenue.today)} vs {money(cmp.todayVsYesterday.revenue.yesterday)} ({delta(cmp.todayVsYesterday.revenue.changePct)})</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>↳ Appointments today vs yesterday:</span>
+                              <span className="font-semibold text-foreground">{cmp.todayVsYesterday.appointments.today} vs {cmp.todayVsYesterday.appointments.yesterday} ({delta(cmp.todayVsYesterday.appointments.changePct)})</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>↳ New customers (30d vs prior 30d):</span>
+                              <span className="font-semibold text-foreground">{cmp.newCustomers.last30} vs {cmp.newCustomers.prev30} ({delta(cmp.newCustomers.changePct)})</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>↳ No-show rate (30d vs prior):</span>
+                              <span className="font-semibold text-foreground">{cmp.noShowRate.last30 != null ? `${cmp.noShowRate.last30}%` : '—'} vs {cmp.noShowRate.prev30 != null ? `${cmp.noShowRate.prev30}%` : '—'}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>↳ Repeat-booking rate (90d vs prior):</span>
+                              <span className="font-semibold text-foreground">{cmp.rebookRate.last90 != null ? `${cmp.rebookRate.last90}%` : '—'} vs {cmp.rebookRate.prev90 != null ? `${cmp.rebookRate.prev90}%` : '—'}</span>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
+
                 {/* RETAIL PRODUCT ATTACHMENT RATE — no per-groom source exists */}
                 <div className="border border-border p-3 bg-card">
                   <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
@@ -1050,11 +1150,11 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <div className="px-4 py-2 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between">
             <div className="flex items-center gap-1">
               <span className="font-semibold text-[13px] uppercase text-foreground">SEC:B // MULTI-LOCATION FINANCIAL PERFORMANCE ROLLUP</span>
-              <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold">1 LOCATION</span>
+              <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold">{insights ? `${insights.locations.rows.length} LOCATION${insights.locations.rows.length === 1 ? '' : 'S'}` : '—'}</span>
             </div>
             <div className="text-[10px] text-muted-foreground flex items-center gap-3">
               <span>CURRENCY: USD</span>
-              <span>SOURCE: REPORTS API (MTD)</span>
+              <span>SOURCE: INSIGHTS API (30D, PER LOCATION)</span>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -1072,24 +1172,51 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200">
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border font-semibold">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-black"></span>
-                      <span>ALL ABOUT PAWZ — MAIN LOCATION</span>
-                      <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">PRIMARY</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right">—</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">{rev ? money(rev.mtdRevenue) : '—'}</td>
-                  <td className="p-3 border-r border-border text-right">—</td>
-                  <td className="p-3 border-r border-border text-right">—</td>
-                  <td className="p-3 border-r border-border text-right">{staff ? `${staff.length} STAFF` : '—'}</td>
-                  <td className="p-3 border-r border-border text-right">{rev ? money(rev.avgTicket) : '—'}</td>
-                  <td className="p-3 text-center">
-                    <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">OPERATIONAL</span>
-                  </td>
-                </tr>
+                {!insights ? (
+                  <tr>
+                    <td colSpan={8} className="p-4 text-center text-muted-foreground">Loading per-location rollup…</td>
+                  </tr>
+                ) : insights.locations.rows.map((l: any, i: number) => (
+                  <tr key={l.id} className="hover:bg-muted/30 transition-none">
+                    <td className="p-3 border-r border-border font-semibold">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 bg-black"></span>
+                        <span>{String(l.name).toUpperCase()}</span>
+                        {i === 0 && <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">PRIMARY</span>}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground font-normal">{l.appointments30d} appointments (30d)</div>
+                    </td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right font-semibold">{money(l.servicesRevenue30d)}</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right">{l.activeGroomers30d} GROOMERS</td>
+                    <td className="p-3 border-r border-border text-right">{l.avgTicket != null ? money(l.avgTicket) : '—'}</td>
+                    <td className="p-3 text-center">
+                      <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">OPERATIONAL</span>
+                    </td>
+                  </tr>
+                ))}
+                {insights && insights.locations.unassigned.appointments30d > 0 && (
+                  <tr className="hover:bg-muted/30 transition-none">
+                    <td className="p-3 border-r border-border font-semibold">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 bg-neutral-400"></span>
+                        <span>UNASSIGNED (NO LOCATION ON APPOINTMENT)</span>
+                      </div>
+                      <div className="text-[10px] text-muted-foreground font-normal">{insights.locations.unassigned.appointments30d} appointments (30d)</div>
+                    </td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right font-semibold">{money(insights.locations.unassigned.servicesRevenue30d)}</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 border-r border-border text-right">—</td>
+                    <td className="p-3 text-center">
+                      <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">—</span>
+                    </td>
+                  </tr>
+                )}
               </tbody>
               <tfoot>
                 <tr className="bg-muted/40 font-semibold  border-border text-foreground">
@@ -1097,20 +1224,22 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                     TOTAL CONSOLIDATED ROLLUP
                   </td>
                   <td className="p-3 border-r border-border text-right">—</td>
-                  <td className="p-3 border-r border-border text-right tabular-nums font-semibold text-[13px]">{rev ? money(rev.mtdRevenue) : '—'}</td>
+                  <td className="p-3 border-r border-border text-right tabular-nums font-semibold text-[13px]">{insights ? money(insights.locations.rows.reduce((s: number, l: any) => s + (l.servicesRevenue30d || 0), 0) + (insights.locations.unassigned.servicesRevenue30d || 0)) : '—'}</td>
                   <td className="p-3 border-r border-border text-right">—</td>
                   <td className="p-3 border-r border-border text-right">—</td>
                   <td className="p-3 border-r border-border text-right">{staff ? `${staff.length} STAFF` : '—'}</td>
                   <td className="p-3 border-r border-border text-right">{rev ? money(rev.avgTicket) : '—'}</td>
                   <td className="p-3 text-center">
-                    <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">[1 LOCATION]</span>
+                    <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">[{insights ? insights.locations.rows.length : '—'} LOCATION{insights && insights.locations.rows.length === 1 ? '' : 'S'}]</span>
                   </td>
                 </tr>
               </tfoot>
             </table>
             <div className="px-3 py-2 text-[10px] text-muted-foreground">
-              Single-location business: gross revenue is the tenant-wide MTD figure from the reports API.
-              Capacity, net revenue, and utilization have no live per-location source — shown as — rather than estimated.
+              Per-location figures are services revenue from completed appointments (last 30 days) — payments revenue is not
+              location-attributed in the schema, so it stays tenant-wide on the revenue reports. Tenant-wide MTD payments
+              revenue: {rev ? money(rev.mtdRevenue) : '—'}. Capacity, net revenue, and utilization have no live per-location
+              source — shown as — rather than estimated.
             </div>
           </div>
         </div>

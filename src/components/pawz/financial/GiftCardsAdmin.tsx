@@ -8,6 +8,7 @@ import {
   useVoidGiftCard,
   useEditGiftCard,
   useSendGiftCardReceipt,
+  useReissueGiftCard,
   useReactivateGiftCard,
   useExpireGiftCard,
   useCheckGiftCardBalance,
@@ -63,6 +64,7 @@ export function GiftCardsAdmin() {
   const voidGiftCard = useVoidGiftCard();
   const editGiftCard = useEditGiftCard();
   const sendGiftCardReceipt = useSendGiftCardReceipt();
+  const reissueGiftCard = useReissueGiftCard();
   const reactivateGiftCard = useReactivateGiftCard();
   const expireGiftCard = useExpireGiftCard();
   const checkGiftCardBalance = useCheckGiftCardBalance();
@@ -388,6 +390,10 @@ export function GiftCardsAdmin() {
                             <button className={smallBtn} disabled={!!cardBusy}
                               onClick={() => act('Receipt', () => sendGiftCardReceipt.mutateAsync({ card_id: c.id }).then(() => setMsg('Receipt sent.')))}>
                               {busyKey('Receipt') ? '…' : 'Receipt'}
+                            </button>
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => window.confirm(`Reissue card ${c.card_number} to the recipient by email?`) && act('Reissue', () => reissueGiftCard.mutateAsync({ card_id: c.id }).then(() => setMsg('Card reissued — delivery email sent.')))}>
+                              {busyKey('Reissue') ? '…' : 'Reissue'}
                             </button>
                             <button className={smallBtn} disabled={!!cardBusy}
                               onClick={() => window.confirm(`Expire card ${c.card_number}?`) && act('Expire', () => expireGiftCard.mutateAsync({ card_id: c.id }))}>

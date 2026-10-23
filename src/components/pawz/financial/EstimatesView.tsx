@@ -16,6 +16,7 @@ interface Estimate {
   status: string;
   notes?: string | null;
   terms?: string | null;
+  converted_invoice_id?: string | null;
 }
 
 interface Customer {
@@ -155,6 +156,27 @@ export const EstimatesView: React.FC = () => {
     }
   };
 
+  // Convert-to-invoice: POSTs the convert route, which mints a real
+  // acct_ar_invoices row from this estimate (lines copied, estimate
+  // stamped converted + converted_invoice_id) — "converted" is a
+  // write, not just a status flag.
+  const [convertingId, setConvertingId] = useState<string | null>(null);
+  const convertToInvoice = async (e: Estimate) => {
+    if (!window.confirm(`Convert estimate ${e.estimate_number} (${fmt(e.total)}) to an invoice?`)) return;
+    setConvertingId(e.id);
+    try {
+      const res = await fetch(`/api/admin/accounting/estimates/${e.id}/convert`, { method: 'POST' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) throw new Error(j.error || 'Conversion failed');
+      alert(j.idempotent ? `${e.estimate_number} was already converted to invoice ${j.invoiceId}.` : `Invoice ${j.invoiceNumber} created from ${e.estimate_number}.`);
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Conversion failed');
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
   const filtered = estimates.filter((e) => statusFilter === 'all' || e.status === statusFilter);
 
   return (
@@ -227,6 +249,14 @@ export const EstimatesView: React.FC = () => {
                               <button onClick={() => setStatus(e, 'accepted')} className="text-[12px] underline text-success cursor-pointer">Accept</button>
                               <button onClick={() => setStatus(e, 'declined')} className="text-[12px] underline text-destructive cursor-pointer">Decline</button>
                             </>
+                          )}
+                          {(e.status === 'accepted' || e.status === 'viewed') && (
+                            <button onClick={() => convertToInvoice(e)} disabled={convertingId === e.id} className="text-[12px] underline font-semibold cursor-pointer disabled:opacity-50">
+                              {convertingId === e.id ? 'Converting…' : 'Convert to Invoice'}
+                            </button>
+                          )}
+                          {e.status === 'converted' && e.converted_invoice_id && (
+                            <span className="text-[12px] text-muted-foreground">Invoice created</span>
                           )}
                         </div>
                       </td>

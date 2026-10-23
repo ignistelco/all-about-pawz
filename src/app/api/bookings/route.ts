@@ -187,6 +187,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(updated);
     }
 
+    // Booking horizon (§4.0) — the create path enforces the same
+    // booking_max_horizon_days rule the availability endpoint offers
+    // slots under, so a direct POST cannot book past the horizon the
+    // business configured. Updates (id present) are exempt: moving an
+    // existing appointment is staff work, not a new booking.
+    if (date) {
+      try {
+        const s = await repo.getSettings();
+        const h = parseInt(String((s as any).booking_max_horizon_days ?? ""), 10);
+        const horizonDays = Number.isFinite(h) && h > 0 ? h : 90;
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        const limit = new Date(today); limit.setDate(limit.getDate() + horizonDays);
+        if (new Date(`${date}T00:00:00`) > limit) {
+          return NextResponse.json(
+            { error: `Bookings open ${horizonDays} days ahead — ${date} is beyond the booking horizon` },
+            { status: 422 },
+          );
+        }
+      } catch { /* settings unreadable — booking proceeds under defaults */ }
+    }
+
     if (!ownerName || !dogName || !date) {
       return NextResponse.json({ error: "ownerName, dogName, and date are required" }, { status: 400 });
     }

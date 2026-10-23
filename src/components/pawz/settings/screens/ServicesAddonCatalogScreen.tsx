@@ -87,8 +87,22 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
 
   useEffect(() => { load(); }, [load]);
 
-  const categories = ['ALL', ...Array.from(new Set((items ?? []).map((i) => i.category)))];
-  const filteredItems = (items ?? []).filter((i) => selectedCategory === 'ALL' || i.category === selectedCategory);
+  // Service families (§4.1 — Full Groom / Bath & Brush / A La Carte
+  // existed only as service NAMES and a sparse category column: 15 of
+  // 18 live services carry category NULL, so data-derived chips could
+  // never surface the families). Each family is a real filter surface
+  // classified from the service's name + category + add-on flag — the
+  // data that actually exists.
+  const familyOf = (i: CatalogItem): string => {
+    if (i.category === 'PACKAGE' || /package/i.test(i.name)) return 'PACKAGES';
+    if (i.isAddOn || i.category === 'ADD_ON') return 'ADD-ONS';
+    if (/^full groom/i.test(i.name) || i.category === 'GROOMING') return 'FULL GROOM';
+    if (/^bath/i.test(i.name)) return 'BATH & BRUSH';
+    return 'A LA CARTE';
+  };
+  const FAMILIES = ['ALL', 'FULL GROOM', 'BATH & BRUSH', 'A LA CARTE', 'ADD-ONS', 'PACKAGES'];
+  const categories = FAMILIES;
+  const filteredItems = (items ?? []).filter((i) => selectedCategory === 'ALL' || familyOf(i) === selectedCategory);
 
   const openCreate = () => {
     setEditingId(null);
@@ -298,6 +312,101 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
             </div>
           ))}
         </div>
+      )}
+
+      {/* SERVICES PAGE — GIFT CARDS & CREDITS BLOCK (§4.1: the block did
+          not exist in the CMS at all). Content persists to
+          cms_global_content 'services_gift_cards_block'; program facts
+          are the live gift-card ledger. */}
+      <GiftCardsBlockPanel showToast={showToast} />
+    </div>
+  );
+};
+
+type GiftBlock = { enabled: boolean; headline: string; body: string; ctaLabel: string; ctaUrl: string };
+
+const GiftCardsBlockPanel: React.FC<{ showToast: (msg: string, isError?: boolean) => void }> = ({ showToast }) => {
+  const [block, setBlock] = useState<GiftBlock | null>(null);
+  const [program, setProgram] = useState<{ activeCards: number; outstandingLiability: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    postAction('/api/admin/cms/actions', 'cms_gift_cards_block', {})
+      .then((d) => {
+        const b = (d.block || {}) as Record<string, any>;
+        setBlock({
+          enabled: !!b.enabled,
+          headline: String(b.headline || 'Gift Cards & Store Credit'),
+          body: String(b.body || ''),
+          ctaLabel: String(b.ctaLabel || 'Buy a Gift Card'),
+          ctaUrl: String(b.ctaUrl || '/gift-cards'),
+        });
+        setProgram(d.program || null);
+      })
+      .catch(() => setBlock(null));
+  }, []);
+
+  const save = async () => {
+    if (!block) return;
+    setSaving(true);
+    try {
+      await postAction('/api/admin/cms/actions', 'cms_edit_gift_cards_block', {
+        enabled: block.enabled, headline: block.headline, body: block.body,
+        cta_label: block.ctaLabel, cta_url: block.ctaUrl,
+      });
+      showToast('GIFT CARDS & CREDITS BLOCK SAVED');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Save failed', true);
+    } finally { setSaving(false); }
+  };
+
+  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-md';
+  return (
+    <div className="border border-border bg-card p-5 mt-6 space-y-4">
+      <div className="flex items-center justify-between border-b border-border pb-3">
+        <div>
+          <h3 className="font-display text-md font-semibold tracking-tight">Services Page — Gift Cards &amp; Credits Block</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            {program
+              ? `Live program: ${program.activeCards} active cards · $${program.outstandingLiability.toFixed(2)} outstanding liability (commerce_gift_cards).`
+              : 'Loading the live gift-card program…'}
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-[12px] font-medium cursor-pointer">
+          <input type="checkbox" checked={!!block?.enabled} disabled={!block}
+            onChange={(e) => block && setBlock({ ...block, enabled: e.target.checked })} className="w-4 h-4 accent-black" />
+          Block enabled
+        </label>
+      </div>
+      {!block ? (
+        <p className="text-[12px] text-muted-foreground">Block settings unavailable.</p>
+      ) : (
+        <>
+          <div>
+            <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Headline</label>
+            <input value={block.headline} onChange={(e) => setBlock({ ...block, headline: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Body</label>
+            <textarea value={block.body} onChange={(e) => setBlock({ ...block, body: e.target.value })} className={inputCls} rows={3} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Button label</label>
+              <input value={block.ctaLabel} onChange={(e) => setBlock({ ...block, ctaLabel: e.target.value })} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Button URL</label>
+              <input value={block.ctaUrl} onChange={(e) => setBlock({ ...block, ctaUrl: e.target.value })} className={inputCls} />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button onClick={save} disabled={saving}
+              className="bg-black text-white px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+              {saving ? 'Saving…' : 'Save Block'}
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

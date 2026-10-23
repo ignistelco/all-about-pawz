@@ -145,10 +145,14 @@ export async function GET(req: NextRequest) {
           `SELECT pu.id::text AS id, pu.user_id::text AS user_id, pu.role_type, pu.portal,
                   pu.display_name, pu.email, pu.is_owner, pu.is_active,
                   pu.tenant_id::text AS tenant_id, t.name AS tenant_name, t.tenant_type,
+                  tm.last_active_at::text AS last_active_at,
+                  COALESCE(tm.mfa_enabled, false) AS mfa_enabled,
                   (SELECT count(*)::int FROM public.portal_module_permissions p
                     WHERE p.portal_user_id = pu.id AND p.permission_level <> 'none') AS grant_count
              FROM public.portal_users pu
              LEFT JOIN public.tenants t ON t.id = pu.tenant_id
+             LEFT JOIN public.tenant_memberships tm
+               ON tm.user_id = pu.user_id AND tm.tenant_id = pu.tenant_id
             ORDER BY pu.is_owner DESC, pu.role_type, pu.display_name NULLS LAST
             LIMIT 200`,
         );

@@ -130,6 +130,46 @@ export const BankingView: React.FC = () => {
     }
   };
 
+  // Stripe Financial Connections — collect the business's own bank
+  // accounts through Stripe's hosted flow and link them as tracked
+  // accounts (provider 'stripe_financial_connections'). Any Stripe-side
+  // refusal (FC not enabled, platform under review) surfaces verbatim.
+  const [fcBusy, setFcBusy] = useState(false);
+  const [fcMsg, setFcMsg] = useState<string | null>(null);
+  const connectFinancialConnections = async () => {
+    setFcBusy(true); setFcMsg(null);
+    try {
+      const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+      if (!key) throw new Error('Stripe publishable key is not configured on this deployment.');
+      const sessRes = await fetch('/api/admin/banking/financial-connections/session', { method: 'POST' });
+      const sess = await sessRes.json().catch(() => ({}));
+      if (!sessRes.ok || !sess.clientSecret) throw new Error(sess.error || 'Could not start Financial Connections');
+      const { loadStripe } = await import('@stripe/stripe-js');
+      const stripe = await loadStripe(key);
+      if (!stripe) throw new Error('Stripe.js failed to load.');
+      const collect = stripe as unknown as {
+        collectFinancialConnectionsAccounts: (opts: { clientSecret: string }) => Promise<{
+          financialConnectionsSession?: { accounts?: { data?: any[] } };
+          error?: { message?: string };
+        }>;
+      };
+      const result = await collect.collectFinancialConnectionsAccounts({ clientSecret: sess.clientSecret });
+      if (result.error) throw new Error(result.error.message || 'Financial Connections was cancelled or failed.');
+      const collected = result.financialConnectionsSession?.accounts?.data || [];
+      if (collected.length === 0) { setFcMsg('No accounts were selected — nothing was linked.'); return; }
+      const linkRes = await fetch('/api/admin/banking/financial-connections/link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accounts: collected.map((a: any) => ({ id: a.id, display_name: a.display_name, institution_name: a.institution_name, last4: a.last4, subtype: a.subtype })) }),
+      });
+      const link = await linkRes.json().catch(() => ({}));
+      if (!linkRes.ok) throw new Error(link.error || 'Linking failed');
+      setFcMsg(`Linked ${link.linked} account(s)${link.skipped ? `, ${link.skipped} already tracked` : ''}. Balances sync from the linked accounts.`);
+      load();
+    } catch (e) {
+      setFcMsg(e instanceof Error ? e.message : 'Financial Connections failed');
+    } finally { setFcBusy(false); }
+  };
+
   // SA-86 — View Payouts: real inbound deposits/payouts from bank transactions.
   const [payouts, setPayouts] = useState<any[] | null>(null);
   const [payoutTotal, setPayoutTotal] = useState(0);
@@ -201,7 +241,13 @@ export const BankingView: React.FC = () => {
               className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0 ml-4">
               {connecting ? 'Opening Stripe…' : 'Connect Bank'}
             </button>
+            <button onClick={connectFinancialConnections} disabled={fcBusy}
+              title="Link this business's bank accounts through Stripe Financial Connections — balances and transactions stay in sync"
+              className="px-3 py-1.5 border border-border rounded-lg text-[12px] font-semibold hover:bg-muted cursor-pointer disabled:opacity-50 shrink-0 ml-2">
+              {fcBusy ? 'Opening…' : 'Link Bank Accounts (Financial Connections)'}
+            </button>
           </div>
+          {fcMsg && <p className="text-[12px] border border-border rounded-lg px-3 py-2 bg-muted/30">{fcMsg}</p>}
 
           {accounts.length === 0 ? (
             <div className="border border-border rounded-lg p-12 text-center text-muted-foreground text-[13px]">
@@ -241,6 +287,7 @@ export const BankingView: React.FC = () => {
                   <select value={fType} onChange={(e) => setFType(e.target.value)}
                     className="border border-border rounded-lg px-3 py-2 text-[13px] cursor-pointer">
                     <option value="checking">Checking</option>
+                    <option value="business_checking">Business Checking</option>
                     <option value="savings">Savings</option>
                     <option value="credit">Credit</option>
                   </select>

@@ -15,8 +15,10 @@ export const dynamic = "force-dynamic";
 //   integrations → public.platform_integration_health_registry — the
 //     platform's designed health registry (platform-level by design: its
 //     rows carry a nullable tenant_id and a platform-wide UNIQUE
-//     integration_code). Nothing in the codebase writes this table yet,
-//     so an empty list is the truthful current state, returned as-is.
+//     integration_code). Rows are written by the live probe
+//     (POST /api/admin/system-health/probe), which measures the real
+//     services; until a probe runs, an empty list is the truthful
+//     state, returned as-is.
 //   supportJobs  → public.support_jobs — the support desk's job queue
 //     (migration 20261037). Counts are grouped by the table's real status
 //     vocabulary: queued / running / succeeded / failed / dead_letter.
@@ -28,8 +30,8 @@ export const dynamic = "force-dynamic";
 // checker (lib/admin/health-checks) writes the registry on a schedule
 // (/api/cron/system-health) and on demand (POST below), and appends
 // every run to activity_log — the uptime section below is derived from
-// those recorded runs, never invented. Reads use pgQueryStrict — if the
-// database cannot be read, the route 500s and the screen says the
+// those recorded runs, never invented. Latency readings come only from
+// probes the probe route recorded — this GET never invents one. Reads use pgQueryStrict — if the// database cannot be read, the route 500s and the screen says the
 // recorded data could not be loaded, rather than dressing a failed read
 // up as a healthy zero.
 export async function GET(req: NextRequest) {
