@@ -344,7 +344,7 @@ export async function GET(req: NextRequest) {
         ];
         const rows = await pgQuery<Record<string, any>>(
           `SELECT n.id, n.note_body, n.ai_summary, n.created_at, n.updated_at,
-                  n.course_id${extraCols.length ? `, ${extraCols.join(", ")}` : ""},
+                  n.course_id, n.visibility${extraCols.length ? `, ${extraCols.join(", ")}` : ""},
                   c.title AS course_title
              FROM lms.learner_notes n
              LEFT JOIN lms.courses c ON c.id = n.course_id
@@ -353,6 +353,24 @@ export async function GET(req: NextRequest) {
             LIMIT 200`,
           [userId],
         );
+        // §6.16.2.7.3 — cohort-shared notes from my cohort-mates.
+        const sharedRows = await pgQuery<Record<string, any>>(
+          `SELECT DISTINCT n.id, n.note_body, n.created_at, n.updated_at, n.course_id,
+                  c.title AS course_title,
+                  (SELECT lp.preferred_name FROM lms.learner_profiles lp
+                    WHERE lp.user_id = n.learner_user_id
+                    ORDER BY lp.created_at ASC LIMIT 1) AS author_name
+             FROM lms.learner_notes n
+             JOIN lms.cohort_members cm_peer
+               ON cm_peer.learner_user_id = n.learner_user_id AND cm_peer.status NOT IN ('dropped', 'withdrawn', 'removed')
+             JOIN lms.cohort_members cm_mine
+               ON cm_mine.cohort_id = cm_peer.cohort_id AND cm_mine.learner_user_id = $1
+             JOIN lms.cohorts co ON co.id = cm_peer.cohort_id AND co.course_id = n.course_id
+             LEFT JOIN lms.courses c ON c.id = n.course_id
+            WHERE n.visibility = 'cohort' AND n.learner_user_id <> $1
+            ORDER BY n.updated_at DESC LIMIT 100`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
         return noStore({
           section,
           notes: rows.map((r) => ({
@@ -365,7 +383,17 @@ export async function GET(req: NextRequest) {
             pinSupported: noteColSet.has("is_pinned"),
             isFavorite: Boolean(r.is_favorite),
             favoriteSupported: noteColSet.has("is_favorite"),
+            visibility: str(r.visibility) ?? "private",
             tags: Array.isArray(r.tags) ? r.tags.map((t: unknown) => String(t)) : [],
+            courseId: r.course_id ? String(r.course_id) : null,
+            courseTitle: str(r.course_title),
+            createdAt: iso(r.created_at),
+            updatedAt: iso(r.updated_at),
+          })),
+          sharedNotes: sharedRows.map((r) => ({
+            id: String(r.id),
+            content: str(r.note_body) ?? "",
+            authorName: str(r.author_name),
             courseId: r.course_id ? String(r.course_id) : null,
             courseTitle: str(r.course_title),
             createdAt: iso(r.created_at),
@@ -1297,10 +1325,10 @@ export async function POST(req: NextRequest) {
             if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
           }
           const inserted = await pgQuery<Record<string, any>>(
-            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body)
-             VALUES ($1, $2::uuid, $3)
+            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body, visibility)
+             VALUES ($1, $2::uuid, $3, $4)
              RETURNING id`,
-            [userId, courseId, text],
+            [userId, courseId, text, body.visibility === "cohort" ? "cohort" : "private"],
           );
           const id = inserted[0]?.id ? String(inserted[0].id) : null;
           if (!id) return noStore({ error: "Failed to save your note" }, 500);

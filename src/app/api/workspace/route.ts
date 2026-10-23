@@ -73,12 +73,30 @@ async function snapshot(userId: string, learnerName: string) {
   const cols = await noteColumns();
   const hasTitle = cols.has("title");
 
-  const [noteRows, fileRows, messageRows, statesResult] = await Promise.all([
+  const [noteRows, sharedNoteRows, fileRows, messageRows, statesResult] = await Promise.all([
     pgQuery<Record<string, any>>(
-      `SELECT n.id, n.note_body, n.course_id, n.updated_at${hasTitle ? ", n.title" : ""}
+      `SELECT n.id, n.note_body, n.course_id, n.updated_at, n.visibility${hasTitle ? ", n.title" : ""}
          FROM lms.learner_notes n
         WHERE n.learner_user_id = $1
         ORDER BY n.updated_at DESC LIMIT 200`,
+      [userId],
+    ).catch(() => [] as Record<string, any>[]),
+    // §6.16.2.7.3 — cohort-shared notes: notes cohort-mates marked
+    // 'cohort' on courses we share a cohort in.
+    pgQuery<Record<string, any>>(
+      `SELECT DISTINCT n.id, n.note_body, n.course_id, n.updated_at,
+              n.learner_user_id,
+              (SELECT lp.preferred_name FROM lms.learner_profiles lp
+                WHERE lp.user_id = n.learner_user_id
+                ORDER BY lp.created_at ASC LIMIT 1) AS author_name${hasTitle ? ", n.title" : ""}
+         FROM lms.learner_notes n
+         JOIN lms.cohort_members cm_peer
+           ON cm_peer.learner_user_id = n.learner_user_id AND cm_peer.status NOT IN ('dropped', 'withdrawn', 'removed')
+         JOIN lms.cohort_members cm_mine
+           ON cm_mine.cohort_id = cm_peer.cohort_id AND cm_mine.learner_user_id = $1
+         JOIN lms.cohorts co ON co.id = cm_peer.cohort_id AND co.course_id = n.course_id
+        WHERE n.visibility = 'cohort' AND n.learner_user_id <> $1
+        ORDER BY n.updated_at DESC LIMIT 100`,
       [userId],
     ).catch(() => [] as Record<string, any>[]),
     pgQuery<Record<string, any>>(
@@ -116,13 +134,30 @@ async function snapshot(userId: string, learnerName: string) {
   }
 
   return {
-    notes: noteRows.map((n) => ({
-      id: String(n.id),
-      courseId: n.course_id ? (numericByUuid.get(String(n.course_id)) ?? null) : null,
-      title: hasTitle ? (n.title == null ? null : String(n.title)) : null,
-      body: String(n.note_body || ""),
-      updatedAt: iso(n.updated_at),
-    })),
+    notes: [
+      ...noteRows.map((n) => ({
+        id: String(n.id),
+        courseId: n.course_id ? (numericByUuid.get(String(n.course_id)) ?? null) : null,
+        title: hasTitle ? (n.title == null ? null : String(n.title)) : null,
+        body: String(n.note_body || ""),
+        updatedAt: iso(n.updated_at),
+        mine: true,
+        shared: false,
+        visibility: String(n.visibility || "private"),
+        authorName: null as string | null,
+      })),
+      ...sharedNoteRows.map((n) => ({
+        id: String(n.id),
+        courseId: n.course_id ? (numericByUuid.get(String(n.course_id)) ?? null) : null,
+        title: hasTitle ? (n.title == null ? null : String(n.title)) : null,
+        body: String(n.note_body || ""),
+        updatedAt: iso(n.updated_at),
+        mine: false,
+        shared: true,
+        visibility: "cohort",
+        authorName: n.author_name ? String(n.author_name) : null,
+      })),
+    ],
     events: [] as any[],
     files: fileRows.map((f) => ({
       id: String(f.id),
@@ -236,15 +271,21 @@ export async function POST(request: NextRequest) {
       }
       if (cols.has("title")) {
         await pgQueryStrict(
-          `INSERT INTO lms.learner_notes (learner_user_id, course_id, title, note_body)
-           VALUES ($1, $2::uuid, $3, $4)`,
-          [userId, course?.uuid ?? null, String(body.title || "Note").slice(0, 200), text],
+          `INSERT INTO lms.learner_notes (learner_user_id, course_id, title, note_body, visibility)
+           VALUES ($1, $2::uuid, $3, $4, $5)`,
+          [
+            userId,
+            course?.uuid ?? null,
+            String(body.title || "Note").slice(0, 200),
+            text,
+            body.visibility === "cohort" ? "cohort" : "private",
+          ],
         );
       } else {
         await pgQueryStrict(
-          `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body)
-           VALUES ($1, $2::uuid, $3)`,
-          [userId, course?.uuid ?? null, text],
+          `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body, visibility)
+           VALUES ($1, $2::uuid, $3, $4)`,
+          [userId, course?.uuid ?? null, text, body.visibility === "cohort" ? "cohort" : "private"],
         );
       }
     } else if (body.action === "delete-note") {

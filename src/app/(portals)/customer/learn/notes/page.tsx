@@ -55,7 +55,17 @@ interface NoteRow {
   updatedAt: string | null;
 }
 
-type NoteFilter = 'all' | 'pinned' | 'favorites' | 'summarized';
+type NoteFilter = 'all' | 'pinned' | 'favorites' | 'summarized' | 'cohort';
+
+interface SharedNote {
+  id: string;
+  content: string;
+  authorName: string | null;
+  courseId: string | null;
+  courseTitle: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
 type NoteSort = 'updated' | 'created' | 'title';
 
 function noteHeading(n: NoteRow): string {
@@ -65,8 +75,12 @@ function noteHeading(n: NoteRow): string {
 }
 
 export default function LearnNotesPage() {
-  const { data, unauthorized, pageError, loading, reload } = useLearnSection<{ notes: NoteRow[] }>('notes');
+  const { data, unauthorized, pageError, loading, reload } = useLearnSection<{
+    notes: NoteRow[];
+    sharedNotes?: SharedNote[];
+  }>('notes');
   const notes = useMemo(() => data?.notes ?? [], [data]);
+  const sharedNotes = useMemo(() => data?.sharedNotes ?? [], [data]);
   const blocked = unauthorized || !!pageError || loading;
 
   const [filter, setFilter] = useState<NoteFilter>('all');
@@ -76,6 +90,7 @@ export default function LearnNotesPage() {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState('');
+  const [shareDraft, setShareDraft] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -150,10 +165,11 @@ export default function LearnNotesPage() {
     if (busy || !draft.trim()) return;
     setBusy(true);
     setActionError(null);
-    const r = await post({ action: 'create', body: draft });
+    const r = await post({ action: 'create', body: draft, visibility: shareDraft ? 'cohort' : 'private' });
     setBusy(false);
     if (r.ok) {
       setDraft('');
+      setShareDraft(false);
       setCreating(false);
       reload();
     } else {
@@ -317,6 +333,7 @@ export default function LearnNotesPage() {
                   { key: 'all', label: 'All notes' },
                   { key: 'pinned', label: 'Pinned' },
                   { key: 'favorites', label: 'Favorites' },
+                  { key: 'cohort', label: 'Cohort shared' },
                   { key: 'summarized', label: 'With AI summary' },
                 ] as { key: NoteFilter; label: string }[]
               ).map((t) => (
@@ -382,18 +399,52 @@ export default function LearnNotesPage() {
                 aria-label="Note text"
                 className="w-full rounded-lg border bg-background px-3 py-2.5 text-[14px] leading-relaxed outline-none focus:border-primary"
               />
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setCreating(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={createNote} disabled={busy || !draft.trim()} className="h-9 rounded-lg px-4 text-[12px] font-bold uppercase tracking-[0.1em]">
-                  {busy ? 'Saving…' : 'Save note'}
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={shareDraft}
+                    onChange={(e) => setShareDraft(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  Share with my cohort (visible to cohort-mates on the same course)
+                </label>
+                <span className="flex gap-2">
+                  <Button variant="ghost" onClick={() => setCreating(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={createNote} disabled={busy || !draft.trim()} className="h-9 rounded-lg px-4 text-[12px] font-bold uppercase tracking-[0.1em]">
+                    {busy ? 'Saving…' : 'Save note'}
+                  </Button>
+                </span>
               </div>
             </section>
           )}
 
-          {notes.length === 0 ? (
+          {filter === 'cohort' ? (
+            sharedNotes.length === 0 ? (
+              <LearnEmptyState icon={StickyNote} title="No cohort-shared notes yet">
+                When a cohort-mate shares a note on a course you share, it
+                appears here. Share one of yours with the checkbox on a new
+                note.
+              </LearnEmptyState>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {sharedNotes.map((n) => (
+                  <article key={n.id} className="rounded-xl border bg-card p-5 shadow-sm">
+                    <p className="line-clamp-5 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">
+                      {n.content}
+                    </p>
+                    <p className="mt-3 text-[11.5px] text-muted-foreground">
+                      Shared by {n.authorName || 'a cohort member'}
+                      {n.courseTitle ? ` · ${n.courseTitle}` : ''}
+                      {n.updatedAt ? ` · ${prettyDate(n.updatedAt)}` : ''}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : notes.length === 0 ? (
             <LearnEmptyState icon={StickyNote} title="No notes yet">
               You haven&apos;t saved any notes. Write your first one with
               New note — it will be kept here.
