@@ -6,11 +6,14 @@ import { orgIdForUser } from "@/lib/ads-server";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/ads/tiers — the account tier system (ad_account_tiers, AB7).
- * The catalog is platform reference data; the account's standing is
- * computed from its real lifetime ad spend (ad_campaigns.spent across
- * the org, the same total serve accrues and billing charges). The
- * stored ad_accounts.tier label is returned alongside for comparison.
+ * GET /api/ads/tiers — the account tier system (ad_account_tiers, AB7,
+ * business-account tiers — retained reference data, distinct from the
+ * v2 DELIVERY tiers in ad_tiers). The catalog is platform reference
+ * data; the account's standing is computed from its real lifetime ad
+ * spend — Ads v2: SUM(ad_campaigns.lifetime_spend_cents) across the
+ * caller's advertiser row (ad_advertisers, one per marketplace user),
+ * the same counter serve accrues. The stored ad_accounts.tier label
+ * is returned alongside for comparison.
  */
 export async function GET() {
   const user = await getCurrentUser();
@@ -22,13 +25,13 @@ export async function GET() {
         `SELECT id, name, spend_threshold, benefits, sort_order
            FROM public.ad_account_tiers ORDER BY sort_order ASC`,
       ),
-      organizationId
-        ? pgQueryStrict<{ spent: number }>(
-            `SELECT COALESCE(sum(spent), 0)::float AS spent
-               FROM public.ad_campaigns WHERE organization_id = $1`,
-            [organizationId],
-          )
-        : Promise.resolve([{ spent: 0 }]),
+      pgQueryStrict<{ spent: number }>(
+        `SELECT COALESCE(sum(lifetime_spend_cents), 0)::float8 / 100 AS spent
+           FROM public.ad_campaigns
+          WHERE advertiser_id =
+            (SELECT id FROM public.ad_advertisers WHERE user_id = $1)`,
+        [user.id],
+      ),
       organizationId
         ? pgQueryStrict<{ tier: string | null }>(
             `SELECT tier FROM public.ad_accounts WHERE organization_id = $1

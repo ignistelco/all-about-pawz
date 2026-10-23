@@ -3,23 +3,22 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, FormField, StatusBadge } from "@/components/ads/ui";
-import { money } from "@/components/ads/ads-data";
 
-// Ad group detail (Y12) — one group from GET /api/ads/groups with its
-// budget, delivery type, placements, targeting, and frequency-capping
-// document editable through PATCH /api/ads/groups. Serve reads the
-// same row, so edits change delivery.
+// Ad group detail (Y12) — one group from GET /api/ads/groups.
+// Ads v2: a group is a creative organizer inside one campaign.
+// Its own editable facts are its name and status (a paused group's
+// creatives never serve). Placements, targeting, and budget are the
+// CAMPAIGN's — shown here as read-only context with the way over to
+// the campaign that owns them.
 
 interface Group {
   id: string;
   campaign_id: string;
   campaign_name: string;
   name: string;
-  budget: number | null;
   placements: string[] | null;
   targeting: Record<string, unknown> | null;
-  delivery_type: string | null;
-  frequency_capping: Record<string, unknown> | null;
+  creative_count?: number;
   status: string;
 }
 
@@ -30,10 +29,7 @@ export function GroupDetail({ groupId }: { groupId: string }) {
   const [group, setGroup] = useState<Group | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [budget, setBudget] = useState("");
-  const [deliveryType, setDeliveryType] = useState("standard");
-  const [capMax, setCapMax] = useState("");
-  const [capWindow, setCapWindow] = useState("");
+  const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -47,11 +43,7 @@ export function GroupDetail({ groupId }: { groupId: string }) {
         return;
       }
       setGroup(found);
-      setBudget(found.budget != null ? String(found.budget) : "");
-      setDeliveryType(found.delivery_type ?? "standard");
-      const cap = (found.frequency_capping ?? {}) as Record<string, unknown>;
-      setCapMax(cap.max_impressions != null ? String(cap.max_impressions) : "");
-      setCapWindow(cap.window_hours != null ? String(cap.window_hours) : "");
+      setName(found.name);
     } catch {
       setError("We couldn't load this ad group.");
     }
@@ -69,19 +61,11 @@ export function GroupDetail({ groupId }: { groupId: string }) {
       const res = await fetch("/api/ads/groups", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          id: groupId,
-          budget: budget === "" ? null : Number(budget),
-          delivery_type: deliveryType,
-          frequency_capping:
-            capMax === ""
-              ? null
-              : { max_impressions: Number(capMax), window_hours: Number(capWindow || 24) },
-        }),
+        body: JSON.stringify({ id: groupId, name: name.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "save_failed");
-      setNotice("Ad group saved — serve reads the updated group on the next request.");
+      setNotice("Ad group saved.");
       load();
     } catch {
       setError("The ad group couldn't be saved.");
@@ -105,6 +89,7 @@ export function GroupDetail({ groupId }: { groupId: string }) {
 
   const targeting = (group.targeting ?? {}) as Record<string, unknown>;
   const locations = ((targeting.locations as string[]) ?? []).join(", ");
+  const devices = ((targeting.devices as string[]) ?? []).join(", ");
 
   return (
     <div>
@@ -125,9 +110,11 @@ export function GroupDetail({ groupId }: { groupId: string }) {
             <StatusBadge status={group.status as never} label={group.status} />
           </div>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-neutral-500">Placements</dt><dd className="text-neutral-900">{group.placements?.length ? group.placements.join(", ") : "All"}</dd></div>
-            <div className="flex justify-between"><dt className="text-neutral-500">Locations</dt><dd className="text-neutral-900">{locations || "Everywhere"}</dd></div>
-            <div className="flex justify-between"><dt className="text-neutral-500">Budget</dt><dd className="text-neutral-900">{group.budget != null ? money(group.budget) : "Campaign budget"}</dd></div>
+            <div className="flex justify-between"><dt className="text-neutral-500">Creatives in this group</dt><dd className="text-neutral-900">{group.creative_count ?? 0}</dd></div>
+            <div className="flex justify-between"><dt className="text-neutral-500">Placements (campaign)</dt><dd className="text-neutral-900">{group.placements?.length ? group.placements.join(", ") : "All"}</dd></div>
+            <div className="flex justify-between"><dt className="text-neutral-500">States (campaign)</dt><dd className="text-neutral-900">{locations || "Everywhere"}</dd></div>
+            <div className="flex justify-between"><dt className="text-neutral-500">Devices (campaign)</dt><dd className="text-neutral-900">{devices || "All devices"}</dd></div>
+            <div className="flex justify-between"><dt className="text-neutral-500">Budget</dt><dd className="text-neutral-900">Set on the campaign</dd></div>
           </dl>
           <div className="mt-5">
             <Button variant="secondary" onClick={toggleStatus}>
@@ -136,26 +123,20 @@ export function GroupDetail({ groupId }: { groupId: string }) {
           </div>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h3 className="mb-4 text-sm font-semibold text-neutral-900">Budget, delivery & frequency</h3>
+          <h3 className="mb-4 text-sm font-semibold text-neutral-900">Group settings</h3>
           <div className="space-y-4">
-            <FormField label="Group budget ($)">
-              <input className={inputCls} type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Campaign budget" />
+            <FormField label="Group name">
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label="Delivery type">
-              <select className={inputCls} value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)}>
-                <option value="standard">Standard</option>
-                <option value="accelerated">Accelerated</option>
-              </select>
-            </FormField>
-            <div className="grid grid-cols-2 gap-4">
-              <FormField label="Frequency cap — max impressions">
-                <input className={inputCls} type="number" min={1} value={capMax} onChange={(e) => setCapMax(e.target.value)} placeholder="No cap" />
-              </FormField>
-              <FormField label="Cap window (hours)">
-                <input className={inputCls} type="number" min={1} value={capWindow} onChange={(e) => setCapWindow(e.target.value)} placeholder="24" />
-              </FormField>
-            </div>
-            <Button onClick={save} disabled={saving}>
+            <p className="text-xs leading-relaxed text-neutral-500">
+              Placements, categories, targeting, budgets, and frequency are set on the campaign and
+              apply to every group in it. Edit them from the{" "}
+              <Link href={`/ads/campaigns/${group.campaign_id}/edit`} className="font-medium text-neutral-900 underline">
+                campaign&rsquo;s edit page
+              </Link>
+              .
+            </p>
+            <Button onClick={save} disabled={saving || !name.trim()}>
               {saving ? "Saving…" : "Save group"}
             </Button>
           </div>

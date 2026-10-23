@@ -1,64 +1,81 @@
 import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { getCurrentUser } from "@/lib/auth/server";
-import { orgIdForUser } from "@/lib/ads-server";
+import { loadOwnedCampaign } from "@/lib/ads/advertiser";
 
 export const dynamic = "force-dynamic";
 
 /**
- * /api/ads/splits — split testing (ad_campaign_splits, Y4). The table
- * existed live with zero code references: the create wizard's split-test
- * toggle set campaigns.split_test and nothing ever created variants or
- * evaluated them. This route is the variant store; serve reads the same
- * rows and assigns each viewer a variant deterministically (weighted by
- * these rows), so per-creative analytics measure the test.
+ * /api/ads/splits — split testing (Y4) on the Ads v2 experiment
+ * tables: ad_experiments + ad_experiment_variants (the legacy
+ * ad_campaign_splits table is dropped by the retirement script).
+ * One ACTIVE experiment per campaign is the working model: POST
+ * replaces its variant set, GET reads it back with per-creative
+ * delivery from ad_events, DELETE removes one variant.
  *
- * GET ?campaign_id=: the campaign's variants + per-variant delivery
- *   (impressions/clicks from ad_analytics by creative).
- * POST { campaign_id, variants: [{ variant, weight, creative_id }] }:
- *   replace the campaign's variant set (weights are relative).
- * DELETE ?id=: remove one variant.
+ * Contract (unchanged for the portal): splits carry a display
+ * `variant` label — v2 variant rows have no label column, so the
+ * label is derived from row order (A, B, C…) and ignored on write.
+ * Conversions are 0: the v2 event ledger has no conversion type.
  */
-async function ownCampaign(userId: string, campaignId: string) {
-  const organizationId = await orgIdForUser(userId);
-  if (!organizationId) return null;
-  const rows = await pgQueryStrict<{ id: string }>(
-    `SELECT id FROM public.ad_campaigns WHERE id = $1 AND organization_id = $2`,
-    [campaignId, organizationId],
-  );
-  return rows[0] ? organizationId : null;
-}
+
+const label = (i: number) => String.fromCharCode(65 + i);
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const campaignId = new URL(req.url).searchParams.get("campaign_id");
-  if (!campaignId) return NextResponse.json({ error: "campaign_id_required" }, { status: 400 });
+  if (!campaignId) {
+    return NextResponse.json({ error: "campaign_id_required" }, { status: 400 });
+  }
   try {
-    if (!(await ownCampaign(user.id, campaignId)))
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const splits = await pgQueryStrict(
-      `SELECT s.id, s.campaign_id, s.variant, s.weight, s.creative_id, s.created_at,
-              c.headline AS creative_headline,
-              COALESCE(a.impressions, 0) AS impressions,
-              COALESCE(a.clicks, 0) AS clicks,
-              COALESCE(a.conversions, 0) AS conversions
-         FROM public.ad_campaign_splits s
-         LEFT JOIN public.ad_creatives c ON c.id = s.creative_id
-         LEFT JOIN (
-           SELECT creative_id,
-                  sum(impressions)::int AS impressions,
-                  sum(clicks)::int AS clicks,
-                  sum(conversions)::int AS conversions
-             FROM public.ad_analytics
-            WHERE event_type = 'impression'
-            GROUP BY creative_id
-         ) a ON a.creative_id = s.creative_id
-        WHERE s.campaign_id = $1
-        ORDER BY s.variant`,
+    const owned = await loadOwnedCampaign(user.id, campaignId);
+    if (!owned) return NextResponse.json({ splits: [] });
+    const exp = await pgQueryStrict<{ id: string }>(
+      `SELECT id::text AS id FROM public.ad_experiments
+        WHERE campaign_id = $1 AND status = 'active'
+        ORDER BY id ASC LIMIT 1`,
       [campaignId],
     );
-    return NextResponse.json({ splits });
+    if (!exp[0]) return NextResponse.json({ splits: [] });
+    const rows = await pgQueryStrict<{
+      id: string;
+      creative_id: string;
+      weight: number;
+      creative_headline: string | null;
+      impressions: number;
+      clicks: number;
+    }>(
+      `SELECT v.id::text AS id, v.creative_id::text AS creative_id,
+              v.weight, cr.headline AS creative_headline,
+              (SELECT COUNT(*)::int FROM public.ad_events e
+                WHERE e.creative_id = v.creative_id
+                  AND e.campaign_id = $1
+                  AND e.event_type = 'impression') AS impressions,
+              (SELECT COUNT(*)::int FROM public.ad_events e
+                WHERE e.creative_id = v.creative_id
+                  AND e.campaign_id = $1
+                  AND e.event_type = 'click') AS clicks
+         FROM public.ad_experiment_variants v
+         JOIN public.ad_creatives cr ON cr.id = v.creative_id
+        WHERE v.experiment_id = $2
+        ORDER BY v.id`,
+      [campaignId, exp[0].id],
+    );
+    return NextResponse.json({
+      experiment_id: exp[0].id,
+      splits: rows.map((r, i) => ({
+        id: r.id,
+        campaign_id: campaignId,
+        variant: label(i),
+        weight: Number(r.weight),
+        creative_id: r.creative_id,
+        creative_headline: r.creative_headline,
+        impressions: Number(r.impressions),
+        clicks: Number(r.clicks),
+        conversions: 0,
+      })),
+    });
   } catch {
     return NextResponse.json({ error: "splits_unavailable" }, { status: 503 });
   }
@@ -69,48 +86,77 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = (await req.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   const campaignId = String(body.campaign_id ?? "");
-  const variants = Array.isArray(body.variants) ? body.variants : [];
-  if (!campaignId || variants.length < 2)
-    return NextResponse.json({ error: "two_variants_required" }, { status: 400 });
-  try {
-    if (!(await ownCampaign(user.id, campaignId)))
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    // Variants must reference creatives of this campaign.
-    const creatives = await pgQueryStrict<{ id: string }>(
-      `SELECT id FROM public.ad_creatives WHERE campaign_id = $1`,
-      [campaignId],
+  const variants = Array.isArray(body.variants)
+    ? (body.variants as Array<Record<string, unknown>>)
+    : [];
+  if (!campaignId || variants.length === 0) {
+    return NextResponse.json(
+      { error: "campaign_and_variants_required" },
+      { status: 400 },
     );
-    const owned = new Set(creatives.map((c) => c.id));
-    const clean = variants
-      .map((v) => {
-        const r = (v ?? {}) as Record<string, unknown>;
-        return {
-          variant: String(r.variant ?? "").trim().slice(0, 40),
-          weight: Math.max(1, Math.min(100, Number(r.weight) || 50)),
-          creative_id: String(r.creative_id ?? ""),
-        };
-      })
-      .filter((v) => v.variant && owned.has(v.creative_id));
-    if (clean.length < 2)
-      return NextResponse.json({ error: "variants_must_use_campaign_creatives" }, { status: 400 });
-    await pgQueryStrict(`DELETE FROM public.ad_campaign_splits WHERE campaign_id = $1`, [campaignId]);
-    for (const v of clean) {
-      await pgQueryStrict(
-        `INSERT INTO public.ad_campaign_splits (campaign_id, variant, weight, creative_id)
-         VALUES ($1, $2, $3, $4)`,
-        [campaignId, v.variant, v.weight, v.creative_id],
+  }
+  try {
+    const owned = await loadOwnedCampaign(user.id, campaignId);
+    if (!owned) {
+      return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
+    }
+    // Every variant creative must belong to this campaign.
+    const creativeIds = variants.map((v) => String(v.creative_id ?? ""));
+    const valid = await pgQueryStrict<{ id: string }>(
+      `SELECT cr.id::text AS id FROM public.ad_creatives cr
+         JOIN public.ad_campaign_groups g ON g.id = cr.group_id
+        WHERE g.campaign_id = $1 AND cr.id = ANY($2::bigint[])`,
+      [campaignId, creativeIds],
+    );
+    if (valid.length !== new Set(creativeIds).size) {
+      return NextResponse.json(
+        { error: "variant_creative_not_in_campaign" },
+        { status: 400 },
       );
     }
-    await pgQueryStrict(
-      `UPDATE public.ad_campaigns SET split_test = true, updated_at = now() WHERE id = $1`,
+    // Serve reads the EARLIEST active experiment (serve-core picks
+    // ORDER BY id ASC), so the working model is exactly one: reuse
+    // it if present, create it if not.
+    const existing = await pgQueryStrict<{ id: string }>(
+      `SELECT id::text AS id FROM public.ad_experiments
+        WHERE campaign_id = $1 AND status = 'active'
+        ORDER BY id ASC LIMIT 1`,
       [campaignId],
     );
-    return NextResponse.json({ saved: clean.length });
+    let experimentId = existing[0]?.id;
+    if (!experimentId) {
+      const created = await pgQueryStrict<{ id: string }>(
+        `INSERT INTO public.ad_experiments (campaign_id, name, status)
+         VALUES ($1, 'Split test', 'active')
+         RETURNING id::text AS id`,
+        [campaignId],
+      );
+      experimentId = created[0]?.id;
+    }
+    if (!experimentId) {
+      return NextResponse.json({ error: "experiment_unavailable" }, { status: 503 });
+    }
+    await pgQueryStrict(
+      `DELETE FROM public.ad_experiment_variants WHERE experiment_id = $1`,
+      [experimentId],
+    );
+    let saved = 0;
+    for (const v of variants) {
+      const weight = Math.max(1, Math.floor(Number(v.weight) || 0));
+      await pgQueryStrict(
+        `INSERT INTO public.ad_experiment_variants
+           (experiment_id, creative_id, weight)
+         VALUES ($1, $2, $3)`,
+        [experimentId, String(v.creative_id), weight],
+      );
+      saved += 1;
+    }
+    return NextResponse.json({ experiment_id: experimentId, saved });
   } catch {
     return NextResponse.json({ error: "split_save_unavailable" }, { status: 503 });
   }
@@ -122,26 +168,22 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id_required" }, { status: 400 });
   try {
-    const organizationId = await orgIdForUser(user.id);
-    if (!organizationId) return NextResponse.json({ error: "not_found" }, { status: 404 });
     const rows = await pgQueryStrict<{ campaign_id: string }>(
-      `DELETE FROM public.ad_campaign_splits s
-        USING public.ad_campaigns c
-        WHERE s.id = $1 AND s.campaign_id = c.id AND c.organization_id = $2
-        RETURNING s.campaign_id`,
-      [id, organizationId],
+      `SELECT e.campaign_id::text AS campaign_id
+         FROM public.ad_experiment_variants v
+         JOIN public.ad_experiments e ON e.id = v.experiment_id
+        WHERE v.id = $1`,
+      [id],
     );
-    if (!rows[0]) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const left = await pgQueryStrict<{ n: number }>(
-      `SELECT count(*)::int AS n FROM public.ad_campaign_splits WHERE campaign_id = $1`,
-      [rows[0].campaign_id],
-    );
-    if ((left[0]?.n ?? 0) < 2) {
-      await pgQueryStrict(
-        `UPDATE public.ad_campaigns SET split_test = false, updated_at = now() WHERE id = $1`,
-        [rows[0].campaign_id],
-      );
+    if (!rows[0]) return NextResponse.json({ deleted: false });
+    const owned = await loadOwnedCampaign(user.id, rows[0].campaign_id);
+    if (!owned) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
+    await pgQueryStrict(
+      `DELETE FROM public.ad_experiment_variants WHERE id = $1`,
+      [id],
+    );
     return NextResponse.json({ deleted: true });
   } catch {
     return NextResponse.json({ error: "split_delete_unavailable" }, { status: 503 });

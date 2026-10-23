@@ -55,7 +55,7 @@ export async function GET(
     if (!campaign) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
-    const [placements, categories, targeting, groups, rates] =
+    const [placements, categories, targeting, groups, rates, creatives] =
       await Promise.all([
         pgQueryStrict(
           `SELECT p.id, p.code, p.name FROM public.ad_campaign_placements cp
@@ -97,6 +97,16 @@ export async function GET(
              FROM public.ad_campaign_rates WHERE campaign_id = $1`,
           [id],
         ),
+        pgQueryStrict(
+          `SELECT cr.id::text AS id, cr.group_id::text AS group_id,
+                  cr.name, cr.status, cr.asset_url, cr.click_url,
+                  cr.headline, cr.body, cr.cta, cr.width, cr.height
+             FROM public.ad_creatives cr
+             JOIN public.ad_campaign_groups g ON g.id = cr.group_id
+            WHERE g.campaign_id = $1
+            ORDER BY cr.id`,
+          [id],
+        ),
       ]);
     return NextResponse.json({
       campaign,
@@ -105,6 +115,7 @@ export async function GET(
       targeting: targeting[0] ?? null,
       groups,
       rates,
+      creatives,
     });
   } catch {
     return NextResponse.json({ error: "campaign_unavailable" }, { status: 503 });

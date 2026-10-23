@@ -1,20 +1,23 @@
 import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { getCurrentUser } from "@/lib/auth/server";
-import { orgIdForUser } from "@/lib/ads-server";
+import { getAdvertiserForUser } from "@/lib/ads/advertiser";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/ads/estimates — estimated results + delivery likelihood
- * (Y8/Y9). Every input is a live table: the rate card prices the
- * selected placements (the same ad_rate_card serve bills from),
- * ad_inventory_forecasts booked-vs-projected sets how much inventory is
- * already committed, competing active campaigns share what remains, and
- * click/conversion rates come from the org's own ad_analytics history
- * (platform defaults only when the org has no history yet, labeled in
- * the response as `basis`). Nothing is invented: an unknown placement
- * prices at the rate card's 'default' row, exactly like serve.
+ * (Y9/Y10). Every input is a live Ads v2 table: the ACTIVE rate
+ * card (ad_rate_card_items, priced at the caller's delivery tier
+ * when they have one) prices the selected placements,
+ * ad_inventory_forecasts booked-vs-projected sets how much
+ * inventory is already committed (its rows key the legacy placement
+ * uuids, joined through ad_legacy_placements to the v2 codes),
+ * competing active campaigns share what remains, and click/lead
+ * rates come from the caller's own v2 delivery history
+ * (ad_campaign_daily + ad_leads; platform defaults only when the
+ * advertiser has no history yet, labeled in the response as
+ * `basis`). An estimate recommends; it never allocates.
  */
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -35,42 +38,55 @@ export async function POST(req: Request) {
   if (keys.length === 0)
     return NextResponse.json({ error: "placement_keys_required" }, { status: 400 });
   try {
-    const organizationId = await orgIdForUser(user.id);
+    const advertiser = await getAdvertiserForUser(user.id);
     const [rates, forecasts, history, competing] = await Promise.all([
-      pgQueryStrict<{ placement_key: string; cpm_cents: number }>(
-        `SELECT placement_key, cpm_cents FROM public.ad_rate_card WHERE active = true`,
+      pgQueryStrict<{ code: string; cpm_cents: number }>(
+        `SELECT p.code, MIN(i.cpm_cents)::int AS cpm_cents
+           FROM public.ad_rate_cards rc
+           JOIN public.ad_rate_card_items i ON i.rate_card_id = rc.id
+           JOIN public.ad_placements p ON p.id = i.placement_id
+           JOIN public.ad_tiers t ON t.id = i.tier_id
+          WHERE rc.active AND p.code = ANY($1) AND t.code <> 'house'
+          GROUP BY p.code`,
+        [keys],
       ),
       pgQueryStrict<{ projected: number; booked: number }>(
         `SELECT COALESCE(sum(f.projected_impressions), 0)::float AS projected,
                 COALESCE(sum(f.booked_impressions), 0)::float AS booked
            FROM public.ad_inventory_forecasts f
-           JOIN public.ad_placements p ON p.id = f.placement_id
-          WHERE p.key = ANY($1) AND f.date >= CURRENT_DATE AND f.date < CURRENT_DATE + $2::int`,
+           JOIN public.ad_legacy_placements lp ON lp.id = f.placement_id
+          WHERE lp.key = ANY($1) AND f.date >= CURRENT_DATE AND f.date < CURRENT_DATE + $2::int`,
         [keys, days],
       ),
-      organizationId
+      advertiser
         ? pgQueryStrict<{ impressions: number; clicks: number; conversions: number }>(
-            `SELECT COALESCE(sum(a.impressions), 0)::float AS impressions,
-                    COALESCE(sum(a.clicks), 0)::float AS clicks,
-                    COALESCE(sum(a.conversions), 0)::float AS conversions
-               FROM public.ad_analytics a
-               JOIN public.ad_campaigns c ON c.id = a.campaign_id
-              WHERE c.organization_id = $1 AND a.event_type = 'impression'`,
-            [organizationId],
+            `SELECT COALESCE(sum(d.impressions), 0)::float AS impressions,
+                    COALESCE(sum(d.clicks), 0)::float AS clicks,
+                    (SELECT count(*) FROM public.ad_leads l
+                      WHERE l.campaign_v2_id IN
+                        (SELECT id FROM public.ad_campaigns
+                          WHERE advertiser_id = $1))::float AS conversions
+               FROM public.ad_campaign_daily d
+               JOIN public.ad_campaigns c ON c.id = d.campaign_id
+              WHERE c.advertiser_id = $1`,
+            [advertiser.id],
           )
-        : Promise.resolve([] as Array<{ impressions: number; clicks: number; conversions: number }>),
+        : Promise.resolve(
+            [] as Array<{ impressions: number; clicks: number; conversions: number }>,
+          ),
       pgQueryStrict<{ n: number }>(
         `SELECT count(DISTINCT c.id)::int AS n
            FROM public.ad_campaigns c
           WHERE c.status = 'active'
-            AND (c.start_date IS NULL OR c.start_date <= now())
-            AND (c.end_date IS NULL OR c.end_date >= now())`,
+            AND (c.starts_at IS NULL OR c.starts_at <= now())
+            AND (c.ends_at IS NULL OR c.ends_at >= now())`,
       ),
     ]);
-    const rateMap = new Map(rates.map((r) => [r.placement_key, Number(r.cpm_cents)]));
-    const fallback = rateMap.get("default") ?? 0;
-    const cpms = keys.map((k) => rateMap.get(k) ?? fallback).filter((c) => c > 0);
-    const avgCpmCents = cpms.length ? cpms.reduce((a, b) => a + b, 0) / cpms.length : fallback;
+    const rateMap = new Map(rates.map((r) => [r.code, Number(r.cpm_cents)]));
+    const cpms = keys
+      .map((k) => rateMap.get(k))
+      .filter((c): c is number => c != null && c > 0);
+    const avgCpmCents = cpms.length ? cpms.reduce((a, b) => a + b, 0) / cpms.length : 0;
 
     const rawImpressions = avgCpmCents > 0 ? (budget * 100 * 1000) / avgCpmCents : 0;
     const projected = Number(forecasts[0]?.projected ?? 0);
@@ -106,7 +122,7 @@ export async function POST(req: Request) {
         ctr_used: ctr,
         delivery_likelihood: likelihood,
         basis,
-        rates_basis: hasHistory ? "organization_history" : "platform_defaults",
+        rates_basis: hasHistory ? "advertiser_history" : "platform_defaults",
         competing_campaigns: competitors,
         forecast: projected > 0 ? { projected, booked } : null,
       },

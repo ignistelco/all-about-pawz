@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DataTable, EmptyState, Button, FormField, StatusBadge } from "@/components/ads/ui";
-import { fetchCampaigns, money, type CampaignRow } from "@/components/ads/ads-data";
+import { fetchCampaigns, type CampaignRow } from "@/components/ads/ads-data";
 
-// Ad Group Setup (Y12) — the group-level store over ad_groups (via
-// /api/ads/groups). Groups carry the placements + targeting serve
-// evaluates, plus their own budget, delivery type, and frequency
-// capping document. The campaign wizard creates the primary group;
-// this surface manages all of them.
+// Ad Group Setup (Y12) — the group-level store over
+// ad_campaign_groups (via /api/ads/groups). Ads v2: a group is a
+// creative organizer inside one campaign; placements, targeting,
+// and budgets live on the CAMPAIGN (the table shows them as
+// read-through context from the parent campaign). The campaign
+// wizard creates the primary group; this surface manages all of
+// them — create, pause, delete.
 
 interface Group {
   id: string;
@@ -19,6 +21,7 @@ interface Group {
   placements: string[] | null;
   targeting: Record<string, unknown> | null;
   delivery_type: string | null;
+  creative_count?: number;
   status: string;
 }
 
@@ -28,10 +31,9 @@ const inputCls =
 export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: string }) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
-  const [placementKeys, setPlacementKeys] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState({ campaign_id: fixedCampaignId ?? "", name: "", budget: 25, placements: [] as string[], locations: "" });
+  const [form, setForm] = useState({ campaign_id: fixedCampaignId ?? "", name: "" });
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -56,10 +58,6 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
         })
         .catch(() => undefined);
     }
-    fetch("/api/ads/placements")
-      .then((r) => r.json())
-      .then((d) => setPlacementKeys((d.placements ?? []).filter((p: { active: boolean }) => p.active).map((p: { key: string }) => p.key)))
-      .catch(() => undefined);
   }, [load, fixedCampaignId]);
 
   const create = async () => {
@@ -73,18 +71,11 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
         body: JSON.stringify({
           campaign_id: form.campaign_id,
           name: form.name,
-          budget: form.budget,
-          placements: form.placements.length ? form.placements : null,
-          targeting: {
-            locations: form.locations.split(",").map((s) => s.trim()).filter(Boolean),
-            languages: [],
-            devices: [],
-          },
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "create_failed");
-      setNotice("Ad group created — serve evaluates its placements and targeting on the next request.");
+      setNotice("Ad group created — add creatives to it from the Creative Library. Placements, targeting, and budget are set on the campaign.");
       setForm({ ...form, name: "" });
       load();
     } catch {
@@ -108,13 +99,6 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
     load();
   };
 
-  const togglePlacement = (key: string) => {
-    setForm((f) => ({
-      ...f,
-      placements: f.placements.includes(key) ? f.placements.filter((p) => p !== key) : [...f.placements, key],
-    }));
-  };
-
   return (
     <div>
       {error && <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
@@ -135,26 +119,10 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
             <FormField label="Group name">
               <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Memphis dog owners" />
             </FormField>
-            <FormField label="Group budget ($)">
-              <input className={inputCls} type="number" min={0} value={form.budget} onChange={(e) => setForm({ ...form, budget: Number(e.target.value) })} />
-            </FormField>
-            <FormField label="Locations (comma separated)">
-              <input className={inputCls} value={form.locations} onChange={(e) => setForm({ ...form, locations: e.target.value })} placeholder="Memphis" />
-            </FormField>
-            <FormField label="Placements">
-              <div className="flex flex-wrap gap-2">
-                {placementKeys.map((key) => (
-                  <button
-                    key={key}
-                    onClick={() => togglePlacement(key)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${form.placements.includes(key) ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}
-                  >
-                    {key}
-                  </button>
-                ))}
-                {placementKeys.length === 0 && <span className="text-sm text-neutral-400">All placements</span>}
-              </div>
-            </FormField>
+            <p className="text-xs leading-relaxed text-neutral-500">
+              Groups organize a campaign&rsquo;s creatives. Placements, targeting, and budget are
+              set once on the campaign itself and apply to every group in it.
+            </p>
             <Button onClick={create} disabled={saving || !form.name || !form.campaign_id}>
               {saving ? "Creating…" : "Create ad group"}
             </Button>
@@ -164,7 +132,7 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
           {groups.length === 0 ? (
             <EmptyState
               title="No ad groups yet"
-              description="Ad groups hold the placements and targeting serve evaluates. Campaign creation makes the first group automatically."
+              description="Ad groups organize a campaign's creatives. Campaign creation makes the first group automatically."
             />
           ) : (
             <DataTable
@@ -175,11 +143,11 @@ export function GroupsManager({ campaignId: fixedCampaignId }: { campaignId?: st
                     {!fixedCampaignId && <span className="block text-xs text-neutral-400">{row.campaign_name}</span>}
                   </span>
                 ) },
-                { key: "budget", label: "Budget", render: (v: number | null) => (v == null ? "Campaign budget" : money(v)) },
-                { key: "placements", label: "Placements", render: (v: string[] | null) => (v && v.length ? v.join(", ") : "All") },
+                { key: "creative_count", label: "Creatives", render: (v: number | undefined) => String(v ?? 0) },
+                { key: "placements", label: "Placements (campaign)", render: (v: string[] | null) => (v && v.length ? v.join(", ") : "All") },
                 {
                   key: "targeting",
-                  label: "Targeting",
+                  label: "Targeting (campaign)",
                   render: (v: Record<string, unknown> | null) => {
                     const locs = ((v?.locations as string[]) ?? []).join(", ");
                     return locs || "Everywhere";

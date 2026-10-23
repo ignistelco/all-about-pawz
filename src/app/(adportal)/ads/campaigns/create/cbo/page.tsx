@@ -7,9 +7,10 @@ import { CampaignStrategy } from "@/components/ads/campaign-strategy";
 // campaign carries a daily maximum and a lifetime maximum, and
 // delivery stops the moment a cap is reached. Budgets live at
 // campaign level only; there is no per-group budget and money is
-// never moved between placements or campaigns. The strategy panel
-// below still reads the legacy campaign fields and is named as a
-// remainder in the Ads v2 report.
+// never moved between placements or campaigns. The panel below is
+// the v2 Budget Controls surface (campaign-strategy.tsx, cbo mode):
+// the maximums themselves, edited inline through the campaign
+// PATCH against the launch rate snapshots serve charges.
 
 export default function BudgetControlsPage() {
   return (

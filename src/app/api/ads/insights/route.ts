@@ -8,9 +8,12 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/ads/insights — audience insights (Z3). Computed from the
  * org's real saved audiences (ad_audiences: stored size/reach plus the
- * targeting documents) and the org's delivery totals (ad_analytics).
- * Facet counts describe the audiences the advertiser built — how many
- * target each location/language/device — never invented panel data.
+ * targeting documents — the retained audience store) and the caller's
+ * Ads v2 delivery totals (ad_campaign_daily for impressions/clicks,
+ * ad_events for reach; the v2 ledger has no conversion event type, so
+ * conversions report an honest 0). Facet counts describe the audiences
+ * the advertiser built — how many target each location/language/
+ * device — never invented panel data.
  */
 export async function GET() {
   const user = await getCurrentUser();
@@ -28,14 +31,20 @@ export async function GET() {
         [organizationId],
       ),
       pgQueryStrict<{ impressions: number; clicks: number; reach: number; conversions: number }>(
-        `SELECT COALESCE(sum(a.impressions), 0)::float AS impressions,
-                COALESCE(sum(a.clicks), 0)::float AS clicks,
-                count(DISTINCT a.viewer_key)::float AS reach,
-                COALESCE(sum(a.conversions), 0)::float AS conversions
-           FROM public.ad_analytics a
-           JOIN public.ad_campaigns c ON c.id = a.campaign_id
-          WHERE c.organization_id = $1 AND a.event_type = 'impression'`,
-        [organizationId],
+        `SELECT COALESCE((SELECT sum(d.impressions) FROM public.ad_campaign_daily d
+                           JOIN public.ad_campaigns c ON c.id = d.campaign_id
+                           JOIN public.ad_advertisers a ON a.id = c.advertiser_id
+                          WHERE a.user_id = $1), 0)::float AS impressions,
+                COALESCE((SELECT sum(d.clicks) FROM public.ad_campaign_daily d
+                           JOIN public.ad_campaigns c ON c.id = d.campaign_id
+                           JOIN public.ad_advertisers a ON a.id = c.advertiser_id
+                          WHERE a.user_id = $1), 0)::float AS clicks,
+                (SELECT count(DISTINCT e.ad_uid) FROM public.ad_events e
+                   JOIN public.ad_campaigns c ON c.id = e.campaign_id
+                   JOIN public.ad_advertisers a ON a.id = c.advertiser_id
+                  WHERE a.user_id = $1 AND e.event_type = 'impression')::float AS reach,
+                0::float AS conversions`,
+        [user.id],
       ),
     ]);
     const facets: Record<string, Record<string, number>> = {
