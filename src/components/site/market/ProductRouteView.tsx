@@ -210,15 +210,39 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
     })
   }
 
-  const handleSubmitComment = () => {
+  const handleSubmitComment = async () => {
     const value = commentText.trim()
-    // No product-comment/Q&A service is connected yet — the honest status
-    // line from the spec's own JS (never a fake "posted" state).
-    setCommentStatus(
-      value
-        ? "Your message is ready for the connected seller/community service. It has not been published in this preview."
-        : "Write a question or comment first.",
-    )
+    if (!value) {
+      setCommentStatus("Write a question or comment first.")
+      return
+    }
+    // The composer is the PDP's door to the seller (§6.8.1): the message
+    // lands in the seller's own inbox store (seller_message_threads,
+    // read by /api/seller/messages) and the conversation lives in the
+    // customer's Messages inbox.
+    const slug = record.sellerHref?.match(/\/seller\/([^/?#]+)/)?.[1]
+    if (!slug) {
+      setCommentStatus("This seller doesn't take messages here — their shop page is the way to reach them.")
+      return
+    }
+    setCommentStatus("Sending…")
+    try {
+      const res = await fetch("/api/customer/seller-messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sellerSlug: slug,
+          subject: `Question about ${title}`,
+          body: value,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Your message couldn't be sent.")
+      setCommentText("")
+      setCommentStatus(`Sent to ${record.sellerName} — replies land in your Messages inbox.`)
+    } catch (err: any) {
+      setCommentStatus(err?.message || "Your message couldn't be sent — it's still in the box above.")
+    }
   }
 
   const openShippingAccordion = () => {

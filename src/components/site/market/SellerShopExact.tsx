@@ -123,7 +123,8 @@ export function SellerShopExact(props: Props) {
   const [sort, setSort] = useState("featured")
   const [toastMsg, setToastMsg] = useState("")
   const [modal, setModal] = useState<ModalKind | null>(null)
-  const [feedback, setFeedback] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
   const [helpful, setHelpful] = useState<Set<number>>(new Set())
   const [reminded, setReminded] = useState(false)
   const [liveTab, setLiveTab] = useState<"live" | "replays">("live")
@@ -235,7 +236,7 @@ export function SellerShopExact(props: Props) {
   }
 
   const openModal = (kind: ModalKind) => {
-    setFeedback(false)
+    setFeedback(null)
     setModal(kind)
   }
 
@@ -885,10 +886,35 @@ export function SellerShopExact(props: Props) {
             </button>
           </div>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              setFeedback(true)
-              toast("Support request prepared")
+              const fd = new FormData(e.currentTarget)
+              const topic = String(fd.get("topic") || "Product question")
+              const orderRef = String(fd.get("order") || "").trim()
+              const message = String(fd.get("message") || "").trim()
+              if (!message) return
+              setSending(true)
+              setFeedback(null)
+              try {
+                const res = await fetch("/api/customer/seller-messages", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    sellerSlug: props.slug,
+                    subject: topic,
+                    body: orderRef ? `${message}\n\nOrder reference: ${orderRef}` : message,
+                  }),
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok) throw new Error(data.error || "The message couldn't be sent.")
+                setFeedback("Sent — the seller replies in your Messages inbox, and you'll find this conversation there too.")
+                toast("Message sent to the seller")
+                e.currentTarget.reset()
+              } catch (err: any) {
+                setFeedback(err?.message || "The message couldn't be sent — your text stays in this form.")
+              } finally {
+                setSending(false)
+              }
             }}
           >
             <div className="form-grid">
@@ -921,12 +947,11 @@ export function SellerShopExact(props: Props) {
                 <textarea id="supportMessage" name="message" required placeholder={mc.placeholder}></textarea>
               </div>
             </div>
-            <button className="btn primary modal-submit" type="submit">
-              Create support request ↗
+            <button className="btn primary modal-submit" type="submit" disabled={sending}>
+              {sending ? "Sending…" : "Send to the seller ↗"}
             </button>
             <div className={`form-feedback${feedback ? " show" : ""}`} role="status">
-              {feedback &&
-                "Request prepared successfully. Seller messaging isn't connected yet, so nothing was sent — your text stays in this form until sending is enabled."}
+              {feedback}
             </div>
           </form>
         </div>
