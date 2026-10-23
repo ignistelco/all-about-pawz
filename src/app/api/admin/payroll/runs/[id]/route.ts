@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { getPgWithRetry } from "@/lib/pg";
+import { transitionPayrollRun, type PayrollRunAction } from "@/lib/payroll/lifecycle";
 
 // Pool-backed runner with the exact withPg contract (fn(client) → result,
 // null on failure). withPg's session-pooler Client cannot establish SSL
@@ -37,6 +38,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
               COALESCE(tax_withheld, 0)::numeric AS tax_withheld,
               COALESCE(net_paid, 0)::numeric AS net_paid,
               COALESCE(employer_taxes, 0)::numeric AS employer_taxes,
+              journal_id::text AS journal_id,
               created_at::text AS created_at
          FROM public.payroll_runs
         WHERE id = $1::uuid AND tenant_id = $2`,
@@ -61,6 +63,46 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       [id],
     );
     return NextResponse.json({ ok: true, run: r.rows[0], items: items.rows });
+  }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 }))
+    .catch((e: any) => NextResponse.json({ error: e?.message }, { status: 500 }));
+}
+
+// PATCH /api/admin/payroll/runs/[id] — move a run through its lifecycle
+// (BL-3). Body: { action: "approve" | "pay" | "post" | "void" }.
+// The transition machine itself — guards, the disbursement gates, the
+// tax-forms writer on 'pay', the balanced JE + journal_id stamp on
+// 'post', source release on 'void' — lives in src/lib/payroll/lifecycle.ts.
+const LIFECYCLE_ACTIONS: PayrollRunAction[] = ["approve", "pay", "post", "void"];
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await requireModuleApi("staff_groomer_management", "write");
+  if (gate) return gate;
+  const { id } = await ctx.params;
+  let body: any = {};
+  try { body = await req.json(); } catch { /* empty */ }
+  const action = String(body.action || "") as PayrollRunAction;
+  if (!LIFECYCLE_ACTIONS.includes(action)) {
+    return NextResponse.json(
+      { ok: false, error: `action must be one of: ${LIFECYCLE_ACTIONS.join(", ")}` },
+      { status: 400 },
+    );
+  }
+  return withPg(async (client) => {
+    const tenant = resolveTenantId(req);
+    // withPg converts a thrown error into a null (→ 503), so the
+    // transition's coded errors are mapped to responses HERE, inside fn.
+    try {
+      const result = await transitionPayrollRun(client, tenant, id, action);
+      return NextResponse.json({ ok: true, ...result });
+    } catch (e: any) {
+      const msg = e?.message ? String(e.message) : "Transition failed";
+      const code = msg.split(":")[0];
+      const status =
+        code === "RUN_NOT_FOUND" ? 404 :
+        code === "INVALID_TRANSITION" || code === "RUN_EMPTY" || code === "RUN_ZERO_GROSS" ? 409 :
+        code === "PAYROLL_BANK_NOT_CONNECTED" || code === "PAYEE_BANK_MISSING" ? 422 :
+        500;
+      return NextResponse.json({ ok: false, error: msg.replace(/^[A-Z_]+: /, ""), code }, { status });
+    }
   }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 }))
     .catch((e: any) => NextResponse.json({ error: e?.message }, { status: 500 }));
 }

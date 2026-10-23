@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Clock, Loader2, Wallet } from 'lucide-react';
+import { Clock, Landmark, Loader2, Wallet } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
@@ -61,6 +61,48 @@ export default function EmployeePayPage() {
   const [data, setData] = useState<PayData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Direct deposit (§6.3 financial connection) — the employee's own bank
+  // details on their staff record, via /api/employee/bank. The API returns
+  // masked values only; the form writes the full numbers once.
+  const [bank, setBank] = useState<{ configured: boolean; bank_account_type: string; routing_last4: string | null; account_last4: string | null } | null>(null);
+  const [bankForm, setBankForm] = useState({ bank_routing_number: '', bank_account_number: '', bank_account_type: 'checking' });
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankMsg, setBankMsg] = useState<string | null>(null);
+  const [bankError, setBankError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetch(`/api/employee/bank?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.ok) setBank(d.bank); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [userId]);
+
+  const handleSaveBank = async () => {
+    if (!userId) return;
+    setBankSaving(true);
+    setBankMsg(null);
+    setBankError(null);
+    try {
+      const r = await fetch(`/api/employee/bank?user_id=${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bankForm),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to save bank details');
+      setBank(d.bank);
+      setBankForm({ bank_routing_number: '', bank_account_number: '', bank_account_type: bankForm.bank_account_type });
+      setBankMsg('Direct deposit saved. Payroll will pay your net into this account.');
+    } catch (e) {
+      setBankError(e instanceof Error ? e.message : 'Failed to save bank details');
+    } finally {
+      setBankSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -140,6 +182,53 @@ export default function EmployeePayPage() {
             No commission rate is set on your profile yet, so completed appointments are not accruing commission. Ask a manager to set your rate.
           </div>
         )}
+      </div>
+
+      {/* Direct deposit — where payroll sends the net pay. Bank details
+          live on the staff record; payroll cannot pay a run for an
+          employee whose details are missing. */}
+      <div className="border border-border bg-card">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+          <Landmark className="h-3.5 w-3.5" /> Direct Deposit
+        </div>
+        <div className="p-4 text-sm space-y-3">
+          {bank?.configured ? (
+            <div>
+              <span className="font-semibold">On file:</span>{' '}
+              {bank.bank_account_type === 'savings' ? 'Savings' : 'Checking'} account ••••{bank.account_last4}
+              {' '}(routing ••••{bank.routing_last4}). Enter new details below to replace them.
+            </div>
+          ) : (
+            <div className="text-muted-foreground">
+              No bank details on file. Payroll cannot pay you until direct deposit is set up — add your routing and account numbers below.
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Routing Number</span>
+              <input value={bankForm.bank_routing_number} onChange={(e) => setBankForm({ ...bankForm, bank_routing_number: e.target.value })}
+                inputMode="numeric" placeholder="9 digits" className="border border-border bg-card px-2 py-1.5" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account Number</span>
+              <input value={bankForm.bank_account_number} onChange={(e) => setBankForm({ ...bankForm, bank_account_number: e.target.value })}
+                inputMode="numeric" className="border border-border bg-card px-2 py-1.5" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account Type</span>
+              <select value={bankForm.bank_account_type} onChange={(e) => setBankForm({ ...bankForm, bank_account_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                <option value="checking">Checking</option>
+                <option value="savings">Savings</option>
+              </select>
+            </label>
+          </div>
+          {bankError && <div className="text-xs text-destructive font-semibold">{bankError}</div>}
+          {bankMsg && <div className="text-xs text-muted-foreground">{bankMsg}</div>}
+          <button onClick={handleSaveBank} disabled={bankSaving || !bankForm.bank_routing_number || !bankForm.bank_account_number}
+            className="bg-primary text-primary-foreground px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer">
+            {bankSaving ? 'SAVING…' : bank?.configured ? 'REPLACE BANK DETAILS' : 'SAVE DIRECT DEPOSIT'}
+          </button>
+        </div>
       </div>
 
       {/* Today's clock */}

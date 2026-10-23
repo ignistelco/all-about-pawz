@@ -16,18 +16,28 @@
 // period, plus pending commission entries earned in the period. Timesheets
 // consumed by the run are marked 'processed' so they can't be double-paid.
 //
-// NO WITHHOLDING ENGINE EXISTS: tax_withheld is always 0 and net = gross.
-// Never invent a withholding rate here.
+// WITHHOLDING (BL-3): each line's tax_withheld is computed by
+// src/lib/payroll/withholding.ts from the employee's RECORDED tax profile
+// (acct_payroll_employees.tax_info) and active deduction definitions
+// (acct_payroll_deductions). No statutory rate table exists in the schema,
+// so no rate is ever invented: an employee with no profile on file
+// withholds $0 and is flagged in missingWithholding, exactly as a missing
+// wage rate is flagged in missingRates. net = gross − tax − post-tax
+// deductions.
 //
-// NO JOURNAL ENTRY posts for a run: the run is created in 'draft' status —
-// nothing has been disbursed — and the tenant chart of accounts has no
-// wage-expense or payroll-payable account to post against. A JE becomes
-// appropriate only when a disbursement actually happens, against accounts
-// that exist. payroll_runs.journal_id therefore stays NULL for draft runs,
-// by design.
+// NO JOURNAL ENTRY posts at creation: the run is created in 'draft' —
+// nothing has been disbursed. The lifecycle transitions live in
+// src/lib/payroll/lifecycle.ts (draft → approved → paid → posted, void
+// from draft); the 'posted' transition posts the balanced JE through
+// src/lib/accounting/journal.ts and stamps payroll_runs.journal_id.
 // ---------------------------------------------------------------------------
 
 import { annualizeSalary } from "@/lib/crm/commissions";
+import {
+  loadWithholdingInputs,
+  computeWithholding,
+  type WithholdingResult,
+} from "@/lib/payroll/withholding";
 
 export interface PayrollRunClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -49,6 +59,8 @@ export interface PayrollRunLine {
   tax_withheld: number;
   net_paid: number;
   rate_missing: boolean;
+  /** The withholding computation for this line, inputs included. */
+  withholding: WithholdingResult;
 }
 
 export interface PayrollRunResult {
@@ -61,14 +73,18 @@ export interface PayrollRunResult {
     totalRegHours: number;
     totalOtHours: number;
     totalGrossWages: number;
+    totalTaxWithheld: number;
     totalNetPaid: number;
     totalCommission: number;
     commissionEntriesPaid: number;
     periodDays: number;
     missingRateCount: number;
+    missingWithholdingCount: number;
     note?: string;
   };
   missingRates: { employee_id: string; employee_name: string | null; pay_type: string }[];
+  /** Employees whose line withheld $0 because no tax profile is recorded. */
+  missingWithholding: { employee_id: string; employee_name: string | null }[];
   lines: PayrollRunLine[];
 }
 
@@ -160,6 +176,12 @@ export async function createPayrollRun(
 
     const lines: PayrollRunLine[] = [];
     const missingRates: PayrollRunResult["missingRates"] = [];
+    // First pass computes gross per employee; withholding is applied in a
+    // second pass once every line's gross is known (see below).
+    const grossLines: {
+      seed: EmpSeed; payType: string; commissionTotal: number;
+      gross: number; rateMissing: boolean;
+    }[] = [];
     for (const s of byEmp.values()) {
       const payType = s.pay_type;
       const commissionTotal = round2(s.commission_total);
@@ -189,17 +211,37 @@ export async function createPayrollRun(
       if (rateMissing) {
         missingRates.push({ employee_id: s.employee_id, employee_name: s.employee_name, pay_type: payType });
       }
+      grossLines.push({ seed: s, payType, commissionTotal, gross, rateMissing });
+    }
+
+    // Withholding (BL-3): compute each line's tax + net from the
+    // employee's recorded tax profile and active deduction definitions.
+    // No profile on file → $0 withheld, flagged in missingWithholding —
+    // a rate is never invented (see src/lib/payroll/withholding.ts).
+    const whInputs = await loadWithholdingInputs(
+      client, tenant, grossLines.map((g) => g.seed.employee_id), payPeriodStart, payPeriodEnd,
+    );
+    const missingWithholding: PayrollRunResult["missingWithholding"] = [];
+    for (const g of grossLines) {
+      const wh = computeWithholding(
+        g.gross,
+        whInputs.get(g.seed.employee_id) ?? { profile: null, deductions: [] },
+      );
+      if (!wh.profile_found && g.gross > 0) {
+        missingWithholding.push({ employee_id: g.seed.employee_id, employee_name: g.seed.employee_name });
+      }
       lines.push({
-        employee_id: s.employee_id,
-        employee_name: s.employee_name,
-        pay_type: payType,
-        hourly_rate: s.hourly_rate,
-        salary_amount: s.salary_amount,
-        reg_hours: s.reg, ot_hours: s.ot, pto_hours: s.pto,
-        timesheet_count: s.timesheet_count,
-        commission_amount: commissionTotal, commission_entries: s.commission_entries,
-        gross_wages: gross, tax_withheld: 0, net_paid: gross,
-        rate_missing: rateMissing,
+        employee_id: g.seed.employee_id,
+        employee_name: g.seed.employee_name,
+        pay_type: g.payType,
+        hourly_rate: g.seed.hourly_rate,
+        salary_amount: g.seed.salary_amount,
+        reg_hours: g.seed.reg, ot_hours: g.seed.ot, pto_hours: g.seed.pto,
+        timesheet_count: g.seed.timesheet_count,
+        commission_amount: g.commissionTotal, commission_entries: g.seed.commission_entries,
+        gross_wages: g.gross, tax_withheld: wh.tax_withheld, net_paid: wh.net_paid,
+        rate_missing: g.rateMissing,
+        withholding: wh,
       });
     }
 
@@ -207,13 +249,15 @@ export async function createPayrollRun(
     const totalRegHours = lines.reduce((s, l) => s + l.reg_hours, 0);
     const totalOtHours = lines.reduce((s, l) => s + l.ot_hours, 0);
     const totalGross = round2(lines.reduce((s, l) => s + l.gross_wages, 0));
+    const totalTax = round2(lines.reduce((s, l) => s + l.tax_withheld, 0));
+    const totalNet = round2(lines.reduce((s, l) => s + l.net_paid, 0));
     const ins = await client.query(
       `INSERT INTO public.payroll_runs
          (id, tenant_id, number, pay_period_start, pay_period_end, pay_date, status,
           gross_wages, tax_withheld, net_paid, employer_taxes)
-       VALUES (gen_random_uuid(), $1, $2, $3::date, $4::date, $5::date, 'draft', $6, 0, $7, 0)
+       VALUES (gen_random_uuid(), $1, $2, $3::date, $4::date, $5::date, 'draft', $6, $7, $8, 0)
        RETURNING id::text AS id, number`,
-      [tenant, runNumber, payPeriodStart, payPeriodEnd, payDate, totalGross, totalGross],
+      [tenant, runNumber, payPeriodStart, payPeriodEnd, payDate, totalGross, totalTax, totalNet],
     );
     const runId = ins.rows[0].id;
     for (const l of lines) {
@@ -222,8 +266,8 @@ export async function createPayrollRun(
            (id, payroll_run_id, employee_id, timesheet_id,
             hours_regular, hours_overtime, gross_wages, tax_withheld, net_paid,
             commission_amount)
-         VALUES (gen_random_uuid(), $1, $2, NULL, $3, $4, $5, 0, $6, $7)`,
-        [runId, l.employee_id, l.reg_hours, l.ot_hours, l.gross_wages, l.net_paid, l.commission_amount],
+         VALUES (gen_random_uuid(), $1, $2, NULL, $3, $4, $5, $6, $7, $8)`,
+        [runId, l.employee_id, l.reg_hours, l.ot_hours, l.gross_wages, l.tax_withheld, l.net_paid, l.commission_amount],
       );
     }
     // Flip the commission entries this run just paid: pending → paid,
@@ -258,16 +302,28 @@ export async function createPayrollRun(
         totalRegHours: round2(totalRegHours),
         totalOtHours: round2(totalOtHours),
         totalGrossWages: totalGross,
-        totalNetPaid: totalGross,
+        totalTaxWithheld: totalTax,
+        totalNetPaid: totalNet,
         totalCommission: round2(lines.reduce((s, l) => s + l.commission_amount, 0)),
         commissionEntriesPaid: lines.reduce((s, l) => s + l.commission_entries, 0),
         periodDays,
         missingRateCount: missingRates.length,
-        ...(missingRates.length > 0
-          ? { note: `${missingRates.length} employee(s) have no wage rate on file (see missingRates) — their gross is $0 in this run. Set pay_type / hourly_rate / salary_amount / commission_rate on their staff record.` }
+        missingWithholdingCount: missingWithholding.length,
+        ...((missingRates.length > 0 || missingWithholding.length > 0)
+          ? {
+              note: [
+                ...(missingRates.length > 0
+                  ? [`${missingRates.length} employee(s) have no wage rate on file (see missingRates) — their gross is $0 in this run. Set pay_type / hourly_rate / salary_amount / commission_rate on their staff record.`]
+                  : []),
+                ...(missingWithholding.length > 0
+                  ? [`${missingWithholding.length} employee(s) have no tax profile on file (see missingWithholding) — their withholding is $0 in this run. Record their withholding percents on the employee's tax profile (Edit Compensation → Withholding).`]
+                  : []),
+              ].join(" "),
+            }
           : {}),
       },
       missingRates,
+      missingWithholding,
       lines,
     };
   } catch (e) {
