@@ -460,6 +460,23 @@ export async function GET(req: NextRequest) {
               templateType: str(r.template_type),
             }));
           })(),
+          // §6.16.11.2.5 — templates other authors shared (is_shared),
+          // usable through the same create-from-template leg.
+          sharedTemplates: await (async () => {
+            const rows = await pgQuery<Record<string, any>>(
+              `SELECT id, name, description, template_type
+                 FROM lms.notebook_templates
+                WHERE is_shared AND (user_id IS NULL OR user_id <> $1)
+                ORDER BY name LIMIT 50`,
+              [userId],
+            ).catch(() => [] as Record<string, any>[]);
+            return rows.map((r) => ({
+              id: String(r.id),
+              name: str(r.name) ?? "",
+              description: str(r.description),
+              templateType: str(r.template_type),
+            }));
+          })(),
         });
       }
 
@@ -1892,7 +1909,21 @@ export async function POST(req: NextRequest) {
     // lms.notebook_sections / lms.notebook_pages rows.
     if (reqSection === "notebook") {
       if (action === "create_section") {
-        const name = String(body.name || "").trim().slice(0, 120);
+        // §6.16.11.2.2 — creating from a template applies it: the
+        // section takes the template's type, and its content seeds
+        // the first page. (Before this, only the name carried over.)
+        let template: Record<string, any> | null = null;
+        const templateId = String(body.templateId || "");
+        if (MSG_UUID_RE.test(templateId)) {
+          const tRows = await pgQuery<Record<string, any>>(
+            `SELECT id, name, template_type, content FROM lms.notebook_templates
+              WHERE id = $1::uuid AND (user_id IS NULL OR user_id = $2 OR is_shared)
+              LIMIT 1`,
+            [templateId, userId],
+          ).catch(() => [] as Record<string, any>[]);
+          template = tRows[0] ?? null;
+        }
+        const name = (String(body.name || "").trim() || (template ? str(template.name) : "") || "").slice(0, 120);
         if (!name) return noStore({ error: "name_required" }, 400);
         const orderRows = await pgQuery<{ next_order: number }>(
           `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
@@ -1901,13 +1932,64 @@ export async function POST(req: NextRequest) {
         );
         const inserted = await pgQuery<Record<string, any>>(
           `INSERT INTO lms.notebook_sections (user_id, name, section_type, sort_order)
-           VALUES ($1, $2, 'custom', $3)
+           VALUES ($1, $2, $3, $4)
            RETURNING id`,
-          [userId, name, num(orderRows[0]?.next_order) || 1],
+          [userId, name, template ? (str(template.template_type) ?? "custom") : "custom", num(orderRows[0]?.next_order) || 1],
         );
         const sectionId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!sectionId) return noStore({ error: "Failed to create the notebook" }, 500);
+        const templateContent = template ? str(template.content) : null;
+        if (template && templateContent) {
+          await pgQuery(
+            `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
+             VALUES ($1, $2::uuid, $3, $4, $4, 'note')`,
+            [userId, sectionId, name, templateContent],
+          ).catch(() => []);
+        }
         return noStore({ ok: true, sectionId });
+      }
+      if (action === "ai_draft_page") {
+        // §6.16.11.2.2 — the AI creation mode: the tutor drafts a
+        // notebook page from the learner's prompt, saved as a real
+        // page in their section.
+        const sectionId = String(body.sectionId || "");
+        const prompt = String(body.prompt || "").trim().slice(0, 500);
+        if (!MSG_UUID_RE.test(sectionId)) {
+          return noStore({ error: "section_not_found" }, 404);
+        }
+        if (!prompt) return noStore({ error: "prompt_required" }, 400);
+        const owned = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.notebook_sections
+            WHERE id = $1::uuid AND user_id = $2 AND NOT is_archived LIMIT 1`,
+          [sectionId, userId],
+        );
+        if (!owned.length) return noStore({ error: "section_not_found" }, 404);
+        const { gatewayChat } = await import("@/lib/ai/gateway");
+        const draft = (
+          await gatewayChat(
+            [
+              {
+                role: "system",
+                content:
+                  "You draft a study notebook page for a learner. Write clear, organized notes in plain markdown: a short title line starting with '# ', then sections with bullet points. No preamble, no meta commentary.",
+              },
+              { role: "user", content: prompt },
+            ],
+            { maxTokens: 900, feature: "lms_notebook_ai_draft" },
+          )
+        )?.trim();
+        if (!draft) return noStore({ error: "ai_unavailable" }, 502);
+        const firstLine = draft.split("\n")[0].replace(/^#+\s*/, "").trim();
+        const title = (firstLine || prompt).slice(0, 200);
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
+           VALUES ($1, $2::uuid, $3, $4, $4, 'note')
+           RETURNING id`,
+          [userId, sectionId, title, draft],
+        );
+        const pageId = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!pageId) return noStore({ error: "Failed to save the draft" }, 500);
+        return noStore({ ok: true, pageId });
       }
       if (action === "create_page") {
         const sectionId = String(body.sectionId || "");

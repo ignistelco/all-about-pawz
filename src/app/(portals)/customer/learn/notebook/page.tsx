@@ -12,6 +12,7 @@
 // ============================================================================
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { LayoutTemplate, NotebookPen, Plus, Sparkles, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -52,6 +53,7 @@ interface NotebookPayload {
   notebookSections: NotebookSection[];
   notebookPages: NotebookPageRow[];
   notebookTemplates: NotebookTemplate[];
+  sharedTemplates?: NotebookTemplate[];
 }
 
 const SUGGESTED_PROMPTS = [
@@ -66,6 +68,11 @@ export default function LearnNotebookPage() {
   const sections = useMemo(() => data?.notebookSections ?? [], [data]);
   const pages = useMemo(() => data?.notebookPages ?? [], [data]);
   const templates = data?.notebookTemplates ?? [];
+  const sharedTemplates = data?.sharedTemplates ?? [];
+  const [aiSectionId, setAiSectionId] = useState('');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const blocked = unauthorized || !!pageError || loading;
   const sectionName = new Map(sections.map((s) => [s.id, s.name]));
 
@@ -86,17 +93,34 @@ export default function LearnNotebookPage() {
     return res.ok && !!d?.ok;
   };
 
-  const createNotebook = async (name: string) => {
+  const createNotebook = async (name: string, templateId?: string) => {
     if (!name.trim() || creating) return;
     setCreating(true);
     setActionError(null);
-    const ok = await post({ action: 'create_section', name: name.trim() });
+    const ok = await post({ action: 'create_section', name: name.trim(), ...(templateId ? { templateId } : {}) });
     setCreating(false);
     if (ok) {
       setNewName('');
       reload();
     } else {
       setActionError('That notebook could not be created. Please try again.');
+    }
+  };
+
+  const draftWithAi = async () => {
+    const sectionId = aiSectionId || sections[0]?.id || '';
+    if (!sectionId || !aiPrompt.trim() || aiBusy) return;
+    setAiBusy(true);
+    setAiNote(null);
+    setActionError(null);
+    const ok = await post({ action: 'ai_draft_page', sectionId, prompt: aiPrompt.trim() });
+    setAiBusy(false);
+    if (ok) {
+      setAiPrompt('');
+      setAiNote('Draft saved as a new page in that notebook.');
+      reload();
+    } else {
+      setAiNote('The AI draft could not be created. Please try again.');
     }
   };
 
@@ -182,6 +206,40 @@ export default function LearnNotebookPage() {
                 {creating ? 'Creating…' : 'Blank notebook'}
               </Button>
             </div>
+            {/* Creation modes (§6.16.11.2.2): blank / template / AI draft */}
+            {sections.length > 0 && (
+              <div className="mt-4 border-t pt-4">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                  <Sparkles className="size-3.5" /> Or draft a page with AI
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <select
+                    value={aiSectionId || sections[0]?.id || ''}
+                    onChange={(e) => setAiSectionId(e.target.value)}
+                    aria-label="Notebook for the AI draft"
+                    className="h-10 rounded-lg border bg-background px-2.5 text-[13px] outline-none focus:border-primary"
+                  >
+                    {sections.map((sec) => (
+                      <option key={sec.id} value={sec.id}>
+                        {sec.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="What should the page cover? e.g. Nail trimming safety notes"
+                    maxLength={500}
+                    aria-label="AI draft prompt"
+                    className="h-10 min-w-56 flex-1 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+                  />
+                  <Button onClick={draftWithAi} disabled={aiBusy || !aiPrompt.trim()} className="h-10 rounded-lg px-4 text-[12px] font-bold uppercase tracking-[0.1em]">
+                    {aiBusy ? 'Drafting…' : 'Draft page'}
+                  </Button>
+                </div>
+                {aiNote && <p className="mt-2 text-[12.5px] font-medium text-muted-foreground">{aiNote}</p>}
+              </div>
+            )}
             {templates.length > 0 && (
               <div className="mt-4">
                 <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
@@ -191,7 +249,7 @@ export default function LearnNotebookPage() {
                   {templates.map((t) => (
                     <button
                       key={t.id}
-                      onClick={() => createNotebook(t.name)}
+                      onClick={() => createNotebook(t.name, t.id)}
                       disabled={creating}
                       title={t.description || t.name}
                       className="rounded-full border px-3 py-1.5 text-[12px] font-semibold text-foreground transition-colors hover:border-primary/60 disabled:opacity-50"
@@ -203,6 +261,64 @@ export default function LearnNotebookPage() {
               </div>
             )}
           </section>
+
+          {/* Shared with me (§6.16.11.2.5) */}
+          {sharedTemplates.length > 0 && (
+            <section aria-label="Shared with me" className="rounded-xl border bg-card p-5 shadow-sm">
+              <h2 className="text-[14.5px] font-semibold text-foreground">Shared with me</h2>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">
+                Templates other authors shared — start a notebook from one and its content comes with it.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {sharedTemplates.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => createNotebook(t.name, t.id)}
+                    disabled={creating}
+                    title={t.description || t.name}
+                    className="rounded-full border px-3 py-1.5 text-[12px] font-semibold text-foreground transition-colors hover:border-primary/60 disabled:opacity-50"
+                  >
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Quick actions + recent activity (§6.16.11.3.1 / 3.2) */}
+          {(sections.length > 0 || pages.length > 0) && (
+            <div className="grid gap-4 md:grid-cols-2">
+              <section aria-label="Notebook quick actions" className="rounded-xl border bg-card p-4 shadow-sm">
+                <h3 className="text-[13px] font-semibold text-foreground">Quick actions</h3>
+                <div className="mt-2.5 grid gap-1.5">
+                  <Link href="/customer/learn/notes" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                    Open my notes
+                  </Link>
+                  <Link href="/customer/learn/share" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                    Share a page
+                  </Link>
+                  <Link href="/customer/learn/files" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                    Attach from files
+                  </Link>
+                </div>
+              </section>
+              <section aria-label="Recent notebook activity" className="rounded-xl border bg-card p-4 shadow-sm">
+                <h3 className="text-[13px] font-semibold text-foreground">Recent activity</h3>
+                <ul className="mt-2.5 space-y-1">
+                  {pages.slice(0, 5).map((pg) => (
+                    <li key={pg.id} className="flex items-center justify-between gap-2 px-1 py-1 text-[12.5px]">
+                      <span className="truncate font-medium text-foreground">
+                        {pg.title}
+                        <span className="text-muted-foreground"> · {sectionName.get(pg.sectionId ?? '') || 'Notebook'}</span>
+                      </span>
+                      <span className="shrink-0 text-[11.5px] text-muted-foreground">{prettyDate(pg.updatedAt) ?? ''}</span>
+                    </li>
+                  ))}
+                  {pages.length === 0 && <li className="px-1 py-1 text-[12.5px] text-muted-foreground">No pages yet.</li>}
+                </ul>
+              </section>
+            </div>
+          )}
 
           {/* My notebooks (§6.16.11.2.3) */}
           {sections.length === 0 && pages.length === 0 ? (
