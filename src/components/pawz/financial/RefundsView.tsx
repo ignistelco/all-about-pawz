@@ -45,6 +45,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const [stageFilter, setStageFilter] = useState('all');
   const [reasonFilter, setReasonFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
+  const [staffFilter, setStaffFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
@@ -175,6 +176,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       origTxId: r.processor_reference || '',
       origTxDate: (r.created_at || '').slice(0, 10),
       disputeDate: (r.created_at || '').slice(0, 10),
+      processedDate: (r.processed_at || '').slice(0, 10),
       reasonCode: r.reason || '',
       reason: r.reason || '',
       refundMethod: r.refund_method || '',
@@ -197,6 +199,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       origTxId: d.processor_dispute_id || '',
       origTxDate: (d.created_at || '').slice(0, 10),
       disputeDate: (d.created_at || '').slice(0, 10),
+      processedDate: (d.created_at || '').slice(0, 10),
       reasonCode: d.reason || '',
       reason: d.reason || '',
       refundMethod: '',
@@ -239,9 +242,10 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       if (stageFilter === 'closed' && !['WON', 'LOST', 'CLOSED', 'COMPLETED', 'REFUNDED'].includes(item.status)) return false;
     }
 
-    // Reason / method / date filters
+    // Reason / method / staff / date filters
     if (reasonFilter !== 'all' && item.reason !== reasonFilter) return false;
     if (methodFilter !== 'all' && item.refundMethod !== methodFilter) return false;
+    if (staffFilter !== 'all' && item.createdBy !== staffFilter) return false;
     if (!inDateRange(item.disputeDate)) return false;
 
     // Search query
@@ -260,6 +264,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const selectedDispute = refundsAndDisputes.find(d => d.id === selectedDisputeId);
   const reasonOptions = Array.from(new Set(refundsAndDisputes.map((i) => i.reason).filter(Boolean)));
   const methodOptions = Array.from(new Set(refundsAndDisputes.map((i) => i.refundMethod).filter(Boolean)));
+  const staffOptions = Array.from(new Set(refundsAndDisputes.map((i) => i.createdBy).filter(Boolean)));
 
   const approveRefund = useApproveRefund();
   const rejectRefund = useRejectRefund();
@@ -389,6 +394,12 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               tone: 'primary',
             },
             {
+              label: 'Completed',
+              value: summary ? String(summary.completed) : '—',
+              caption: 'Refunds completed',
+              tone: 'success',
+            },
+            {
               label: 'Active Disputes',
               value: summary ? String(summary.disputes) : '—',
               caption: summary ? `$${summary.disputeAmount.toFixed(2)} under dispute` : '',
@@ -472,6 +483,16 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
               <option value="mtd">This month</option>
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by staff operator"
+              value={staffFilter}
+              onChange={(v) => setStaffFilter(v)}
+            >
+              <option value="all">Staff: All Operators</option>
+              {staffOptions.map((s) => (
+                <option key={s} value={s}>Staff: {s.slice(0, 8)}…</option>
+              ))}
             </FilterSelect>
           </div>
           <div className="flex items-center gap-2">
@@ -600,8 +621,12 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                     </div>
                     <p className="text-[11px] text-muted-foreground line-clamp-1">{item.service}</p>
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground mt-3 pt-2 border-t border-dashed border-border">
+                      <span>Original Tx #: <span className="tabular-nums">{item.origTxId || '—'}</span></span>
+                      <span>Processed: <span className="tabular-nums">{item.processedDate || '—'}</span></span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground mt-1">
+                      <span>Refund Method: <span className="tabular-nums">{item.refundMethod ? item.refundMethod.replace(/_/g, ' ') : '—'}</span></span>
                       <span>Disp Date: <span className="tabular-nums">{item.disputeDate}</span></span>
-                      <span>Txn: <span className="tabular-nums">{item.origTxId}</span></span>
                     </div>
                     {item.kind === 'refund' && (
                       <div className="flex flex-wrap gap-1 mt-2" onClick={(e) => e.stopPropagation()}>

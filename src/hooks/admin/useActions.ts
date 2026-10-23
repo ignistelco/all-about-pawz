@@ -309,6 +309,8 @@ export const useEditGiftCard = () =>
   finHook<{ card_id: string; recipient_name?: string; recipient_email?: string; recipient_phone?: string; sender_name?: string; gift_message?: string; expires_at?: string }>("fin_edit_gift_card");
 export const useSendGiftCardReceipt = () =>
   finHook<{ card_id: string; to_email?: string }>("fin_send_gift_card_receipt");
+export const useReissueGiftCard = () =>
+  finHook<{ card_id: string; to_email?: string }>("fin_reissue_gift_card");
 export const useReactivateGiftCard = () =>
   finHook<{ card_id: string }>("fin_reactivate_gift_card");
 export const useExpireGiftCard = () =>
