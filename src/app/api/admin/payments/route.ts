@@ -83,11 +83,14 @@ export async function GET(req: NextRequest) {
               cp.customer_id::text AS customer_id,
               cc.first_name AS customer_first_name, cc.last_name AS customer_last_name, cc.email AS customer_email,
               COALESCE(pm.name, 'Other') AS tender_name,
-              s.display_name AS staff_name
+              s.display_name AS staff_name,
+              b."dogName" AS pet_name
        FROM public.commerce_payments cp
        LEFT JOIN public.crm_customers cc ON cc.id = cp.customer_id
        LEFT JOIN public.commerce_payment_methods pm ON pm.id = cp.payment_method_id
        LEFT JOIN public.crm_staff s ON s.id = cp.staff_id
+       LEFT JOIN public.commerce_sales cs ON cs.id = cp.sale_id
+       LEFT JOIN public.bookings b ON b.id::text = cs.appointment_id::text
        WHERE cp.tenant_id = $1
        ORDER BY cp.created_at DESC LIMIT $2`,
       [tenant, limit],
@@ -105,6 +108,7 @@ export async function GET(req: NextRequest) {
         date: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : null,
         time: row.created_at ? new Date(row.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : null,
         reference: row.processor_transaction_id || row.external_reference || row.tender_name,
+        pet: row.pet_name || null,
         staff: row.staff_name || "—",
         locationId: row.location_id || null,
       })),
