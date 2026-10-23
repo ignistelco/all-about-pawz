@@ -162,6 +162,7 @@ export const useRescheduleAppointment = () => aptHook("apt_reschedule");
 export const useDuplicateAppointment = () => aptHook("apt_duplicate");
 export const useSendAppointmentReminder = () => aptHook("apt_send_reminder");
 export const useFollowUpAppointment = () => aptHook("apt_follow_up");
+export const useLogCall = () => aptHook("apt_log_call");
 export const useAddToWaitlist = () => aptHook("apt_add_to_waitlist");
 export const useCheckInAppointment = () => aptHook("apt_check_in");
 export const useStartAppointmentService = () => aptHook("apt_in_service");
