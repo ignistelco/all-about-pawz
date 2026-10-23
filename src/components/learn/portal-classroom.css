@@ -1,0 +1,19 @@
+/* Portal embed for the classroom canvas (loaded only by /customer/learn,
+   after src/app/learn/classroom.css).
+ *
+ * The canvas is designed as a full-viewport app: its own stylesheet sets
+ * .classroom{height:100dvh}. Inside the customer portal the mount lives
+ * in the shell's content region (the layout's flex-1 column under the
+ * portal header, beside the portal sidebar), so the frame takes the
+ * region's height and the canvas fills the frame instead of the
+ * viewport. The frame selector outranks the canvas's own .classroom
+ * height rule on specificity; nothing else in the canvas stylesheet is
+ * overridden. */
+.portal-classroom-frame {
+  height: 100%;
+  min-height: 0;
+}
+.portal-classroom-frame .classroom {
+  height: 100%;
+  max-height: 100%;
+}
