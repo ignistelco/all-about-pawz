@@ -98,7 +98,7 @@ export async function resolveShopDiscount(
 
   // No code claimed: the single best automatic promotion applies on its
   // own — the same rule the register follows.
-  const auto = await findAutomaticPromotion(lines).catch(() => null)
+  const auto = await findAutomaticPromotion(lines)
   if (auto && auto.discount > 0) {
     return {
       applied: true,

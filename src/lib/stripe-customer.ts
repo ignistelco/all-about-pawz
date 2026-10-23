@@ -47,7 +47,7 @@ async function findRowByEmail(email: string): Promise<CustomerRow | null> {
       [email],
     )
     return (r.rows[0] as CustomerRow) || null
-  }).catch(() => null)
+  })
   return out ?? null
 }
 
@@ -76,7 +76,7 @@ async function createAndLink(row: CustomerRow, fallbackName?: string | null): Pr
       [created.id, row.id],
     )
     return r.rowCount === 1
-  }).catch(() => false)
+  })
   if (linked) return created.id
   // Lost a race (or the row changed under us): the row's stored id wins —
   // re-read and return whatever is actually persisted.
@@ -86,7 +86,7 @@ async function createAndLink(row: CustomerRow, fallbackName?: string | null): Pr
       [row.id],
     )
     return r.rows[0]?.stripe_id ? String(r.rows[0].stripe_id) : null
-  }).catch(() => null)
+  })
   return fresh ?? null
 }
 
@@ -155,7 +155,7 @@ export async function ensureStripeCustomerForEmail(
         [parts[0] || "", parts.slice(1).join(" ") || "", clean, created.id, TENANT_ID()],
       )
       return r.rows[0]?.id ? String(r.rows[0].id) : null
-    }).catch(() => null)
+    })
     return inserted ? created.id : null
   } catch {
     return null

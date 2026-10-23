@@ -17,10 +17,19 @@ export function sized(url: string | null | undefined, width = 640): string | nul
 
 async function index(): Promise<Map<string, string>> {
   if (cache && Date.now() - cache.at < TTL) return cache.map
-  const [tree, rows] = await Promise.all([
-    getTaxonomyTree().catch(() => []),
-    pgQuery<{ node_id: string; image_url: string }>(`SELECT node_id, image_url FROM shop_category_images`),
-  ])
+  let tree: Awaited<ReturnType<typeof getTaxonomyTree>>
+  try {
+    tree = await getTaxonomyTree()
+  } catch (e) {
+    // getTaxonomyTree already serves its own last-good tree before
+    // throwing; this module's last-good is its built map — serve that
+    // when one exists, otherwise let the failure surface.
+    if (cache) return cache.map
+    throw e
+  }
+  const rows = await pgQuery<{ node_id: string; image_url: string }>(
+    `SELECT node_id, image_url FROM shop_category_images`,
+  )
   const byNode = new Map(rows.map((r) => [r.node_id, r.image_url]))
   const map = new Map<string, string>()
   for (const a of tree) {

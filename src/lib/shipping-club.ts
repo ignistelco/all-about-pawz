@@ -55,6 +55,6 @@ export async function hasShippingClub(email: string): Promise<boolean> {
 
 export async function hasFreeShipping(email: string | null | undefined): Promise<boolean> {
   if (!email) return false
-  if (await hasShippingClub(email).catch(() => false)) return true
-  return isBathClubMember(email).catch(() => false)
+  if (await hasShippingClub(email)) return true
+  return isBathClubMember(email)
 }

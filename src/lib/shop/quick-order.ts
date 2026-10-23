@@ -131,7 +131,7 @@ export async function createQuickOrder(input: {
   if (amountCents <= 0) throw new QuickOrderError("Invalid amount.", 400)
 
   // Resolve the customer record by email (the express route's pattern).
-  const all = (await repo.list("customers").catch(() => [])) as any[]
+  const all = (await repo.list("customers")) as any[]
   const customer = all.find((c: any) => String(c.email || "").toLowerCase() === email) || null
 
   const orderItems = [{ productId, name: product.name, quantity, unitPrice: fmt(product.priceCents) }]

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { pgQueryStrict } from "@/lib/pg"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 import type { PartnerKind } from "./groomer-draft"
+import { isWizardSchemaMissing } from "./vet-draft"
 
 // ============================================================================
 // Partner wizard documents — upload/list/sign for partner_application_
@@ -140,15 +141,19 @@ export async function listPartnerDocuments(
   return rows.map(mapRow)
 }
 
-/** List that treats a not-yet-applied documents table as an honest empty list. */
+/** List that treats a not-yet-applied documents table as an honest empty
+ *  list. ONLY a schema-missing failure (the table/columns are not applied
+ *  yet) reads as empty — every other failure throws to the caller instead
+ *  of masquerading as "no documents". */
 export async function listPartnerDocumentsSoft(
   kind: PartnerKind,
   applicationId: string,
 ): Promise<PartnerDocument[]> {
   try {
     return await listPartnerDocuments(kind, applicationId)
-  } catch {
-    return []
+  } catch (e) {
+    if (isWizardSchemaMissing(e)) return []
+    throw e
   }
 }
 

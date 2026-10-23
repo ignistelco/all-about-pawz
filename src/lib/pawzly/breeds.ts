@@ -121,7 +121,7 @@ export async function getBreedProfile(
   for (const sp of candidates) {
     const rec = (await exactLookup(sp, name)) ?? (await normalizedLookup(sp, name))
     if (!rec) continue
-    const enrichment = await getBreedEnrichment(sp, rec.name).catch(() => null)
+    const enrichment = await getBreedEnrichment(sp, rec.name)
     return profileFromRecord(rec, enrichment)
   }
   return null
@@ -181,7 +181,7 @@ export async function breedFactsForPet(
 ): Promise<BreedFacts> {
   const species = normalizeSpecies(pet.species)
   const profile = pet.breedName
-    ? await getBreedProfile(species, pet.breedName).catch(() => null)
+    ? await getBreedProfile(species, pet.breedName)
     : null
 
   let ageYears: number | null = null

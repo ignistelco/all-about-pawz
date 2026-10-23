@@ -1,7 +1,7 @@
 import "server-only"
 // ---------------------------------------------------------------------------
 // market-data — the LIVE catalog data behind the /shop marketplace landing
-// (Task 2, 2026-10-20). Two exports, both fail-soft:
+// (Task 2, 2026-10-20). Two exports:
 //
 //   getMarketPool()      — the product pool the grid renders: best-sellers
 //                          per animal department (dog/cat/bird/reptile/
@@ -15,9 +15,15 @@ import "server-only"
 //                          then the 7 owner intent categories.
 //
 // Every query is TTL-cached by the data layer (queryEnterpriseTaxProducts
-// caches 5min; the tree 5min) and wrapped in .catch(() => []) so a Supabase
-// hiccup NEVER breaks the page — an empty pool renders the honest empty
-// state, never fake products.
+// caches 5min; the tree 5min). HONEST-FAILURE CONTRACT (Class-A fix,
+// 2026-10-23): a failed read is NEVER converted into an empty pool/tree/
+// resolution here. The taxonomy layer serves its own last-good tree/index
+// before throwing, and the shared-cache wrappers below refuse to cache a
+// zero fill — so a failure with no last-good propagates to the caller as
+// an error. The only fail-soft legs left are the two bulk ENRICHMENT reads
+// (sold-by attribution and media), whose receivers already log-and-degrade
+// internally and whose per-item fallbacks are real: the house shop name
+// and the item's own primary image.
 // ---------------------------------------------------------------------------
 
 import { getTaxonomyTree, resolveTaxPath, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
@@ -411,21 +417,23 @@ const getMarketPoolShared = unstable_cache(
 )
 
 async function getMarketPoolFresh(): Promise<MarketProduct[]> {
-  try {
+  // No fail-soft wrapper: any failed read throws, and getMarketPoolShared
+  // above refuses to cache a zero fill — the failure surfaces as an error.
+  {
     // Warm the shared tree cache (resolveTaxPath reads it too).
-    const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+    const tree = await getTaxonomyTree()
 
     // --- animal-level picks (one best-seller query per department) ---
     const animalRows = await Promise.all(
       ANIMAL_SCOPE.map(async ({ slug, label, per }) => {
-        const resolved = await resolveTaxPath([slug]).catch(() => null)
+        const resolved = await resolveTaxPath([slug])
         const nodeIds = resolved?.nodeIds ?? []
         if (nodeIds.length === 0) return [] as PoolRow[]
         const res = await queryEnterpriseTaxProducts({
           nodeIds,
           sort: "best-selling",
           perPage: Math.max(per, 4),
-        }).catch(() => null)
+        })
         const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, per)
         return items.map((item) => ({ item, animal: label, group: null, groupHref: null })) satisfies PoolRow[]
       }),
@@ -444,14 +452,14 @@ async function getMarketPoolFresh(): Promise<MarketProduct[]> {
           .slice(0, 2)
         const perGroup = await Promise.all(
           top.map(async (g) => {
-            const resolved = await resolveTaxPath([slug, g.slug]).catch(() => null)
+            const resolved = await resolveTaxPath([slug, g.slug])
             const nodeIds = resolved?.nodeIds ?? []
             if (nodeIds.length === 0) return [] as PoolRow[]
             const res = await queryEnterpriseTaxProducts({
               nodeIds,
               sort: "best-selling",
               perPage: 4,
-            }).catch(() => null)
+            })
             const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, 3)
             const label = slug === "dog" ? "Dog" : "Cat"
             return items.map((item) => ({ item, animal: label, group: g.name, groupHref: `/shop/${slug}/${g.slug}` })) satisfies PoolRow[]
@@ -478,12 +486,8 @@ async function getMarketPoolFresh(): Promise<MarketProduct[]> {
     // --- REAL seller attribution + REAL media for the whole pool in two
     // bulk reads (sold-by + the multi-image rows behind the card swipe) ---
     const [soldByMap, mediaMap] = await Promise.all([
-      loadSoldByForItems(rows.map((r) => r.item.id)).catch(
-        () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-      ),
-      loadMediaForItems(rows.map((r) => r.item.id)).catch(
-        () => new Map<string, { url: string; alt: string | null }[]>(),
-      ),
+      loadSoldByForItems(rows.map((r) => r.item.id)),
+      loadMediaForItems(rows.map((r) => r.item.id)),
     ])
 
     return rows.map(({ item, animal, group, groupHref }) => {
@@ -512,9 +516,6 @@ async function getMarketPoolFresh(): Promise<MarketProduct[]> {
         sellerHref: soldBy.href,
       } satisfies MarketProduct
     })
-  } catch {
-    // A Supabase hiccup must never break the marketplace landing.
-    return []
   }
 }
 
@@ -572,9 +573,9 @@ export async function getAllProductsPage(opts: {
   )
   const departments = single ? [single] : ALL_SCOPE_DEPARTMENTS
 
-  try {
+  {
     const resolved = await Promise.all(
-      departments.map((d) => resolveTaxPath([d.slug]).catch(() => null)),
+      departments.map((d) => resolveTaxPath([d.slug])),
     )
     const nodeIds = [...new Set(resolved.flatMap((r) => r?.nodeIds ?? []))]
     if (nodeIds.length === 0) return { items: [], total: 0, page, pages: 0 }
@@ -592,7 +593,7 @@ export async function getAllProductsPage(opts: {
     if (single) {
       animalByItem = new Map(entItems.map((i) => [i.id, single.label]))
     } else {
-      const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+      const tree = await getTaxonomyTree()
       const labelBySlug = new Map(ALL_SCOPE_DEPARTMENTS.map((d) => [d.slug, d.label]))
       labelBySlug.set("small-animal", "Small Animal")
       const rootLabelByNode = new Map<string, string>()
@@ -614,7 +615,7 @@ export async function getAllProductsPage(opts: {
            JOIN product_taxonomy_nodes ptn ON ptn.product_id = es.product_id AND ptn.is_primary
           WHERE ci.id = ANY($1::uuid[])`,
         [entItems.map((i) => i.id)],
-      ).catch(() => [] as { item_id: string; node_id: string }[])
+      )
       for (const row of links) {
         const label = rootLabelByNode.get(row.node_id)
         if (label) animalByItem.set(row.item_id, label)
@@ -622,12 +623,8 @@ export async function getAllProductsPage(opts: {
     }
 
     const [soldByMap, mediaMap] = await Promise.all([
-      loadSoldByForItems(entItems.map((i) => i.id)).catch(
-        () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-      ),
-      loadMediaForItems(entItems.map((i) => i.id)).catch(
-        () => new Map<string, { url: string; alt: string | null }[]>(),
-      ),
+      loadSoldByForItems(entItems.map((i) => i.id)),
+      loadMediaForItems(entItems.map((i) => i.id)),
     ])
 
     const items = entItems.map((item) => {
@@ -659,9 +656,6 @@ export async function getAllProductsPage(opts: {
     })
 
     return { items, total: res.total ?? items.length, page, pages: res.pages ?? 0 }
-  } catch {
-    // Fail-soft like the pool: a DB hiccup renders the honest empty state.
-    return { items: [], total: 0, page, pages: 0 }
   }
 }
 
@@ -693,7 +687,7 @@ const ANIMAL_POOL_LABEL: Record<string, string> = {
 }
 
 export async function getMarketTaxonomy(): Promise<MarketTaxonomy> {
-  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const tree = await getTaxonomyTree()
   const nodes: MarketSideNode[] = []
 
   // All Products — resets the grid.
@@ -771,7 +765,8 @@ export async function getMarketTaxonomy(): Promise<MarketTaxonomy> {
 //   /shop/bird/<g>/<sub> → "Birds" expanded, the matching L3 sub active
 // Static/intent nodes (Aquatics, Farm & Ranch, the 7 intent categories) have
 // no live node — they link to /shop (the landing filters them client-side),
-// never a dead link. Fail-soft: getMarketTaxonomy already catches DB errors.
+// never a dead link. A taxonomy failure propagates from getMarketTaxonomy
+// as an error (the taxonomy layer serves its last-good tree first).
 // ---------------------------------------------------------------------------
 
 export type MarketSidebarInfo = {
@@ -903,12 +898,10 @@ export async function getCategorySidebar(path: string): Promise<CategorySidebarD
   const segments = current.replace(/^\/shop\/?/, "").split("/").filter(Boolean)
   if (segments.length === 0) return null
 
-  let resolved: Awaited<ReturnType<typeof resolveTaxPath>> = null
-  try {
-    resolved = await resolveTaxPath(segments)
-  } catch {
-    return null
-  }
+  // A resolver failure throws (the taxonomy layer serves its last-good
+  // index before throwing): a DB failure must not read as "not a live
+  // category path", which is what a null return means here.
+  const resolved: Awaited<ReturnType<typeof resolveTaxPath>> = await resolveTaxPath(segments)
   // Only fully-resolved canonical LIVE paths drive the branch sidebar —
   // alias hits (canonicalPath), misses and 404s fall back to the full tree.
   if (!resolved || resolved.notFound || resolved.canonicalPath) return null
@@ -1165,7 +1158,7 @@ async function mappedLiveNodes(subSlug: string): Promise<{
   count: number
 }> {
   const refs = MARKET_NODE_MAP[subSlug] ?? []
-  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const tree = await getTaxonomyTree()
   const rows: MarketUnifiedNode[] = []
   const nodeIds: string[] = []
   let count = 0
@@ -1231,7 +1224,7 @@ const getUnifiedMarketTreeShared = unstable_cache(
 )
 
 async function getUnifiedMarketTreeFresh(): Promise<MarketUnifiedNode[]> {
-  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const tree = await getTaxonomyTree()
   const out: MarketUnifiedNode[] = []
 
   for (const cat of UNIFIED_CATEGORIES) {
@@ -1343,7 +1336,7 @@ export async function resolveUnifiedMarketScope(
   // /shop/animals — the all-species scope (every live animal's subtree).
   if (cat.slug === "animals") {
     if (segments.length > 1) return null
-    const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+    const tree = await getTaxonomyTree()
     const nodeIds: string[] = []
     let count = 0
     for (const species of ANIMALS_CATEGORY_CHILDREN) {
