@@ -396,6 +396,13 @@ export function Marketplace({
                 (see market.css :has rules); never above the content. */}
             <aside className="catalog-ad-rail" aria-label="Sponsored">
               <AdSlot placement="plp_right_rail" />
+              {/* shop_sidebar (Ads v2 finish): the shop layout has no
+                  left ad slot — the left column is the filter sidebar
+                  per Sunny's ruled layout (sidebar left = filters,
+                  ads far right and between cards, never above
+                  content) — so shop_sidebar mounts here, in the
+                  right rail stack under plp_right_rail. */}
+              <AdSlot placement="shop_sidebar" />
             </aside>
           </div>
         </div>

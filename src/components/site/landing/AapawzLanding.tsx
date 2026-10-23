@@ -54,6 +54,7 @@ import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
+import { AdSlot } from '@/components/ads/ad-slot';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
 
@@ -339,6 +340,15 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             </div>
           </div>
         </section>
+
+        {/* home_hero_secondary (Ads v2 finish) — the secondary home
+            placement, mounted BELOW the hero (Sunny's landing
+            direction: hero first, nothing above content) and above
+            the intent section. Renders nothing when no campaign
+            serves into it. */}
+        <div className="container" style={{ paddingTop: 24 }}>
+          <AdSlot placement="home_hero_secondary" />
+        </div>
 
         {/* INTENT SECTION (TEAL) */}
         <section className="intent" id="start">

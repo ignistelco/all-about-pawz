@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/site/site-chrome"
 import { BagClient, type BagProduct, type BagRating } from "@/components/site/islands/bag-client"
+import { AdSlot } from "@/components/ads/ad-slot"
 import { repo } from "@/lib/repo"
 
 // ---------------------------------------------------------------------------
@@ -54,6 +55,12 @@ export default async function BagPage() {
       <section className="bg-white px-8 pb-14 pt-12 lg:px-12">
         <h1 className="sr-only">Your Bag — All About Pawz Boutique</h1>
         <BagClient products={visible} ratings={ratings} />
+        {/* cart_cross_sell (Ads v2 finish) — the bag surface's
+            cross-sell placement, below the bag itself. Renders
+            nothing when no campaign serves into it. */}
+        <div style={{ marginTop: 32, maxWidth: 480 }}>
+          <AdSlot placement="cart_cross_sell" />
+        </div>
       </section>
     </>
   )

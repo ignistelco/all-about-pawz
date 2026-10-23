@@ -8,6 +8,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { displayTitle, money } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
+import { AdSlot } from "@/components/ads/ad-slot"
 
 // ---------------------------------------------------------------------------
 // ProductRouteView — the /products/[slug] ROUTE page body (owner spec
@@ -456,6 +457,13 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
                 Visit shop profile ↗
               </button>
             </details>
+          </div>
+          {/* pdp_sidebar (Ads v2 finish) — the PDP's right column is
+              the sidebar in this two-column layout; the placement
+              mounts as its last element, under the product details.
+              Renders nothing when no campaign serves into it. */}
+          <div style={{ marginTop: 24 }}>
+            <AdSlot placement="pdp_sidebar" />
           </div>
         </div>
       </section>
