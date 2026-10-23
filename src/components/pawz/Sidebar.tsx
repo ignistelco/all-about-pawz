@@ -483,6 +483,14 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     ],
   },
   {
+    // Messages (§6.8 / §6.14) — the customer's seller-message inbox.
+    // Census fix 2026-10-23: the page and its API were fully built
+    // but NO surface linked here — the rail is the door the tree
+    // promises, at the position the Learning Center note below
+    // already assumed ("after Profile/Messages").
+    items: [{ label: 'Messages', icon: MessageSquare, href: '/customer/messages' }],
+  },
+  {
     // The second door into partnering (owner ruling 2026-10-17): inside
     // the portal the person is already authenticated, so each path on
     // the Become a Partner page starts its application at step 1
