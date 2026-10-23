@@ -21,9 +21,17 @@ const nextConfig: NextConfig = {
     // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
     // server mid-session (hard crash, every route 404s until the keeper
     // respawns). With this limit the dev server GRACEFULLY restarts at
-    // 2800MB with its compile cache saved instead — brief reload, no
-    // dead window, no stale-chunk 404s in open tabs. (Bytes: 2800 * 1024 * 1024.)
-    turbopackMemoryLimit: 2936012800,
+    // the limit with its compile cache saved instead — brief reload, no
+    // dead window, no stale-chunk 404s in open tabs.
+    // 2026-10-23: lowered 2800MB -> 1000MB. The 2800MB value was tuned for
+    // the local dev box, but it also governs Vercel production builds:
+    // three consecutive ship-branch builds were kernel-killed (exit 137)
+    // during compile because Turbopack grew toward 2.8GB alongside npm +
+    // Node on the standard build machine. At 1000MB Turbopack self-limits
+    // (spills / restarts its workers) instead of being SIGKILLed. The dev
+    // server's graceful-restart threshold lowers with it — accepted trade:
+    // production builds must not die. (Bytes: 1000 * 1024 * 1024.)
+    turbopackMemoryLimit: 1048576000,
   },
   // The sandbox preview gateway forwards requests with the browser's real
   // origin (https://preview-chat-*.space-z.ai) while rewriting Host to
