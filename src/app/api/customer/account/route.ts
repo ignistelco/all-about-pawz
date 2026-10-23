@@ -117,12 +117,32 @@ export async function PATCH(req: Request) {
     }
 
     // Profile fields (crm_customers)
-    if (body.firstName !== undefined || body.lastName !== undefined || body.phone !== undefined || body.mobilePhone !== undefined) {
+    if (
+      body.firstName !== undefined ||
+      body.lastName !== undefined ||
+      body.phone !== undefined ||
+      body.mobilePhone !== undefined ||
+      body.dateOfBirth !== undefined ||
+      body.preferredLanguage !== undefined
+    ) {
+      // §6.17.4.2 / §6.17.4.7 — date of birth + preferred language:
+      // the columns exist on crm_customers but no surface wrote them
+      // (census fix 2026-10-23). DOB must arrive as YYYY-MM-DD.
+      let dateOfBirth: string | undefined
+      if (typeof body.dateOfBirth === "string" && body.dateOfBirth.trim()) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(body.dateOfBirth.trim())) {
+          return NextResponse.json({ error: "Date of birth must be YYYY-MM-DD." }, { status: 400 })
+        }
+        dateOfBirth = body.dateOfBirth.trim()
+      }
       await updateCustomerProfile(crm.id, {
         firstName: body.firstName,
         lastName: body.lastName,
         phone: body.phone,
         mobilePhone: body.mobilePhone,
+        dateOfBirth,
+        preferredLanguage:
+          typeof body.preferredLanguage === "string" ? body.preferredLanguage.trim() || undefined : undefined,
       })
     }
     // Account fields (commerce_customer_accounts)

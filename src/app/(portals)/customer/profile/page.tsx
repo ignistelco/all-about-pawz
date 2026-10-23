@@ -62,7 +62,11 @@ export default function CustomerProfilePage() {
         const res = await fetch('/api/customer/account', { cache: 'no-store' });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Could not load your profile');
-        setAccount(data.account || {});
+        // The API returns { profile, account }: name/email/phone live
+        // on profile (crm_customers); account is the commerce record
+        // and carries none of them. Reading account here rendered
+        // Name/Email/Phone permanently blank (census fix 2026-10-23).
+        setAccount(data.profile || {});
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not load your profile');
       } finally {
