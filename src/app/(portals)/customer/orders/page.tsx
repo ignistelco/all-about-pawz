@@ -50,6 +50,91 @@ const paymentTone = (s: string) =>
       ? 'bg-warning/10 text-warning border-warning/20'
       : 'bg-muted text-muted-foreground border-border';
 
+interface LiveTrackingData {
+  storedStatus: string | null;
+  live: { configured: boolean; status: string | null; events: { at: string | null; description: string; location: string | null }[]; checkedAt: string } | null;
+}
+
+// Live carrier status (§2.10): asks /api/customer/orders/tracking,
+// which queries the carrier's own API and persists the answer onto the
+// order. When no carrier feed answers, the panel says so plainly and
+// the recorded status stands — never a fabricated status.
+function LiveTracking({ trackingNumber, carrier }: { trackingNumber: string; carrier: string }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<LiveTrackingData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    if (data) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/customer/orders/tracking?tn=${encodeURIComponent(trackingNumber)}&carrier=${encodeURIComponent(carrier || '')}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Live tracking is unavailable right now.');
+      setData(d);
+    } catch (e: any) {
+      setError(e?.message || 'Live tracking is unavailable right now.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="block w-full">
+      <button
+        type="button"
+        onClick={() => void load()}
+        className="text-[12px] font-semibold text-primary hover:underline"
+      >
+        {open ? 'Hide live status' : 'Live status'}
+      </button>
+      {open && (
+        <span className="mt-2 block rounded-lg border border-border bg-background p-3 text-left">
+          {busy && <span className="block text-[12px] text-muted-foreground">Asking the carrier…</span>}
+          {error && <span className="block text-[12px] text-destructive">{error}</span>}
+          {data && !data.live && (
+            <span className="block text-[12px] text-muted-foreground">
+              We don&apos;t have a live feed for this carrier yet — the latest recorded status is{' '}
+              <span className="font-medium text-foreground">{data.storedStatus || 'in transit'}</span>.
+            </span>
+          )}
+          {data?.live && !data.live.configured && (
+            <span className="block text-[12px] text-muted-foreground">
+              Live carrier status turns on when the carrier account is connected. Latest recorded status:{' '}
+              <span className="font-medium text-foreground">{data.storedStatus || 'in transit'}</span>.
+            </span>
+          )}
+          {data?.live?.configured && (
+            <>
+              <span className="block text-[13px] font-semibold text-foreground">
+                {data.live.status || data.storedStatus || 'In transit'}
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                From the carrier · checked {new Date(data.live.checkedAt).toLocaleString()}
+              </span>
+              {data.live.events.length > 0 && (
+                <span className="mt-2 block space-y-1">
+                  {data.live.events.slice(0, 8).map((ev, i) => (
+                    <span key={i} className="block text-[12px] text-muted-foreground">
+                      <span className="text-foreground">{ev.description}</span>
+                      {ev.location ? ` — ${ev.location}` : ''}
+                      {ev.at ? ` · ${ev.at}` : ''}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function CustomerOrdersPage() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -205,6 +290,11 @@ export default function CustomerOrdersPage() {
                             </>
                           )}
                         </p>
+                        {part.trackingNumber && (
+                          <div className="w-full">
+                            <LiveTracking trackingNumber={part.trackingNumber} carrier={part.carrier} />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -231,6 +321,11 @@ export default function CustomerOrdersPage() {
                   <span className="font-bar text-lg font-semibold text-foreground tabular-nums">{order.subtotal}</span>
                 </div>
               </div>
+              {order.trackingNumber && (
+                <div className="px-4 py-2.5 border-t border-border">
+                  <LiveTracking trackingNumber={order.trackingNumber} carrier={order.carrier} />
+                </div>
+              )}
             </div>
           ))}
         </div>
