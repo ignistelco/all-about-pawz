@@ -1,8 +1,9 @@
-// Seller U — one article (§14). Reading is code (owner ruling
-// 2026-10-18): this server component renders the article from the
-// compiled document library (sellerLibraryArticle()) — no runtime
-// database fetch, no loading state. An unknown slug (or a slug that is
-// not a seller help article) is an honest not-found state — never a
+// Seller U — one article (§14). The article of record is the merged
+// published store (src/lib/sellers/docs.ts — the same merge the index
+// and GET /api/seller/docs serve); the compiled document library
+// (sellerLibraryArticle(), owner ruling 2026-10-18) is the fallback
+// when the database is unreachable and fills slugs the stores do not
+// carry. An unknown slug is an honest not-found state — never a
 // fabricated article.
 
 import Link from "next/link"
@@ -10,6 +11,10 @@ import { ArrowLeft, BookOpen } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { DocumentBody } from "@/components/documents/document-body"
 import { sellerLibraryArticle } from "@/lib/library/reading"
+import { sellerContext } from "@/lib/sellers/api-context"
+import { fetchSellerDocs } from "@/lib/sellers/docs"
+
+export const dynamic = "force-dynamic"
 
 export default async function DocArticlePage({
   params,
@@ -17,7 +22,27 @@ export default async function DocArticlePage({
   params: Promise<{ slug: string }>
 }) {
   const { slug } = await params
-  const article = sellerLibraryArticle(slug)
+
+  let article: { sectionTitle: string; title: string; body: string } | undefined
+  const sc = await sellerContext()
+  const stored = sc.ok ? await fetchSellerDocs(sc.ctx.tenant) : null
+  const storedArticle = stored?.find((a) => a.slug === slug)
+  if (storedArticle) {
+    article = {
+      sectionTitle: storedArticle.domain_name || "Seller Center",
+      title: storedArticle.title,
+      body: storedArticle.body,
+    }
+  } else {
+    const compiled = sellerLibraryArticle(slug)
+    if (compiled) {
+      article = {
+        sectionTitle: compiled.sectionTitle,
+        title: compiled.title,
+        body: compiled.body,
+      }
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
