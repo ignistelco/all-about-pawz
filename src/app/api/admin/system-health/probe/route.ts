@@ -122,6 +122,30 @@ export async function POST(req: NextRequest) {
     results.push({ code: "twilio_sms", name: "SMS (Twilio)", category: "messaging", status: "down", latencyMs: null, error: e instanceof Error ? e.message : String(e) });
   }
 
+  // customer portal (enablement setting + reachability of the portal
+  // entry on this deployment's origin)
+  try {
+    const gateRows = await pgQuery<{ value_text: string | null }>(
+      `SELECT value_text FROM public.cms_global_content
+        WHERE tenant_id = $1 AND content_key = 'online_booking_enabled' AND locale = 'en-US' LIMIT 1`,
+      [tenant],
+    );
+    const enabled = gateRows.length ? gateRows[0].value_text !== "false" : true;
+    if (!enabled) {
+      results.push({ code: "customer_portal", name: "Customer Portal", category: "platform", status: "not_configured", latencyMs: null, error: "Customer portal is disabled in settings (online_booking_enabled = false)" });
+    } else {
+      const origin = new URL(req.url).origin;
+      const { value: status, ms } = await timed(() => fetchStatus(`${origin}/customer/appointments`));
+      results.push({
+        code: "customer_portal", name: "Customer Portal", category: "platform",
+        status: status < 500 ? "operational" : "down",
+        latencyMs: ms, error: status < 500 ? null : `Portal entry returned HTTP ${status}`,
+      });
+    }
+  } catch (e) {
+    results.push({ code: "customer_portal", name: "Customer Portal", category: "platform", status: "down", latencyMs: null, error: e instanceof Error ? e.message : String(e) });
+  }
+
   // user access (real identities present and active)
   try {
     const rows = await pgQuery<{ portal_active: number; members: number }>(
