@@ -663,6 +663,51 @@ export function autoDestination(user: ResolvedPortalUser): string {
   return "/customer/dashboard";
 }
 
+/** The grants this identity holds, as a checkable list — the resolved
+ *  (or signed) grant set when present, else the primary identity alone
+ *  (sessions minted before grant sets shipped carry no set). */
+function heldGrants(user: ResolvedPortalUser): IdentityGrant[] {
+  if (user.grants && user.grants.length > 0) return user.grants;
+  return [
+    {
+      scope: user.scope,
+      role: user.role,
+      membershipRole: user.membershipRole,
+      tenantId: user.tenantId ?? user.homeTenantId ?? null,
+      displayName: user.displayName ?? undefined,
+      stationName: user.stationName ?? undefined,
+    },
+  ];
+}
+
+/** The identity re-primaried to one of its held grants — the same
+ *  construction /api/auth/switch signs, so a door admission through a
+ *  non-primary grant and a manual switch produce identical sessions. */
+function asGrant(user: ResolvedPortalUser, grant: IdentityGrant): ResolvedPortalUser {
+  return {
+    ...user,
+    scope: grant.scope,
+    role: grant.role,
+    membershipRole: grant.membershipRole,
+    tenantId: grant.tenantId ?? null,
+    displayName: grant.displayName ?? user.displayName,
+    stationName: grant.stationName ?? null,
+    homeTenantId: grant.scope === "admin" ? undefined : (grant.tenantId ?? undefined),
+    grants: user.grants,
+  };
+}
+
+const grantAdmitsAdmin = (g: IdentityGrant): boolean => g.scope === "admin";
+const grantAdmitsGroomer = (g: IdentityGrant): boolean =>
+  g.scope === "employee" && g.role === "groomer";
+const grantAdmitsSeller = (g: IdentityGrant): boolean =>
+  g.scope === "seller" ||
+  (g.scope === "employee" && SELLER_ROLES.includes(String(g.membershipRole || "")));
+const grantAdmitsLms = (g: IdentityGrant): boolean =>
+  g.role === "customer" ||
+  (g.scope === "employee" && g.role === "groomer") ||
+  SELLER_ROLES.includes(String(g.membershipRole || ""));
+
 export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser): PortalValidationResult {
   const def = PORTALS[portal];
 
@@ -678,8 +723,21 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
     return { ok: true, user, redirectTo: def.destination };
   }
 
+  // Grant-set admission (owner ruling 2026-10-21: ONE identity, every
+  // portal an adjoined grant). The primary identity is grants[0] by
+  // precedence — but a door belongs to ANY grant the identity holds: a
+  // seller is granted customer + seller, an employee customer +
+  // employee. Judging only the primary denied legitimate holders whose
+  // precedence put another portal first. When a held grant admits where
+  // the primary does not, the returned user is re-primaried to that
+  // grant, so the session minted at this door IS this portal's identity.
+  const grants = heldGrants(user);
+  const admitting = (pred: (g: IdentityGrant) => boolean) => grants.find(pred);
+
   switch (portal) {
     case "admin": {
+      const g = admitting(grantAdmitsAdmin);
+      if (g) return { ok: true, user: asGrant(user, g), redirectTo: def.destination };
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) {
         return { ok: false, error: "This account is registered for Seller access. Use the Seller sign-in page." };
       }
@@ -692,15 +750,30 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       if (user.scope === "employee" && user.role === "groomer") {
         return { ok: true, user, redirectTo: def.destination };
       }
+      const g = admitting(grantAdmitsGroomer);
+      if (g) return { ok: true, user: asGrant(user, g), redirectTo: def.destination };
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) {
         return { ok: false, error: "This account is registered for Seller access. Use the Seller sign-in page." };
       }
       return { ok: false, error: "No employee account found for this email. Contact your admin." };
     }
     case "seller": {
+      // Scope "seller" IS the seller identity — the resolver's
+      // authoritative seller leg (portal_users role_type "seller") and
+      // seller grants both produce it. This case previously had no
+      // admission for it at all: a true seller was told "No seller
+      // account found for this email" at their own door, and the seller
+      // shell's session gate denied them identically — the seller
+      // portal admitted only admins (owner bypass) and seller-ROLE
+      // staff.
+      if (user.scope === "seller") {
+        return { ok: true, user, redirectTo: def.destination };
+      }
       if (user.scope === "employee" && SELLER_ROLES.includes(String(user.membershipRole || ""))) {
         return { ok: true, user, redirectTo: def.destination };
       }
+      const g = admitting(grantAdmitsSeller);
+      if (g) return { ok: true, user: asGrant(user, g), redirectTo: def.destination };
       if (user.scope === "employee") {
         return { ok: false, error: "This account is registered for the Employee portal. Use the Employee sign-in page." };
       }
@@ -723,6 +796,8 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       if (user.role === "customer") return { ok: true, user, redirectTo: def.destination };
       if (user.scope === "employee" && user.role === "groomer") return { ok: true, user, redirectTo: def.destination };
       if (SELLER_ROLES.includes(String(user.membershipRole || ""))) return { ok: true, user, redirectTo: def.destination };
+      const g = admitting(grantAdmitsLms);
+      if (g) return { ok: true, user: asGrant(user, g), redirectTo: def.destination };
       return { ok: false, error: "No account found for this email." };
     }
   }
