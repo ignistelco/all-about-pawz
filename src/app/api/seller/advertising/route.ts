@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
+import { getCurrentUser } from "@/lib/auth/server";
 import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import {
@@ -14,9 +15,11 @@ export const dynamic = "force-dynamic";
 // GET /api/seller/advertising (§15.1) — the seller's advertising overview
 // payload: capability standing (seller_capabilities), their enrollment
 // request (seller_advertising_enrollments, migration 20261104), their
-// campaigns (seller_ad_campaigns, migration 20261103), and their sales
-// rewards (seller_sales_rewards, migration 20261104). All seller-scoped
-// via sellerContext; the client never supplies a seller id.
+// campaigns (Ads v2: public.ad_campaigns owned by the advertiser
+// account of their signed-in user — the seller door and the Ad Center
+// read the same rows), and their sales rewards
+// (seller_sales_rewards, migration 20261104). All seller-scoped via
+// sellerContext; the client never supplies a seller id.
 //
 // POST { action: "enroll" } (§15.2) — creates the enrollment row (or
 // returns the existing one — idempotent). NO capability grant is
@@ -42,6 +45,7 @@ export async function GET() {
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
     const { tenant, sellerId } = sc.ctx;
+    const user = await getCurrentUser();
     const out = await withPg(async (c) => {
       const cap = await advertisingCapability(c, tenant, sellerId);
       const [enrollmentRes, campaignsRes, rewardsRes] = await Promise.all([
@@ -51,14 +55,21 @@ export async function GET() {
             WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
           [tenant, sellerId],
         ),
-        c.query(
-          `SELECT id, name, campaign_type, status, budget_cents, spent_cents,
-                  starts_at, ends_at, listing_id, created_at, updated_at
-             FROM public.seller_ad_campaigns
-            WHERE tenant_id = $1 AND seller_id = $2::uuid
-            ORDER BY created_at DESC`,
-          [tenant, sellerId],
-        ),
+        user
+          ? c.query(
+              `SELECT cmp.id::text AS id, cmp.name, t.code AS campaign_type,
+                      cmp.status, cmp.daily_budget_cents AS budget_cents,
+                      cmp.lifetime_spend_cents AS spent_cents,
+                      cmp.starts_at, cmp.ends_at, NULL::uuid AS listing_id,
+                      cmp.created_at, cmp.updated_at
+                 FROM public.ad_campaigns cmp
+                 JOIN public.ad_tiers t ON t.id = cmp.tier_id
+                 JOIN public.ad_advertisers adv ON adv.id = cmp.advertiser_id
+                WHERE adv.user_id = $1::uuid
+                ORDER BY cmp.created_at DESC`,
+              [user.id],
+            )
+          : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
         c.query(
           `SELECT id, reward_type, amount_cents, status, reason, created_at
              FROM public.seller_sales_rewards

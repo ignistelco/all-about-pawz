@@ -4,21 +4,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader, FilterBar, StatusBadge, DataTable, BulkActionToolbar, EmptyState } from "@/components/ads/ui";
 import {
-  budgetLabel, dateRangeLabel, deleteCampaign, duplicateCampaign,
-  fetchAnalytics, fetchCampaigns, money, patchCampaign, resultsLabel,
-  OBJECTIVE_LABELS, type AnalyticsData, type CampaignRow,
+  budgetLabel, count, dateRangeLabel, deleteCampaign, duplicateCampaign,
+  fetchCampaigns, money, patchCampaign, type CampaignRow,
 } from "@/components/ads/ads-data";
 
 // All Campaigns (Y2 read-back) — the list reads GET /api/ads/campaigns
-// (the org's real campaigns) merged with per-campaign metrics from
-// /api/ads/analytics. Before BL-5 no page called the GET at all: a
-// created campaign was invisible in the portal that created it, and
-// this table rendered invented rows. Bulk actions run the lifecycle
-// API (pause/resume via PATCH status, duplicate, delete).
+// over the Ads v2 tables: the caller's own campaigns with tier,
+// budget caps, lifetime spend, and today's delivered impressions
+// from ad_campaign_daily. Bulk actions run the lifecycle API
+// (pause/resume via the lifecycle routes, duplicate, delete).
 
 export default function AllCampaignsPage() {
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
-  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -26,9 +23,8 @@ export default function AllCampaignsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [c, a] = await Promise.all([fetchCampaigns(), fetchAnalytics()]);
+      const c = await fetchCampaigns();
       setCampaigns(c);
-      setAnalytics(a);
       setError("");
     } catch {
       setError("We couldn't load your campaigns — check your connection and refresh.");
@@ -37,25 +33,19 @@ export default function AllCampaignsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const metricsById = useMemo(() => {
-    const map = new Map<string, AnalyticsData["byCampaign"][number]>();
-    for (const row of analytics?.byCampaign ?? []) map.set(row.id, row);
-    return map;
-  }, [analytics]);
-
   const rows = useMemo(
     () =>
       campaigns.map((c) => ({
         id: c.id,
         name: c.name,
         status: c.status,
-        objective: OBJECTIVE_LABELS[c.objective] ?? c.objective,
+        objective: c.objective,
         budget: budgetLabel(c),
         spend: money(c.spent),
-        results: resultsLabel(metricsById.get(c.id), c.objective),
+        results: `${count(c.impressions_today)} impressions today`,
         date: dateRangeLabel(c),
       })),
-    [campaigns, metricsById],
+    [campaigns],
   );
 
   const filtered = search
@@ -139,7 +129,7 @@ export default function AllCampaignsPage() {
           columns={[
             { key: "name", label: "Campaign", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
             { key: "status", label: "Status", render: (v: string) => <StatusBadge status={v as any} /> },
-            { key: "objective", label: "Objective" },
+            { key: "objective", label: "Tier" },
             { key: "budget", label: "Budget" },
             { key: "spend", label: "Spend", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
             { key: "results", label: "Results" },

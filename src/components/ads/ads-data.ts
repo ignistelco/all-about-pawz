@@ -8,7 +8,11 @@
 export interface CampaignRow {
   id: string;
   name: string;
-  status: "draft" | "active" | "paused" | "completed";
+  // Ads v2 lifecycle: draft | scheduled | preflight | approved |
+  // active | paused | ended.
+  status: string;
+  // The delivery tier's display name under Ads v2 (the column the
+  // list labels "Tier"); legacy objective labels no longer exist.
   objective: string;
   delivery_goal: string | null;
   daily_budget: number | null;
@@ -19,6 +23,7 @@ export interface CampaignRow {
   created_at: string;
   creative_count?: number;
   group_count?: number;
+  impressions_today?: number;
 }
 
 export interface CampaignMetrics {
@@ -89,10 +94,51 @@ async function jsonOrThrow(res: Response) {
   return res.json();
 }
 
+interface CampaignApiRow {
+  id: string;
+  name: string;
+  status: string;
+  tier_code?: string;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  daily_budget_cents?: string | number | null;
+  lifetime_budget_cents?: string | number | null;
+  lifetime_spend_cents?: string | number | null;
+  impressions_today?: string | number | null;
+  creative_count?: number;
+  group_count?: number;
+  created_at: string;
+}
+
+const TIER_LABELS: Record<string, string> = {
+  platinum: "Platinum",
+  gold: "Gold",
+  silver: "Silver",
+  house: "House",
+};
+
 export async function fetchCampaigns(): Promise<CampaignRow[]> {
   const res = await fetch("/api/ads/campaigns");
   const data = await jsonOrThrow(res);
-  return (data.campaigns ?? []) as CampaignRow[];
+  const rows = (data.campaigns ?? []) as CampaignApiRow[];
+  const cents = (v: string | number | null | undefined) =>
+    v == null ? null : Number(v) / 100;
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    objective: TIER_LABELS[r.tier_code ?? ""] ?? r.tier_code ?? "",
+    delivery_goal: null,
+    daily_budget: cents(r.daily_budget_cents) || null,
+    lifetime_budget: cents(r.lifetime_budget_cents) || null,
+    spent: cents(r.lifetime_spend_cents),
+    start_date: r.starts_at ?? null,
+    end_date: r.ends_at ?? null,
+    created_at: r.created_at,
+    creative_count: r.creative_count,
+    group_count: r.group_count,
+    impressions_today: r.impressions_today == null ? 0 : Number(r.impressions_today),
+  }));
 }
 
 export async function fetchAnalytics(): Promise<AnalyticsData> {
@@ -106,6 +152,17 @@ export async function fetchCampaignDetail(id: string) {
 }
 
 export async function patchCampaign(id: string, body: Record<string, unknown>) {
+  // Ads v2 lifecycle verbs have their own routes: pause is its own
+  // endpoint, and "resume" is the launch endpoint's paused branch.
+  // Everything else (fields, owner-driven status moves) is a PATCH.
+  if (body.status === "paused") {
+    const res = await fetch(`/api/ads/campaigns/${id}/pause`, { method: "POST" });
+    return jsonOrThrow(res);
+  }
+  if (body.status === "active") {
+    const res = await fetch(`/api/ads/campaigns/${id}/launch`, { method: "POST" });
+    return jsonOrThrow(res);
+  }
   const res = await fetch(`/api/ads/campaigns/${id}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },

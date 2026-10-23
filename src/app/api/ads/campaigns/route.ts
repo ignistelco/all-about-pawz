@@ -80,6 +80,7 @@ interface CreativeInput {
   cta?: unknown;
   width?: unknown;
   height?: unknown;
+  assets?: Array<{ kind?: unknown; asset_url?: unknown; meta?: unknown }>;
 }
 
 export async function POST(req: Request) {
@@ -280,6 +281,27 @@ export async function POST(req: Request) {
         ],
       );
       creatives.push(row.rows[0]);
+      // Z7 companion assets ride along under the creative.
+      for (const a of c.assets ?? []) {
+        const kind = String(a.kind ?? "");
+        const url = String(a.asset_url ?? "").trim();
+        if (
+          !["audio", "video", "companion_image", "captions", "logo"].includes(kind) ||
+          !url
+        ) {
+          continue;
+        }
+        await client.query(
+          `INSERT INTO public.ad_creative_assets (creative_id, kind, asset_url, meta)
+           VALUES ($1, $2, $3, $4::jsonb)`,
+          [
+            (row.rows[0] as { id: string }).id,
+            kind,
+            url,
+            a.meta != null ? JSON.stringify(a.meta) : null,
+          ],
+        );
+      }
     }
 
     await client.query("COMMIT");
