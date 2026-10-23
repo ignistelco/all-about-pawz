@@ -5,15 +5,21 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Loader2, Zap } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import CategoryPicker from "@/components/pawz/seller/CategoryPicker"
 
 export default function ExpressListingPage() {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(null)
   const [form, setForm] = useState({ name: "", price: "" })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!categoryId) {
+      setError("Choose a category — the product appears in the public shop under the category you pick.")
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -23,6 +29,7 @@ export default function ExpressListingPage() {
         body: JSON.stringify({
           name: form.name,
           price_cents: Math.round(parseFloat(form.price || "0") * 100),
+          taxonomy_node_ids: [categoryId],
         }),
       })
       const d = await res.json()
@@ -45,7 +52,7 @@ export default function ExpressListingPage() {
       </Link>
       <SellerPageHeader
         title="Add Listing — Express"
-        description="Quick-add a product with just a name and price. You can add the full details later from the listing editor."
+        description="Quick-add a product with a name, price, and category. You can add the full details later from the listing editor."
       />
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border bg-card p-6">
@@ -54,7 +61,7 @@ export default function ExpressListingPage() {
         )}
         <div className="flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
           <Zap className="h-4 w-4 text-primary" />
-          Only name and price are required — description, brand, and SKU can be added later.
+          Only name, price, and category are required — description, brand, and SKU can be added later.
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium">Product name *</label>
@@ -78,6 +85,10 @@ export default function ExpressListingPage() {
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             placeholder="0.00"
           />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium">Category *</label>
+          <CategoryPicker value={categoryId} onChange={(id) => setCategoryId(id)} />
         </div>
         <button
           type="submit"

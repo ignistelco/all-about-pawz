@@ -8,6 +8,7 @@ import {
   ensureSellerInventoryRow,
 } from "@/lib/sellers/inventory-entrance"
 import { provisionSellerListing } from "@/lib/sellers/listing-provision"
+import { validateTaxonomyNodeIds } from "@/lib/sellers/taxonomy"
 import type { SellerQueryFn } from "@/lib/sellers/attribution"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
@@ -268,6 +269,23 @@ export async function POST(req: NextRequest) {
       // links/updates that listing instead of duplicating it.
       const q: SellerQueryFn = async (sql, params) =>
         (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+      // Category (taxonomy_nodes) — the product's shop address. When the
+      // payload names categories, every id must be a published node of
+      // this tenant; an unknown id fails the publish instead of filing
+      // the product where no shop category page will ever render it.
+      let taxonomyNodeIds: string[] | null = null
+      if (body.taxonomy_node_ids !== undefined && body.taxonomy_node_ids !== null) {
+        taxonomyNodeIds = await validateTaxonomyNodeIds(
+          c as any,
+          body.taxonomy_node_ids,
+        )
+        if (!taxonomyNodeIds) {
+          return {
+            error: "Unknown category: choose a category from the shop taxonomy.",
+            status: 400,
+          }
+        }
+      }
       const provisioned = await provisionSellerListing(q, {
         tenantId: tenant,
         sellerId: String(seller.id),
@@ -285,11 +303,7 @@ export async function POST(req: NextRequest) {
           typeof body.compare_at_cents === "number" && body.compare_at_cents > 0
             ? body.compare_at_cents / 100
             : null,
-        taxonomyNodeIds: Array.isArray(body.taxonomy_node_ids)
-          ? body.taxonomy_node_ids.filter(
-              (x: unknown): x is string => typeof x === "string",
-            )
-          : null,
+        taxonomyNodeIds,
         stock: 0,
       })
       if ("conflict" in provisioned) {

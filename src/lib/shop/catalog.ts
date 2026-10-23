@@ -54,22 +54,20 @@ export function formatCents(cents: number): string {
 // ---------------------------------------------------------------------------
 
 const getRaw = cache(async () => {
-  const [catRows, enterpriseProducts, reviewRows, filterRows, filterValueRows, mappingRows] =
-    await Promise.all([
-      repo.list("pet_product_categories"),
-      listCatalogProducts(),
-      repo.list("product_reviews"),
-      repo.list("pet_product_filters"),
-      repo.list("pet_product_filter_values"),
-      repo.list("pet_category_filters"),
-    ])
+  // Category data does NOT come through here anymore: taxonomy_nodes is
+  // the one category system and the shop reads it via
+  // src/lib/shop/taxonomy-db.ts. The legacy pet_product_categories /
+  // pet_product_filters / pet_category_filters reads that used to ride
+  // this fetch were removed 2026-10-23 (FRONT 1) — the tables remain in
+  // the database for the admin filters editor, but no storefront loader
+  // reads them.
+  const [enterpriseProducts, reviewRows] = await Promise.all([
+    listCatalogProducts(),
+    repo.list("product_reviews"),
+  ])
   return {
-    categories: catRows,
     products: enterpriseProducts as unknown as Row[],
     reviews: reviewRows,
-    filters: filterRows,
-    filterValues: filterValueRows,
-    mappings: mappingRows,
   }
 })
 
@@ -149,318 +147,14 @@ export const getProducts = cache(async (): Promise<ShopProduct[]> => {
 })
 
 // ---------------------------------------------------------------------------
-// Presentation layer — CategoryPresentationOverride map (spec §resolver).
-// Raw SQL names are aliased/flattened here; the DB keeps its legacy shape.
-// ---------------------------------------------------------------------------
-
-type Override = {
-  displayName?: string
-  displaySlug?: string
-  /** Hide the raw node from customer-facing navigation entirely. */
-  hidden?: boolean
-}
-
-const OVERRIDES: Record<string, Override> = {
-  // Legacy catch-all with no products — hidden from customers.
-  "pet-supplies": { hidden: true },
-
-  // Flattened primaries (raw root + intermediate collapse to one concept).
-  "dog-feeding-watering-supplies": { hidden: true },
-  "dog-grooming-supplies": { hidden: true },
-  "dog-beds-furniture": { hidden: true },
-  "dog-apparel-accessories": { hidden: true },
-  "dog-chew-toys": { hidden: true },
-  "dog-treat-cookies-biscuits-snacks": { displayName: "Treats", displaySlug: "treats" },
-  "carriers-travel-products": { displayName: "Travel & Outdoor", displaySlug: "travel" },
-  "health-supplies": { displayName: "Wellness", displaySlug: "wellness" },
-
-  // Redundant intermediates (restate their parent concept).
-  "feeding-watering-supplies": { displayName: "Feeding & Watering", displaySlug: "feeding-watering" },
-  "apparel-accessories": { displayName: "Apparel & Accessories", displaySlug: "apparel-accessories" },
-}
-
-// The virtual parent landing that groups the dog departments.
-const VIRTUAL_DOG = { displayName: "Dog", slug: "dog" }
-
-// ---------------------------------------------------------------------------
-// Customer-facing nav tree (the resolver)
-// ---------------------------------------------------------------------------
-
-type RawNode = {
-  id: number
-  name: string
-  slug: string
-  parentId: number | null
-  children: RawNode[]
-  count: number
-  // Migration 0013 mega-menu fields (nullable on the SQL side).
-  heroImage?: string | null
-  promoBlurb?: string | null
-  featuredInMegaMenu?: boolean | null
-  isActive?: boolean | null
-}
-
-function buildRawTree(rows: Row[]): { roots: RawNode[]; byId: Map<number, RawNode> } {
-  const nodes = new Map<number, RawNode>()
-  for (const r of rows) {
-    nodes.set(r.id, {
-      id: r.id,
-      name: r.name,
-      slug: r.slug,
-      parentId: r.parent_id ?? null,
-      children: [],
-      count: 0,
-      heroImage: r.hero_image ?? null,
-      promoBlurb: r.promo_blurb ?? null,
-      featuredInMegaMenu: r.featured_in_mega_menu ?? null,
-      isActive: r.is_active ?? null,
-    })
-  }
-  const roots: RawNode[] = []
-  for (const n of nodes.values()) {
-    if (n.parentId == null) roots.push(n)
-    else nodes.get(n.parentId)?.children.push(n)
-  }
-  return { roots, byId: nodes }
-}
-
-function subtreeIds(n: RawNode): number[] {
-  return [n.id, ...n.children.flatMap(subtreeIds)]
-}
-
-/** Depth-first flatten of a raw node + its descendants. */
-function flattenRaw(n: RawNode): RawNode[] {
-  return [n, ...n.children.flatMap(flattenRaw)]
-}
-
-/** Pick the shallowest non-empty promo blurb from a list of raw nodes. */
-function pickPromoBlurb(nodes: RawNode[]): string | null {
-  for (const n of nodes) {
-    if (typeof n.promoBlurb === "string" && n.promoBlurb.trim()) return n.promoBlurb
-  }
-  return null
-}
-
-function rollupRaw(n: RawNode, productCountByLeaf: Map<number, number>): number {
-  const own = productCountByLeaf.get(n.id) || 0
-  const total = own + n.children.reduce((s, c) => s + rollupRaw(c, productCountByLeaf), 0)
-  n.count = total
-  return total
-}
-
-/** Full customer-facing navigation, computed from live SQL data. */
-export const getNavTree = cache(async (): Promise<NavCategory[]> => {
-  const { categories } = await getRaw()
-  const products = await getProducts()
-
-  const leafCounts = new Map<number, number>()
-  for (const p of products) {
-    if (p.categoryId == null) continue
-    leafCounts.set(p.categoryId, (leafCounts.get(p.categoryId) || 0) + 1)
-  }
-
-  const { roots } = buildRawTree(categories)
-  for (const r of roots) rollupRaw(r, leafCounts)
-
-  // Turn a raw node into a customer-facing NavCategory. `hiddenAncestors`
-  // collects raw ids of redundant intermediates folded into this node.
-  const toNav = (raw: RawNode, level: number, parentKey: string | null, pathPrefix: string): NavCategory | null => {
-    const o = OVERRIDES[raw.slug]
-    if (o?.hidden) return null
-    const key = o?.displaySlug || raw.slug
-    const displayName = o?.displayName || raw.name
-    const path = `${pathPrefix}/${key}`
-    const rawIds = [raw.id]
-    const children: NavCategory[] = []
-    for (const c of raw.children) {
-      const co = OVERRIDES[c.slug]
-      if (co?.hidden) {
-        // Redundant intermediate: fold it into THIS node's scope and splice
-        // its children one level up (the flattening rule).
-        rawIds.push(c.id)
-        for (const gc of c.children) {
-          const nav = toNav(gc, level + 1, key, path)
-          if (nav) {
-            nav.rawIds.push(c.id)
-            children.push(nav)
-          }
-        }
-        continue
-      }
-      const nav = toNav(c, level + 1, key, path)
-      if (nav) children.push(nav)
-    }
-    const scopeIds = [raw.id, ...raw.children.flatMap(subtreeIds)]
-    const scopeRaw = [raw, ...raw.children.flatMap((c) => flattenRaw(c))]
-    return {
-      key,
-      displayName,
-      path,
-      level,
-      count: scopeIds.reduce((s, id) => s + (leafCounts.get(id) || 0), 0),
-      rawIds: Array.from(new Set([...rawIds, ...scopeIds])),
-      children,
-      parentKey,
-      // Aggregate the migration-0013 mega-menu fields across every raw node
-      // folded into this presentation node. The promo blurb prefers the
-      // shallowest non-empty value (the node itself, then its folded
-      // ancestors); featured is true when ANY scope node carries the flag.
-      promoBlurb: pickPromoBlurb(scopeRaw),
-      featuredInMegaMenu: scopeRaw.some((n) => n.featuredInMegaMenu === true),
-      heroImage: scopeRaw.map((n) => n.heroImage).find((h) => !!h) ?? null,
-    }
-  }
-
-  // Dog departments: every root in this SQL taxonomy is a dog department,
-  // INCLUDING the "Dog X Supplies" roots that present as hidden (their
-  // intermediate child is promoted as the primary below). Only the legacy
-  // "Pet Supplies" catch-all is dropped entirely.
-  const dogRoots: RawNode[] = []
-  const catRoots: RawNode[] = []
-  for (const r of roots) {
-    if (r.slug === "pet-supplies") continue // legacy catch-all
-    if (/^cat\b/i.test(r.name) || r.slug.startsWith("cat-")) catRoots.push(r)
-    else dogRoots.push(r)
-  }
-
-  const dogChildren: NavCategory[] = []
-  const dogRawIds: number[] = []
-  for (const r of dogRoots) {
-    dogRawIds.push(...subtreeIds(r))
-    const o = OVERRIDES[r.slug]
-    if (o?.hidden) {
-      // Root is hidden (redundant): promote its intermediate child as the
-      // primary presentation node, folding the root's id into its scope.
-      const primary = r.children.find((c) => !OVERRIDES[c.slug]?.hidden)
-      if (primary) {
-        const nav = toNav(primary, 1, VIRTUAL_DOG.slug, `/shop/${VIRTUAL_DOG.slug}`)
-        if (nav) {
-          nav.rawIds.push(r.id)
-          nav.rawIds = Array.from(new Set(nav.rawIds))
-          dogChildren.push(nav)
-        }
-      }
-    } else {
-      const nav = toNav(r, 1, VIRTUAL_DOG.slug, `/shop/${VIRTUAL_DOG.slug}`)
-      if (nav) dogChildren.push(nav)
-    }
-  }
-
-  const nav: NavCategory[] = []
-  if (dogChildren.length > 0) {
-    // Aggregate migration-0013 mega-menu fields across every dog root's
-    // subtree so the virtual "Dog" parent carries a promo blurb / featured
-    // flag when any dog category has one set.
-    const dogScopeRaw = dogRoots.flatMap(flattenRaw)
-    nav.push({
-      key: VIRTUAL_DOG.slug,
-      displayName: VIRTUAL_DOG.displayName,
-      path: `/shop/${VIRTUAL_DOG.slug}`,
-      level: 0,
-      count: dogRoots.reduce((s, r) => s + r.count, 0),
-      rawIds: Array.from(new Set(dogRawIds)),
-      children: dogChildren,
-      parentKey: null,
-      promoBlurb: pickPromoBlurb(dogScopeRaw),
-      featuredInMegaMenu: dogScopeRaw.some((n) => n.featuredInMegaMenu === true),
-      heroImage: dogScopeRaw.map((n) => n.heroImage).find((h) => !!h) ?? null,
-    })
-  }
-  // Future cat departments group under their own virtual parent the same way.
-  void catRoots
-  return nav
-})
-
-/** Flatten a nav tree depth-first. */
-export function flattenNav(nodes: NavCategory[]): NavCategory[] {
-  const out: NavCategory[] = []
-  const walk = (n: NavCategory) => {
-    out.push(n)
-    n.children.forEach(walk)
-  }
-  nodes.forEach(walk)
-  return out
-}
-
-// ---------------------------------------------------------------------------
-// Category path resolution (server, per request)
-// ---------------------------------------------------------------------------
-
-export type ResolvedCategory = {
-  node: NavCategory
-  /** Chain from the top-level node down to this node (for breadcrumbs). */
-  chain: NavCategory[]
-  /** Parent PLP node (children shown as subcategory navigation), or null. */
-  parentNode: NavCategory | null
-  /** Sibling nodes (for Template 3 lateral browsing). */
-  siblings: NavCategory[]
-}
-
-export const resolveCategory = cache(async (segments: string[]): Promise<ResolvedCategory | null> => {
-  if (segments.length === 0 || segments.length > 3) return null
-  const tree = await getNavTree()
-  let current: NavCategory | null = null
-  let pool = tree
-  const chain: NavCategory[] = []
-  for (const seg of segments) {
-    const hit = pool.find((n) => n.key === seg)
-    if (!hit) return null
-    chain.push(hit)
-    current = hit
-    pool = hit.children
-  }
-  if (!current) return null
-  const parentNode =
-    current.parentKey != null
-      ? flattenNav(tree).find((n) => n.key === current!.parentKey && n.level === current!.level - 1) || null
-      : null
-  const siblings = parentNode ? parentNode.children : tree
-  return { node: current, chain, parentNode, siblings }
-})
-
-/** Resolve an OLD /shop/category/[slug] URL to its new canonical path. */
-export async function resolveLegacyCategorySlug(slug: string): Promise<string | null> {
-  const tree = await getNavTree()
-  const { categories } = await getRaw()
-  const rawNode = (categories as Row[]).find((c) => c.slug === slug)
-  if (rawNode?.id != null) {
-    const hit = findByRawId(tree, rawNode.id)
-    if (hit) return hit.path
-  }
-  const hit = flattenNav(tree).find((n) => n.key === slug)
-  return hit ? hit.path : null
-}
-
-/** Find the node that OWNS a raw id — the deepest (most specific) match wins. */
-function findByRawId(nodes: NavCategory[], rawId: number): NavCategory | null {
-  let best: NavCategory | null = null
-  const walk = (list: NavCategory[]) => {
-    for (const n of list) {
-      if (n.rawIds.includes(rawId) && (!best || n.level > best.level)) best = n
-      walk(n.children)
-    }
-  }
-  walk(nodes)
-  return best
-}
-
-/** Public helper: find the presentation node that owns a raw SQL category id. */
-export function findByRawIdNav(flat: NavCategory[], rawId: number): NavCategory | null {
-  let best: NavCategory | null = null
-  for (const n of flat) {
-    if (n.rawIds.includes(rawId) && (!best || n.level > best.level)) best = n
-  }
-  return best
-}
-
-/** Resolve a flat single-segment alias (/shop/grooming) to the canonical path. */
-export async function resolveFlatAlias(slug: string): Promise<string | null> {
-  const tree = await getNavTree()
-  // Only primaries (level 1) get flat aliases, per the sidebar spec examples.
-  const hit = flattenNav(tree).find((n) => n.level === 1 && n.key === slug)
-  return hit ? hit.path : null
-}
-
+// Category navigation REMOVED 2026-10-23 (FRONT 1): the presentation
+// tree that resolved /shop paths from pet_product_categories (OVERRIDES,
+// getNavTree, resolveCategory, resolveLegacyCategorySlug, resolveFlatAlias,
+// findByRawIdNav) is gone. taxonomy_nodes is the one category system;
+// category resolution lives in src/lib/shop/taxonomy-db.ts
+// (resolveTaxPath / getTaxonomyTree), and /api/shop/categories serves it.
+// The legacy tables remain in the database; nothing in the shop reads
+// them.
 // ---------------------------------------------------------------------------
 // Merch collections (New Arrivals / Sale) — live product data
 // ---------------------------------------------------------------------------
@@ -592,51 +286,14 @@ export async function getFilterSections(
     })
   }
 
-  // ---- SQL-mapped filters (brand, coat type, …) ----
-  // Mapped through pet_category_filters (global + category-scoped, inherited
-  // through the resolved scope ids). A group renders only when in-scope
-  // products carry a usable value for it — until structured attribute data
-  // lands in SQL these stay pruned, then appear automatically.
-  const { filters, mappings } = await getRaw()
-  const scopeSet = new Set(scopeIds || [])
-  const mappedFilterIds = new Set<number>()
-  for (const m of mappings as Row[]) {
-    if (scopeIds == null || scopeSet.has(m.category_id)) mappedFilterIds.add(m.filter_id)
-  }
-  const handled = new Set([
-    "price",
-    "rating",
-    "availability",
-    "brand",
-    "foodform",
-    "lifestage",
-    "flavor",
-    "healthfeature",
-    "color",
-    "material",
-    "breedsize",
-    "productweight",
-    "framematerial",
-    "appareltype",
-    "size",
-    "customerrating",
-  ])
-  for (const f of filters as Row[]) {
-    if (!mappedFilterIds.has(f.id) || f.is_active === false) continue
-    if (handled.has(String(f.slug).toLowerCase())) continue
-    const hasValues = inScope.some((p) => {
-      const v = (p as unknown as Record<string, unknown>)[f.slug]
-      return typeof v === "string" && v.trim().length > 0
-    })
-    if (!hasValues) continue
-    sections.push({
-      kind: "check",
-      key: f.slug,
-      label: f.name,
-      options: [],
-      defaultVisible: 6,
-    })
-  }
+  // NOTE: the legacy SQL-mapped filter block that read
+  // pet_category_filters / pet_product_filters was removed 2026-10-23
+  // (FRONT 1). It could never render: it keyed sections to the old
+  // numeric category ids while products carry no such fields. The live
+  // facet assignments live in node_filters over taxonomy_nodes and are
+  // served by the taxonomy PLP path (getNodeFacetSections in
+  // taxonomy-db.ts); this legacy section builder keeps price / rating /
+  // availability / canonical facets for the merch and shop-all scopes.
 
   return sections
 }

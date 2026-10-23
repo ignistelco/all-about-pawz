@@ -907,6 +907,46 @@ export type TaxProduct = {
   /** Who sells this item — a seller's shop or Pawz Shop (platform stock).
    *  Resolved in bulk per grid page by lib/sellers/sold-by. */
   soldBy: SoldByAttribution
+  /** The product's ASSIGNED taxonomy category — the deepest node linked
+   *  in commerce_catalog_item_taxonomy, by name. Null when the item has
+   *  no assignment (unclassified). NEVER the brand name and never a
+   *  catch-all bucket: a missing assignment stays visibly missing. */
+  category: string | null
+  /** The assigned node's id (the category above), null when unassigned. */
+  categoryNodeId: string | null
+}
+
+/** Bulk assigned-category read for one grid page: each item's deepest
+ *  commerce_catalog_item_taxonomy → taxonomy_nodes link (name order
+ *  breaks depth ties, so the pick is deterministic and matches the
+ *  LIST_SQL lateral in lib/enterprise/catalog). STRICT — a failed read
+ *  throws and the grid fails with it, per this loader's doctrine: a
+ *  silent empty map would present every product as unclassified. */
+async function loadAssignedCategories(
+  itemIds: string[],
+): Promise<Map<string, { name: string; nodeId: string }>> {
+  const out = new Map<string, { name: string; nodeId: string; depth: number }>()
+  if (itemIds.length === 0) return out
+  const rows = await pgQueryStrict<{ item_id: string; node_id: string; name: string; depth: number }>(
+    `SELECT t.item_id::text AS item_id, n.id::text AS node_id, n.name, n.depth
+       FROM public.commerce_catalog_item_taxonomy t
+       JOIN public.taxonomy_nodes n ON n.id::text = t.node_id
+      WHERE t.item_id = ANY($1::uuid[])`,
+    [itemIds],
+  )
+  for (const r of rows) {
+    const cur = out.get(r.item_id)
+    if (
+      !cur ||
+      r.depth > cur.depth ||
+      (r.depth === cur.depth && r.name < cur.name)
+    ) {
+      out.set(r.item_id, { name: r.name, nodeId: r.node_id, depth: r.depth })
+    }
+  }
+  return new Map(
+    [...out].map(([id, v]) => [id, { name: v.name, nodeId: v.nodeId }]),
+  )
 }
 
 export type TaxQueryResult = {
@@ -983,11 +1023,21 @@ export async function queryTaxProducts(opts: {
       ratingAvg: null,
       ratingCount: 0,
       soldBy: soldByAttribution([]),
+      category: null,
+      categoryNodeId: null,
     }))
-    const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+    const [soldByMap, categoryMap] = await Promise.all([
+      loadSoldByForItems(items.map((i) => i.id)),
+      loadAssignedCategories(items.map((i) => i.id)),
+    ])
     for (const it of items) {
       const s = soldByMap.get(it.id)
       if (s) it.soldBy = s
+      const c = categoryMap.get(it.id)
+      if (c) {
+        it.category = c.name
+        it.categoryNodeId = c.nodeId
+      }
     }
     return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
   })
@@ -1236,6 +1286,35 @@ export function staticDeptKeyForLive(animalSlug: string, liveDeptSlug: string): 
     }
   }
   return liveDeptSlug
+}
+
+/** Resolve a bare slug to a published taxonomy node — used for flat
+ *  single-segment shop URLs (/shop/grooming) that must land on the
+ *  canonical nested category page. Slugs repeat across animals, so the
+ *  winner is the dog-subtree node when one exists (the shop's primary
+ *  catalog), else the candidate whose subtree carries the most
+ *  products, else the shallowest. Returns the node's stored shop path. */
+export async function findTaxNodeBySlug(
+  slug: string,
+): Promise<{ id: string; name: string; slug: string; path: string } | null> {
+  const rows = await pgQueryStrict<{
+    id: string
+    name: string
+    slug: string
+    path: string
+  }>(
+    `SELECT t.id, COALESCE(t.display_name, t.name) AS name, t.slug, t.path
+       FROM public.taxonomy_nodes t
+      WHERE t.status = 'published' AND t.slug = $1 AND t.path IS NOT NULL
+      ORDER BY (t.path LIKE '/shop/dog/%') DESC,
+               (SELECT count(*) FROM public.commerce_catalog_item_taxonomy x
+                  JOIN public.taxonomy_nodes d ON d.id::text = x.node_id
+                 WHERE d.path = t.path OR d.path LIKE t.path || '/%') DESC,
+               t.depth ASC
+      LIMIT 1`,
+    [slug],
+  )
+  return rows[0] ?? null
 }
 
 /** NavCategory-shaped conversion for the sidebar (same contract as

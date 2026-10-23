@@ -4,9 +4,14 @@
 // Syncs the Supabase category tree into the Algolia `aapawz_categories`
 // index for browse/search.
 //
-// Source tables (Supabase):
-//   pet_product_categories  — 90 rows (11 top-level + 79 subcategories)
-//   taxonomy_nodes          — 436 nodes (the live shop route tree)
+// Source table (Supabase):
+//   taxonomy_nodes          — the live shop category tree (the ONE
+//                             category system; the legacy
+//                             pet_product_categories fallback this script
+//                             used to carry was removed 2026-10-23,
+//                             FRONT 1 — an empty taxonomy now fails the
+//                             sync loudly instead of indexing the old
+//                             tree).
 //
 // Target index: aapawz_categories
 //   Record: { objectID, slug, name, display_name, parent_id, level,
@@ -61,33 +66,21 @@ async function main() {
   const client = new pg.Client({ connectionString: POOLER })
   await client.connect()
 
-  // 1) Pull the live category tree from taxonomy_nodes (the shop route source).
-  //    Fall back to pet_product_categories if taxonomy_nodes is empty.
-  let rows: CatRow[] = []
-  try {
-    const r = await client.query<CatRow>(
-      `SELECT id::text AS id, slug, name, display_name, parent_id::text AS parent_id,
-              hero_image_url, status
-         FROM taxonomy_nodes
-        WHERE status = 'published' OR status IS NULL
-        ORDER BY name`,
-    )
-    rows = r.rows
-    console.log(`taxonomy_nodes: ${rows.length} rows`)
-  } catch (e) {
-    console.log("taxonomy_nodes query failed, trying pet_product_categories:", (e as Error).message)
-  }
+  // 1) Pull the live category tree from taxonomy_nodes (the shop route
+  //    source — the one category system). No fallback store: an empty or
+  //    unreadable taxonomy fails the sync loudly.
+  const r = await client.query<CatRow>(
+    `SELECT id::text AS id, slug, name, display_name, parent_id::text AS parent_id,
+            hero_image_url, status
+       FROM taxonomy_nodes
+      WHERE status = 'published' OR status IS NULL
+      ORDER BY name`,
+  )
+  const rows: CatRow[] = r.rows
+  console.log(`taxonomy_nodes: ${rows.length} rows`)
   if (!rows.length) {
-    const r = await client.query(
-      `SELECT id::text AS id, slug, name,
-              COALESCE(display_name, name) AS display_name,
-              parent_id::text AS parent_id,
-              hero_image_url, COALESCE(status, 'published') AS status
-         FROM pet_product_categories
-        ORDER BY name`,
-    )
-    rows = r.rows as CatRow[]
-    console.log(`pet_product_categories: ${rows.length} rows`)
+    console.error("ERROR: taxonomy_nodes returned no published categories — refusing to sync an empty category index.")
+    process.exit(1)
   }
 
   // 2) Build parent chains for path + level.

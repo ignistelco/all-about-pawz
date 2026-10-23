@@ -532,7 +532,12 @@ function taxProductToCard(p: TaxProduct, fallbackImage?: string | null) {
     compareAtPriceCents: p.compareAtPriceCents,
     image: p.image ?? fallbackImage ?? null,
     alt: p.name,
-    category: p.brand,
+    // The product's ASSIGNED taxonomy category (loader-resolved from
+    // commerce_catalog_item_taxonomy). This used to pass the BRAND
+    // through as the category, so every card's category eyebrow was the
+    // brand's own name. Null = unassigned (unclassified) — the card
+    // renders no eyebrow rather than a substituted one.
+    category: p.category ?? null,
     shortDescription: p.shortDescription,
     isOnSale: p.isOnSale,
     isNew: p.isNew,
@@ -595,7 +600,7 @@ function PromoBanner({
       </div>
       <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2 px-6 py-6 sm:px-8">
         <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#F05A24]">
-          {String(product.category ?? "All About Pawz")}
+          {String(product.category ?? "Unclassified")}
         </p>
         <h2 className="text-[22px] font-extrabold leading-[1.15] text-[#F05A24] lg:text-[26px]">
           {String(product.name ?? "")}

@@ -69,7 +69,13 @@ export type CatalogProduct = {
   featured: boolean
   badge: string | null
   visible: boolean               // active && ecommerce_enabled && !is_hidden(metadata)
-  // category (stored in metadata.category_id — the pet_product_categories tree)
+  // categoryId: the LEGACY pet_product_categories pointer
+  // (erp_products.metadata.category_id) — kept only for the legacy nav
+  // layer's scope filters; it is set on ~0 live products and is NOT the
+  // product's category. category: the item's ASSIGNED taxonomy category
+  // (deepest commerce_catalog_item_taxonomy → taxonomy_nodes link, by
+  // name); null when the item has no assignment (unclassified) — never
+  // a brand name or a catch-all.
   categoryId: number | null
   category: string | null
   // detail fields (from erp_products.metadata)
@@ -121,7 +127,8 @@ const LIST_SQL = `
     cp.compare_at_price AS compare_at_price,
     COALESCE(stock.qty, 0) AS stock,
     (ev.attributes->>'stock_quantity')::int AS supplier_stock,
-    COALESCE(media.aggregated, '[]'::json) AS media
+    COALESCE(media.aggregated, '[]'::json) AS media,
+    taxcat.assigned_category AS assigned_category
   FROM public.commerce_catalog_items ci
   JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
   JOIN public.erp_products ep ON ep.id = sku.product_id
@@ -143,6 +150,20 @@ const LIST_SQL = `
     FROM public.commerce_product_media m
     WHERE m.catalog_item_id = ci.id
   ) media ON true
+  LEFT JOIN LATERAL (
+    -- The item's ASSIGNED taxonomy category: the deepest node linked in
+    -- commerce_catalog_item_taxonomy (name order breaks depth ties, so the
+    -- pick is deterministic). This is the ONLY source of a product's
+    -- category — erp_products.metadata.category_id (the legacy
+    -- pet_product_categories pointer) is set on ~0 live products and must
+    -- never present as a category again.
+    SELECT n.name AS assigned_category
+    FROM public.commerce_catalog_item_taxonomy t
+    JOIN public.taxonomy_nodes n ON n.id::text = t.node_id
+    WHERE t.item_id = ci.id
+    ORDER BY n.depth DESC, n.name ASC
+    LIMIT 1
+  ) taxcat ON true
   WHERE ci.tenant_id = $1
     AND ci.ecommerce_enabled = true
     AND ci.active = true
@@ -983,7 +1004,10 @@ function rowToCatalogProduct(r: any): CatalogProduct {
     badge: epMeta.badge || null,
     visible: r.active === true && r.ecommerceEnabled === true && epMeta.is_hidden !== true,
     categoryId: epMeta.category_id ?? null,
-    category: epMeta.category ?? null,
+    // Assigned taxonomy only (LIST_SQL's taxcat lateral); the former
+    // epMeta.category read presented a legacy label that ~0 live
+    // products carry.
+    category: r.assigned_category ?? null,
     specs: epMeta.specs || null,
     materials: epMeta.materials || null,
     ingredients: epMeta.ingredients || null,

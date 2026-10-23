@@ -11,10 +11,10 @@
 //   (real products + unique copy). This keeps the sitemap honest — no
 //   empty taxonomy URLs until the pages render real content.
 //
-// Tier 2 — catalog resolvers (fallback): the existing catalog resolvers
-//   (getNavTree + flattenNav + getProducts + getMerchCollections). This
-//   is what runs today — the old pet_product_categories + commerce_products
-//   tables. Gives ~46 honest URLs.
+// Tier 2 — taxonomy fallback: flattenTaxonomyDb (taxonomy_nodes) +
+//   getProducts + getMerchCollections. This is what runs today. (The
+//   legacy pet_product_categories resolver was retired 2026-10-23,
+//   FRONT 1 — taxonomy_nodes is the one category system.)
 //
 // Tier 3 — static routes: always present. Core site pages + location
 //   pages + policies.
@@ -29,7 +29,7 @@
 
 import { SITE_URL } from "@/lib/site-url"
 import { BUSINESS, CITY_LANDINGS, SHELBY_HUB } from "@/lib/business"
-import { getNavTree, flattenNav, getProducts, getMerchCollections } from "@/lib/shop/catalog"
+import { getProducts, getMerchCollections } from "@/lib/shop/catalog"
 import { libraryPolicies } from "@/lib/library/reading"
 import { pgQuery } from "@/lib/pg"
 import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath } from "@/lib/shop-nav"
@@ -311,9 +311,9 @@ function labelFromPath(path: string, pageType: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Tier 2 — catalog resolvers fallback. Builds entries from the existing
-// catalog resolvers (getNavTree + flattenNav + getMerchCollections) plus the
-// ENTERPRISE product slugs. Shallower coverage than v_sitemap but functional.
+// Tier 2 — taxonomy fallback. Builds entries from flattenTaxonomyDb
+// (taxonomy_nodes) + getMerchCollections plus the ENTERPRISE product
+// slugs. Shallower coverage than v_sitemap but functional.
 // ---------------------------------------------------------------------------
 /**
  * Enterprise product slugs — the sitemap needs only slugs + dates, NEVER the
@@ -339,20 +339,24 @@ async function fallbackCatalogEntries(includeProducts: boolean): Promise<Sitemap
   const entries: SitemapEntry[] = []
 
   try {
-    const tree = await getNavTree()
-    for (const node of flattenNav(tree)) {
+    // Taxonomy fallback (taxonomy_nodes via flattenTaxonomyDb) — the
+    // legacy pet_product_categories nav tree that used to feed this
+    // fallback was removed 2026-10-23 (FRONT 1).
+    const nodes = await flattenTaxonomyDb()
+    for (const node of nodes) {
+      const level = node.path.split("/").filter(Boolean).length - 2 // /shop/<animal> = 0
       // Include species landings (level 0) + departments (level 1) + any
       // node with products. Deeper levels (subcategories, leaf categories)
       // are included when v_sitemap exists (Tier 1).
-      if (node.level <= 2 || node.count > 0) {
+      if (level <= 2 || node.count > 0) {
         entries.push({
           loc: `${BASE}${node.path}`,
           path: node.path,
           lastModified: now,
           changeFrequency: "weekly",
-          priority: node.level === 0 ? 0.8 : node.level === 1 ? 0.7 : 0.6,
-          pageType: node.level === 0 ? "animal" : node.level === 1 ? "department" : "category",
-          label: node.displayName,
+          priority: level === 0 ? 0.8 : level === 1 ? 0.7 : 0.6,
+          pageType: level === 0 ? "animal" : level === 1 ? "department" : "category",
+          label: node.name,
         })
       }
     }

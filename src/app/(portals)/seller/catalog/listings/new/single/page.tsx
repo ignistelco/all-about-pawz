@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Loader2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import CategoryPicker from "@/components/pawz/seller/CategoryPicker"
 
 export default function SingleListingPage() {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(null)
   const [form, setForm] = useState({
     name: "",
     description: "",
@@ -32,6 +34,10 @@ export default function SingleListingPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!categoryId) {
+      setError("Choose a category — the product appears in the public shop under the category you pick.")
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -41,6 +47,7 @@ export default function SingleListingPage() {
         body: JSON.stringify({
           ...form,
           price_cents: Math.round(parseFloat(form.price || "0") * 100),
+          taxonomy_node_ids: [categoryId],
         }),
       })
       const d = await res.json()
@@ -122,6 +129,10 @@ export default function SingleListingPage() {
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             placeholder="Unique SKU"
           />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium">Category *</label>
+          <CategoryPicker value={categoryId} onChange={(id) => setCategoryId(id)} />
         </div>
         <button
           type="submit"

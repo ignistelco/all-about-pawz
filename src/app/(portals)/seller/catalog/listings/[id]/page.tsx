@@ -6,6 +6,7 @@ import Link from "next/link"
 import { ArrowLeft, ImagePlus, Loader2, Package, Sparkles, Star, Trash2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
+import CategoryPicker from "@/components/pawz/seller/CategoryPicker"
 
 type MediaRow = {
   id: string
@@ -35,6 +36,7 @@ export default function ListingDetailPage() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [suggestion, setSuggestion] = useState<{ title: string; description: string } | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [isActive, setIsActive] = useState(true)
   const [statusBusy, setStatusBusy] = useState(false)
@@ -54,6 +56,11 @@ export default function ListingDetailPage() {
           compareAt: p.compare_at_cents ? (p.compare_at_cents / 100).toFixed(2) : "",
         })
         setMedia(Array.isArray(d.media) ? d.media : [])
+        setCategoryId(
+          Array.isArray(p.metadata?.taxonomy_node_ids) && p.metadata.taxonomy_node_ids[0]
+            ? String(p.metadata.taxonomy_node_ids[0])
+            : null,
+        )
         setIsActive(p.active !== false)
         setShareMeta({
           slug: p.metadata?.slug || null,
@@ -203,6 +210,10 @@ export default function ListingDetailPage() {
           compare_at_cents: form.compareAt.trim()
             ? Math.round(parseFloat(form.compareAt) * 100)
             : null,
+          // Category (taxonomy_nodes): the node whose shop category
+          // page renders this product. Sent on every save so the editor
+          // shows and can change the product's shop address.
+          taxonomy_node_ids: categoryId ? [categoryId] : [],
         }),
       })
       const d = await res.json()
@@ -295,6 +306,10 @@ export default function ListingDetailPage() {
               </p>
             </div>
             <div />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">Category</label>
+            <CategoryPicker value={categoryId} onChange={(id) => setCategoryId(id)} />
           </div>
           <button
             type="submit"

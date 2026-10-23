@@ -17,9 +17,9 @@ import { cached } from "@/lib/cache"
 //   the database publishes a v_sitemap view that generates URLs from
 //   every published taxonomy node, brand page, product, and related-
 //   search page, split by animal. buildSitemap() queries it directly.
-// Tier 2 — catalog resolvers (fallback): before the taxonomy SQL is
-//   applied, buildSitemap() builds entries from getNavTree + flattenNav
-//   + getProducts + getMerchCollections.
+// Tier 2 — taxonomy fallback: before the taxonomy SQL is
+//   applied, buildSitemap() builds entries from flattenTaxonomyDb
+//   (taxonomy_nodes) + getProducts + getMerchCollections.
 // Tier 3 — static routes + location pages + policies: always present.
 //
 // Hygiene: only 200-status indexable URLs go in. No filter-param URLs

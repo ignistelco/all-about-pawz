@@ -1,0 +1,52 @@
+-- 20261067: TAXONOMY CONSOLIDATION — the one-category-system state.
+--
+-- RECORD ONLY (house rule): schema and data apply directly in Supabase;
+-- this file is the branch record of the taxonomy state that was applied
+-- and verified live on 2026-10-23. There is no DDL to run from here —
+-- the statements below are comments describing live database state,
+-- kept so the repo carries the same truth the database does.
+--
+-- THE STATE (measured live, 2026-10-23, firsthand SQL):
+--
+--   * public.taxonomy_nodes — 496 rows (436 on the house tenant
+--     b2a3b20c-9816-5518-92db-f9395c063acd, 60 on one other tenant).
+--     Status mix across tenants: 428 published, 61 draft, 7 archived.
+--     This table is the ONE category system: shop routes, PLP scopes,
+--     facets, counts, the seller catalog tree and the admin category
+--     editors all read it. The twin stores (pet_product_categories,
+--     seller_catalog_categories — 0 rows, categories,
+--     commerce_categories) are no longer read by any storefront or
+--     seller surface.
+--
+--   * public.commerce_catalog_item_taxonomy — 15,260 rows covering
+--     11,398 distinct catalog items: the item→node assignment store.
+--     It is a trigger-maintained materialization of each item's own
+--     pointer: seller publish stamps the chosen node UUIDs into
+--     commerce_catalog_items.metadata.taxonomy_node_ids
+--     (lib/sellers/listing-provision), and trigger
+--     trg_cci_taxonomy_sync (sync_catalog_item_taxonomy()) keeps the
+--     link rows in step. Verified: the link table and the metadata
+--     array cover the IDENTICAL item set (symmetric difference 0).
+--
+--   * Backfill coverage: all 11,398 active/sellable/ecommerce items
+--     carry at least one assignment (key present and non-empty on
+--     11,398 of 11,398; measured twice). An item with no assignment
+--     presents as unclassified — no category is ever substituted
+--     for it (the loader rule the same day's code change enforces).
+--
+--   * commerce_catalog_items has NO category_id column, and the legacy
+--     pointer erp_products.metadata.category_id is set on exactly 1 of
+--     14,057 products — it is not a category source. A product's
+--     category presentation resolves ONLY from its assigned taxonomy:
+--     the deepest commerce_catalog_item_taxonomy → taxonomy_nodes link
+--     (name order breaks depth ties), implemented in
+--     lib/shop/taxonomy-db (grid loader), lib/enterprise/catalog
+--     (LIST_SQL taxcat lateral) on 2026-10-23. The brand-as-category
+--     substitution in the PLP card slimming was removed the same day.
+--
+-- Companion record: 20261100_taxonomy_one_system.sql carries the data
+-- half of this consolidation (the metadata backfill that brought
+-- coverage to 11,398 of 11,398, the taxonomy_category_bridge, and the
+-- pet_category_filters / node_filters remaps) as applied live.
+--
+-- No statements follow: the record is the migration.

@@ -1,7 +1,8 @@
 'use client'
 
-// Categories — the tenant's real category tree (seller_catalog_categories)
-// with the seller's own permissions and approval state per category
+// Categories — the tenant's real category tree (taxonomy_nodes, served
+// by /api/seller/catalog) with the seller's own permissions and approval
+// state per category
 // (seller_category_permissions / seller_category_approvals, data-graph
 // B3): which categories they may list in, which need Pro, and which
 // approvals are pending or decided.

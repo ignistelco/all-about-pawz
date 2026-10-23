@@ -1,23 +1,25 @@
 // ---------------------------------------------------------------------------
 // Shared client-side department tree — one fetch, memoized for the session.
-// Used by the shop department bar (ShopNavBar) and the /shop landing rail,
-// so both consume the exact same live taxonomy from /api/shop/categories.
-//
-// Carries the admin-controlled mega-menu fields (migration 0013):
-// featured_in_mega_menu, promo_blurb, hero_image, sort_order — so a
-// department the admin creates or reorders flows to the storefront bar.
+// Used by the shop mega menu (and any department rail), so consumers share
+// the exact same live taxonomy from /api/shop/categories — which serves
+// taxonomy_nodes, the one category system (subtree product counts and
+// canonical /shop paths included). The mega-menu presentation fields
+// (featuredInMegaMenu, promoBlurb, heroImage, sortOrder) ride along when
+// the taxonomy carries them; hero images come from the nodes today.
 // ---------------------------------------------------------------------------
 
 export type ShopDepartment = {
-  id: number
+  /** taxonomy_nodes.id (uuid) — was the legacy pet_product_categories
+   *  numeric id before /api/shop/categories moved to taxonomy_nodes. */
+  id: string
   name: string
   slug: string
   productCount: number
   children: ShopDepartment[]
-  /** Canonical customer-facing route (e.g. /shop/dog/grooming) — joined
-   *  server-side by /api/shop/categories. Null when no presentation node
-   *  owns this raw category; consumers fall back to the legacy
-   *  /shop/category/<slug> redirect. */
+  /** Canonical customer-facing route (e.g. /shop/dog/grooming) — the
+   *  taxonomy node's own path, joined server-side by
+   *  /api/shop/categories. Null only for fixtures; consumers fall back
+   *  to the legacy /shop/category/<slug> redirect. */
   navPath?: string | null
   /** Admin-controlled mega-menu fields (optional — fixtures without them
    *  keep type-checking). */

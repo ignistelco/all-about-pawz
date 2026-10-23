@@ -82,8 +82,14 @@ export async function GET() {
             )
           : Promise.resolve({ rows: [] as unknown[] }),
         c.query(
-          `SELECT id, parent_id, name, slug, sort_order, is_active
-             FROM public.seller_catalog_categories
+          // The category tree is taxonomy_nodes — the ONE category system.
+          // This read used to serve public.seller_catalog_categories, a
+          // twin store with ZERO rows, so the seller categories page and
+          // picker always rendered empty. is_active derives from the
+          // node's publish status (published = listable).
+          `SELECT id, parent_id, name, slug, sort_order,
+                  (status = 'published') AS is_active
+             FROM public.taxonomy_nodes
             WHERE tenant_id = $1
             ORDER BY sort_order ASC, name ASC`,
           [tenant],
