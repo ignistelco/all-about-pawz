@@ -3,7 +3,6 @@ import { withPg } from "@/lib/crm/enterprise"
 import { telemedSession } from "@/lib/telemedicine/session"
 import { ownedCrmPet } from "@/lib/telemedicine/customer"
 import {
-  CareStoreMissingError,
   createReminder,
   listRemindersForOwner,
 } from "@/lib/telemedicine/care-stores"
@@ -15,17 +14,6 @@ export const dynamic = "force-dynamic"
 // (clinical.med_reminders, migration 20261082). Owner-scoped in SQL:
 // a reminder can only ever be read or created against the signed-in
 // customer's own CRM record and their own pets.
-
-function notProvisioned() {
-  return NextResponse.json(
-    {
-      error:
-        "Medication reminders aren't available yet — the reminder store hasn't been set up. Please check back soon.",
-      code: "STORE_NOT_PROVISIONED",
-    },
-    { status: 503 },
-  )
-}
 
 export async function GET() {
   const { identity } = await telemedSession()
@@ -53,9 +41,8 @@ export async function GET() {
       return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
     }
     return NextResponse.json(payload)
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }
 
@@ -109,8 +96,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "That pet isn't on your account." }, { status: 404 })
     }
     return NextResponse.json({ reminder: result.reminder }, { status: 201 })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }

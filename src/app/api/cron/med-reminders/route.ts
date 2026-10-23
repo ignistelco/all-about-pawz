@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { MASTER_TENANT } from "@/lib/telemedicine/customer"
 import {
-  CareStoreMissingError,
   listDueReminders,
   markReminderSent,
   type DueReminder,
@@ -84,13 +83,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "database unavailable" }, { status: 503 })
     }
     return NextResponse.json({ ok: true, ...summary })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) {
-      return NextResponse.json(
-        { ok: true, provisioned: false, due: 0, emailed: 0, texted: 0, skipped: 0 },
-        { status: 200 },
-      )
-    }
-    throw err
+  } catch {
+    return NextResponse.json({ ok: false, error: "database unavailable" }, { status: 503 })
   }
 }

@@ -36,7 +36,6 @@ const emptyForm = {
 
 export default function AdminInsurancePartnersPage() {
   const [partners, setPartners] = useState<Partner[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
@@ -44,11 +43,6 @@ export default function AdminInsurancePartnersPage() {
   async function load() {
     const res = await fetch('/api/admin/telemed/insurance-partners');
     const body = await res.json().catch(() => null);
-    if (res.status === 503 && body?.code === 'STORE_NOT_PROVISIONED') {
-      setNotice(body.error);
-      setPartners([]);
-      return;
-    }
     if (!res.ok) {
       setError(body?.error ?? 'Could not load the partner register.');
       return;
@@ -110,11 +104,6 @@ export default function AdminInsurancePartnersPage() {
         The care team sees the active partners on their claims surface.
       </p>
 
-      {notice ? (
-        <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {notice}
-        </div>
-      ) : null}
       {error ? (
         <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -125,7 +114,7 @@ export default function AdminInsurancePartnersPage() {
         <p className="mt-6 text-sm text-gray-500">Loading…</p>
       ) : (
         <>
-          {partners.length === 0 && !notice ? (
+          {partners.length === 0 ? (
             <p className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
               No insurance partners recorded yet. Claims still record the
               insurer named on each claim; this register is where a partner&rsquo;s
@@ -161,48 +150,46 @@ export default function AdminInsurancePartnersPage() {
             </ul>
           )}
 
-          {!notice ? (
-            <form onSubmit={add} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
-              <h2 className="text-sm font-semibold text-gray-900">Record a partner</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(
-                  [
-                    ['name', 'Partner name', true],
-                    ['contactName', 'Contact name', false],
-                    ['contactEmail', 'Contact email', false],
-                    ['contactPhone', 'Contact phone', false],
-                    ['website', 'Website', false],
-                    ['claimsPortalUrl', 'Claims portal URL', false],
-                  ] as const
-                ).map(([key, label, required]) => (
-                  <label key={key} className="block text-xs text-gray-500">
-                    {label}
-                    <input
-                      className={inputCls}
-                      value={form[key]}
-                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                      required={required}
-                    />
-                  </label>
-                ))}
-                <label className="block text-xs text-gray-500 sm:col-span-2">
-                  Notes
+          <form onSubmit={add} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
+            <h2 className="text-sm font-semibold text-gray-900">Record a partner</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  ['name', 'Partner name', true],
+                  ['contactName', 'Contact name', false],
+                  ['contactEmail', 'Contact email', false],
+                  ['contactPhone', 'Contact phone', false],
+                  ['website', 'Website', false],
+                  ['claimsPortalUrl', 'Claims portal URL', false],
+                ] as const
+              ).map(([key, label, required]) => (
+                <label key={key} className="block text-xs text-gray-500">
+                  {label}
                   <input
                     className={inputCls}
-                    value={form.notes}
-                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                    value={form[key]}
+                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                    required={required}
                   />
                 </label>
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              >
-                {busy ? 'Saving…' : 'Add partner'}
-              </button>
-            </form>
-          ) : null}
+              ))}
+              <label className="block text-xs text-gray-500 sm:col-span-2">
+                Notes
+                <input
+                  className={inputCls}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {busy ? 'Saving…' : 'Add partner'}
+            </button>
+          </form>
         </>
       )}
     </div>

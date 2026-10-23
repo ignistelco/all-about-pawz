@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { requireModuleApi } from "@/lib/admin/modules"
-import { CareStoreMissingError } from "@/lib/telemedicine/care-stores"
 import {
   createInsurancePartner,
   listInsurancePartners,
@@ -15,17 +14,6 @@ export const dynamic = "force-dynamic"
 // reference data for the claims desk; the care team reads the active
 // list through /api/telemed/insurance-partners.
 
-function notProvisioned() {
-  return NextResponse.json(
-    {
-      error:
-        "The insurance partners store hasn't been set up yet (migration 20261085).",
-      code: "STORE_NOT_PROVISIONED",
-    },
-    { status: 503 },
-  )
-}
-
 export async function GET() {
   const denied = await requireModuleApi("telemed", "read")
   if (denied) return denied
@@ -35,9 +23,8 @@ export async function GET() {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     }
     return NextResponse.json({ partners })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }
 }
 
@@ -66,8 +53,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     }
     return NextResponse.json({ partner }, { status: 201 })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }
 }

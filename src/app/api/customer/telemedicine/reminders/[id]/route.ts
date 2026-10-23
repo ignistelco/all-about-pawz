@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { telemedSession } from "@/lib/telemedicine/session"
 import {
-  CareStoreMissingError,
   deleteReminder,
   updateReminder,
 } from "@/lib/telemedicine/care-stores"
@@ -14,17 +13,6 @@ export const dynamic = "force-dynamic"
 // medication reminders. Owner scoping lives in the lib's SQL
 // (client_id = the signed-in customer's CRM id); another owner's
 // reminder is indistinguishable from a missing one (404).
-
-function notProvisioned() {
-  return NextResponse.json(
-    {
-      error:
-        "Medication reminders aren't available yet — the reminder store hasn't been set up. Please check back soon.",
-      code: "STORE_NOT_PROVISIONED",
-    },
-    { status: 503 },
-  )
-}
 
 export async function PATCH(
   req: NextRequest,
@@ -67,9 +55,8 @@ export async function PATCH(
       return NextResponse.json({ error: "Reminder not found." }, { status: 404 })
     }
     return NextResponse.json({ reminder })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }
 
@@ -93,8 +80,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Reminder not found." }, { status: 404 })
     }
     return NextResponse.json({ success: true })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }
