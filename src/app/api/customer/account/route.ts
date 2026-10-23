@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
-import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/lib/pawz-auth"
+import {
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  sessionFromPayload,
+  getSupabaseAdmin,
+  requestHost,
+  sessionCookieOptions,
+  signSession,
+} from "@/lib/pawz-auth"
 import {
   getCustomerByEmail,
   ensureCustomerAccount,
@@ -16,6 +24,12 @@ export const dynamic = "force-dynamic"
 //   GET    → { profile: CrmCustomer, account: CustomerAccount }
 //   PATCH  → updates first_name/last_name/phone on crm_customers +
 //            tax_exempt/tax_exemption_number on commerce_customer_accounts
+//   PATCH { email } → the sign-in email change (§6.3.6 / §6.17.4.4):
+//            Supabase Auth is the identity (admin updateUserById with
+//            email_confirm, the onboarding pattern), crm_customers.email
+//            follows it (every customer surface joins on that address),
+//            and the session cookie is re-signed with the new email so
+//            the customer is never stranded on a stale identity.
 // Auth: pawz_session cookie (same pattern as /api/customer/orders).
 // ============================================================================
 
@@ -57,6 +71,51 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "No customer profile found for this account." }, { status: 404 })
     }
 
+    // ---- Sign-in email change (§6.3.6 / §6.17.4.4) --------------------
+    let effectiveEmail = user.email
+    let emailChanged = false
+    if (typeof body.email === "string" && body.email.trim().toLowerCase() !== user.email.toLowerCase()) {
+      const newEmail = body.email.trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newEmail)) {
+        return NextResponse.json({ error: "That email address doesn't look right." }, { status: 400 })
+      }
+      const conflict = await getCustomerByEmail(newEmail)
+      if (conflict && String(conflict.id) !== String(crm.id)) {
+        return NextResponse.json(
+          { error: "That email already belongs to another account." },
+          { status: 409 },
+        )
+      }
+      const admin = getSupabaseAdmin()
+      if (!admin || !user.authUserId) {
+        return NextResponse.json(
+          { error: "Email changes are unavailable right now — please contact us." },
+          { status: 503 },
+        )
+      }
+      const { error: authError } = await admin.auth.admin.updateUserById(user.authUserId, {
+        email: newEmail,
+        email_confirm: true,
+      })
+      if (authError) {
+        return NextResponse.json(
+          { error: `That email couldn't be set: ${authError.message}` },
+          { status: 409 },
+        )
+      }
+      await updateCustomerProfile(crm.id, { email: newEmail })
+      effectiveEmail = newEmail
+      emailChanged = true
+      // Re-sign the session with the new identity email (the switch
+      // route's pattern) so every email-keyed surface keeps working.
+      const cookieStore = await cookies()
+      cookieStore.set(
+        SESSION_COOKIE_NAME,
+        signSession({ ...user, email: newEmail }),
+        sessionCookieOptions(requestHost(req as any)),
+      )
+    }
+
     // Profile fields (crm_customers)
     if (body.firstName !== undefined || body.lastName !== undefined || body.phone !== undefined || body.mobilePhone !== undefined) {
       await updateCustomerProfile(crm.id, {
@@ -77,9 +136,9 @@ export async function PATCH(req: Request) {
     }
 
     // Re-fetch + return the updated state.
-    const refreshed = await getCustomerByEmail(user.email)
+    const refreshed = await getCustomerByEmail(effectiveEmail)
     const account = await ensureCustomerAccount(crm.id)
-    return NextResponse.json({ profile: refreshed, account })
+    return NextResponse.json({ profile: refreshed, account, ...(emailChanged ? { emailChanged: true } : {}) })
   } catch (e: any) {
     console.error("[PATCH /api/customer/account]", e)
     return NextResponse.json({ error: e.message || "Failed to update account" }, { status: 500 })

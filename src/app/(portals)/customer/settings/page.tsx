@@ -11,8 +11,10 @@ import PrivacyAppealsSection from '@/components/pawz/customer/privacy-appeals';
 
 // ============================================================================
 // Customer Settings — wired to the real account endpoints:
-//   Profile        GET/PATCH /api/customer/account (name + phone; email
-//                  is the sign-in identity and is read-only here)
+//   Profile        GET/PATCH /api/customer/account (name + phone; the
+//                  sign-in email changes through the same PATCH's email
+//                  leg — Supabase Auth + the CRM record + a re-signed
+//                  session, §6.3.6)
 //   Notifications  GET/PATCH /api/customer/preferences (the four real
 //                  opt-in columns on the customer record)
 //   Appearance     the shared PortalThemeSetting (GET/PUT
@@ -45,6 +47,10 @@ export default function CustomerSettingsPage() {
   const [savingNotifs, setSavingNotifs] = useState(false);
   const [notifsSaved, setNotifsSaved] = useState(false);
   const [notifsError, setNotifsError] = useState<string | null>(null);
+  const [emailOnFile, setEmailOnFile] = useState('');
+  const [changingEmail, setChangingEmail] = useState(false);
+  const [emailNote, setEmailNote] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -61,6 +67,7 @@ export default function CustomerSettingsPage() {
           email: a.email || '',
           phone: a.phone || '',
         });
+        setEmailOnFile(a.email || '');
         const prefs = await prefRes.json().catch(() => ({}));
         if (prefRes.ok && prefs.comms) setNotifications(prefs.comms);
       } catch (e) {
@@ -91,6 +98,27 @@ export default function CustomerSettingsPage() {
       setProfileError(e instanceof Error ? e.message : 'Could not save your profile');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const changeEmail = async () => {
+    setChangingEmail(true);
+    setEmailNote(null);
+    setEmailError(null);
+    try {
+      const res = await fetch('/api/customer/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: profile.email.trim() }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not change your email');
+      setEmailOnFile(profile.email.trim().toLowerCase());
+      setEmailNote(`Your sign-in email is now ${profile.email.trim().toLowerCase()} — use it next time you sign in.`);
+    } catch (e) {
+      setEmailError(e instanceof Error ? e.message : 'Could not change your email');
+    } finally {
+      setChangingEmail(false);
     }
   };
 
@@ -143,10 +171,26 @@ export default function CustomerSettingsPage() {
           </div>
           <div>
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" value={profile.email} disabled />
+            <Input
+              id="email"
+              type="email"
+              value={profile.email}
+              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+              placeholder="you@example.com"
+            />
             <p className="text-xs text-muted-foreground mt-1">
-              Your email is your sign-in. Contact us if you need it changed.
+              Your email is your sign-in — changing it updates your login and where your
+              receipts and reminders go.
             </p>
+            {profile.email.trim().toLowerCase() !== emailOnFile.toLowerCase() && (
+              <div className="mt-2 flex items-center gap-3">
+                <Button type="button" variant="outline" onClick={changeEmail} disabled={changingEmail || loading}>
+                  {changingEmail ? 'Changing…' : 'Change email'}
+                </Button>
+              </div>
+            )}
+            {emailNote && <p className="text-xs text-emerald-700 mt-1">{emailNote}</p>}
+            {emailError && <p className="text-xs text-destructive mt-1">{emailError}</p>}
           </div>
           <div>
             <Label htmlFor="phone">Phone</Label>
