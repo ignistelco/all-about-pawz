@@ -9,12 +9,14 @@
 // ONE global chrome (design header + teal newsletter band + footer).
 //
 // WIRING (inside the unchanged structure):
-//   – The hero search form posts the typed text to the REAL support
-//     ticket intake — POST /api/customer/messages, the endpoint the
-//     /customer/support thread uses (getOrCreateCustomerTicket →
-//     support_tickets store) — then lands the user on /customer/support,
-//     where a signed-in customer's case thread lives. Signed out, the
-//     portal's sign-in flow takes over on the same destination.
+//   – The hero search form runs a REAL search over the published Help
+//     corpus (GET /api/docs/articles?domain=help joined to
+//     /api/docs/sections?domain=help) and renders matching articles in
+//     place, each linking to its own /docs/help/<section>/<article>
+//     page. An empty result set says so and offers the real doors
+//     (Open a Case → /open-a-ticket, Browse Help → /help). It no longer
+//     files the typed text as a silent support message and dumps the
+//     visitor on the customer portal (front-doors fix, 2026-10-23).
 //   – "Open a Case" / "Open a Support Case" and the topic rows link to
 //     the real branch surfaces (customer portal, /policies, /partners,
 //     /book). In-page anchors the mockup points at its own sections
@@ -22,29 +24,68 @@
 // ---------------------------------------------------------------------------
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
 import Link from "next/link"
 
+type HelpHit = { title: string; href: string; section: string }
+
 export function SupportFindHelp() {
-  const router = useRouter()
   const [query, setQuery] = useState("")
+  const [searching, setSearching] = useState(false)
+  const [searched, setSearched] = useState("")
+  const [hits, setHits] = useState<HelpHit[]>([])
+  const [searchFailed, setSearchFailed] = useState(false)
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault()
     const text = query.trim()
-    if (text) {
-      try {
-        await fetch("/api/customer/messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text }),
-        })
-      } catch {
-        // The intake requires a customer session; signed-out visitors
-        // land on the same support surface and sign in there.
+    if (!text || searching) return
+    setSearching(true)
+    setSearchFailed(false)
+    try {
+      const [articlesRes, sectionsRes] = await Promise.all([
+        fetch("/api/docs/articles?domain=help"),
+        fetch("/api/docs/sections?domain=help"),
+      ])
+      if (!articlesRes.ok) throw new Error("articles")
+      const articlesJson = await articlesRes.json()
+      const sectionsJson = sectionsRes.ok ? await sectionsRes.json() : { data: [] }
+      const sectionSlug = new Map<string, { slug: string; title: string }>()
+      for (const s of sectionsJson.data ?? []) {
+        if (s?.id) sectionSlug.set(String(s.id), { slug: String(s.slug ?? ""), title: String(s.title ?? "") })
       }
+      const terms = text.toLowerCase().split(/\s+/).filter(Boolean)
+      const scored: { hit: HelpHit; score: number }[] = []
+      for (const a of articlesJson.data ?? []) {
+        if (a?.content_type && a.content_type !== "article") continue
+        const title = String(a?.title ?? "")
+        const keywords = String(a?.keywords ?? "")
+        const body = String(a?.body ?? "").replace(/<[^>]+>/g, " ").slice(0, 4000)
+        const hayTitle = title.toLowerCase()
+        const hayRest = `${keywords} ${body}`.toLowerCase()
+        let score = 0
+        for (const term of terms) {
+          if (hayTitle.includes(term)) score += 3
+          else if (hayRest.includes(term)) score += 1
+        }
+        if (score === 0) continue
+        const sec = a?.section_id ? sectionSlug.get(String(a.section_id)) : undefined
+        const href = a?.portal_link
+          ? String(a.portal_link)
+          : sec?.slug
+            ? `/docs/help/${sec.slug}/${String(a.slug ?? "")}`
+            : "/help"
+        scored.push({ hit: { title, href, section: sec?.title ?? "Help" }, score })
+      }
+      scored.sort((x, y) => y.score - x.score)
+      setHits(scored.slice(0, 8).map((s) => s.hit))
+      setSearched(text)
+    } catch {
+      setHits([])
+      setSearched(text)
+      setSearchFailed(true)
+    } finally {
+      setSearching(false)
     }
-    router.push("/customer/support")
   }
 
   return (
@@ -66,8 +107,37 @@ export function SupportFindHelp() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit">Search</button>
+            <button type="submit" disabled={searching}>{searching ? "Searching…" : "Search"}</button>
           </form>
+          {searched && (
+            <div className="search-results" aria-live="polite" style={{ marginTop: "1.5rem", textAlign: "left" }}>
+              {searchFailed ? (
+                <p>
+                  Search is unavailable right now. <Link href="/help">Browse help topics</Link> or{" "}
+                  <Link href="/open-a-ticket">open a support case</Link> and the team will help directly.
+                </p>
+              ) : hits.length > 0 ? (
+                <>
+                  <p className="eyebrow">Results for “{searched}”</p>
+                  <ul style={{ listStyle: "none", margin: "0.75rem 0 0", padding: 0, display: "grid", gap: "0.5rem" }}>
+                    {hits.map((hit) => (
+                      <li key={hit.href + hit.title}>
+                        <Link href={hit.href}>
+                          <strong>{hit.title}</strong> <span aria-hidden="true">↗</span>
+                        </Link>{" "}
+                        <span style={{ opacity: 0.7 }}>{hit.section}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>
+                  No help articles match “{searched}”. <Link href="/open-a-ticket">Open a support case</Link> or{" "}
+                  <Link href="/help">browse help topics</Link>.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
