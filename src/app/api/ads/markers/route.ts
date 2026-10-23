@@ -7,23 +7,41 @@ export const dynamic = "force-dynamic";
 
 /**
  * /api/ads/markers — audio-visual sync markers (ad_markers, Z7). A
- * marker pins a moment (position seconds) on a piece of content — for
- * ads, the creative id is the content_ref — where the companion visual
- * changes. The table existed live with zero code references; the
- * companion pages were static shells. Reads/writes are scoped to
- * creatives on the org's campaigns.
+ * marker pins a moment (position seconds) on a piece of content —
+ * for ads, the creative id is the content ref — where the companion
+ * visual changes. Split by engine (20261169): a v2 creative ref
+ * (all-digits, the ids the companion surfaces carry now) is stored
+ * in creative_v2_id and ownership runs creative → campaign →
+ * advertiser; a legacy uuid ref stays in content_ref with ownership
+ * through ad_legacy_campaigns (org-scoped). Responses normalize the
+ * ref back out as `content_ref` (the v2 id as text for v2 rows).
  */
-async function ownsCreative(userId: string, creativeId: string) {
+async function ownsCreative(userId: string, ref: string) {
+  if (/^\d+$/.test(ref)) {
+    const rows = await pgQueryStrict<{ id: string }>(
+      `SELECT cr.id FROM public.ad_creatives cr
+         JOIN public.ad_campaigns c ON c.id = cr.campaign_id
+         JOIN public.ad_advertisers a ON a.id = c.advertiser_id
+        WHERE cr.id = $1 AND a.user_id = $2`,
+      [ref, userId],
+    );
+    return rows.length > 0;
+  }
   const organizationId = await orgIdForUser(userId);
   if (!organizationId) return false;
   const rows = await pgQueryStrict<{ id: string }>(
-    `SELECT cr.id FROM public.ad_creatives cr
-       JOIN public.ad_campaigns c ON c.id = cr.campaign_id
+    `SELECT cr.id FROM public.ad_legacy_creatives cr
+       JOIN public.ad_legacy_campaigns c ON c.id = cr.campaign_id
       WHERE cr.id = $1 AND c.organization_id = $2`,
-    [creativeId, organizationId],
+    [ref, organizationId],
   );
   return rows.length > 0;
 }
+
+const MARKER_SELECT = `
+  SELECT id, COALESCE(creative_v2_id::text, content_ref::text) AS content_ref,
+         creative_v2_id, position, type, duration, enabled, created_at, updated_at
+    FROM public.ad_markers`;
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -33,14 +51,15 @@ export async function GET(req: Request) {
   try {
     if (!(await ownsCreative(user.id, contentRef)))
       return NextResponse.json({ markers: [] });
-    const markers = await pgQueryStrict(
-      `SELECT id, content_ref, position, type, duration, enabled, created_at, updated_at
-         FROM public.ad_markers
-        WHERE content_ref = $1
-        ORDER BY position ASC
-        LIMIT 200`,
-      [contentRef],
-    );
+    const markers = /^\d+$/.test(contentRef)
+      ? await pgQueryStrict(
+          `${MARKER_SELECT} WHERE creative_v2_id = $1 ORDER BY position ASC LIMIT 200`,
+          [contentRef],
+        )
+      : await pgQueryStrict(
+          `${MARKER_SELECT} WHERE content_ref = $1 ORDER BY position ASC LIMIT 200`,
+          [contentRef],
+        );
     return NextResponse.json({ markers });
   } catch {
     return NextResponse.json({ error: "markers_unavailable" }, { status: 503 });
@@ -63,19 +82,22 @@ export async function POST(req: Request) {
   try {
     if (!(await ownsCreative(user.id, contentRef)))
       return NextResponse.json({ error: "creative_not_found" }, { status: 404 });
+    const isV2 = /^\d+$/.test(contentRef);
     const rows = await pgQueryStrict(
-      `INSERT INTO public.ad_markers (content_ref, position, type, duration, enabled)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, content_ref, position, type, duration, enabled, created_at, updated_at`,
+      `INSERT INTO public.ad_markers (content_ref, creative_v2_id, position, type, duration, enabled)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
       [
-        contentRef,
+        isV2 ? null : contentRef,
+        isV2 ? contentRef : null,
         position,
         body.type ? String(body.type) : "companion_swap",
         body.duration == null ? null : Number(body.duration),
         body.enabled !== false,
       ],
     );
-    return NextResponse.json({ marker: rows[0] });
+    const full = await pgQueryStrict(`${MARKER_SELECT} WHERE id = $1`, [rows[0].id]);
+    return NextResponse.json({ marker: full[0] });
   } catch {
     return NextResponse.json({ error: "marker_create_unavailable" }, { status: 503 });
   }
@@ -87,17 +109,21 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id_required" }, { status: 400 });
   try {
-    const organizationId = await orgIdForUser(user.id);
-    if (!organizationId) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const rows = await pgQueryStrict(
-      `DELETE FROM public.ad_markers m
-        USING public.ad_creatives cr, public.ad_campaigns c
-        WHERE m.id = $1 AND m.content_ref = cr.id AND cr.campaign_id = c.id
-          AND c.organization_id = $2
-        RETURNING m.id`,
-      [id, organizationId],
+    const rows = await pgQueryStrict<{
+      id: string;
+      content_ref: string | null;
+      creative_v2_id: string | null;
+    }>(
+      `SELECT id, content_ref, creative_v2_id::text AS creative_v2_id
+         FROM public.ad_markers WHERE id = $1`,
+      [id],
     );
-    if (!rows[0]) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const marker = rows[0];
+    if (!marker) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const ref = marker.creative_v2_id ?? marker.content_ref;
+    if (!ref || !(await ownsCreative(user.id, ref)))
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    await pgQueryStrict(`DELETE FROM public.ad_markers WHERE id = $1`, [id]);
     return NextResponse.json({ deleted: true });
   } catch {
     return NextResponse.json({ error: "marker_delete_unavailable" }, { status: 503 });

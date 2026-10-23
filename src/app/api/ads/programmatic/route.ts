@@ -15,6 +15,13 @@ export const dynamic = "force-dynamic";
  * but no live external SSP handshake exists in the codebase — a deal's
  * status records the commercial state, it does not open a socket.
  *
+ * Ads v2 classification (node map): AC5/U17-as-programmatic is NOT
+ * PART OF THIS ENGINE — the Direct Ad Marketplace replaces it, and
+ * both tables are dropped by the retirement script on the owner's
+ * order. Until then this surface is LEGACY-ONLY by design: deals
+ * reference legacy campaigns, read explicitly from
+ * ad_legacy_campaigns; v2 campaigns do not take programmatic deals.
+ *
  * GET: partners + the org's deals. POST { partner_id, campaign_id,
  * deal_type, floor_price, starts_at, ends_at }: create a deal.
  */
@@ -23,7 +30,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
     const organizationId = await orgIdForUser(user.id);
-    const [partners, deals] = await Promise.all([
+    const [partners, deals, legacyCampaigns] = await Promise.all([
       pgQueryStrict(
         `SELECT id, name, protocol, endpoint, status, revenue_share, created_at
            FROM public.ad_exchange_partners
@@ -36,15 +43,26 @@ export async function GET() {
                     p.name AS partner_name, c.name AS campaign_name
                FROM public.ad_programmatic_deals d
                JOIN public.ad_exchange_partners p ON p.id = d.partner_id
-               JOIN public.ad_campaigns c ON c.id = d.campaign_id
+               JOIN public.ad_legacy_campaigns c ON c.id = d.campaign_id
               WHERE c.organization_id = $1
               ORDER BY d.created_at DESC
               LIMIT 100`,
             [organizationId],
           )
         : Promise.resolve([]),
+      // The deal picker serves legacy campaigns only (see the header
+      // note): the org's pre-v2 campaigns, id + name.
+      organizationId
+        ? pgQueryStrict(
+            `SELECT id, name FROM public.ad_legacy_campaigns
+              WHERE organization_id = $1
+              ORDER BY created_at DESC
+              LIMIT 200`,
+            [organizationId],
+          )
+        : Promise.resolve([]),
     ]);
-    return NextResponse.json({ partners, deals });
+    return NextResponse.json({ partners, deals, legacy_campaigns: legacyCampaigns });
   } catch {
     return NextResponse.json({ error: "programmatic_unavailable" }, { status: 503 });
   }
@@ -73,7 +91,7 @@ export async function POST(req: Request) {
         [partnerId],
       ),
       pgQueryStrict<{ id: string }>(
-        `SELECT id FROM public.ad_campaigns WHERE id = $1 AND organization_id = $2`,
+        `SELECT id FROM public.ad_legacy_campaigns WHERE id = $1 AND organization_id = $2`,
         [campaignId, organizationId],
       ),
     ]);
@@ -117,7 +135,7 @@ export async function PATCH(req: Request) {
     if (!organizationId) return NextResponse.json({ error: "not_found" }, { status: 404 });
     const rows = await pgQueryStrict(
       `UPDATE public.ad_programmatic_deals d SET status = $3, updated_at = now()
-         FROM public.ad_campaigns c
+         FROM public.ad_legacy_campaigns c
         WHERE d.id = $1 AND d.campaign_id = c.id AND c.organization_id = $2
         RETURNING d.id, d.status`,
       [id, organizationId, status],

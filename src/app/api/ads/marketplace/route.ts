@@ -8,11 +8,15 @@ import { MASTER_TENANT_ID } from "@/lib/site-tenant";
 export const dynamic = "force-dynamic";
 
 /**
- * /api/ads/marketplace — the programmatic ad marketplace listings
- * (ad_marketplace_listings, U17). Accounts publish inventory (placement
- * keys at a floor price); every active listing is visible to signed-in
- * advertisers, own listings flagged `mine` and editable. The table
- * existed live with zero code references.
+ * /api/ads/marketplace — the Direct Ad Marketplace listings
+ * (ad_marketplace_listings, U17 redefined in the Ads v2 node map:
+ * direct deals replace the programmatic engine). Accounts publish
+ * inventory (placement codes at a floor price); every active listing
+ * is visible to signed-in advertisers, own listings flagged `mine`
+ * and editable. Placement keys are the v2 placement CODES
+ * (ad_placements.code — the same strings the legacy keys used for
+ * every surviving placement; shop_grid_top is retired and no longer
+ * validates).
  */
 async function accountFor(user: Parameters<typeof ensureDeveloperContext>[0]) {
   const ctx = await ensureDeveloperContext(user);
@@ -63,7 +67,7 @@ export async function POST(req: Request) {
   try {
     const { account } = await accountFor(user);
     const valid = await pgQueryStrict<{ key: string }>(
-      `SELECT key FROM public.ad_placements WHERE active = true AND key = ANY($1)`,
+      `SELECT code AS key FROM public.ad_placements WHERE active = true AND code = ANY($1)`,
       [keys],
     );
     if (valid.length !== keys.length)

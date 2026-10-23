@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DataTable, EmptyState, Button, FormField, StatusBadge, MetricCard } from "@/components/ads/ui";
-import { fetchCampaigns, money, count, type CampaignRow } from "@/components/ads/ads-data";
+import { money, count } from "@/components/ads/ads-data";
 
 // Placements & Inventory (Y13) + Inventory Forecasting (U19) — the
 // live placement inventory from /api/ads/placements joined with the
@@ -74,11 +74,14 @@ export function ForecastsView() {
   );
 }
 
-// Programmatic SSP & Exchange (AC5) + Programmatic Ad Marketplace
-// (U17): partners + the org's deals from /api/ads/programmatic, and
+// Programmatic SSP & Exchange (AC5) + Direct Ad Marketplace (U17):
+// partners + the org's deals from /api/ads/programmatic, and
 // marketplace listings from /api/ads/marketplace. Partner endpoints
 // are registered integrations; deals and listings are the commercial
-// records tracked against them.
+// records tracked against them. Ads v2 classification: the
+// programmatic-deals leg is NOT part of the v2 engine — it serves
+// pre-v2 (legacy) campaigns only and retires with its tables; the
+// Direct Ad Marketplace below is its replacement.
 
 interface Partner {
   id: string;
@@ -114,7 +117,7 @@ export function ProgrammaticView() {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
-  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [legacyCampaigns, setLegacyCampaigns] = useState<Array<{ id: string; name: string }>>([]);
   const [placements, setPlacements] = useState<Array<{ key: string; name?: string }>>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -130,6 +133,10 @@ export function ProgrammaticView() {
       if (!pRes.ok) throw new Error(p.error ?? "load_failed");
       setPartners(p.partners ?? []);
       setDeals(p.deals ?? []);
+      setLegacyCampaigns(p.legacy_campaigns ?? []);
+      if ((p.legacy_campaigns ?? [])[0]) {
+        setDealForm((f) => (f.campaign_id ? f : { ...f, campaign_id: p.legacy_campaigns[0].id }));
+      }
       setListings(m.listings ?? []);
     } catch {
       setError("We couldn't load the exchange data.");
@@ -138,12 +145,6 @@ export function ProgrammaticView() {
 
   useEffect(() => {
     load();
-    fetchCampaigns()
-      .then((rows) => {
-        setCampaigns(rows);
-        if (rows[0]) setDealForm((f) => ({ ...f, campaign_id: rows[0].id }));
-      })
-      .catch(() => undefined);
     fetch("/api/ads/placements")
       .then((r) => r.json())
       .then((d) => {
@@ -169,7 +170,7 @@ export function ProgrammaticView() {
       setNotice("Deal created as a draft.");
       load();
     } catch {
-      setError("The deal couldn't be created. Choose a partner and one of your campaigns.");
+      setError("The deal couldn't be created. Choose a partner and one of your legacy campaigns.");
     } finally {
       setSaving(false);
     }
@@ -248,6 +249,11 @@ export function ProgrammaticView() {
 
       <section>
         <h2 className="mb-3 text-base font-semibold text-neutral-900">Your programmatic deals</h2>
+        <p className="mb-4 max-w-3xl text-sm text-neutral-500">
+          Programmatic deals are a legacy surface: they bind your pre-v2 campaigns to exchange
+          partners. Campaigns created in the current Ad Center sell through the Direct Ad
+          Marketplace listings on this page instead.
+        </p>
         <div className="mb-4 grid gap-4 rounded-xl border border-neutral-200 bg-white p-5 md:grid-cols-4 md:items-end">
           <FormField label="Partner">
             <select className={inputCls} value={dealForm.partner_id} onChange={(e) => setDealForm({ ...dealForm, partner_id: e.target.value })}>
@@ -257,9 +263,9 @@ export function ProgrammaticView() {
               ))}
             </select>
           </FormField>
-          <FormField label="Campaign">
+          <FormField label="Campaign (legacy)">
             <select className={inputCls} value={dealForm.campaign_id} onChange={(e) => setDealForm({ ...dealForm, campaign_id: e.target.value })}>
-              {campaigns.map((c) => (
+              {legacyCampaigns.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
@@ -277,7 +283,7 @@ export function ProgrammaticView() {
           </Button>
         </div>
         {deals.length === 0 ? (
-          <EmptyState title="No deals yet" description="Deals bind one of your campaigns to an exchange partner at a floor price." />
+          <EmptyState title="No deals yet" description="Deals bind one of your legacy campaigns to an exchange partner at a floor price." />
         ) : (
           <DataTable
             columns={[
