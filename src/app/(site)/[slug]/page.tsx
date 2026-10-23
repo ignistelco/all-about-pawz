@@ -32,11 +32,30 @@ export async function generateStaticParams() {
 // master site has no tenant template pages, so the fallback loses
 // nothing there; a tenant domain under DB pressure degrades to the
 // same fallback instead of an error page.
+//
+// The resolution is also TIME-BOXED (2026-10-23): the resolvers read
+// PostgREST with the global fetch, which carries no timeout — under
+// database saturation a read can hang instead of failing, and a hung
+// await inside a serverless invocation ends as the platform's generic
+// 500, the exact symptom that kept recurring on unknown top-level
+// URLs. A slow resolution now loses the race and the route answers
+// from the platform fallback (footer destination, else notFound())
+// within the box; healthy reads land in tens of milliseconds, far
+// inside it, so tenant template pages are unaffected in normal
+// operation.
+const TENANT_RESOLUTION_TIMEOUT_MS = 2500
+
 async function resolveTenantPageSafe(slug: string) {
-  try {
+  const resolution = (async () => {
     const tenant = await resolveSiteTenant()
     const tenantPage = await resolveTenantTemplatePage(tenant, slug)
     return { tenant, tenantPage }
+  })()
+  const timeBox = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), TENANT_RESOLUTION_TIMEOUT_MS),
+  )
+  try {
+    return await Promise.race([resolution, timeBox])
   } catch (err) {
     console.error("[slug] tenant template resolution failed:", err)
     return null
