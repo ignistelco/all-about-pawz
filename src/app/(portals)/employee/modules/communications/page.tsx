@@ -54,7 +54,7 @@ interface EmailHistoryRow {
 }
 
 interface CustomerRecord {
-  customer: { id: string; name: string | null; email: string | null };
+  customer: { id: string; name: string | null; email: string | null; phone: string | null };
   thread: ThreadMessage[];
   emailHistory: EmailHistoryRow[];
   accessLevel: string;
@@ -84,6 +84,7 @@ export default function EmployeeCommunicationsPage() {
   const [record, setRecord] = useState<CustomerRecord | null>(null);
   const [recordLoading, setRecordLoading] = useState(false);
   const [draft, setDraft] = useState('');
+  const [sendChannel, setSendChannel] = useState<'email' | 'sms'>('email');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendDone, setSendDone] = useState<string | null>(null);
@@ -178,14 +179,14 @@ export default function EmployeeCommunicationsPage() {
       const res = await fetch(`/api/employee/modules/communications/${encodeURIComponent(selectedId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, channel: 'email', body }),
+        body: JSON.stringify({ user_id: userId, channel: sendChannel, body }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not send the message');
       setDraft('');
       setSendDone(
         j.thread?.ticketRef
-          ? `Sent — and on the customer's conversation (${j.thread.ticketRef}).`
+          ? `${sendChannel === 'sms' ? 'Text sent' : 'Sent'} — and on the customer's conversation (${j.thread.ticketRef}).`
           : 'Sent.',
       );
       await loadRecord(selectedId);
@@ -304,7 +305,10 @@ export default function EmployeeCommunicationsPage() {
                   <p className="text-[13px] font-semibold text-foreground">
                     {record.customer.name || record.customer.email || 'Customer'}
                   </p>
-                  <p className="text-[12px] text-muted-foreground">{record.customer.email || 'No email on file'}</p>
+                  <p className="text-[12px] text-muted-foreground">
+                    {record.customer.email || 'No email on file'}
+                    {record.customer.phone ? ` · ${record.customer.phone}` : ' · No phone on file'}
+                  </p>
                 </div>
 
                 <div className="px-4 py-3 space-y-3 max-h-[520px] overflow-y-auto">
@@ -358,11 +362,36 @@ export default function EmployeeCommunicationsPage() {
 
                 {canWrite ? (
                   <div className="border-t border-border px-4 py-3 space-y-2">
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          { v: 'email', label: 'Email' },
+                          { v: 'sms', label: 'Text message' },
+                        ] as const
+                      ).map((c) => (
+                        <button
+                          key={c.v}
+                          onClick={() => setSendChannel(c.v)}
+                          className={cn(
+                            'px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border',
+                            sendChannel === c.v
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-card text-muted-foreground border-border',
+                          )}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
                     <textarea
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
                       rows={3}
-                      placeholder="Write a message to this customer — it is emailed to them and added to their conversation."
+                      placeholder={
+                        sendChannel === 'sms'
+                          ? 'Write a text to this customer — it is sent to their phone and added to their conversation.'
+                          : 'Write a message to this customer — it is emailed to them and added to their conversation.'
+                      }
                       className={inputCls}
                     />
                     {sendError && <p className="text-[12px] text-destructive">{sendError}</p>}
