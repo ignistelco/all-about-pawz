@@ -1115,11 +1115,15 @@ export async function GET(req: NextRequest) {
       }
 
       case "meet": {
-        if (!courseIds.length) return noStore({ section, sessions: [] });
+        if (!courseIds.length) return noStore({ section, sessions: [], courses: [] });
+        const courseRows = await pgQuery<Record<string, any>>(
+          `SELECT id, title FROM lms.courses WHERE id = ANY($1::uuid[]) ORDER BY title`,
+          [courseIds],
+        ).catch(() => [] as Record<string, any>[]);
         const rows = await pgQuery<Record<string, any>>(
           `SELECT s.id, s.title, s.description, s.session_type, s.starts_at,
                   s.ends_at, s.status, s.meeting_url, s.meeting_provider,
-                  s.recording_url, c.title AS course_title
+                  s.recording_url, s.course_id, c.title AS course_title
              FROM lms.live_sessions s
              LEFT JOIN lms.courses c ON c.id = s.course_id
             WHERE s.course_id = ANY($1::uuid[])
@@ -1143,6 +1147,7 @@ export async function GET(req: NextRequest) {
             title: str(r.title) ?? "",
             description: str(r.description),
             sessionType: str(r.session_type),
+            courseId: r.course_id ? String(r.course_id) : null,
             scheduledStart: iso(r.starts_at),
             scheduledEnd: iso(r.ends_at),
             status: str(r.status),
@@ -1151,6 +1156,7 @@ export async function GET(req: NextRequest) {
             recordingUrl: str(r.recording_url),
             courseTitle: str(r.course_title),
           })),
+          courses: courseRows.map((r) => ({ id: String(r.id), title: str(r.title) ?? "" })),
           reminderTimes: reminderRows
             .map((r) => iso(r.scheduled_for))
             .filter((v): v is string => !!v),
@@ -1540,6 +1546,47 @@ export async function POST(req: NextRequest) {
     // surface reads. Title/message columns are probed and filled
     // when the table carries them.
     if (reqSection === "meet") {
+      // §6.16.13.3 — a learner schedules a meeting for a course they
+      // are enrolled in (a study/1:1 session on lms.live_sessions,
+      // typed learner_meeting and stamped with the scheduler in
+      // metadata; it lists on the Meet surface like any session).
+      if (action === "schedule") {
+        const courseId = String(body.courseId || "");
+        const title = String(body.title || "").trim().slice(0, 200);
+        const startsAt = new Date(String(body.startsAt || ""));
+        if (!MSG_UUID_RE.test(courseId) || !title || Number.isNaN(startsAt.getTime())) {
+          return noStore({ error: "invalid_meeting" }, 400);
+        }
+        if (startsAt.getTime() < Date.now() - 60_000) {
+          return noStore({ error: "meeting_in_past" }, 400);
+        }
+        const enrolled = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.enrollments
+            WHERE learner_user_id = $1 AND course_id = $2::uuid
+              AND status NOT IN ('dropped', 'withdrawn', 'cancelled') LIMIT 1`,
+          [userId, courseId],
+        );
+        if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
+        const minutes = Math.max(15, Math.min(240, Math.round(Number(body.durationMinutes) || 30)));
+        const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.live_sessions
+             (tenant_id, course_id, title, session_type, starts_at, ends_at, status, metadata)
+           VALUES ($1, $2::uuid, $3, 'learner_meeting', $4, $5, 'scheduled', $6::jsonb)
+           RETURNING id`,
+          [
+            TENANT_ID(),
+            courseId,
+            title,
+            startsAt.toISOString(),
+            endsAt.toISOString(),
+            JSON.stringify({ scheduled_by: userId, kind: "learner_scheduled" }),
+          ],
+        );
+        const id = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!id) return noStore({ error: "schedule_failed" }, 500);
+        return noStore({ ok: true, sessionId: id });
+      }
       if (action !== "remind") return noStore({ error: "unknown_action" }, 400);
       const sessionId = String(body.sessionId || "");
       if (!MSG_UUID_RE.test(sessionId)) {
@@ -1711,6 +1758,32 @@ export async function POST(req: NextRequest) {
            VALUES ($1::uuid, $2, 'member', true)`,
           [groupId, inviteeUserId],
         );
+        // §6.16.14.3 — the invite also goes out by email: the invitee
+        // hears about the group outside the portal too. Best-effort
+        // by design (the membership above is the record); a mail
+        // failure is logged, never a failed invite.
+        try {
+          const groupRows = await pgQuery<{ group_name: string }>(
+            `SELECT group_name FROM lms.peer_study_groups WHERE id = $1::uuid LIMIT 1`,
+            [groupId],
+          ).catch(() => [] as { group_name: string }[]);
+          const { getSupabaseAdmin } = await import("@/lib/pawz-auth");
+          const admin = getSupabaseAdmin() as any;
+          const { data: invitee } = await admin.auth.admin.getUserById(inviteeUserId);
+          const inviteeEmail = invitee?.user?.email as string | undefined;
+          if (inviteeEmail) {
+            const { sendEmail } = await import("@/lib/email");
+            const groupName = groupRows[0]?.group_name || "a study group";
+            await sendEmail({
+              to: inviteeEmail,
+              template: "learn_group_invite",
+              subject: `You've been added to ${groupName} in the Learning Center`,
+              html: `<p>Hi,</p><p>You've been added to <strong>${groupName}</strong> in the All About Pawz Learning Center. Open your Learning Center and look under Share / Study Groups to find it.</p><p>— All About Pawz</p>`,
+            });
+          }
+        } catch (e) {
+          console.error("[learn/sections] group invite email failed (membership saved):", e);
+        }
         return noStore({ ok: true, already: false });
       }
       return noStore({ error: "unknown_action" }, 400);

@@ -39,6 +39,7 @@ interface SessionRow {
 interface MeetPayload {
   sessions: SessionRow[];
   reminderTimes: string[];
+  courses?: { id: string; title: string }[];
 }
 
 function remindAtFor(s: SessionRow): string | null {
@@ -58,6 +59,54 @@ export default function LearnMeetPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [justSet, setJustSet] = useState<Set<string>>(new Set());
+  // §6.16.13.3 — schedule a meeting for one of my courses.
+  const courses = data?.courses ?? [];
+  const [schedCourse, setSchedCourse] = useState('');
+  const [schedTitle, setSchedTitle] = useState('');
+  const [schedWhen, setSchedWhen] = useState('');
+  const [schedMinutes, setSchedMinutes] = useState('30');
+  const [scheduling, setScheduling] = useState(false);
+  const [schedDone, setSchedDone] = useState(false);
+
+  const schedule = async () => {
+    if (scheduling) return;
+    setScheduling(true);
+    setActionError(null);
+    setSchedDone(false);
+    try {
+      const res = await fetch('/api/customer/learn/sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: 'meet',
+          action: 'schedule',
+          courseId: schedCourse || courses[0]?.id,
+          title: schedTitle.trim(),
+          startsAt: schedWhen ? new Date(schedWhen).toISOString() : '',
+          durationMinutes: Number(schedMinutes) || 30,
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) {
+        setActionError(
+          d?.error === 'meeting_in_past'
+            ? 'Pick a time in the future.'
+            : d?.error === 'not_enrolled'
+              ? 'You can only schedule for a course you are enrolled in.'
+              : 'That meeting could not be scheduled. Please try again.',
+        );
+        return;
+      }
+      setSchedTitle('');
+      setSchedWhen('');
+      setSchedDone(true);
+      reload();
+    } catch {
+      setActionError('That meeting could not be scheduled. Please try again.');
+    } finally {
+      setScheduling(false);
+    }
+  };
 
   const now = Date.now();
   const upcoming = sessions.filter(
@@ -207,6 +256,66 @@ export default function LearnMeetPage() {
         <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2.5 text-[12.5px] font-medium text-destructive">
           {actionError}
         </p>
+      )}
+      {!blocked && courses.length > 0 && (
+        <section aria-label="Schedule a meeting" className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+          <h2 className="text-[15px] font-semibold text-foreground">Schedule a meeting</h2>
+          <p className="mt-1 text-[12.5px] text-muted-foreground">
+            Book a study or check-in session for one of your courses — it appears on this page
+            for you and your course group, with the reminder control like any live session.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <select
+              value={schedCourse || courses[0]?.id || ''}
+              onChange={(e) => setSchedCourse(e.target.value)}
+              aria-label="Course"
+              className="h-10 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+            >
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+            <input
+              value={schedTitle}
+              onChange={(e) => setSchedTitle(e.target.value)}
+              placeholder="Meeting title — e.g. Week 3 study group"
+              maxLength={200}
+              aria-label="Meeting title"
+              className="h-10 min-w-56 flex-1 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+            />
+            <input
+              type="datetime-local"
+              value={schedWhen}
+              onChange={(e) => setSchedWhen(e.target.value)}
+              aria-label="Starts at"
+              className="h-10 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+            />
+            <select
+              value={schedMinutes}
+              onChange={(e) => setSchedMinutes(e.target.value)}
+              aria-label="Duration"
+              className="h-10 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+            >
+              <option value="30">30 min</option>
+              <option value="60">1 hour</option>
+              <option value="90">90 min</option>
+              <option value="120">2 hours</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void schedule()}
+              disabled={scheduling || !schedTitle.trim() || !schedWhen}
+              className="h-10 rounded-lg bg-primary px-4 text-[12px] font-bold uppercase tracking-[0.1em] text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {scheduling ? 'Scheduling…' : 'Schedule'}
+            </button>
+          </div>
+          {schedDone && (
+            <p className="mt-2 text-[12.5px] font-medium text-primary">Meeting scheduled — find it under Upcoming below.</p>
+          )}
+        </section>
       )}
       {!blocked && sessions.length === 0 && (
         <LearnEmptyState icon={Video} title="No live sessions scheduled">
