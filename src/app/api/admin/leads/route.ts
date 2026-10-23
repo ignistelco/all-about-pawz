@@ -63,7 +63,22 @@ export async function GET(req: NextRequest) {
       [tenantId],
     )
 
-    return NextResponse.json({ ok: true, leads: rows, counts })
+    // Single-lead read (?id=) also returns the lead's activity feed —
+    // crm_lead_activities, written by every PATCH below (audit §1.15.4).
+    const singleId = searchParams.get("id") || ""
+    let activities: unknown[] = []
+    if (singleId) {
+      activities = await pgQueryStrict(
+        `select id, activity_type, occurred_at, notes, metadata
+           from crm_lead_activities
+          where tenant_id = $1 and lead_id = $2::uuid
+          order by occurred_at desc
+          limit 50`,
+        [tenantId, singleId],
+      ).catch(() => [])
+    }
+
+    return NextResponse.json({ ok: true, leads: rows, counts, activities })
   } catch (e) {
     const code = (e as { code?: string } | null)?.code
     const msg = e instanceof Error ? e.message : String(e)
@@ -75,32 +90,55 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// PATCH /api/admin/leads — update lead status / follow-up / outcome.
-// Body: { id, status?, next_follow_up_at?, notes?, booking_outcome?, lost_reason? }
+// PATCH /api/admin/leads — update lead status / follow-up / outcome / owner.
+// Body: { id, status?, next_follow_up_at?, notes?, booking_outcome?,
+//         lost_reason?, lead_owner_id? }
 // booking_outcome is the B.1.16 store on the lead; when it is 'lost' the
 // B.1.17 lost_reason (CHECK vocabulary) is stored with it, and moving away
 // from 'lost' clears the reason.
+// Audit §1.15: lead_owner_id is assignable here (validated against the
+// tenant's crm_staff); every PATCH is an activity — it stamps
+// last_activity_at and appends a crm_lead_activities row; and a transition
+// into converted/booked stamps conversion_date (first conversion wins).
 export async function PATCH(req: NextRequest) {
   const tenantId = await resolveTenantId(req)
   const b = await req.json().catch(() => null)
   const id = typeof b?.id === "string" ? b.id : ""
   if (!id) return NextResponse.json({ error: "Lead id required." }, { status: 400 })
 
-  const sets: string[] = ["updated_at = now()"]
+  // Current state — conversion stamping and the activity record both
+  // depend on what actually changed.
+  let current: { status: string; conversion_date: string | null }[]
+  try {
+    current = await pgQueryStrict<{ status: string; conversion_date: string | null }>(
+      `select status, conversion_date from crm_leads where tenant_id = $1 and id = $2::uuid`,
+      [tenantId, id],
+    )
+  } catch (e) {
+    console.error("[admin/leads PATCH] lead read failed:", e)
+    return NextResponse.json({ error: "Could not update lead." }, { status: 500 })
+  }
+  if (!current.length) return NextResponse.json({ error: "Lead not found." }, { status: 404 })
+
+  const sets: string[] = ["updated_at = now()", "last_activity_at = now()"]
   const params: unknown[] = [tenantId, id]
   let i = 3
+  const changes: Record<string, unknown> = {}
 
   if (b.status && STATUSES.has(String(b.status))) {
     sets.push(`status = $${i++}`)
     params.push(String(b.status))
+    changes.status = String(b.status)
   }
   if (typeof b.next_follow_up_at === "string" && b.next_follow_up_at) {
     sets.push(`next_follow_up_at = $${i++}`)
     params.push(b.next_follow_up_at)
+    changes.next_follow_up_at = b.next_follow_up_at
   }
   if (typeof b.notes === "string") {
     sets.push(`notes = $${i++}`)
     params.push(b.notes.slice(0, 2000))
+    changes.notes = true
   }
   if (b.booking_outcome !== undefined) {
     if (b.booking_outcome !== null && !BOOKING_OUTCOMES.has(String(b.booking_outcome))) {
@@ -108,6 +146,7 @@ export async function PATCH(req: NextRequest) {
     }
     sets.push(`booking_outcome = $${i++}`)
     params.push(b.booking_outcome === null ? null : String(b.booking_outcome))
+    changes.booking_outcome = b.booking_outcome === null ? null : String(b.booking_outcome)
     if (b.booking_outcome !== "lost") {
       // Leaving 'lost' clears the reason unless one is explicitly sent.
       if (b.lost_reason === undefined) {
@@ -122,6 +161,42 @@ export async function PATCH(req: NextRequest) {
     }
     sets.push(`lost_reason = $${i++}`)
     params.push(b.lost_reason === null ? null : String(b.lost_reason))
+    changes.lost_reason = b.lost_reason === null ? null : String(b.lost_reason)
+  }
+  // §1.15.1 — lead owner assignment. lead_owner_id is an FK to crm_staff;
+  // validate the assignee is a staff row of THIS tenant so the write can
+  // never point at a foreign or invented owner. null clears the owner.
+  if (b.lead_owner_id !== undefined) {
+    if (b.lead_owner_id !== null) {
+      const ownerId = String(b.lead_owner_id)
+      let staff: unknown[]
+      try {
+        staff = await pgQueryStrict(
+          `select id from crm_staff where tenant_id = $1 and id = $2::uuid limit 1`,
+          [tenantId, ownerId],
+        )
+      } catch (e) {
+        console.error("[admin/leads PATCH] owner validation failed:", e)
+        return NextResponse.json({ error: "Could not update lead." }, { status: 500 })
+      }
+      if (!staff.length) return NextResponse.json({ error: "Lead owner is not a staff member of this tenant." }, { status: 400 })
+      sets.push(`lead_owner_id = $${i++}`)
+      params.push(ownerId)
+    } else {
+      sets.push(`lead_owner_id = $${i++}`)
+      params.push(null)
+    }
+    changes.lead_owner_id = b.lead_owner_id === null ? null : String(b.lead_owner_id)
+  }
+  // §1.15.7 — conversion date: stamped on the transition INTO a converted
+  // state (status converted/booked, or booking_outcome booked) when not
+  // already stamped. First conversion wins; later edits never rewrite it.
+  const converting =
+    (typeof b.status === "string" && (b.status === "converted" || b.status === "booked") && current[0].status !== b.status) ||
+    (b.booking_outcome === "booked")
+  if (converting && !current[0].conversion_date) {
+    sets.push(`conversion_date = now()`)
+    changes.conversion_date = "stamped"
   }
 
   try {
@@ -132,6 +207,24 @@ export async function PATCH(req: NextRequest) {
       params,
     )
     if (!rows.length) return NextResponse.json({ error: "Lead not found." }, { status: 404 })
+
+    // §1.15.4 — the activity store leg: one crm_lead_activities row per
+    // PATCH, typed by the strongest signal in the change (the table's
+    // CHECK vocabulary is contact-event oriented; generic updates record
+    // as 'note' with the change set in metadata). Logged loudly on
+    // failure — the lead update itself has already landed.
+    const activityType =
+      changes.status === "converted" || changes.conversion_date === "stamped" ? "converted"
+      : changes.status === "lost" || changes.booking_outcome === "lost" ? "lost"
+      : changes.status === "contacted" ? "contacted"
+      : "note"
+    await pgQueryStrict(
+      `insert into crm_lead_activities
+         (id, tenant_id, lead_id, activity_type, occurred_at, metadata, notes, created_at)
+       values (gen_random_uuid(), $1, $2::uuid, $3, now(), $4::jsonb, $5, now())`,
+      [tenantId, id, activityType, JSON.stringify({ source: "leads_patch", changes }), typeof b.notes === "string" ? b.notes.slice(0, 500) : null],
+    ).catch((e) => console.error("[admin/leads PATCH] activity write failed:", e))
+
     return NextResponse.json({ ok: true, id: rows[0].id })
   } catch (e) {
     console.error("[admin/leads PATCH]", e)

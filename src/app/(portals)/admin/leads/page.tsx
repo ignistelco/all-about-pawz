@@ -13,12 +13,20 @@ type Lead = {
   status: string;
   booking_outcome: string | null;
   lost_reason: string | null;
+  lead_owner_id: string | null;
   first_contact_at: string | null;
   last_activity_at: string | null;
   conversion_date: string | null;
   notes: string | null;
   next_follow_up_at: string | null;
   created_at: string;
+};
+
+type LeadActivity = {
+  id: string;
+  activity_type: string;
+  occurred_at: string;
+  notes: string | null;
 };
 
 // Real crm_leads.status CHECK vocabulary (there is no 'closed' status).
@@ -78,6 +86,27 @@ export default function LeadsPage() {
   const [missing, setMissing] = useState(false);
   const [selected, setSelected] = useState<Lead | null>(null);
   const [saving, setSaving] = useState(false);
+  // Lead Owner picker (§1.15.1) — real staff from crm_staff, the same
+  // source the customer profile's owner picker uses.
+  const [staffOptions, setStaffOptions] = useState<{ id: string; name: string }[]>([]);
+  const [activities, setActivities] = useState<LeadActivity[]>([]);
+
+  useEffect(() => {
+    fetch('/api/admin/crm/staff')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setStaffOptions((d?.staff || []).map((s: any) => ({ id: s.id, name: s.displayName || [s.firstName, s.lastName].filter(Boolean).join(' ') || s.id }))))
+      .catch(() => {});
+  }, []);
+
+  // Activity feed for the open lead (§1.15.4) — crm_lead_activities via
+  // the leads GET ?id= read leg.
+  useEffect(() => {
+    if (!selected) { setActivities([]); return; }
+    fetch(`/api/admin/leads?id=${encodeURIComponent(selected.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setActivities(Array.isArray(j?.activities) ? j.activities : []))
+      .catch(() => setActivities([]));
+  }, [selected]);
 
   const load = async () => {
     setLoading(true);
@@ -254,6 +283,25 @@ export default function LeadsPage() {
               </div>
             </div>
 
+            {/* B.1.15.1 lead owner — assignable; validated server-side against crm_staff */}
+            <div className="mt-4">
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Lead Owner</label>
+              <select
+                value={selected.lead_owner_id || ''}
+                disabled={saving}
+                onChange={(e) => save({ lead_owner_id: e.target.value || null } as Partial<Lead>)}
+                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+              >
+                <option value="">— Unassigned —</option>
+                {staffOptions.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+                {selected.lead_owner_id && !staffOptions.some((s) => s.id === selected.lead_owner_id) && (
+                  <option value={selected.lead_owner_id}>Current owner (inactive)</option>
+                )}
+              </select>
+            </div>
+
             <div className="mt-4">
               <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Next follow-up</label>
               <input
@@ -321,6 +369,21 @@ export default function LeadsPage() {
                 <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.conversion_date ? new Date(selected.conversion_date).toLocaleDateString() : '—'}</div>
               </div>
             </div>
+
+            {/* B.1.15.4 activity feed — crm_lead_activities rows for this lead */}
+            {activities.length > 0 && (
+              <div className="mt-4">
+                <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Recent Activity</div>
+                <ul className="mt-1 space-y-1">
+                  {activities.slice(0, 8).map((a) => (
+                    <li key={a.id} className="flex items-baseline justify-between gap-3 text-xs text-zinc-600 dark:text-zinc-300">
+                      <span className="capitalize">{a.activity_type.replace('_', ' ')}{a.notes ? ` — ${a.notes.slice(0, 60)}` : ''}</span>
+                      <span className="shrink-0 text-zinc-400">{new Date(a.occurred_at).toLocaleDateString()}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <button
               onClick={() => setSelected(null)}
