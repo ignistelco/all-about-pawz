@@ -20,6 +20,31 @@ export const dynamic = "force-dynamic"
 // seller_delivery_promises); the generic names the original feature
 // tree's diagram used do not exist in the live schema — this route
 // read them and so read nothing.
+// The seller's selected markets (onboarding Step 7 / global-markets,
+// stored as regions[] in seller_onboarding_state.data). This is the
+// consumer the selection never had (census D.6): delivery promises —
+// the shipping behavior lateness judges orders against — are scoped
+// to these regions, in the read below and enforced in the promise
+// write.
+async function sellerMarkets(c: any, tenant: string, sellerId: string): Promise<string[]> {
+  const res = await c.query(
+    `SELECT data FROM public.seller_onboarding_state
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND step IN ('step-7', 'global-markets')`,
+    [tenant, sellerId],
+  );
+  const markets: string[] = [];
+  for (const r of res.rows as { data?: unknown }[]) {
+    const regs = (r.data as { regions?: unknown } | null)?.regions;
+    if (Array.isArray(regs)) {
+      for (const x of regs) {
+        const s = String(x);
+        if (s && !markets.includes(s)) markets.push(s);
+      }
+    }
+  }
+  return markets;
+}
+
 export async function GET(req: NextRequest) {
   const denied = await sellerSectionGuard("shipping");
   if (denied) return denied;
@@ -32,12 +57,13 @@ export async function GET(req: NextRequest) {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
-      const [templates, carriers, labels, exceptions, promises] = await Promise.all([
+      const [templates, carriers, labels, exceptions, promises, markets] = await Promise.all([
         sellerScopedRows(c, "seller_shipping_templates", sellerId),
         sellerScopedRows(c, "seller_carrier_accounts", sellerId),
         sellerScopedRows(c, "seller_shipping_labels", sellerId),
         sellerScopedRows(c, "seller_shipping_exceptions", sellerId),
         sellerScopedRows(c, "seller_delivery_promises", sellerId),
+        sellerMarkets(c, tenant, sellerId),
       ])
       return {
         // A template's service label is its service_level, falling back
@@ -57,6 +83,9 @@ export async function GET(req: NextRequest) {
         labels: labels.rows,
         exceptions: exceptions.rows,
         promises: promises.rows,
+        // The markets the seller selected at onboarding (Step 7) —
+        // the region vocabulary delivery promises are scoped to.
+        markets,
         tables: {
           seller_shipping_templates: templates.exists,
           seller_carrier_accounts: carriers.exists,
@@ -192,6 +221,20 @@ export async function POST(req: NextRequest) {
         if (promised === null) {
           return { error: "A delivery promise needs handling and transit days.", status: 400 }
         }
+        // Market scoping (D.6's consumer): a promise may only name a
+        // region the seller actually selected at onboarding — the
+        // Step 7 selection keys shipping behavior, it isn't a survey.
+        const region =
+          typeof body.region === "string" && body.region ? body.region : null
+        if (region) {
+          const markets = await sellerMarkets(c, tenant, sellerId)
+          if (markets.length > 0 && !markets.includes(region)) {
+            return {
+              error: `"${region}" isn't one of your selected markets. Delivery promises are scoped to the markets you sell in — add the region under Account → Onboarding settings (Global markets) first.`,
+              status: 400,
+            }
+          }
+        }
         const ins = await c.query(
           `INSERT INTO public.seller_delivery_promises
              (tenant_id, seller_id, listing_id, region, promised_days)
@@ -201,7 +244,7 @@ export async function POST(req: NextRequest) {
             tenant,
             sellerId,
             typeof body.listing_id === "string" && body.listing_id ? body.listing_id : null,
-            typeof body.region === "string" && body.region ? body.region : null,
+            region,
             promised,
           ],
         )

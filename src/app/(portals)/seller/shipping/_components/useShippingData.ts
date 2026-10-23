@@ -9,6 +9,9 @@ export type ShippingData = {
   labels: any[]
   exceptions: any[]
   promises: any[]
+  /** Region ids the seller selected at onboarding (Step 7) — delivery
+   *  promises are scoped to these markets. */
+  markets: string[]
   tables: Record<string, boolean>
 }
 
@@ -29,6 +32,7 @@ export function useShippingData() {
           labels: d.labels || [],
           exceptions: d.exceptions || [],
           promises: d.promises || [],
+          markets: d.markets || [],
           tables: d.tables || {},
         })
       })
