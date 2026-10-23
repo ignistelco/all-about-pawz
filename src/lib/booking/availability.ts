@@ -11,6 +11,21 @@ import { TENANT_ID } from "@/lib/crm/enterprise"
 // failure — fall back to the salon's defaults: 7:00 AM – 6:00 PM, closed
 // Mondays. 120-minute standard groom duration; existing bookings and
 // blocked times occupy the day.
+//
+// BOOKING-WINDOW RULES (census B4.2 — the stored-but-unread settings):
+// booking_max_horizon_days + booking_turnaround_buffer_minutes are tenant
+// configuration written by the Booking Rules settings screen into the
+// same store the fee rules read (public.cms_global_content, locale
+// 'en-US'; src/lib/crm/booking-fees.ts is the sibling consumer). Until
+// this change NOTHING read them — a tenant could store a 30-day horizon
+// and customers could still book a year out; a stored turnaround buffer
+// changed no slot. Enforcement discipline matches the fee rules exactly:
+// stored rows only, read by tenant; an UNSET key means NO constraint
+// (the settings UI's 90/15 are form defaults, not enforcement). A stored
+// horizon caps how far ahead a date is bookable, in both the day grid
+// and the write-time check; a stored buffer widens every existing
+// booking's occupied window by that many minutes on both sides, so
+// back-to-back appointments keep the turnaround gap the tenant set.
 // ---------------------------------------------------------------------------
 
 const OPEN_MIN = 7 * 60
@@ -53,6 +68,48 @@ async function loadHoursForDay(dow: number): Promise<HoursRow | null> {
   }
 }
 
+// ── Booking-window rules (census B4.2) ────────────────────────────────────
+type BookingWindowRules = { maxHorizonDays: number | null; turnaroundBufferMinutes: number }
+let windowRulesCache: { at: number; rules: BookingWindowRules } | null = null
+
+async function loadBookingWindowRules(): Promise<BookingWindowRules> {
+  if (windowRulesCache && Date.now() - windowRulesCache.at <= 60_000) return windowRulesCache.rules
+  let rules: BookingWindowRules = { maxHorizonDays: null, turnaroundBufferMinutes: 0 }
+  try {
+    const rows = await pgQuery<{ content_key: string; value_text: string | null }>(
+      `SELECT content_key, value_text FROM public.cms_global_content
+        WHERE tenant_id = $1 AND locale = 'en-US'
+          AND content_key IN ('booking_max_horizon_days', 'booking_turnaround_buffer_minutes')`,
+      [TENANT_ID()],
+    )
+    const map = new Map(rows.map((r) => [r.content_key, r.value_text]))
+    const pos = (k: string): number | null => {
+      const raw = map.get(k)
+      if (raw === undefined || raw === null || String(raw).trim() === "") return null
+      const v = Number(raw)
+      return Number.isFinite(v) && v > 0 ? v : null
+    }
+    rules = {
+      maxHorizonDays: pos("booking_max_horizon_days"),
+      turnaroundBufferMinutes: pos("booking_turnaround_buffer_minutes") ?? 0,
+    }
+  } catch { /* read failure → no constraint, the engine's fail-soft posture */ }
+  windowRulesCache = { at: Date.now(), rules }
+  return rules
+}
+
+/** Whole calendar days from today (local) to a YYYY-MM-DD date. */
+function daysFromToday(date: string): number {
+  const [y, m, d] = date.split("-").map((x) => parseInt(x, 10))
+  const now = new Date()
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((Date.UTC(y, m - 1, d) - todayUtc) / 86_400_000)
+}
+
+function beyondHorizon(date: string, rules: BookingWindowRules): boolean {
+  return rules.maxHorizonDays !== null && daysFromToday(date) > rules.maxHorizonDays
+}
+
 export function parseTimeToMin(t: string): number {
   const m = String(t || "").match(/^(\d+):(\d+)\s*(AM|PM)$/i)
   if (!m) return -1
@@ -91,6 +148,10 @@ export async function getDayAvailability(date: string, duration = DEFAULT_DURATI
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return { date, closed: true, times: [], reason: "Invalid date" }
   }
+  const rules = await loadBookingWindowRules()
+  if (beyondHorizon(date, rules)) {
+    return { date, closed: true, times: [], reason: `Bookings open ${rules.maxHorizonDays} days ahead` }
+  }
   const day = new Date(`${date}T00:00:00`).getDay()
 
   const hours = await loadHoursForDay(day)
@@ -113,7 +174,11 @@ export async function getDayAvailability(date: string, duration = DEFAULT_DURATI
     const start = parseTimeToMin(b.time || "9:00 AM")
     if (start < 0) continue
     const dur = parseInt(b.durationMinutes || String(DEFAULT_DURATION))
-    occupied.push([start, start + (Number.isFinite(dur) && dur > 0 ? dur : DEFAULT_DURATION)])
+    const durMin = Number.isFinite(dur) && dur > 0 ? dur : DEFAULT_DURATION
+    // The tenant's turnaround buffer widens the booking's occupied
+    // window on both sides — the next appointment cannot start until
+    // the buffer after this one has elapsed (census B4.2).
+    occupied.push([start - rules.turnaroundBufferMinutes, start + durMin + rules.turnaroundBufferMinutes])
   }
   for (const bt of blocked) {
     if (bt.startTime && bt.endTime) {
@@ -144,6 +209,10 @@ export async function checkSlotAvailable(
   excludeBookingId?: string | null,
 ): Promise<SlotCheck> {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, reason: "Pick a valid date." }
+  const rules = await loadBookingWindowRules()
+  if (beyondHorizon(date, rules)) {
+    return { ok: false, reason: `Bookings open ${rules.maxHorizonDays} days ahead — pick a sooner date.` }
+  }
   const day = new Date(`${date}T00:00:00`).getDay()
 
   // crm_operating_hours row for this weekday (when the owner has set one)
@@ -173,7 +242,9 @@ export async function checkSlotAvailable(
     const oStart = parseTimeToMin(b.time || "9:00 AM")
     if (oStart < 0) continue
     const oEnd = oStart + DEFAULT_DURATION
-    if (start < oEnd && end > oStart) {
+    // Turnaround buffer (census B4.2): the candidate must clear the
+    // stored buffer on BOTH sides of the existing booking.
+    if (start < oEnd + rules.turnaroundBufferMinutes && end > oStart - rules.turnaroundBufferMinutes) {
       return { ok: false, reason: "That time was just taken — please pick another." }
     }
   }
