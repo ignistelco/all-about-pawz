@@ -540,7 +540,7 @@ body.lock {
 }
 /* INTRO / NEEDS BAND (Teal — the mockup hero stops at this green band) */
 .pawz-landing .intro {
-  background: var(--teal);
+  background: #000;
   color: #f9f8f2;
   padding: 30px 3% 26px;
 }
