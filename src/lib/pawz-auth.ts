@@ -29,7 +29,7 @@ export const PORTALS: Record<PortalId, PortalDefinition> = {
   groomer: { id: "groomer", door: "/employee", destination: "/employee/dashboard", google: true },
   seller: { id: "seller", door: "/access-seller", destination: "/seller/dashboard", google: false },
   admin: { id: "admin", door: "/admin-login", destination: "/admin/dashboard", google: true },
-  lms: { id: "lms", door: "/learn/sign-in", destination: "/learn/dashboard", google: true },
+  lms: { id: "lms", door: "/learn/sign-in", destination: "/learn/classroom", google: true },
 };
 
 // ---------------------------------------------------------------------------
