@@ -1494,6 +1494,10 @@ export async function POST(req: NextRequest) {
         if (actions.length) payload.actions = actions
         if (escalate) payload.escalate_to_vet = true
         if (triageSessionId) payload.triage_session_id = triageSessionId
+        if (dispositionDecision) {
+          payload.disposition = dispositionDecision.disposition
+          payload.disposition_pathway = dispositionDecision.pathway
+        }
         await c.query(
           `INSERT INTO pawzly_chat_messages (session_id, role, content, context) VALUES ($1,'user',$2,$3)`,
           [sid, message, context],

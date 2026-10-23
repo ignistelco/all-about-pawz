@@ -69,6 +69,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       links: Array.isArray(payload.links) && payload.links.length ? payload.links : undefined,
       actions: Array.isArray(payload.actions) && payload.actions.length ? payload.actions : undefined,
       escalate_to_vet: payload.escalate_to_vet === true ? true : undefined,
+      disposition: typeof payload.disposition === "number" ? payload.disposition : undefined,
+      disposition_pathway: typeof payload.disposition_pathway === "string" ? payload.disposition_pathway : undefined,
     }
   })
 

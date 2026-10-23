@@ -51,6 +51,7 @@ import { PawzslyContextMenu } from "./pawzsly-context-menu";
 import {
   PAWZSLY_CONTEXT_META,
   TELE_TRIAGE_DISCLOSURE,
+  actionForDisposition,
   isPawzslyContext,
   triageActionFor,
   type PawzslyContext,
@@ -106,6 +107,10 @@ interface Message {
   urgency?: string;
   products?: Product[];
   escalate_to_vet?: boolean;
+  /** The server's disposition decision (architecture §2), when the
+   *  triage pipeline resolved one for this turn. */
+  disposition?: number;
+  disposition_pathway?: string;
   links?: ChatLink[];
   actions?: ChatAction[];
 }
@@ -313,6 +318,8 @@ export interface PawzslyResumeMessage {
   urgency?: string;
   products?: Product[];
   escalate_to_vet?: boolean;
+  disposition?: number;
+  disposition_pathway?: string;
   links?: ChatLink[];
   actions?: ChatAction[];
 }
@@ -428,6 +435,8 @@ export async function loadPawzslyConversation(id: string): Promise<PawzslyConver
           urgency: typeof m?.urgency === "string" ? m.urgency : undefined,
           products: Array.isArray(m?.products) ? m.products : undefined,
           escalate_to_vet: m?.escalate_to_vet === true ? true : undefined,
+          disposition: typeof m?.disposition === "number" ? m.disposition : undefined,
+          disposition_pathway: typeof m?.disposition_pathway === "string" ? m.disposition_pathway : undefined,
           links: Array.isArray(m?.links) ? m.links : undefined,
           actions: Array.isArray(m?.actions) ? m.actions : undefined,
         })),
@@ -703,6 +712,8 @@ async function sendPawzslyMessage(rawText: string, opts: PawzslySendOptions = {}
       urgency: data.urgency,
       products: data.products || [],
       escalate_to_vet: data.escalate_to_vet,
+      disposition: typeof data.disposition === "number" ? data.disposition : undefined,
+      disposition_pathway: typeof data.disposition_pathway === "string" ? data.disposition_pathway : undefined,
       links: Array.isArray(data.links) ? data.links : undefined,
       actions: Array.isArray(data.actions) ? data.actions : undefined,
     };
@@ -892,17 +903,25 @@ function RecCard({ item }: { item: MiniRec }) {
 
 // The post-triage action (§10.1 emergency protocol). The render trigger
 // stays the triage pipeline's own escalation signal (escalate_to_vet —
-// unchanged); WHICH action renders is triageActionFor, a pure function of
-// the message's urgency: EMERGENCY offers only the in-person emergency
-// route and never "Book a Dr"; every lower tier offers "Book a Dr" (the
-// §19 surface — before this gate, every escalation, emergencies
-// included, landed on the salon's grooming booking page). The booking
-// action carries the conversation's tele-triage session id so the
-// consult filed from it links back to this intake (§2.1 handoff — the
-// symptoms pass to the vet on the consult record).
+// unchanged); WHICH action renders is the server's disposition when the
+// response carries one (architecture document §2, resolved in
+// lib/telemedicine/triage-disposition.ts from the verdict + species +
+// the caller's coverage in clinical.state_vcpr_rules): Disposition 3
+// offers only the in-person emergency route and never "Book a Dr";
+// Disposition 2 offers "Book a Dr"; Disposition 1 with a local pathway
+// (a vet was needed but telemedicine cannot be offered — outside the
+// covered states, or an uncovered species) offers the local route, the
+// vet directory, instead of a booking the §19 gate would refuse. When
+// no disposition was resolved, the action falls back to
+// triageActionFor, the pure function of the message's urgency, exactly
+// as before. The booking action carries the conversation's tele-triage
+// session id so the consult filed from it links back to this intake
+// (§2.1 handoff — the symptoms pass to the vet on the consult record).
 function TriageOutcomeAction({ m }: { m: Message }) {
   const { triageSessionId } = usePawzsly();
-  const action = triageActionFor(m.urgency);
+  const action =
+    actionForDisposition(m.disposition, m.disposition_pathway) ??
+    triageActionFor(m.urgency);
   const href =
     action.kind === "book" && triageSessionId
       ? `${action.href}?triage=${encodeURIComponent(triageSessionId)}`

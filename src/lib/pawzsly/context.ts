@@ -131,7 +131,8 @@ export const TELE_TRIAGE_DISCLOSURE =
 
 export type TriageAction =
   | { kind: "emergency"; label: string; href: string }
-  | { kind: "book"; label: string; href: string };
+  | { kind: "book"; label: string; href: string }
+  | { kind: "local"; label: string; href: string };
 
 /** The §19 vet directory in emergency mode: emergency / 24hr practices
  *  first, nearest first when the visitor's location is available. */
@@ -151,4 +152,52 @@ export function triageActionFor(urgency: string | null | undefined): TriageActio
     };
   }
   return { kind: "book", label: "Book a Dr", href: BOOK_DOCTOR_HREF };
+}
+
+/** The §19 vet directory (all practices, not the emergency-mode view). */
+export const DIRECTORY_HREF = "/customer/health/telemedicine/directory";
+
+// ---------------------------------------------------------------------------
+// Disposition actions — the routing decision the SERVER made under the
+// architecture document's disposition model (§2; resolved in
+// lib/telemedicine/triage-disposition.ts from the verdict + species +
+// the caller's coverage in clinical.state_vcpr_rules). When a triage
+// response carries a disposition, it — not the raw tier — picks the
+// action:
+//   3 → the in-person route only (as EMERGENCY above);
+//   2 → "Book a Dr" (telemedicine is offered for this user);
+//   1 with a local pathway (the concern needed a vet but telemedicine
+//     cannot be offered — outside the covered states, or a species the
+//     platform's vets don't treat) → the local route: the vet directory,
+//     the document's "local clinic list". "Book a Dr" is NOT offered —
+//     it would promise a visit the booking gate would refuse.
+// A null disposition (resolution unavailable, or a thread saved before
+// dispositions shipped) returns null and the caller keeps the tier
+// action above — no surface invents a second decision.
+// ---------------------------------------------------------------------------
+
+export function actionForDisposition(
+  disposition: number | null | undefined,
+  pathway: string | null | undefined,
+): TriageAction | null {
+  if (disposition === 3) {
+    return {
+      kind: "emergency",
+      label: "Find emergency vet near you",
+      href: EMERGENCY_VET_HREF,
+    };
+  }
+  if (disposition === 2) {
+    return { kind: "book", label: "Book a Dr", href: BOOK_DOCTOR_HREF };
+  }
+  if (
+    disposition === 1 &&
+    (pathway === "local_clinic_list" ||
+      pathway === "find_species_vet" ||
+      pathway === "wildlife_rehabilitator" ||
+      pathway === "local_emergency_handoff")
+  ) {
+    return { kind: "local", label: "Find a vet near you", href: DIRECTORY_HREF };
+  }
+  return null;
 }
