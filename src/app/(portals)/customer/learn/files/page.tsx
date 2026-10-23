@@ -12,6 +12,7 @@
 // ============================================================================
 
 import { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Download,
   FileAudio,
@@ -100,6 +101,7 @@ export default function LearnFilesPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const webInputRef = useRef<HTMLInputElement | null>(null);
   // §6.16.10.4/10.5 — add an external resource by URL (a Drive/Dropbox
   // share link, a video page, any https resource); embeds open inline.
   const [webUrl, setWebUrl] = useState('');
@@ -267,6 +269,7 @@ export default function LearnFilesPage() {
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <input
+                ref={webInputRef}
                 value={webUrl}
                 onChange={(e) => setWebUrl(e.target.value)}
                 placeholder="https://…"
@@ -313,6 +316,31 @@ export default function LearnFilesPage() {
               </div>
             </div>
           )}
+
+          {/* Quick actions (§6.16.10.2.2) */}
+          <div className="rounded-xl border bg-card p-4 shadow-sm">
+            <p className="text-[13px] font-semibold text-foreground">Quick actions</p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <button
+                onClick={() => inputRef.current?.click()}
+                className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                Upload a file
+              </button>
+              <button
+                onClick={() => webInputRef.current?.focus()}
+                className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                Add from the web
+              </button>
+              <Link href="/customer/learn/share" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                Share a file
+              </Link>
+              <Link href="/customer/learn/media" className="rounded-lg border px-3 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted/60">
+                Open media library
+              </Link>
+            </div>
+          </div>
 
           {/* Recent activity (§6.16.10.2.4) */}
           {(data?.recentActivity ?? []).length > 0 && (
