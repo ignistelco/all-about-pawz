@@ -28,6 +28,7 @@ interface GovernanceData {
 
 interface OverviewData extends PerformanceData {
   remediationPlans: Record<string, unknown>[]
+  performanceAlerts?: Record<string, unknown>[]
 }
 
 const LINKS = [
@@ -288,6 +289,35 @@ export default function PerformanceOverviewPage() {
           })}
         </div>
       )}
+
+      {(perf.data.performanceAlerts || []).length > 0 ? (
+        <div className="rounded-xl border bg-card">
+          <div className="border-b px-5 py-3">
+            <h2 className="font-semibold">Performance alerts</h2>
+            <p className="text-xs text-muted-foreground">
+              Flags the platform's evaluator raised against your KPI thresholds (late shipment, return
+              rate, negative feedback). An open alert stays until a later evaluation records the KPI
+              back within its threshold.
+            </p>
+          </div>
+          <ul className="divide-y">
+            {(perf.data.performanceAlerts || []).map((a, i) => (
+              <li key={String(a.id ?? i)} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span className="font-medium capitalize">{String(a.kpi_key || "").replace(/_/g, " ")}</span>
+                <span className="text-muted-foreground">
+                  Recorded {a.metric_value != null ? String(a.metric_value) : "—"}
+                  {a.threshold != null ? ` against a threshold of ${String(a.threshold)}` : ""}
+                </span>
+                <span className="ml-auto flex items-center gap-3">
+                  <StatusPill value={a.status} />
+                  <span className="text-xs text-muted-foreground">{fmtDate(a.created_at)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <RemediationPlans
         plans={perf.data.remediationPlans || []}

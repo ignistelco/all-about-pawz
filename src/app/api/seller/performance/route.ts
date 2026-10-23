@@ -26,7 +26,7 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
-      const [definitionsRes, snapshots, remediationPlans] = await Promise.all([
+      const [definitionsRes, snapshots, remediationPlans, performanceAlerts] = await Promise.all([
         c.query(
           `SELECT key, name, description, target, threshold, unit
              FROM public.seller_kpi_definitions
@@ -36,8 +36,14 @@ export async function GET() {
         ),
         scopedRows(c, "seller_kpi_snapshots", sellerId, "snapshot_date DESC"),
         scopedRows(c, "seller_remediation_plans", sellerId, "created_at DESC"),
+        // A4: the seller's own performance alerts (late shipment, return
+        // rate, negative feedback) — written by the admin-side evaluator
+        // (lib/sellers/performance-alerts.ts). Until this leg existed the
+        // alerts were written and admin-visible but never landed in the
+        // seller portal the tree names as their destination.
+        scopedRows(c, "seller_performance_alerts", sellerId, "created_at DESC"),
       ]);
-      return { definitions: definitionsRes.rows, snapshots, remediationPlans };
+      return { definitions: definitionsRes.rows, snapshots, remediationPlans, performanceAlerts };
     });
 
     if (!out) {
