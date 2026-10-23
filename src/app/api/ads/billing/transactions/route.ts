@@ -34,7 +34,7 @@ export async function GET() {
           `SELECT t.id, t.type, t.amount, t.currency, t.status, t.provider_ref,
                   t.campaign_id, t.created_at, c.name AS campaign_name
              FROM public.ad_transactions t
-             LEFT JOIN public.ad_campaigns c ON c.id = t.campaign_id
+             LEFT JOIN public.ad_legacy_campaigns c ON c.id = t.campaign_id
             WHERE t.account_id = $1
             ORDER BY t.created_at DESC
             LIMIT 200`,

@@ -1,6 +1,5 @@
 import "server-only";
 import { pgQueryStrict } from "@/lib/pg";
-import { getSession } from "@/lib/auth/server";
 import { getStripe } from "@/lib/stripe";
 
 // ============================================================================
@@ -106,12 +105,6 @@ const US_STATES: Record<string, string> = {
   "district of columbia": "DC",
 };
 
-const LANGUAGE_NAMES: Record<string, string> = {
-  english: "en", spanish: "es", french: "fr", german: "de",
-  portuguese: "pt", italian: "it", chinese: "zh", japanese: "ja",
-  korean: "ko", arabic: "ar", hindi: "hi", russian: "ru",
-};
-
 function stringList(value: unknown, cap = 24): string[] {
   if (Array.isArray(value)) {
     return value
@@ -176,119 +169,36 @@ export function viewerContextFromRequest(req: Request): ViewerContext {
   return { device, language, state };
 }
 
-export function evaluateTargeting(
-  targeting: AdTargeting | null | undefined,
-  viewer: ViewerContext,
-): boolean {
-  if (!targeting) return true;
-  if (targeting.devices?.length && !targeting.devices.includes(viewer.device)) {
-    return false;
-  }
-  if (targeting.languages?.length) {
-    const wanted = targeting.languages.map(
-      (l) => LANGUAGE_NAMES[l.toLowerCase()] ?? l.toLowerCase().split("-")[0],
-    );
-    if (!wanted.includes(viewer.language)) return false;
-  }
-  if (targeting.locations?.length) {
-    // Location targeting needs a state signal; without one the viewer
-    // cannot be confirmed in-scope, so the campaign does not serve.
-    if (!viewer.state) return false;
-    const wanted = targeting.locations.map(
-      (l) => US_STATES[l.toLowerCase()] ?? l.toUpperCase(),
-    );
-    if (!wanted.includes(viewer.state)) return false;
-  }
-  return true;
-}
+// (The legacy targeting evaluator that lived here — evaluateTargeting
+// over the org-world targeting documents — was removed in the Ads
+// finish: it had no callers since the v2 rebuild, and v2 targeting
+// is evaluated inside src/lib/ads/serve-core.ts from the compact
+// ad_campaign_targeting row.)
 
 // ---------------------------------------------------------------------------
-// Viewer identity for frequency caps. Signed-in viewers key on their user
-// id; anonymous viewers key on the aapw_avid cookie the serve route sets
-// (1 year, httpOnly). The key is stored on each impression row
-// (ad_analytics.viewer_key) and counted inside the cap window.
+// Viewer identity. The serve and click routes carry the viewer's
+// ad_uid in the aapw_avid cookie (1 year, httpOnly); v2 frequency
+// and reach count that identity in ad_frequency / ad_events.
 // ---------------------------------------------------------------------------
 
 export const VIEWER_COOKIE = "aapw_avid";
 
-export async function resolveViewerKey(
-  req: Request,
-): Promise<{ key: string; newAnonId: string | null }> {
-  try {
-    const session = await getSession();
-    if (session?.user?.id) return { key: `user:${session.user.id}`, newAnonId: null };
-  } catch {
-    // No session available — fall through to the anonymous identity.
-  }
-  const cookieHeader = req.headers.get("cookie") ?? "";
-  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${VIEWER_COOKIE}=([^;]+)`));
-  if (match?.[1]) return { key: `anon:${decodeURIComponent(match[1])}`, newAnonId: null };
-  const anonId = crypto.randomUUID();
-  return { key: `anon:${anonId}`, newAnonId: anonId };
-}
+// (The legacy frequency helpers that lived here — campaignFrequencyCap
+// over ad_frequency_caps/ad_groups and viewerImpressionsInWindow over
+// ad_analytics — were removed in the Ads finish: zero callers since
+// the v2 rebuild, all three source tables retired, and v2 frequency
+// is the delivery tier's cap enforced inside serve-core.)
 
 // ---------------------------------------------------------------------------
-// Frequency caps — ad_frequency_caps rows win (campaign scope, scope
-// 'user'); the group's frequency_capping jsonb is the fallback contract
-// ({ max_impressions, window_hours }).
-// ---------------------------------------------------------------------------
-
-export interface FrequencyCap {
-  maxImpressions: number;
-  windowHours: number;
-}
-
-export async function campaignFrequencyCap(
-  campaignId: string,
-): Promise<FrequencyCap | null> {
-  const rows = await pgQueryStrict<{
-    max_impressions: number;
-    window_hours: number;
-  }>(
-    `SELECT max_impressions, window_hours FROM public.ad_frequency_caps
-      WHERE campaign_id = $1 AND scope = 'user'
-      ORDER BY (group_id IS NULL) DESC, created_at ASC LIMIT 1`,
-    [campaignId],
-  );
-  if (rows[0]) {
-    return { maxImpressions: rows[0].max_impressions, windowHours: rows[0].window_hours };
-  }
-  const groups = await pgQueryStrict<{ frequency_capping: unknown }>(
-    `SELECT frequency_capping FROM public.ad_groups
-      WHERE campaign_id = $1 AND frequency_capping IS NOT NULL
-      ORDER BY created_at ASC`,
-    [campaignId],
-  );
-  for (const g of groups) {
-    const fc = g.frequency_capping as Record<string, unknown> | null;
-    const max = Number(fc?.max_impressions ?? fc?.max ?? NaN);
-    if (Number.isFinite(max) && max > 0) {
-      const win = Number(fc?.window_hours ?? fc?.window ?? 24);
-      return { maxImpressions: max, windowHours: Number.isFinite(win) && win > 0 ? win : 24 };
-    }
-  }
-  return null;
-}
-
-export async function viewerImpressionsInWindow(
-  campaignId: string,
-  viewerKey: string,
-  windowHours: number,
-): Promise<number> {
-  const rows = await pgQueryStrict<{ n: number }>(
-    `SELECT COALESCE(SUM(impressions),0)::int AS n FROM public.ad_analytics
-      WHERE campaign_id = $1 AND viewer_key = $2 AND event_type = 'impression'
-        AND created_at >= now() - ($3 || ' hours')::interval`,
-    [campaignId, viewerKey, String(windowHours)],
-  );
-  return rows[0]?.n ?? 0;
-}
-
-// ---------------------------------------------------------------------------
-// Billing ledger math. Spend accrues on ad_campaigns.spent (serve writes
-// it per impression). A campaign's billed-through amount is the sum of its
-// charge transactions that succeeded (or are mid-flight 'pending', so a
-// concurrent run cannot double-charge). Unbilled = spent − billed-through.
+// Billing ledger math — LEGACY campaigns only, read explicitly from
+// ad_legacy_campaigns (the 20261165 rename): spend accrued on the
+// legacy row's `spent` (the old serve wrote it per impression), and
+// billed-through is the sum of the campaign's charge transactions
+// (ad_transactions, whose campaign_id is the legacy uuid) that
+// succeeded or are mid-flight 'pending', so a concurrent run cannot
+// double-charge. Unbilled = spent − billed-through. Ads v2 campaign
+// spend (ad_campaigns.lifetime_spend_cents) is NOT settled by this
+// path — a v2 billing writer is a named remainder of the v2 rebuild.
 // ---------------------------------------------------------------------------
 
 export interface CampaignBilling {
@@ -312,7 +222,7 @@ export async function unbilledByCampaign(
             COALESCE((SELECT SUM(t.amount) FROM public.ad_transactions t
                        WHERE t.campaign_id = c.id AND t.type = 'charge'
                          AND t.status IN ('succeeded','pending')),0)::float AS billed
-       FROM public.ad_campaigns c
+       FROM public.ad_legacy_campaigns c
       WHERE c.organization_id = $1
       ORDER BY c.created_at ASC`,
     [organizationId],

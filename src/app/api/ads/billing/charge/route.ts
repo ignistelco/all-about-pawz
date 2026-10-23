@@ -16,9 +16,14 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/ads/billing/charge — THE BILLING RUN (BL-5 / B11.2 item 3).
  *
- * Until now advertising spend accrued as numbers in ad_campaigns.spent
- * and no payment was ever collected: ad_transactions had no writer.
- * This run closes the loop for the signed-in advertiser's organization:
+ * Until now advertising spend accrued as numbers in the legacy
+ * campaigns' `spent` column and no payment was ever collected:
+ * ad_transactions had no writer. This run closes the loop for the
+ * signed-in advertiser's organization. Ads v2 note (finish step):
+ * the run settles LEGACY campaigns — unbilledByCampaign reads
+ * ad_legacy_campaigns explicitly; v2 campaign spend
+ * (ad_campaigns.lifetime_spend_cents) has no billing writer yet
+ * (named remainder of the v2 rebuild).
  *
  *   for each campaign with unbilled accrued spend >= $0.50:
  *     1. write the ad_transactions row first ('charge', 'pending'),
