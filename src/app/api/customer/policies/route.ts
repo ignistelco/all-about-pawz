@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 // admin and published to the doc store; this route is the customer's
 // read + accept surface over that same store:
 //
-//   GET  — the published policies (doc_articles, S4 shadow fill), each
+//   GET  — the published policies (seller_policies, S4 shadow fill), each
 //          with its current version, its full version history
 //          (doc_article_versions), and the caller's own acceptance
 //          state from the registry (cms_policy_acceptances).
