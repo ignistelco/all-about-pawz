@@ -1530,8 +1530,8 @@ export type PdpData = {
   reship: { firstOrderPct: number; firstOrderCapCents: number; ongoingPct: number }
 }
 
-// Canonical Reship program policy — the express-checkout route mirrors
-// these values (src/app/api/shop/express-checkout/route.ts); change them
-// in both places or neither.
+// Canonical Reship program policy — the unified intent route mirrors
+// these values (src/app/api/shop/checkout/intent/route.ts §1b); change
+// them in both places or neither.
 export const RESHIP = { firstOrderPct: 35, firstOrderCapCents: 2000, ongoingPct: 5 }
 
