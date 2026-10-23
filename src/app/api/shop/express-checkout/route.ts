@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
+import { AFFILIATE_COOKIE } from "@/lib/affiliate"
 import { callbackBase } from "@/lib/site-url"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
@@ -242,6 +243,9 @@ export async function POST(req: NextRequest) {
         deliveryMethod: "ship",
         plan,
         cart_items: JSON.stringify(orderItems),
+        // Affiliate attribution (BL-4): /r/[code] cookie → metadata;
+        // the webhook's conversion writer resolves it when paid.
+        affiliate_code: req.cookies.get(AFFILIATE_COOKIE)?.value || "",
       },
     })
 

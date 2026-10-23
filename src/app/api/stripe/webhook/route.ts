@@ -495,6 +495,29 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         console.error("[stripe/webhook] gift card debit failed:", e?.message)
       }
 
+      // 2a2. AFFILIATE ATTRIBUTION (BL-4) — if checkout carried an
+      //      affiliate code (the /r/[code] cookie, stamped into Stripe
+      //      metadata by every shop checkout path), the paid order now
+      //      writes its conversion + commission through the affiliate
+      //      money spine. Idempotent per order (webhook retries can
+      //      never double-write); failure-isolated like the other
+      //      steps, but logged loudly — an unrecorded conversion is
+      //      money an affiliate earned and cannot see.
+      try {
+        const affCode = session?.metadata?.affiliate_code
+        if (affCode) {
+          const { recordAffiliateConversionForOrder } = await import("@/lib/affiliate")
+          const rec = await recordAffiliateConversionForOrder({
+            orderId: String(commerceOrderId),
+            amountCents: Math.round(amountTotal * 100),
+            affiliateCode: affCode,
+          })
+          console.log(`[stripe/webhook] affiliate conversion: order=${commerceOrderId} recorded=${rec.recorded} reason=${rec.reason ?? "ok"} commission_cents=${rec.commissionCents ?? 0}`)
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] affiliate conversion failed:", e?.message)
+      }
+
       // 2b. Seller attribution backfill (tree §5): converge any shop
       // order that reached payment without its seller stamp — created
       // before the writer existed, or by a path that missed it — in the
