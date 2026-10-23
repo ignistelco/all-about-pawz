@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import { ArrowRight, ChevronRight, PawPrint } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
 import { COLLECTION_THEMES, collectionTheme } from "@/lib/shop/collection-themes"
@@ -44,8 +44,12 @@ export default async function CollectionsPage({ params }: PageProps) {
       </>
     )
   }
-  // Gift cards live at /gift-cards only.
-  if (path === "gift-cards" || (path && !collectionTheme(path))) notFound()
+  // Gift cards live at /gift-cards only: this legacy path sends ONE
+  // permanent redirect (308) to the canonical page instead of a 404.
+  if (path === "gift-cards") permanentRedirect("/gift-cards")
+  // Unknown collection paths 404 truly: the theme registry is static
+  // data, so a miss here is a missing collection, never a failed read.
+  if (path && !collectionTheme(path)) notFound()
   const theme = path ? collectionTheme(path) : null
 
   if (!theme) {
