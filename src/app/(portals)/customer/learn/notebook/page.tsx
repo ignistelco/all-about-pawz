@@ -23,6 +23,7 @@ import {
   useLearnSection,
 } from '@/components/pawz/customer/learn-sections';
 import { AiTutorChatPanel } from '@/components/pawz/LmsTutorChat';
+import LearnAiSettings from '@/components/pawz/LearnAiSettings';
 
 interface NotebookSection {
   id: string;
@@ -154,6 +155,9 @@ export default function LearnNotebookPage() {
           <AiTutorChatPanel prompts={SUGGESTED_PROMPTS} />
         </section>
       )}
+
+      {/* AI settings inside Learn (§6.16.11.1.5) */}
+      {!blocked && <LearnAiSettings />}
 
       {!blocked && (
         <div className="space-y-6">

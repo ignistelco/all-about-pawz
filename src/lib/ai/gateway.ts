@@ -15,6 +15,11 @@ import { TENANT_ID } from "@/lib/crm/enterprise";
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || "";
 const MODELS = ["inclusionai/ling-3.1-flash-free", "openai/gpt-4o-mini"];
 
+/** The gateway's configured model set, in rotation order — the only
+ *  models any surface may offer (§6.16.11.1.2's selector reads this;
+ *  nothing here adds, removes, or reprices a model). */
+export const GATEWAY_MODELS: readonly string[] = MODELS;
+
 export interface GatewayMessage {
   role: string;
   content: string;
@@ -22,13 +27,20 @@ export interface GatewayMessage {
 
 export async function gatewayChat(
   messages: GatewayMessage[],
-  opts: { maxTokens?: number; json?: boolean; feature: string },
+  opts: { maxTokens?: number; json?: boolean; feature: string; preferredModel?: string | null },
 ): Promise<string | null> {
   const maxTokens = opts.maxTokens ?? 600;
   const json = opts.json ?? false;
   const feature = opts.feature;
   if (!GATEWAY_KEY) return null;
-  for (const model of MODELS) {
+  // A caller's preferred model (§6.16.11.1.2 — the learner's tutor
+  // choice) is tried first WITHIN the configured set; the rotation
+  // itself — membership and fallback order — is unchanged.
+  const order =
+    opts.preferredModel && MODELS.includes(opts.preferredModel)
+      ? [opts.preferredModel, ...MODELS.filter((m) => m !== opts.preferredModel)]
+      : MODELS;
+  for (const model of order) {
     const startedAt = Date.now();
     try {
       const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {

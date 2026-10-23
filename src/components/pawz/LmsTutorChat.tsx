@@ -12,6 +12,7 @@
 // rendered as themselves, never as sample content.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Paperclip, X } from 'lucide-react';
 
 interface CourseOption {
   id: string;
@@ -35,6 +36,57 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // §6.16.11.1.2 — model selector (the gateway's configured set; the
+  // choice persists server-side and the tutor honors it first-try).
+  const [models, setModels] = useState<string[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>('');
+  // §6.16.11.4 — attach one of my uploaded files to the next message.
+  const [myFiles, setMyFiles] = useState<{ id: string; fileName: string }[] | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [attached, setAttached] = useState<{ id: string; fileName: string } | null>(null);
+
+  useEffect(() => {
+    if (phase !== 'chat') return;
+    let cancelled = false;
+    fetch('/api/customer/learn/ai-preferences')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        if (Array.isArray(d.models)) setModels(d.models);
+        setSelectedModel(typeof d.selected === 'string' ? d.selected : '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [phase]);
+
+  async function chooseModel(model: string) {
+    setSelectedModel(model);
+    await fetch('/api/customer/learn/ai-preferences', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: model || null }),
+    }).catch(() => {});
+  }
+
+  async function togglePicker() {
+    const next = !pickerOpen;
+    setPickerOpen(next);
+    if (next && myFiles === null) {
+      try {
+        const res = await fetch('/api/customer/learn/sections?section=files');
+        const d = res.ok ? await res.json() : null;
+        setMyFiles(
+          Array.isArray(d?.files)
+            ? d.files.map((f: { id: string; fileName: string }) => ({ id: f.id, fileName: f.fileName }))
+            : [],
+        );
+      } catch {
+        setMyFiles([]);
+      }
+    }
+  }
 
   const loadHistory = useCallback(async (cid: string) => {
     if (!cid) return;
@@ -136,15 +188,26 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
   async function send(textOverride?: string) {
     const text = (textOverride ?? input).trim();
     if (!text || !courseId || sending) return;
+    const file = attached;
     setInput('');
+    setAttached(null);
+    setPickerOpen(false);
     setError(null);
     setSending(true);
-    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: file ? `${text}\n[Attached file: ${file.fileName}]` : text },
+    ]);
     try {
       const res = await fetch('/api/customer/learn/tutor', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'message', courseId, message: text }),
+        body: JSON.stringify({
+          action: 'message',
+          courseId,
+          message: text,
+          ...(file ? { fileId: file.id } : {}),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (res.status === 403) {
@@ -233,6 +296,22 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
                 ))}
               </select>
             </label>
+            <label className="flex min-w-0 items-center gap-2 text-[12.5px] text-muted-foreground">
+              <span className="shrink-0 font-medium">Model</span>
+              <select
+                value={selectedModel}
+                onChange={(e) => void chooseModel(e.target.value)}
+                aria-label="Tutor model"
+                className="min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+              >
+                <option value="">Automatic (recommended)</option>
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               onClick={revokeConsent}
@@ -288,7 +367,64 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
             </div>
           )}
 
+          {pickerOpen && (
+            <div className="border-t border-border px-4 py-3" aria-label="Attach a file">
+              {myFiles === null ? (
+                <p className="text-[12.5px] text-muted-foreground">Loading your files…</p>
+              ) : myFiles.length === 0 ? (
+                <p className="text-[12.5px] text-muted-foreground">
+                  You have no uploaded files yet — upload one from the Files page and it will be
+                  available here.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {myFiles.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setAttached(f);
+                        setPickerOpen(false);
+                      }}
+                      className="rounded-full border px-3 py-1.5 text-[12px] font-medium text-foreground transition-colors hover:border-primary/60"
+                    >
+                      {f.fileName}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {attached && (
+            <div className="flex items-center gap-2 border-t border-border px-4 pt-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[12px] font-medium text-primary">
+                <Paperclip className="size-3" /> {attached.fileName}
+                <button
+                  type="button"
+                  aria-label="Remove attachment"
+                  onClick={() => setAttached(null)}
+                  className="hover:opacity-70"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </span>
+              <span className="text-[11.5px] text-muted-foreground">
+                The tutor will use this file for your next question.
+              </span>
+            </div>
+          )}
+
           <div className="flex items-end gap-2 border-t border-border px-4 py-3">
+            <button
+              type="button"
+              onClick={() => void togglePicker()}
+              aria-expanded={pickerOpen}
+              aria-label="Attach one of my files"
+              className="shrink-0 rounded-md border border-border px-2.5 py-2 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Paperclip className="size-4" />
+            </button>
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}

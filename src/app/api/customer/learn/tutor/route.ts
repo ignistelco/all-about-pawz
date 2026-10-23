@@ -205,7 +205,7 @@ export async function POST(req: NextRequest) {
   if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401);
   const userId = user.authUserId;
   const body = (await req.json().catch(() => null)) as
-    | { action?: string; courseId?: string; message?: string }
+    | { action?: string; courseId?: string; message?: string; fileId?: string }
     | null;
   if (!body?.action) return noStore({ error: "missing_action" }, 400);
 
@@ -267,6 +267,44 @@ export async function POST(req: NextRequest) {
   const course = courseRows[0];
   if (!course) return noStore({ error: "course_not_available" }, 404);
 
+  // §6.16.11.4 — an attached learner file joins this turn's context:
+  // the file must be the learner's own upload (lms.file_uploads);
+  // text-like files stored at a URL are excerpted into the grounding,
+  // anything else is attached by name/type so the tutor can say what
+  // it can and cannot read. The persisted message carries the marker.
+  let attachmentNote = "";
+  let attachmentContext = "";
+  if (typeof body.fileId === "string" && /^[0-9a-f-]{36}$/i.test(body.fileId)) {
+    const fileRows = await pgQuery<{
+      file_name: string;
+      mime_type: string | null;
+      file_type: string | null;
+      storage_path: string | null;
+    }>(
+      `SELECT file_name, mime_type, file_type, storage_path
+         FROM lms.file_uploads WHERE id = $1::uuid AND user_id = $2 LIMIT 1`,
+      [body.fileId, userId],
+    ).catch(() => [] as { file_name: string; mime_type: string | null; file_type: string | null; storage_path: string | null }[]);
+    const f = fileRows[0];
+    if (f) {
+      attachmentNote = `\n[Attached file: ${f.file_name}]`;
+      const textLike =
+        (f.mime_type || "").startsWith("text/") ||
+        ["application/json", "text/markdown"].includes(f.mime_type || "") ||
+        /\.(txt|md|csv|json)$/i.test(f.file_name);
+      if (textLike && f.storage_path && /^https?:\/\//i.test(f.storage_path)) {
+        try {
+          const res = await fetch(f.storage_path, { signal: AbortSignal.timeout(6000) });
+          if (res.ok) {
+            attachmentContext = (await res.text()).slice(0, 3000);
+          }
+        } catch {
+          attachmentContext = "";
+        }
+      }
+    }
+  }
+
   // Get-or-create the active session for this learner + course. A session
   // idle for more than a day is closed and a fresh one opened.
   let sessionId: string | null = null;
@@ -318,7 +356,7 @@ export async function POST(req: NextRequest) {
   await pgQuery(
     `INSERT INTO lms.ai_tutor_messages (tenant_id, session_id, learner_user_id, message_role, message_content)
      VALUES ($1, $2, $3, 'learner', $4)`,
-    [LMS_TENANT, sessionId, userId, message],
+    [LMS_TENANT, sessionId, userId, message + attachmentNote],
   ).catch(() => []);
 
   // Grounding: retrieved course material + the course's own facts.
@@ -341,7 +379,19 @@ export async function POST(req: NextRequest) {
     (excerptText
       ? `Ground your answer in this course material — it is the only course content you may cite:\n${excerptText}\n`
       : "No course-material excerpts matched this question. Answer only from the course facts above; if the question needs material you don't have, say plainly that this part isn't covered in the course material you can access yet, and point to the closest module from the list. ") +
+    (attachmentNote
+      ? attachmentContext
+        ? `The learner attached a file to this message. Its text begins:\n${attachmentContext}\nAnswer about the attachment from that text only.\n`
+        : `The learner attached a file to this message (${attachmentNote.trim()}) whose contents you cannot read directly — say what you can from its name and the course material, and ask them to paste the relevant part if they need detail from inside it.\n`
+      : "") +
     "Never invent lessons, facts, prices, schedules, or credentials. Keep answers practical and focused on the learner's question. You are not a veterinarian and must not diagnose; for anything urgent about an animal, tell them to contact a vet.";
+
+  // §6.16.11.1.2 — the learner's saved model choice, honored as the
+  // gateway's first try inside its configured rotation.
+  const prefRows = await pgQuery<{ tutor_model: string | null }>(
+    `SELECT tutor_model FROM lms.learner_ai_preferences WHERE tenant_id = $1 AND user_id = $2 LIMIT 1`,
+    [LMS_TENANT, userId],
+  ).catch(() => [] as { tutor_model: string | null }[]);
 
   const reply =
     (await gatewayChat(
@@ -350,7 +400,7 @@ export async function POST(req: NextRequest) {
         ...history.reverse().map((h) => ({ role: h.role === "assistant" ? "assistant" : "user", content: h.content })),
         { role: "user", content: message },
       ],
-      { maxTokens: 700, feature: "lms_ai_tutor" },
+      { maxTokens: 700, feature: "lms_ai_tutor", preferredModel: prefRows[0]?.tutor_model ?? null },
     )) ||
     (chunks.length
       ? `Here's what the course material says on that:\n\n${chunks[0].content.slice(0, 700)}${chunks[0].content.length > 700 ? "…" : ""}\n\n(My full tutoring answers are briefly unavailable — that excerpt is straight from "${chunks[0].doc_title}".)`
