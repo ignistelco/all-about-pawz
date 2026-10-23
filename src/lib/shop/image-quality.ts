@@ -1,5 +1,4 @@
 import { pgQuery } from "@/lib/pg"
-import { buildSnapshotActive, snapshotImageDims } from "@/lib/shop/build-snapshot"
 
 // Image-size cache. A photo is only used as a hero/tile when it is big enough
 // to render sharp; sizes are probed once (first ~64KB of the file) and kept in
@@ -8,9 +7,6 @@ import { buildSnapshotActive, snapshotImageDims } from "@/lib/shop/build-snapsho
 export type Dims = { width: number; height: number }
 
 export async function readDims(urls: string[]): Promise<Map<string, Dims>> {
-  // BUILD SNAPSHOT (bounded build pass, 2026-10-22): during static
-  // generation dimensions resolve from the prebuild snapshot.
-  if (buildSnapshotActive()) return snapshotImageDims(urls)
   const out = new Map<string, Dims>()
   if (!urls.length) return out
   const rows = await pgQuery<{ url: string; width: number | null; height: number | null }>(
