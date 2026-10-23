@@ -33,6 +33,10 @@
       "schedule": "30 12 * * *"
     },
     {
+      "path": "/api/cron/seller-kpi-rollup",
+      "schedule": "45 5 * * *"
+    },
+    {
       "path": "/api/automations/abandoned-carts",
       "schedule": "30 13 * * *"
     },

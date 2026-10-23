@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 import { authedEmail, authedSeller } from "@/app/api/seller/returns/route";
+import { featureFlagsForAudience } from "@/lib/admin/feature-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,10 @@ export const dynamic = "force-dynamic";
 // itself from the database: the seller's own record (status drives nav
 // visibility per the onboarding model — applicants get a shell with no
 // marketplace visibility until activated), onboarding progress, capability
-// grants (Pro / advertise / bulk import), and live counts for badges.
+// grants (Pro / advertise / bulk import), the tenant's K5 feature flags
+// for the seller audience (resolved with the global fallback — the flag
+// consumer the K5 leaf names: a flag an admin records for sellers now
+// reaches this portal's bootstrap), and live counts for badges.
 // Session-scoped: the seller is resolved from the session email, never
 // from a client-supplied id.
 export async function GET() {
@@ -20,6 +24,9 @@ export async function GET() {
     const tenant = TENANT_ID();
 
     const out = await withPg(async (c) => {
+      // K5 flags are tenant-scoped, not seller-scoped: they resolve for
+      // applicants and team members exactly as for the owner.
+      const featureFlags = await featureFlagsForAudience(c, tenant, "seller");
       let sellerId = await authedSeller(c, tenant, email);
       let team: { role: string; isOwner: boolean } | null = sellerId
         ? { role: "owner", isOwner: true }
@@ -45,6 +52,7 @@ export async function GET() {
           capabilities: null,
           categoryPermissions: [] as unknown[],
           counts: null,
+          featureFlags,
         };
       }
 
@@ -103,6 +111,7 @@ export async function GET() {
         onboarding: onboardingRes.rows,
         capabilities: capRes.rows[0] || null,
         categoryPermissions: catRes.rows,
+        featureFlags,
         counts: {
           openViolations: counts.open_violations ?? 0,
           pendingAppeals: counts.pending_appeals ?? 0,

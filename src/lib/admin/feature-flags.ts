@@ -17,8 +17,13 @@
 //   * DEFAULT-OFF ON ABSENCE: no row (in the audience or in 'global')
 //     means the feature is OFF. A surface never invents an "on" state.
 //
-// This reader is the seam surfaces call; wiring each surface to it is
-// follow-on work per surface, not part of the K5 build.
+// This reader is the seam surfaces call. The K5 consumers are wired:
+// every portal reads its own audience's resolved flags through
+// featureFlagsForAudience below — /api/seller/flags + the seller shell
+// payload (seller), /api/customer/flags (customer), /api/employee/flags
+// (employee), /api/telemed/flags (vet) — and the 'global' audience
+// reaches all four portals through the fallback in that same read,
+// which is the tree's "Global features → all four portals" leaf.
 // ---------------------------------------------------------------------------
 
 export const FLAG_AUDIENCES = ["seller", "customer", "employee", "vet", "global"] as const
@@ -82,4 +87,37 @@ export async function listFeatureFlags(
     updatedBy: r.updated_by ?? null,
     updatedAt: new Date(r.updated_at).toISOString(),
   }))
+}
+
+/**
+ * The consumer read each portal makes (K5): the tenant's flags for one
+ * audience, RESOLVED into a key → enabled map with the global fallback
+ * applied per key — an audience row wins over the tenant's 'global' row
+ * for the same key; a key recorded only in 'global' reaches this
+ * audience through the fallback; a key recorded nowhere is absent from
+ * the map, and absence reads OFF (the isFeatureEnabled contract). This
+ * is what the four portal flag endpoints and the seller shell serve:
+ * a flag an admin records for an audience now lands in that portal.
+ */
+export async function featureFlagsForAudience(
+  client: PgClientLike,
+  tenantId: string,
+  audience: FlagAudience,
+): Promise<Record<string, boolean>> {
+  const { rows } = await client.query(
+    `SELECT audience, flag_key, enabled
+       FROM public.platform_feature_flags
+      WHERE tenant_id = $1::uuid AND audience IN ($2, 'global')
+      ORDER BY flag_key`,
+    [tenantId, audience],
+  )
+  const resolved: Record<string, boolean> = {}
+  // Global rows first, so the audience's own rows override per key.
+  for (const r of rows) {
+    if (r.audience === "global") resolved[String(r.flag_key)] = Boolean(r.enabled)
+  }
+  for (const r of rows) {
+    if (r.audience === audience) resolved[String(r.flag_key)] = Boolean(r.enabled)
+  }
+  return resolved
 }
