@@ -59,6 +59,7 @@ export type DawgNavSection =
   | "resources"
   | "sellers"
   | "sellers/review-queue"
+  | "sellers/advertising"
   | "listings"
   | "catalog-review"
   | "brand-registry"
