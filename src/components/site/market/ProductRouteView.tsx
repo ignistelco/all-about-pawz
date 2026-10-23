@@ -112,7 +112,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const [qty, setQty] = useState(1)
   const [option, setOption] = useState<string | null>(null)
   const [activeThumb, setActiveThumb] = useState(0)
-  const [following, setFollowing] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
   const [commentText, setCommentText] = useState("")
   const [commentStatus, setCommentStatus] = useState("")
@@ -180,11 +179,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const handleSave = () => {
     wishToggle(record.id)
     toast(saved ? "Removed from favourites" : "Saved to favourites")
-  }
-
-  const handleFollow = () => {
-    setFollowing((f) => !f)
-    toast(following ? `Unfollowed ${record.sellerName}` : `Following ${record.sellerName}`)
   }
 
   const handleViewShop = () => {
@@ -354,9 +348,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
                 View seller shop ↗
               </button>
             </div>
-            <button type="button" onClick={handleFollow}>
-              {following ? "✓ Following" : "＋ Follow shop"}
-            </button>
           </div>
 
           {/* REAL variants only — the whole block is omitted when the

@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 
 // This route used to render an EnrollingSoon placeholder. The
 // platform's Learn door is the classroom canvas at /learn/classroom
@@ -10,5 +10,6 @@ import { redirect } from "next/navigation";
 // lms — that verdict was superseded; see the header on
 // src/components/classroom.tsx.)
 export default function Page() {
-  redirect("/learn/classroom");
+  // Legacy alias: ONE permanent redirect (308) to the canonical canvas.
+  permanentRedirect("/learn/classroom");
 }
