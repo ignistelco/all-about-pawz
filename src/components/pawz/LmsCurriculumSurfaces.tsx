@@ -258,6 +258,7 @@ function SurfaceIntro({ children }: { children: React.ReactNode }) {
 // ============================================================================
 
 export function PathwaysSurface() {
+  const pathwayCoursesList = useLmsList('/api/admin/lms/pathway_courses?limit=200');
   const pathways = useLmsList('/api/admin/lms/pathways?limit=200');
   const courseTitles = useCourseTitles();
 
@@ -309,7 +310,8 @@ export function PathwaysSurface() {
         description="Which courses belong to each pathway, in order — required vs elective."
         table="pathway_courses"
         panelOf="pathways"
-        live={false}
+        live={pathwayCoursesList.live}
+        rows={pathwayCoursesList.rows}
         columns={[
           { label: 'Pathway', get: (r) => idShort(r.pathway_id) },
           { label: 'Course', get: (r) => courseTitles[String(r.course_id)] || idShort(r.course_id) },
@@ -683,6 +685,18 @@ export function NewBlockForm({ lessons }: { lessons: Row[] }) {
 // ============================================================================
 
 export function CourseAuthoringSurface() {
+  const courseInstructorsList = useLmsList('/api/admin/lms/course_instructors?limit=200');
+  const collaborativeAuthorsList = useLmsList('/api/admin/lms/collaborative_authors?limit=200');
+  const courseLearningOutcomesList = useLmsList('/api/admin/lms/course_learning_outcomes?limit=200');
+  const coursePrerequisitesList = useLmsList('/api/admin/lms/course_prerequisites?limit=200');
+  const courseSkillTargetsList = useLmsList('/api/admin/lms/course_skill_targets?limit=200');
+  const equipmentRequirementsList = useLmsList('/api/admin/lms/equipment_requirements?limit=200');
+  const moduleCompletionRulesList = useLmsList('/api/admin/lms/module_completion_rules?limit=200');
+  const modulePrerequisitesList = useLmsList('/api/admin/lms/module_prerequisites?limit=200');
+  const courseTemplatesList = useLmsList('/api/admin/lms/course_templates?limit=200');
+  const collaborativeToolsList = useLmsList('/api/admin/lms/collaborative_tools?limit=200');
+  const completionRulesList = useLmsList('/api/admin/lms/completion_rules?limit=200');
+  const prerequisitesList = useLmsList('/api/admin/lms/prerequisites?limit=200');
   const courses = useLmsList('/api/admin/lms/courses?limit=200');
   const modules = useLmsList('/api/admin/lms/modules?limit=500');
   const lessons = useLmsList('/api/admin/lms/lessons?limit=500');
@@ -885,7 +899,8 @@ export function CourseAuthoringSurface() {
         description="Instructor assignments per course — primary and supporting."
         table="course_instructors"
         panelOf="courses"
-        live={false}
+        live={courseInstructorsList.live}
+        rows={courseInstructorsList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Instructor', get: (r) => idShort(r.instructor_user_id) },
@@ -901,7 +916,8 @@ export function CourseAuthoringSurface() {
         description="Co-author invitations and their acceptance state per course."
         table="collaborative_authors"
         panelOf="courses"
-        live={false}
+        live={collaborativeAuthorsList.live}
+        rows={collaborativeAuthorsList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Author', get: (r) => idShort(r.user_id) },
@@ -917,7 +933,8 @@ export function CourseAuthoringSurface() {
         description="The stated outcomes each course is designed to produce, and how each is assessed."
         table="course_learning_outcomes"
         panelOf="courses"
-        live={false}
+        live={courseLearningOutcomesList.live}
+        rows={courseLearningOutcomesList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Code', get: (r) => s(r.outcome_code) },
@@ -932,7 +949,8 @@ export function CourseAuthoringSurface() {
         description="Prerequisite courses a learner must clear before this course."
         table="course_prerequisites"
         panelOf="courses"
-        live={false}
+        live={coursePrerequisitesList.live}
+        rows={coursePrerequisitesList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Prerequisite course', get: (r) => idShort(r.prerequisite_course_id) },
@@ -947,7 +965,8 @@ export function CourseAuthoringSurface() {
         description="Skills each course is designed to build, and the level it targets."
         table="course_skill_targets"
         panelOf="courses"
-        live={false}
+        live={courseSkillTargetsList.live}
+        rows={courseSkillTargetsList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Skill', get: (r) => idShort(r.skill_id) },
@@ -962,7 +981,8 @@ export function CourseAuthoringSurface() {
         description="Equipment and materials a course or lesson requires the learner to have."
         table="equipment_requirements"
         panelOf="courses"
-        live={false}
+        live={equipmentRequirementsList.live}
+        rows={equipmentRequirementsList.rows}
         columns={[
           { label: 'Scope', get: (r) => s(r.scope_type) },
           { label: 'Item', get: (r) => s(r.item_name) },
@@ -979,7 +999,8 @@ export function CourseAuthoringSurface() {
         description="What makes a module count as complete."
         table="module_completion_rules"
         panelOf="modules"
-        live={false}
+        live={moduleCompletionRulesList.live}
+        rows={moduleCompletionRulesList.rows}
         columns={[
           { label: 'Module', get: (r) => idShort(r.module_id) },
           { label: 'Rule type', get: (r) => s(r.rule_type) },
@@ -994,7 +1015,8 @@ export function CourseAuthoringSurface() {
         description="Prerequisite modules and skills gating each module, hard gate or advisory."
         table="module_prerequisites"
         panelOf="modules"
-        live={false}
+        live={modulePrerequisitesList.live}
+        rows={modulePrerequisitesList.rows}
         columns={[
           { label: 'Module', get: (r) => idShort(r.module_id) },
           { label: 'Prerequisite module', get: (r) => idShort(r.prerequisite_module_id) },
@@ -1008,7 +1030,8 @@ export function CourseAuthoringSurface() {
         title="Course Templates"
         description="Reusable course templates authors start from."
         table="course_templates"
-        live={false}
+        live={courseTemplatesList.live}
+        rows={courseTemplatesList.rows}
         columns={[
           { label: 'Template', get: (r) => s(r.name) },
           { label: 'Category', get: (r) => s(r.category) },
@@ -1023,7 +1046,8 @@ export function CourseAuthoringSurface() {
         title="Collaborative Tools"
         description="Collaborative authoring and tooling configuration attached to courses."
         table="collaborative_tools"
-        live={false}
+        live={collaborativeToolsList.live}
+        rows={collaborativeToolsList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Tool type', get: (r) => s(r.tool_type) },
@@ -1037,7 +1061,8 @@ export function CourseAuthoringSurface() {
         title="Completion Rules"
         description="Rules defining when a course counts as complete: score, attendance, clock hours."
         table="completion_rules"
-        live={false}
+        live={completionRulesList.live}
+        rows={completionRulesList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Rule type', get: (r) => s(r.rule_type) },
@@ -1052,7 +1077,8 @@ export function CourseAuthoringSurface() {
         title="Prerequisites"
         description="Standalone prerequisite definitions referenced across courses and modules."
         table="prerequisites"
-        live={false}
+        live={prerequisitesList.live}
+        rows={prerequisitesList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Prerequisite course', get: (r) => idShort(r.prerequisite_course_id) },
@@ -1070,6 +1096,14 @@ export function CourseAuthoringSurface() {
 // ============================================================================
 
 export function LessonsContentSurface() {
+  const lessonObjectivesList = useLmsList('/api/admin/lms/lesson_objectives?limit=200');
+  const lessonResourcesList = useLmsList('/api/admin/lms/lesson_resources?limit=200');
+  const contentBlockAssetsList = useLmsList('/api/admin/lms/content_block_assets?limit=200');
+  const contentBlockVersionsList = useLmsList('/api/admin/lms/content_block_versions?limit=200');
+  const contentBlockInteractionsList = useLmsList('/api/admin/lms/content_block_interactions?limit=200');
+  const codingExercisesList = useLmsList('/api/admin/lms/coding_exercises?limit=200');
+  const lessonReleasesList = useLmsList('/api/admin/lms/lesson_releases?limit=200');
+  const contentLibraryItemsList = useLmsList('/api/admin/lms/content_library_items?limit=200');
   const lessons = useLmsList('/api/admin/lms/lessons?limit=500');
   const blocks = useLmsList('/api/admin/lms/content_blocks?limit=500');
   const modulesList = useLmsList('/api/admin/lms/modules?limit=500');
@@ -1151,7 +1185,8 @@ export function LessonsContentSurface() {
         description="Objectives attached to lessons, with Bloom level and linked skill."
         table="lesson_objectives"
         panelOf="lessons"
-        live={false}
+        live={lessonObjectivesList.live}
+        rows={lessonObjectivesList.rows}
         columns={[
           { label: 'Lesson', get: (r) => idShort(r.lesson_id) },
           { label: 'Objective', get: (r) => trunc(r.objective_text, 80) },
@@ -1166,7 +1201,8 @@ export function LessonsContentSurface() {
         description="Resources attached to lessons: links, files, and media."
         table="lesson_resources"
         panelOf="lessons"
-        live={false}
+        live={lessonResourcesList.live}
+        rows={lessonResourcesList.rows}
         columns={[
           { label: 'Lesson', get: (r) => idShort(r.lesson_id) },
           { label: 'Resource', get: (r) => s(r.title) },
@@ -1182,7 +1218,8 @@ export function LessonsContentSurface() {
         description="Media assets attached to content blocks, in order."
         table="content_block_assets"
         panelOf="content_blocks"
-        live={false}
+        live={contentBlockAssetsList.live}
+        rows={contentBlockAssetsList.rows}
         columns={[
           { label: 'Block', get: (r) => idShort(r.content_block_id) },
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
@@ -1197,7 +1234,8 @@ export function LessonsContentSurface() {
         description="Version history of content blocks: what changed, and when."
         table="content_block_versions"
         panelOf="content_blocks"
-        live={false}
+        live={contentBlockVersionsList.live}
+        rows={contentBlockVersionsList.rows}
         columns={[
           { label: 'Block', get: (r) => idShort(r.content_block_id) },
           { label: 'Version', get: (r) => s(r.version_number), right: true },
@@ -1211,7 +1249,8 @@ export function LessonsContentSurface() {
         title="Content Block Interactions"
         description="Learner interaction records against content blocks — responses and checks."
         table="content_block_interactions"
-        live={false}
+        live={contentBlockInteractionsList.live}
+        rows={contentBlockInteractionsList.rows}
         columns={[
           { label: 'Block', get: (r) => idShort(r.content_block_id) },
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
@@ -1225,7 +1264,8 @@ export function LessonsContentSurface() {
         title="Coding Exercises"
         description="Coding and practical exercises authored into lessons, attempted by learners."
         table="coding_exercises"
-        live={false}
+        live={codingExercisesList.live}
+        rows={codingExercisesList.rows}
         columns={[
           { label: 'Exercise', get: (r) => s(r.title) },
           { label: 'Lesson', get: (r) => idShort(r.lesson_id) },
@@ -1240,7 +1280,8 @@ export function LessonsContentSurface() {
         title="Lesson Releases"
         description="Scheduled and conditional release of lessons to cohorts."
         table="lesson_releases"
-        live={false}
+        live={lessonReleasesList.live}
+        rows={lessonReleasesList.rows}
         columns={[
           { label: 'Lesson', get: (r) => idShort(r.lesson_id) },
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
@@ -1255,7 +1296,8 @@ export function LessonsContentSurface() {
         title="Content Library"
         description="Shared content library entries reusable across courses."
         table="content_library_items"
-        live={false}
+        live={contentLibraryItemsList.live}
+        rows={contentLibraryItemsList.rows}
         columns={[
           { label: 'Item', get: (r) => s(r.title) },
           { label: 'Type', get: (r) => s(r.item_type) },
@@ -1274,6 +1316,7 @@ export function LessonsContentSurface() {
 // ============================================================================
 
 export function PublishingSurface() {
+  const publishingWorkflowsList = useLmsList('/api/admin/lms/publishing_workflows?limit=200');
   const versions = useLmsList('/api/admin/lms/course_versions?limit=200');
   const courseTitles = useCourseTitles();
 
@@ -1323,7 +1366,8 @@ export function PublishingSurface() {
         title="Publishing Workflows"
         description="Review state for curriculum versions: submitted, reviewed, published."
         table="publishing_workflows"
-        live={false}
+        live={publishingWorkflowsList.live}
+        rows={publishingWorkflowsList.rows}
         columns={[
           { label: 'Entity type', get: (r) => s(r.entity_type) },
           { label: 'Entity', get: (r) => idShort(r.entity_id) },
@@ -1342,6 +1386,13 @@ export function PublishingSurface() {
 // ============================================================================
 
 export function MediaLibrarySurface() {
+  const scormPackagesList = useLmsList('/api/admin/lms/scorm_packages?limit=200');
+  const mediaTranscriptionJobsList = useLmsList('/api/admin/lms/media_transcription_jobs?limit=200');
+  const accessibilityVariantsList = useLmsList('/api/admin/lms/accessibility_variants?limit=200');
+  const captionsTranscriptsList = useLmsList('/api/admin/lms/captions_transcripts?limit=200');
+  const mediaAccessibilityList = useLmsList('/api/admin/lms/media_accessibility?limit=200');
+  const mediaCaptionsList = useLmsList('/api/admin/lms/media_captions?limit=200');
+  const mediaThumbnailsList = useLmsList('/api/admin/lms/media_thumbnails?limit=200');
   const assets = useLmsList('/api/admin/lms/media_assets?limit=200');
 
   const aRows = assets.live ? assets.rows ?? [] : [];
@@ -1391,7 +1442,8 @@ export function MediaLibrarySurface() {
         title="SCORM Packages"
         description="SCORM packages in the library: version, manifest, and tracking mode."
         table="scorm_packages"
-        live={false}
+        live={scormPackagesList.live}
+        rows={scormPackagesList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'SCORM version', get: (r) => s(r.scorm_version) },
@@ -1406,7 +1458,8 @@ export function MediaLibrarySurface() {
         title="Transcription Jobs"
         description="Transcription runs over media assets, with confidence and completion state."
         table="media_transcription_jobs"
-        live={false}
+        live={mediaTranscriptionJobsList.live}
+        rows={mediaTranscriptionJobsList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Status', get: (r) => s(r.status) },
@@ -1422,7 +1475,8 @@ export function MediaLibrarySurface() {
         description="Alternate accessible renditions of media: audio-described, sign-language, large-print."
         table="accessibility_variants"
         panelOf="media_assets"
-        live={false}
+        live={accessibilityVariantsList.live}
+        rows={accessibilityVariantsList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Variant type', get: (r) => s(r.variant_type) },
@@ -1438,7 +1492,8 @@ export function MediaLibrarySurface() {
         description="Caption and transcript files attached to media, by language."
         table="captions_transcripts"
         panelOf="media_assets"
-        live={false}
+        live={captionsTranscriptsList.live}
+        rows={captionsTranscriptsList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Language', get: (r) => s(r.language_code) },
@@ -1454,7 +1509,8 @@ export function MediaLibrarySurface() {
         description="Accessibility features and settings recorded per media asset."
         table="media_accessibility"
         panelOf="media_assets"
-        live={false}
+        live={mediaAccessibilityList.live}
+        rows={mediaAccessibilityList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Feature', get: (r) => s(r.feature_type) },
@@ -1468,7 +1524,8 @@ export function MediaLibrarySurface() {
         description="Caption tracks per media asset, with format and status."
         table="media_captions"
         panelOf="media_assets"
-        live={false}
+        live={mediaCaptionsList.live}
+        rows={mediaCaptionsList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Language', get: (r) => s(r.language_code) },
@@ -1483,7 +1540,8 @@ export function MediaLibrarySurface() {
         description="Thumbnail renditions generated per media asset."
         table="media_thumbnails"
         panelOf="media_assets"
-        live={false}
+        live={mediaThumbnailsList.live}
+        rows={mediaThumbnailsList.rows}
         columns={[
           { label: 'Media asset', get: (r) => idShort(r.media_asset_id) },
           { label: 'Size label', get: (r) => s(r.size_label) },
@@ -1501,6 +1559,9 @@ export function MediaLibrarySurface() {
 // ============================================================================
 
 export function DeliveryModesSurface() {
+  const deliveryModesList = useLmsList('/api/admin/lms/delivery_modes?limit=200');
+  const deliveryScheduleTemplatesList = useLmsList('/api/admin/lms/delivery_schedule_templates?limit=200');
+  const deliveryModeHistoryList = useLmsList('/api/admin/lms/delivery_mode_history?limit=200');
   const stats = [
     { label: 'Delivery modes', value: dash, sub: 'lms.delivery_modes · API pending' },
     { label: 'Active modes', value: dash, sub: 'lms.delivery_modes · API pending' },
@@ -1520,7 +1581,8 @@ export function DeliveryModesSurface() {
         title="Delivery Modes"
         description="Delivery modes available to courses and cohorts."
         table="delivery_modes"
-        live={false}
+        live={deliveryModesList.live}
+        rows={deliveryModesList.rows}
         columns={[
           { label: 'Mode', get: (r) => s(r.name) },
           { label: 'Type', get: (r) => s(r.mode_type) },
@@ -1534,7 +1596,8 @@ export function DeliveryModesSurface() {
         title="Delivery Schedule Templates"
         description="Reusable delivery schedule templates."
         table="delivery_schedule_templates"
-        live={false}
+        live={deliveryScheduleTemplatesList.live}
+        rows={deliveryScheduleTemplatesList.rows}
         columns={[
           { label: 'Template', get: (r) => s(r.name) },
           { label: 'Description', get: (r) => trunc(r.description, 80) },
@@ -1548,7 +1611,8 @@ export function DeliveryModesSurface() {
         description="Delivery-mode changes per enrollment: from, to, who, and why."
         table="delivery_mode_history"
         panelOf="delivery_modes"
-        live={false}
+        live={deliveryModeHistoryList.live}
+        rows={deliveryModeHistoryList.rows}
         columns={[
           { label: 'Enrollment', get: (r) => idShort(r.enrollment_id) },
           { label: 'From → To', get: (r) => pair(r.from_mode, r.to_mode) },

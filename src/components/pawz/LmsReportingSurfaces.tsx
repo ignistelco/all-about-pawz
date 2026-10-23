@@ -235,6 +235,24 @@ function SurfaceIntro({ children }: { children: React.ReactNode }) {
 // ============================================================================
 
 export function LearnerTrackingSurface() {
+  const vLearnerDashboardList = useLmsList('/api/admin/lms/v_learner_dashboard?limit=200');
+  const vCourseCompletionSummaryList = useLmsList('/api/admin/lms/v_course_completion_summary?limit=200');
+  const lessonProgressList = useLmsList('/api/admin/lms/lesson_progress?limit=200');
+  const moduleProgressList = useLmsList('/api/admin/lms/module_progress?limit=200');
+  const progressSnapshotsList = useLmsList('/api/admin/lms/progress_snapshots?limit=200');
+  const cohortProgressSnapshotsList = useLmsList('/api/admin/lms/cohort_progress_snapshots?limit=200');
+  const courseCompletionsList = useLmsList('/api/admin/lms/course_completions?limit=200');
+  const readingProgressList = useLmsList('/api/admin/lms/reading_progress?limit=200');
+  const attendanceRecordsList = useLmsList('/api/admin/lms/attendance_records?limit=200');
+  const liveSessionAttendanceList = useLmsList('/api/admin/lms/live_session_attendance?limit=200');
+  const atRiskLearnersList = useLmsList('/api/admin/lms/at_risk_learners?limit=200');
+  const streakTrackingList = useLmsList('/api/admin/lms/streak_tracking?limit=200');
+  const learningAnalyticsEventsList = useLmsList('/api/admin/lms/learning_analytics_events?limit=200');
+  const learnerProfilesList = useLmsList('/api/admin/lms/learner_profiles?limit=200');
+  const cohortEnrollmentsList = useLmsList('/api/admin/lms/cohort_enrollments?limit=200');
+  const enrollmentExtensionsList = useLmsList('/api/admin/lms/enrollment_extensions?limit=200');
+  const enrollmentTransfersList = useLmsList('/api/admin/lms/enrollment_transfers?limit=200');
+  const enrollmentWaitsList = useLmsList('/api/admin/lms/enrollment_waits?limit=200');
   const enrollments = useLmsList('/api/admin/lms/enrollments?limit=200');
   const courseTitles = useCourseTitles();
   const courseName = (r: Row) => courseTitles[String(r.course_id)] || idShort(r.course_id);
@@ -290,7 +308,8 @@ export function LearnerTrackingSurface() {
         title="Learner Dashboard (view)"
         description="Per-enrollment rollup: progress, clock hours, verification, and risk in one row."
         table="v_learner_dashboard"
-        live={false}
+        live={vLearnerDashboardList.live}
+        rows={vLearnerDashboardList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Course', get: (r) => s(r.course_title) },
@@ -306,7 +325,8 @@ export function LearnerTrackingSurface() {
         title="Course Completion Summary (view)"
         description="Per-course totals: enrollments, completions, and completion rate."
         table="v_course_completion_summary"
-        live={false}
+        live={vCourseCompletionSummaryList.live}
+        rows={vCourseCompletionSummaryList.rows}
         columns={[
           { label: 'Course', get: (r) => s(r.course_title) },
           { label: 'Enrollments', get: (r) => s(r.total_enrollments), right: true },
@@ -322,7 +342,8 @@ export function LearnerTrackingSurface() {
         title="Lesson Progress"
         description="Lesson-by-lesson completion per enrollment."
         table="lesson_progress"
-        live={false}
+        live={lessonProgressList.live}
+        rows={lessonProgressList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Lesson', get: (r) => idShort(r.lesson_id) },
@@ -337,7 +358,8 @@ export function LearnerTrackingSurface() {
         title="Module Progress"
         description="Module rollups: lessons completed against lessons total, per enrollment."
         table="module_progress"
-        live={false}
+        live={moduleProgressList.live}
+        rows={moduleProgressList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Module', get: (r) => idShort(r.module_id) },
@@ -352,7 +374,8 @@ export function LearnerTrackingSurface() {
         title="Progress Snapshots"
         description="Point-in-time progress captures per learner, including risk level and clock hours."
         table="progress_snapshots"
-        live={false}
+        live={progressSnapshotsList.live}
+        rows={progressSnapshotsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Type', get: (r) => s(r.snapshot_type) },
@@ -368,7 +391,8 @@ export function LearnerTrackingSurface() {
         title="Cohort Progress Snapshots"
         description="Cohort-level averages: progress, active learners, at-risk count, completion rate."
         table="cohort_progress_snapshots"
-        live={false}
+        live={cohortProgressSnapshotsList.live}
+        rows={cohortProgressSnapshotsList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Avg progress', get: (r) => pct(r.average_progress), right: true },
@@ -383,7 +407,8 @@ export function LearnerTrackingSurface() {
         title="Course Completions"
         description="Finished enrollments with final scores, clock hours, and certificate state."
         table="course_completions"
-        live={false}
+        live={courseCompletionsList.live}
+        rows={courseCompletionsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -399,7 +424,8 @@ export function LearnerTrackingSurface() {
         title="Reading Progress"
         description="Reading and resource progress: status, page position, and last read."
         table="reading_progress"
-        live={false}
+        live={readingProgressList.live}
+        rows={readingProgressList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.user_id) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -414,7 +440,8 @@ export function LearnerTrackingSurface() {
         title="Attendance Records"
         description="Session-day attendance with check-in and check-out times."
         table="attendance_records"
-        live={false}
+        live={attendanceRecordsList.live}
+        rows={attendanceRecordsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Date', get: (r) => dDate(r.session_date) },
@@ -428,7 +455,8 @@ export function LearnerTrackingSurface() {
         title="Live Session Attendance"
         description="Who joined each live session, for how long, and their attendance status."
         table="live_session_attendance"
-        live={false}
+        live={liveSessionAttendanceList.live}
+        rows={liveSessionAttendanceList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Session', get: (r) => idShort(r.live_session_id) },
@@ -443,7 +471,8 @@ export function LearnerTrackingSurface() {
         title="At-Risk Learners"
         description="Learners flagged by risk evaluation, with intervention state."
         table="at_risk_learners"
-        live={false}
+        live={atRiskLearnersList.live}
+        rows={atRiskLearnersList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Risk', get: (r) => s(r.risk_level) },
@@ -457,7 +486,8 @@ export function LearnerTrackingSurface() {
         title="Streak Tracking"
         description="Learning streaks per learner: current run, longest run, last active day."
         table="streak_tracking"
-        live={false}
+        live={streakTrackingList.live}
+        rows={streakTrackingList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Current streak', get: (r) => (r.current_streak_days == null ? dash : `${r.current_streak_days} days`), right: true },
@@ -471,7 +501,8 @@ export function LearnerTrackingSurface() {
         title="Learning Analytics Events"
         description="Raw learner activity events feeding the tracking rollups."
         table="learning_analytics_events"
-        live={false}
+        live={learningAnalyticsEventsList.live}
+        rows={learningAnalyticsEventsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Event', get: (r) => s(r.event_type) },
@@ -485,7 +516,8 @@ export function LearnerTrackingSurface() {
         title="Learner Profiles"
         description="The learner roster: profile, education, employment, and locale per learner."
         table="learner_profiles"
-        live={false}
+        live={learnerProfilesList.live}
+        rows={learnerProfilesList.rows}
         columns={[
           { label: 'Learner', get: (r) => s(r.preferred_name) },
           { label: 'Education', get: (r) => s(r.education_level) },
@@ -499,7 +531,8 @@ export function LearnerTrackingSurface() {
         title="Cohort Enrollments"
         description="Enrollment-to-cohort links with their own lifecycle status."
         table="cohort_enrollments"
-        live={false}
+        live={cohortEnrollmentsList.live}
+        rows={cohortEnrollmentsList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Enrollment', get: (r) => idShort(r.enrollment_id) },
@@ -513,7 +546,8 @@ export function LearnerTrackingSurface() {
         title="Enrollment Extensions"
         description="End-date extensions: requested, approved, and their reasons."
         table="enrollment_extensions"
-        live={false}
+        live={enrollmentExtensionsList.live}
+        rows={enrollmentExtensionsList.rows}
         columns={[
           { label: 'Enrollment', get: (r) => idShort(r.enrollment_id) },
           { label: 'Original end', get: (r) => dDate(r.original_end_date) },
@@ -527,7 +561,8 @@ export function LearnerTrackingSurface() {
         title="Enrollment Transfers"
         description="Cohort-to-cohort transfer requests and their outcomes."
         table="enrollment_transfers"
-        live={false}
+        live={enrollmentTransfersList.live}
+        rows={enrollmentTransfersList.rows}
         columns={[
           { label: 'Enrollment', get: (r) => idShort(r.enrollment_id) },
           { label: 'From cohort', get: (r) => idShort(r.from_cohort_id) },
@@ -542,7 +577,8 @@ export function LearnerTrackingSurface() {
         title="Enrollment Waits"
         description="Waitlisted learners per course/cohort, in position order."
         table="enrollment_waits"
-        live={false}
+        live={enrollmentWaitsList.live}
+        rows={enrollmentWaitsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -561,6 +597,13 @@ export function LearnerTrackingSurface() {
 // ============================================================================
 
 export function QuizReportingSurface() {
+  const quizAttemptsList = useLmsList('/api/admin/lms/quiz_attempts?limit=200');
+  const quizAttemptAnswersList = useLmsList('/api/admin/lms/quiz_attempt_answers?limit=200');
+  const gradeBookList = useLmsList('/api/admin/lms/grade_book?limit=200');
+  const questionBankList = useLmsList('/api/admin/lms/question_bank?limit=200');
+  const quizQuestionsList = useLmsList('/api/admin/lms/quiz_questions?limit=200');
+  const quizSettingsList = useLmsList('/api/admin/lms/quiz_settings?limit=200');
+  const retakePoliciesList = useLmsList('/api/admin/lms/retake_policies?limit=200');
   const quizzes = useLmsList('/api/admin/lms/quizzes?limit=200');
   const courseTitles = useCourseTitles();
   const courseName = (r: Row) => courseTitles[String(r.course_id)] || idShort(r.course_id);
@@ -611,7 +654,8 @@ export function QuizReportingSurface() {
         title="Quiz Attempts"
         description="Every attempt: score, percentage, pass state, and grading provenance."
         table="quiz_attempts"
-        live={false}
+        live={quizAttemptsList.live}
+        rows={quizAttemptsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Quiz', get: (r) => idShort(r.quiz_id) },
@@ -628,7 +672,8 @@ export function QuizReportingSurface() {
         title="Attempt Answers"
         description="Per-question answers inside attempts: correctness, points, and review flags."
         table="quiz_attempt_answers"
-        live={false}
+        live={quizAttemptAnswersList.live}
+        rows={quizAttemptAnswersList.rows}
         columns={[
           { label: 'Attempt', get: (r) => idShort(r.attempt_id) },
           { label: 'Question', get: (r) => idShort(r.question_id) },
@@ -643,7 +688,8 @@ export function QuizReportingSurface() {
         title="Grade Book"
         description="Released and unreleased grade items per learner and course."
         table="grade_book"
-        live={false}
+        live={gradeBookList.live}
+        rows={gradeBookList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Course', get: (r) => idShort(r.course_id) },
@@ -658,7 +704,8 @@ export function QuizReportingSurface() {
         title="Question Bank"
         description="Reusable questions with difficulty, points, and AI provenance."
         table="question_bank"
-        live={false}
+        live={questionBankList.live}
+        rows={questionBankList.rows}
         columns={[
           { label: 'Type', get: (r) => s(r.question_type) },
           { label: 'Question', get: (r) => trunc(r.question_text, 80) },
@@ -673,7 +720,8 @@ export function QuizReportingSurface() {
         title="Quiz Questions"
         description="Question composition per quiz: order, points, and required flags."
         table="quiz_questions"
-        live={false}
+        live={quizQuestionsList.live}
+        rows={quizQuestionsList.rows}
         columns={[
           { label: 'Quiz', get: (r) => idShort(r.quiz_id) },
           { label: 'Question', get: (r) => idShort(r.question_id) },
@@ -687,7 +735,8 @@ export function QuizReportingSurface() {
         title="Quiz Settings"
         description="Delivery controls per quiz: review, pacing, backtracking, lockdown."
         table="quiz_settings"
-        live={false}
+        live={quizSettingsList.live}
+        rows={quizSettingsList.rows}
         columns={[
           { label: 'Quiz', get: (r) => idShort(r.quiz_id) },
           { label: 'Review allowed', get: (r) => boolYN(r.allow_review) },
@@ -701,7 +750,8 @@ export function QuizReportingSurface() {
         title="Retake Policies"
         description="Retake limits, cooldowns, approval requirements, and score penalties."
         table="retake_policies"
-        live={false}
+        live={retakePoliciesList.live}
+        rows={retakePoliciesList.rows}
         columns={[
           { label: 'Quiz', get: (r) => idShort(r.quiz_id) },
           { label: 'Max retakes', get: (r) => s(r.max_retakes), right: true },
@@ -719,6 +769,11 @@ export function QuizReportingSurface() {
 // ============================================================================
 
 export function LearnerFeedbackSurface() {
+  const courseReviewsList = useLmsList('/api/admin/lms/course_reviews?limit=200');
+  const reviewSummariesList = useLmsList('/api/admin/lms/review_summaries?limit=200');
+  const peerFeedbackList = useLmsList('/api/admin/lms/peer_feedback?limit=200');
+  const peerReviewAssignmentsList = useLmsList('/api/admin/lms/peer_review_assignments?limit=200');
+  const feedbackTemplatesList = useLmsList('/api/admin/lms/feedback_templates?limit=200');
   const stats = [
     { label: 'Course reviews', value: dash, sub: 'lms.course_reviews · API pending' },
     { label: 'Avg rating', value: dash, sub: 'lms.review_summaries · API pending' },
@@ -739,7 +794,8 @@ export function LearnerFeedbackSurface() {
         title="Course Reviews"
         description="Learner ratings and reviews per course, with moderation and publish state."
         table="course_reviews"
-        live={false}
+        live={courseReviewsList.live}
+        rows={courseReviewsList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
@@ -755,7 +811,8 @@ export function LearnerFeedbackSurface() {
         title="Review Summaries"
         description="Per-course review rollups: average rating, volume, and AI summary."
         table="review_summaries"
-        live={false}
+        live={reviewSummariesList.live}
+        rows={reviewSummariesList.rows}
         columns={[
           { label: 'Course', get: (r) => idShort(r.course_id) },
           { label: 'Avg rating', get: (r) => (r.average_rating == null ? dash : Number(r.average_rating).toFixed(2)), right: true },
@@ -769,7 +826,8 @@ export function LearnerFeedbackSurface() {
         title="Peer Feedback"
         description="Feedback learners give each other on submissions, with ratings and status."
         table="peer_feedback"
-        live={false}
+        live={peerFeedbackList.live}
+        rows={peerFeedbackList.rows}
         columns={[
           { label: 'Submission', get: (r) => idShort(r.submission_id) },
           { label: 'Reviewer', get: (r) => idShort(r.reviewer_user_id) },
@@ -784,7 +842,8 @@ export function LearnerFeedbackSurface() {
         title="Peer Review Assignments"
         description="Who reviews whom: assignment, due date, and completion state."
         table="peer_review_assignments"
-        live={false}
+        live={peerReviewAssignmentsList.live}
+        rows={peerReviewAssignmentsList.rows}
         columns={[
           { label: 'Assignment', get: (r) => idShort(r.assignment_id) },
           { label: 'Reviewer', get: (r) => idShort(r.reviewer_user_id) },
@@ -799,7 +858,8 @@ export function LearnerFeedbackSurface() {
         title="Feedback Templates"
         description="Reusable feedback templates by type, including AI-generated ones."
         table="feedback_templates"
-        live={false}
+        live={feedbackTemplatesList.live}
+        rows={feedbackTemplatesList.rows}
         columns={[
           { label: 'Template', get: (r) => s(r.template_name) },
           { label: 'Type', get: (r) => s(r.feedback_type) },

@@ -254,6 +254,12 @@ function SurfaceIntro({ children }: { children: React.ReactNode }) {
 // ============================================================================
 
 export function CohortsSurface() {
+  const cohortMembersList = useLmsList('/api/admin/lms/cohort_members?limit=200');
+  const cohortCapacityList = useLmsList('/api/admin/lms/cohort_capacity?limit=200');
+  const cohortGroupsList = useLmsList('/api/admin/lms/cohort_groups?limit=200');
+  const cohortInstructorsList = useLmsList('/api/admin/lms/cohort_instructors?limit=200');
+  const cohortCalendarList = useLmsList('/api/admin/lms/cohort_calendar?limit=200');
+  const instructorProfilesList = useLmsList('/api/admin/lms/instructor_profiles?limit=200');
   const cohorts = useLmsList('/api/admin/lms/cohorts?limit=200');
   const courseTitles = useCourseTitles();
   const pathwayNames = usePathwayNames();
@@ -310,7 +316,8 @@ export function CohortsSurface() {
         description="Which learners belong to each cohort, and where each membership stands."
         table="cohort_members"
         panelOf="cohorts"
-        live={false}
+        live={cohortMembersList.live}
+        rows={cohortMembersList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
@@ -329,7 +336,8 @@ export function CohortsSurface() {
         description="Seat limits and waitlist settings per cohort."
         table="cohort_capacity"
         panelOf="cohorts"
-        live={false}
+        live={cohortCapacityList.live}
+        rows={cohortCapacityList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Max enrollments', get: (r) => s(r.max_enrollments), right: true },
@@ -345,7 +353,8 @@ export function CohortsSurface() {
         description="Sub-groups inside a cohort (breakout teams, study groups)."
         table="cohort_groups"
         panelOf="cohorts"
-        live={false}
+        live={cohortGroupsList.live}
+        rows={cohortGroupsList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Group', get: (r) => s(r.name) },
@@ -360,7 +369,8 @@ export function CohortsSurface() {
         description="Instructor assignments to cohorts, with role and active state."
         table="cohort_instructors"
         panelOf="cohorts"
-        live={false}
+        live={cohortInstructorsList.live}
+        rows={cohortInstructorsList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Instructor', get: (r) => idShort(r.instructor_user_id) },
@@ -376,7 +386,8 @@ export function CohortsSurface() {
         description="Dated events for a cohort — starts, deadlines, sessions, breaks."
         table="cohort_calendar"
         panelOf="cohorts"
-        live={false}
+        live={cohortCalendarList.live}
+        rows={cohortCalendarList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Type', get: (r) => s(r.event_type) },
@@ -391,7 +402,8 @@ export function CohortsSurface() {
         title="Instructor Profiles"
         description="The instructor roster — who teaches, their title, and their areas of expertise."
         table="instructor_profiles"
-        live={false}
+        live={instructorProfilesList.live}
+        rows={instructorProfilesList.rows}
         columns={[
           { label: 'Instructor', get: (r) => s(r.display_name) },
           { label: 'Title', get: (r) => s(r.title) },
@@ -412,6 +424,8 @@ export function CohortsSurface() {
 // ============================================================================
 
 export function EnrollmentsAdminSurface() {
+  const programTracksList = useLmsList('/api/admin/lms/program_tracks?limit=200');
+  const massEnrollmentBatchesList = useLmsList('/api/admin/lms/mass_enrollment_batches?limit=200');
   const pathwayNames = usePathwayNames();
 
   const stats = [
@@ -435,7 +449,8 @@ export function EnrollmentsAdminSurface() {
         title="Program Tracks"
         description="Tracks within a pathway that learners are placed on, with their clock-hour totals."
         table="program_tracks"
-        live={false}
+        live={programTracksList.live}
+        rows={programTracksList.rows}
         columns={[
           { label: 'Pathway', get: (r) => pathwayNames[String(r.pathway_id)] || idShort(r.pathway_id) },
           { label: 'Code', get: (r) => s(r.code) },
@@ -452,7 +467,8 @@ export function EnrollmentsAdminSurface() {
         title="Mass Enrollment Batches"
         description="Bulk enrollment import jobs — file, throughput, and outcome per batch."
         table="mass_enrollment_batches"
-        live={false}
+        live={massEnrollmentBatchesList.live}
+        rows={massEnrollmentBatchesList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Status', get: (r) => s(r.status) },
@@ -474,6 +490,7 @@ export function EnrollmentsAdminSurface() {
 // ============================================================================
 
 export function PacingSurface() {
+  const pacingSchedulesList = useLmsList('/api/admin/lms/pacing_schedules?limit=200');
   const stats = [
     { label: 'Schedules', value: dash, sub: 'lms.pacing_schedules · API pending' },
     { label: 'Cohorts paced', value: dash, sub: 'lms.pacing_schedules · API pending' },
@@ -494,7 +511,8 @@ export function PacingSurface() {
         title="Pacing Schedules"
         description="Release and target-completion dates per cohort, module, and lesson."
         table="pacing_schedules"
-        live={false}
+        live={pacingSchedulesList.live}
+        rows={pacingSchedulesList.rows}
         columns={[
           { label: 'Cohort', get: (r) => idShort(r.cohort_id) },
           { label: 'Module', get: (r) => idShort(r.module_id) },
@@ -517,6 +535,10 @@ export function PacingSurface() {
 // ============================================================================
 
 export function LearnerRecordsSurface() {
+  const emergencyContactsList = useLmsList('/api/admin/lms/emergency_contacts?limit=200');
+  const guardianConsentsList = useLmsList('/api/admin/lms/guardian_consents?limit=200');
+  const minorProfilesList = useLmsList('/api/admin/lms/minor_profiles?limit=200');
+  const minorConsentGuardrailsList = useLmsList('/api/admin/lms/minor_consent_guardrails?limit=200');
   const stats = [
     { label: 'Emergency contacts', value: dash, sub: 'lms.emergency_contacts · API pending' },
     { label: 'Guardian consents', value: dash, sub: 'lms.guardian_consents · API pending' },
@@ -538,7 +560,8 @@ export function LearnerRecordsSurface() {
         title="Emergency Contacts"
         description="Emergency contacts held for each learner, primary contact first-class."
         table="emergency_contacts"
-        live={false}
+        live={emergencyContactsList.live}
+        rows={emergencyContactsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Contact', get: (r) => s(r.contact_name) },
@@ -554,7 +577,8 @@ export function LearnerRecordsSurface() {
         title="Guardian Consents"
         description="Consent records granted by guardians for minor learners — type, state, and expiry."
         table="guardian_consents"
-        live={false}
+        live={guardianConsentsList.live}
+        rows={guardianConsentsList.rows}
         columns={[
           { label: 'Minor', get: (r) => idShort(r.minor_user_id) },
           { label: 'Guardian', get: (r) => idShort(r.guardian_user_id) },
@@ -571,7 +595,8 @@ export function LearnerRecordsSurface() {
         title="Minor Profiles"
         description="Profiles of minor learners — date of birth and the responsible guardian."
         table="minor_profiles"
-        live={false}
+        live={minorProfilesList.live}
+        rows={minorProfilesList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Date of birth', get: (r) => dDate(r.date_of_birth) },
@@ -588,7 +613,8 @@ export function LearnerRecordsSurface() {
         title="Minor Consent Guardrails"
         description="The guardrail record per minor learner — signed consent state, expiry, and revocation."
         table="minor_consent_guardrails"
-        live={false}
+        live={minorConsentGuardrailsList.live}
+        rows={minorConsentGuardrailsList.rows}
         columns={[
           { label: 'Learner', get: (r) => idShort(r.learner_user_id) },
           { label: 'Guardian', get: (r) => s(r.guardian_name) },
