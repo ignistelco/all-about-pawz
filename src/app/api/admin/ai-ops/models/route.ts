@@ -30,24 +30,20 @@ const MODEL_COLS = `m.id, m.name, m.provider, m.model_ref, m.version, m.status,
        THEN (a.total_cost / a.total_tokens * 1000)::float END AS cost_per_1k`;
 
 const MODEL_FROM = `FROM public.ai_models m
-  LEFT JOIN (
-    SELECT r.resolved_model_id AS model_id, count(*) AS invocations,
-           count(r.cost) AS costed_invocations,
-           avg(r.latency_ms) AS avg_latency_ms,
-           sum(coalesce(r.input_tokens,0) + coalesce(r.output_tokens,0)) AS total_tokens,
-           sum(coalesce(r.cost,0)) AS total_cost
-      FROM (
-        SELECT i.*, coalesce(i.model_id, (
-          SELECT m2.id FROM public.ai_models m2
-           WHERE m2.model_ref IN (i.metadata->>'model_ref', i.metadata->>'model_label')
-              OR m2.name IN (i.metadata->>'model_ref', i.metadata->>'model_label')
-           ORDER BY m2.created_at ASC LIMIT 1
-        )) AS resolved_model_id
-          FROM public.ai_invocations i
-      ) r
-     WHERE r.resolved_model_id IS NOT NULL
-     GROUP BY r.resolved_model_id
-  ) a ON a.model_id = m.id`;
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS invocations,
+           count(i.cost) AS costed_invocations,
+           avg(i.latency_ms) AS avg_latency_ms,
+           sum(coalesce(i.input_tokens,0) + coalesce(i.output_tokens,0)) AS total_tokens,
+           sum(coalesce(i.cost,0)) AS total_cost
+      FROM public.ai_invocations i
+     WHERE coalesce(i.model_id, (
+             SELECT m2.id FROM public.ai_models m2
+              WHERE m2.model_ref IN (i.metadata->>'model_ref', i.metadata->>'model_label')
+                 OR m2.name IN (i.metadata->>'model_ref', i.metadata->>'model_label')
+              ORDER BY m2.created_at ASC LIMIT 1
+           )) = m.id
+  ) a ON true`;
 
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("ai_ops", "read");
