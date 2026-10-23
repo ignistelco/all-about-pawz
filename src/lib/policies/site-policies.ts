@@ -173,3 +173,54 @@ export async function upsertDocPolicy(
   const created = await createDocPolicy(c, tenant, title, body ?? "");
   return { policy: created, created: true };
 }
+
+/**
+ * H1 publish propagation — the marketplace policy desk
+ * (/api/admin/policies/marketplace) publishes into seller_policies, but
+ * the customer / employee / telemed / public policy surfaces read THIS
+ * doc store. Publishing a marketplace policy therefore mirrors it here:
+ * find-or-create the doc policy of the same title, set its body to the
+ * published text, and set its status to match (published ↔ draft), so a
+ * publish — or an unpublish — actually reaches the surfaces that read
+ * policies. A body change on a published article mints the next
+ * doc_article_versions row, like every doc-store write. Keyed by the
+ * slugified title, the same key the CMS upsert contract uses.
+ */
+export async function syncMarketplacePolicyToDocStore(
+  c: PgClient,
+  tenant: string,
+  input: { title: string; body: string | null; published: boolean },
+): Promise<{ docPolicyId: string; created: boolean }> {
+  const slug = slugifyPolicyTitle(input.title);
+  const { rows: existing } = await c.query(
+    `SELECT ${POLICY_COLS} FROM public.doc_articles
+      WHERE tenant_id = $1 AND content_type = 'policy' AND slug = $2 LIMIT 1`,
+    [tenant, slug],
+  );
+  if (!existing[0]) {
+    if (!input.published) return { docPolicyId: "", created: false };
+    const created = await createDocPolicy(c, tenant, input.title, input.body ?? "");
+    return { docPolicyId: created.id, created: true };
+  }
+  const before = existing[0];
+  const { rows } = await c.query(
+    `UPDATE public.doc_articles
+        SET title = $3, body = COALESCE($4, body),
+            status = $5,
+            published_at = CASE WHEN $5 = 'published' THEN COALESCE(published_at, now()) ELSE published_at END,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2::uuid
+      RETURNING ${POLICY_COLS}`,
+    [tenant, before.id, input.title, input.body, input.published ? "published" : "draft"],
+  );
+  const updated = rows[0];
+  if (
+    updated &&
+    input.published &&
+    input.body !== null &&
+    input.body !== before.body
+  ) {
+    await mintNextVersion(c, tenant, updated, "Published from the marketplace policy desk (H1 propagation)");
+  }
+  return { docPolicyId: updated ? String(updated.id) : String(before.id), created: false };
+}

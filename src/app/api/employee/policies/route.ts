@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { employeeUserId } from "@/lib/employee/staff";
+import { recordAcceptance } from "@/lib/policies/acceptances";
 
 // ============================================================================
 // GET /api/employee/policies — F4 · Policy Management + H1 · Policy
@@ -85,6 +86,31 @@ export async function GET(req: NextRequest) {
         [tenant, userId],
       );
 
+      // F4 version history: the doc store's version rows for the
+      // policies above, fanned out to this portal like the policies
+      // themselves (previously versions reached no portal surface).
+      const policyIds = (policies.rows as Record<string, unknown>[]).map((p) => String(p.id));
+      const versionsByPolicy: Record<string, unknown[]> = {};
+      if (policyIds.length) {
+        const v = await client.query(
+          `SELECT article_id::text AS article_id, version_number, title, body, change_note, created_at
+             FROM public.doc_article_versions
+            WHERE article_id::text = ANY($1::text[])
+            ORDER BY article_id, version_number DESC`,
+          [policyIds],
+        );
+        for (const row of v.rows as Record<string, unknown>[]) {
+          const key = String(row.article_id);
+          (versionsByPolicy[key] ??= []).push({
+            version: Number(row.version_number),
+            title: row.title,
+            body: row.body ?? null,
+            changeNote: row.change_note ?? null,
+            createdAt: row.created_at ?? null,
+          });
+        }
+      }
+
       return NextResponse.json({
         policies: (policies.rows as Record<string, unknown>[]).map((p) => ({
           id: p.id,
@@ -92,6 +118,10 @@ export async function GET(req: NextRequest) {
           body: p.body,
           sortOrder: p.sort_order,
           updatedAt: p.updated_at,
+          currentVersion: (versionsByPolicy[String(p.id)] ?? [])[0]
+            ? Number((versionsByPolicy[String(p.id)][0] as { version: number }).version)
+            : 1,
+          versions: versionsByPolicy[String(p.id)] ?? [],
         })),
         acceptances: (acceptances.rows as Record<string, unknown>[]).map((a) => ({
           id: a.id,
@@ -107,3 +137,53 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: e.message || "Failed to load policies" }, { status: 500 });
   }
 }
+
+// ===========================================================================
+// POST /api/employee/policies { user_id, policy_id } — H3 · Employee
+// acceptances, the WRITE leg. The registry (cms_policy_acceptances) had
+// readers only; this records the staff member's acceptance of the
+// policy's current version (groomers ride the same crm_staff identity —
+// is_groomer resolves their audience in the admin registry). The staff
+// check is the GET's: the caller must hold a crm_staff row in the
+// tenant. Version resolution + idempotency live in
+// lib/policies/acceptances.
+// ===========================================================================
+export async function POST(req: NextRequest) {
+  const b = await req.json().catch(() => ({}));
+  const { searchParams } = new URL(req.url);
+  const userId = await employeeUserId(
+    (typeof b.user_id === "string" && b.user_id) || searchParams.get("user_id"),
+  );
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
+  }
+  const policyId = typeof b.policy_id === "string" ? b.policy_id.trim() : "";
+  if (!policyId) {
+    return NextResponse.json({ error: "policy_id required" }, { status: 400 });
+  }
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const s = await client.query(
+        `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+        [tenant, userId],
+      );
+      if (!s.rows[0]) {
+        return NextResponse.json({ error: "not_staff" }, { status: 403 });
+      }
+      const res = await recordAcceptance(client, tenant, { userId }, policyId);
+      if (!res.ok) {
+        return NextResponse.json({ error: res.error }, { status: res.status });
+      }
+      return NextResponse.json(
+        { acceptance: res.acceptance, already: res.already },
+        { status: res.already ? 200 : 201 },
+      );
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/policies POST]", e.message);
+    return NextResponse.json({ error: e.message || "Failed to record acceptance" }, { status: 500 });
+  }
+}
+

@@ -5,6 +5,7 @@ import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 import { evaluatePolicyEnforcement, validateEnforcementRules, SEVERITIES } from "@/lib/policies/enforcement"
+import { syncMarketplacePolicyToDocStore } from "@/lib/policies/site-policies"
 
 export const dynamic = "force-dynamic"
 
@@ -492,6 +493,10 @@ export async function POST(req: NextRequest) {
             RETURNING ${POLICY_COLS_PLAIN}`,
           [tenant, policyId],
         )
+        // H1: propagate to the doc store the policy surfaces read.
+        const sync = await syncMarketplacePolicyToDocStore(c, tenant, {
+          title: String(policy.title), body: policy.body ? String(policy.body) : null, published: true,
+        })
         await writeSellerAudit(c, {
           tenantId: tenant,
           actorId,
@@ -500,9 +505,9 @@ export async function POST(req: NextRequest) {
           entityType: "seller_policy",
           entityId: policyId,
           beforeState: { status: policy.status, current_version: currentVersion },
-          afterState: { status: "published", version: currentVersion, slug: policy.slug, republish: true },
+          afterState: { status: "published", version: currentVersion, slug: policy.slug, republish: true, doc_policy_id: sync.docPolicyId || null, doc_created: sync.created },
         })
-        return { ok: true, policy: rows[0] }
+        return { ok: true, policy: rows[0], doc_policy_id: sync.docPolicyId || null }
       }
       const version = Math.max(currentVersion, 0) + 1
       await c.query(
@@ -525,6 +530,10 @@ export async function POST(req: NextRequest) {
           RETURNING ${POLICY_COLS_PLAIN}`,
         [tenant, policyId, version],
       )
+      // H1: propagate to the doc store the policy surfaces read.
+      const sync = await syncMarketplacePolicyToDocStore(c, tenant, {
+        title: String(policy.title), body: policy.body ? String(policy.body) : null, published: true,
+      })
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -533,9 +542,9 @@ export async function POST(req: NextRequest) {
         entityType: "seller_policy",
         entityId: policyId,
         beforeState: { status: policy.status, current_version: currentVersion },
-        afterState: { status: "published", version, slug: policy.slug },
+        afterState: { status: "published", version, slug: policy.slug, doc_policy_id: sync.docPolicyId || null, doc_created: sync.created },
       })
-      return { ok: true, policy: rows[0] }
+      return { ok: true, policy: rows[0], doc_policy_id: sync.docPolicyId || null }
     })
     if (!result) return fail("Database unavailable", 503)
     const err = errOf(result)
@@ -560,6 +569,10 @@ export async function POST(req: NextRequest) {
           RETURNING ${POLICY_COLS_PLAIN}`,
         [tenant, policyId],
       )
+      // H1: the doc-store mirror leaves the published surfaces too.
+      const sync = await syncMarketplacePolicyToDocStore(c, tenant, {
+        title: String(policy.title), body: null, published: false,
+      })
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -568,9 +581,9 @@ export async function POST(req: NextRequest) {
         entityType: "seller_policy",
         entityId: policyId,
         beforeState: { status: "published", current_version: policy.current_version },
-        afterState: { status: "draft", slug: policy.slug },
+        afterState: { status: "draft", slug: policy.slug, doc_policy_id: sync.docPolicyId || null },
       })
-      return { ok: true, policy: rows[0] }
+      return { ok: true, policy: rows[0], doc_policy_id: sync.docPolicyId || null }
     })
     if (!result) return fail("Database unavailable", 503)
     const err = errOf(result)
