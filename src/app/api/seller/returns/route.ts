@@ -830,6 +830,114 @@ const REQUEST_TRANSITIONS: Record<string, { from: string[]; to: string }> = {
   complete: { from: ["received", "inspection", "approved_for_refund"], to: "completed" },
 }
 
+// B6.5 — the forwarding leg (census K.7): a seller's dispute response
+// reaches the Stripe dispute itself, not only the platform's case file.
+// Resolution: the case's order → its Stripe payment intent → the
+// charge → the charge's dispute. The seller's note becomes the
+// evidence explanation; an evidence link is fetched and uploaded as a
+// dispute-evidence file, then the evidence is SUBMITTED. Cases with no
+// Stripe dispute behind them (platform-side return disputes, orders
+// paid without Stripe) resolve to an honest 'no_stripe_dispute' — the
+// response stays on the case and the seller is told which happened.
+interface DisputeForwardResult {
+  status: "submitted" | "no_stripe_dispute" | "failed";
+  stripe_dispute_id?: string;
+  detail: string;
+}
+
+async function forwardDisputeEvidenceToStripe(job: {
+  orderId: string | null;
+  notes: string;
+  evidenceUrl: string;
+}): Promise<DisputeForwardResult> {
+  if (!job.orderId) {
+    return {
+      status: "no_stripe_dispute",
+      detail:
+        "This case isn't tied to an order charge, so there is no Stripe dispute to receive evidence — your response is on file with the platform.",
+    };
+  }
+  try {
+    const { getStripe } = await import("@/lib/stripe");
+    const stripe = getStripe();
+    if (!stripe) {
+      return {
+        status: "failed",
+        detail:
+          "Stripe isn't configured on the platform right now, so your response could not be forwarded — it is recorded on the case for the platform team.",
+      };
+    }
+    const pi = await withPg(async (c) => {
+      const r = await c.query(
+        `SELECT stripe_payment_intent_id FROM public.commerce_orders WHERE id = $1::uuid LIMIT 1`,
+        [job.orderId],
+      );
+      const v = r.rows[0]?.stripe_payment_intent_id;
+      return typeof v === "string" && v ? v : null;
+    });
+    if (!pi) {
+      return {
+        status: "no_stripe_dispute",
+        detail:
+          "This order wasn't charged through Stripe, so there is no Stripe dispute to receive evidence — your response is on file with the platform.",
+      };
+    }
+    const charges = await stripe.charges.list({ payment_intent: pi, limit: 1 });
+    const charge = charges.data[0];
+    const disputeId =
+      typeof charge?.dispute === "string" ? charge.dispute : charge?.dispute?.id;
+    if (!disputeId) {
+      return {
+        status: "no_stripe_dispute",
+        detail:
+          "No Stripe chargeback is open on this order's charge — your response is on file with the platform, and there is nothing at Stripe to submit it to.",
+      };
+    }
+    const evidence: Record<string, string> = {};
+    if (job.notes) evidence.uncategorized_text = job.notes;
+    let fileNote = "";
+    if (job.evidenceUrl) {
+      try {
+        const f = await fetch(job.evidenceUrl);
+        if (!f.ok) throw new Error(`fetch ${f.status}`);
+        const buf = Buffer.from(await f.arrayBuffer());
+        const name =
+          job.evidenceUrl.split("/").pop()?.split("?")[0] || "evidence";
+        const up = await stripe.files.create({
+          purpose: "dispute_evidence",
+          file: {
+            data: buf,
+            name,
+            type: f.headers.get("content-type") || "application/octet-stream",
+          },
+        });
+        evidence.uncategorized_file = up.id;
+      } catch {
+        fileNote =
+          " Your evidence link itself could not be fetched for upload to Stripe — the link is recorded on the case.";
+      }
+    }
+    if (!evidence.uncategorized_text && !evidence.uncategorized_file) {
+      return {
+        status: "failed",
+        stripe_dispute_id: disputeId,
+        detail: `Nothing could be submitted to Stripe for this chargeback.${fileNote}`,
+      };
+    }
+    await stripe.disputes.update(disputeId, { evidence, submit: true });
+    return {
+      status: "submitted",
+      stripe_dispute_id: disputeId,
+      detail: `Your evidence was submitted to Stripe for this chargeback.${fileNote}`,
+    };
+  } catch (e) {
+    return {
+      status: "failed",
+      detail: `Forwarding to Stripe failed (${e instanceof Error ? e.message : "unknown error"}) — your response is recorded on the case for the platform team.`,
+    };
+  }
+}
+
 export async function PATCH(req: NextRequest) {
   const denied = await sellerSectionGuard("returns");
   if (denied) return denied;
@@ -844,6 +952,15 @@ export async function PATCH(req: NextRequest) {
     const id = typeof (body as any)?.id === "string" ? (body as any).id : ""
     if (!id) return NextResponse.json({ error: "An id is required." }, { status: 400 })
     const tenant = TENANT_ID()
+
+    // Set by the kind:"dispute" branch when a response is recorded;
+    // the Stripe forwarding leg runs after the transaction commits.
+    let disputeForwardJob: {
+      disputeId: string;
+      orderId: string | null;
+      notes: string;
+      evidenceUrl: string;
+    } | null = null;
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
@@ -980,7 +1097,7 @@ export async function PATCH(req: NextRequest) {
         return { error: "Evidence must be a link (https://…).", status: 400 }
       }
       const cur = await c.query(
-        `SELECT id, status, evidence_urls, notes FROM public.seller_disputes
+        `SELECT id, status, evidence_urls, notes, order_id FROM public.seller_disputes
           WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
         [id, sellerId, tenant],
       )
@@ -1018,12 +1135,71 @@ export async function PATCH(req: NextRequest) {
         afterState: { status: nextStatus, evidence_count: evidence.length },
         ipAddress: requestIp(req),
       })
+      // Hand the response to the Stripe-forwarding leg below (B6.5):
+      // it runs after this transaction commits — Stripe calls don't
+      // belong inside a DB block — and records its own outcome on the
+      // case.
+      disputeForwardJob = {
+        disputeId: id,
+        orderId: row.order_id ? String(row.order_id) : null,
+        notes,
+        evidenceUrl,
+      }
       return { ok: true, dispute: upd.rows[0] }
     })
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ((out as any).error)
       return NextResponse.json({ error: (out as any).error }, { status: (out as any).status || 500 })
+
+    // Dispute responses only: forward the evidence to the Stripe
+    // dispute (B6.5) and record the outcome ON the case, so the seller
+    // and the desk can both see whether Stripe has the evidence.
+    if (disputeForwardJob) {
+      const forward = await forwardDisputeEvidenceToStripe(disputeForwardJob);
+      const job = disputeForwardJob;
+      await withPg(async (c) => {
+        const sellerId = await authedSeller(c, tenant, email);
+        if (!sellerId) return;
+        const cur = await c.query(
+          `SELECT evidence_urls FROM public.seller_disputes
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [job.disputeId, sellerId, tenant],
+        );
+        if (!cur.rows[0]) return;
+        const evidence: unknown[] = Array.isArray(cur.rows[0].evidence_urls)
+          ? [...cur.rows[0].evidence_urls]
+          : [];
+        evidence.push({
+          type: "stripe_submission",
+          status: forward.status,
+          stripe_dispute_id: forward.stripe_dispute_id ?? null,
+          detail: forward.detail,
+          at: new Date().toISOString(),
+        });
+        await c.query(
+          `UPDATE public.seller_disputes
+              SET evidence_urls = $4::jsonb, updated_at = now()
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3`,
+          [job.disputeId, sellerId, tenant, JSON.stringify(evidence)],
+        );
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: "dispute.evidence_forwarded",
+          entityType: "seller_dispute",
+          entityId: job.disputeId,
+          afterState: {
+            forward_status: forward.status,
+            stripe_dispute_id: forward.stripe_dispute_id ?? null,
+          },
+          ipAddress: requestIp(req),
+        });
+      });
+      (out as any).stripe_forward = forward;
+    }
+
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json(
