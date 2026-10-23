@@ -37,6 +37,11 @@ export type ResolvedShopLine = {
   // commerce_catalog_items id — the id promotion scope targets resolve
   // against (null when the line could not be bridged to the catalog).
   catalogItemId: string | null
+  // Reship (subscribe & save) eligibility — the catalog's
+  // autoship_eligible flag, the same signal the retired express route
+  // read as `consumable`. The intent route applies the Reship discount
+  // only to a single-line order whose line carries this flag.
+  reshipEligible?: boolean
 }
 
 export type ResolveShopLinesResult =
@@ -157,9 +162,11 @@ export async function resolveShopLines(
     let stripePriceId: string | null
     let image: string | null
     let catalogItemId: string | null
+    let reshipEligible = false
     const feed = feedById.get(pid)
     if (feed) {
       name = String(feed.name ?? "")
+      reshipEligible = feed.consumable === true
       const fp = Number(feed.price)
       cents = Number.isFinite(fp) && fp > 0 ? Math.round(fp * 100) : null
       const shipCents = Math.round(Number(feed.ship || 0) * 100)
@@ -182,6 +189,7 @@ export async function resolveShopLines(
       stripePriceId = legacy.stripePriceId
       image = typeof legacy.image === "string" ? legacy.image : null
       catalogItemId = legacy.id
+      reshipEligible = !!(legacy as unknown as Record<string, unknown>)?.consumable
     }
 
     if (!stripePriceId && cents == null) {
@@ -197,6 +205,7 @@ export async function resolveShopLines(
       image,
       stripePriceId,
       catalogItemId,
+      reshipEligible,
     })
   }
 
