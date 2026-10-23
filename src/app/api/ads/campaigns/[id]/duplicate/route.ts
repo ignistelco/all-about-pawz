@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPgPool } from "@/lib/pg";
+import { getPgWithRetry } from "@/lib/pg";
 import { getCurrentUser } from "@/lib/auth/server";
 import { loadOwnedCampaign } from "@/lib/ads/advertiser";
 
@@ -25,7 +25,7 @@ export async function POST(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   const { campaign } = owned;
-  const client = await getPgPool().connect();
+  const client = await getPgWithRetry();
   try {
     await client.query("BEGIN");
     const ins = await client.query(
