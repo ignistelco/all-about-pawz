@@ -66,7 +66,8 @@ const UUID_RE =
 const PAYOUT_COLS = `
   p.id, p.seller_id, s.display_name AS seller_name, s.status AS seller_status,
   p.amount::float AS amount, p.status, p.payout_method_id,
-  p.scheduled_at, p.paid_at, p.created_at, p.updated_at
+  p.scheduled_at, p.paid_at, p.created_at, p.updated_at,
+  p.execution_error, p.stripe_transfer_id
 `;
 
 const FROM = `
@@ -135,9 +136,42 @@ export async function GET(req: NextRequest) {
           ORDER BY p.created_at ASC`,
         [tenant]
       );
+      // Failed payouts (E1): the repair queue — payouts the Connect
+      // execution (lib/sellers/payout-execution) recorded a failure
+      // against, WITH the recorded failure and transfer id, so the
+      // desk works the failure instead of filtering a bare status.
+      // A failure the repair path already cleared (execution_error
+      // back to NULL, status advanced) leaves this queue on its own.
+      const { rows: failedPayouts } = await c.query(
+        `SELECT ${PAYOUT_COLS} ${FROM}
+          WHERE p.tenant_id = $1
+            AND (p.status = 'failed' OR p.execution_error IS NOT NULL)
+          ORDER BY p.updated_at DESC
+          LIMIT 100`,
+        [tenant]
+      );
+      // Payout schedule (E1): the forward calendar — every payout not
+      // yet terminal, grouped by its scheduled date, so the desk sees
+      // what falls due when (amounts + counts per day, next 90 days
+      // of scheduled dates plus the unscheduled tail, which exists
+      // when a seller's delay policy was unconfigured at accrual).
+      const { rows: schedule } = await c.query(
+        `SELECT (p.scheduled_at AT TIME ZONE 'UTC')::date::text AS day,
+                count(*)::int AS n,
+                COALESCE(SUM(p.amount), 0)::float AS total,
+                count(DISTINCT p.seller_id)::int AS sellers
+           FROM public.seller_payouts p
+          WHERE p.tenant_id = $1
+            AND p.status IN ('pending', 'approved', 'on_hold')
+          GROUP BY 1
+          ORDER BY 1 ASC NULLS LAST`,
+        [tenant]
+      );
       return {
         payouts,
         counts,
+        failed_payouts: failedPayouts,
+        schedule,
         final_settlement: finalSettlement,
         disbursement_gated:
           "Payout execution runs on the decided money model (agency model, Stripe Connect Express, destination charges; delay_days 3/5/7 by performance score) from the Admin Trust Center follow-on module — production-side only. This desk records review state only; it never marks a payout paid.",

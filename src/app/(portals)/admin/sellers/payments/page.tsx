@@ -33,6 +33,7 @@ type StandingDetail = {
     commission_rate: number | null;
     tax_id_last4: string | null;
   };
+  reserve_percent?: number | null;
   wallet: { id: string; balance: number; pending_balance: number; currency: string; updated_at: string } | null;
   wallet_transactions: Array<{ id: string; transaction_type: string; amount: number; balance_after: number | null; notes: string | null; created_at: string }>;
   payouts: Array<{ id: string; amount: number; status: string; scheduled_at: string | null; paid_at: string | null; created_at: string }>;
@@ -73,6 +74,7 @@ export default function SellerPaymentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [holdAmount, setHoldAmount] = useState('');
   const [holdNote, setHoldNote] = useState('');
+  const [reservePct, setReservePct] = useState('');
   const [acting, setActing] = useState(false);
 
   const loadList = useCallback(() => {
@@ -119,6 +121,32 @@ export default function SellerPaymentsPage() {
       setHoldNote('');
       loadDetail(selected);
       loadList();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Action failed');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const reserveAction = async (clear: boolean) => {
+    if (!selected) return;
+    const percent = clear ? null : Number(reservePct);
+    if (!clear && (!Number.isFinite(percent) || percent < 0 || percent > 100)) {
+      setError('Enter a reserve percentage between 0 and 100.');
+      return;
+    }
+    setError(null);
+    setActing(true);
+    try {
+      const r = await fetch('/api/admin/sellers/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_reserve_policy', seller_id: selected, percent }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Action failed');
+      setReservePct('');
+      loadDetail(selected);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Action failed');
     } finally {
@@ -248,6 +276,50 @@ export default function SellerPaymentsPage() {
                 >
                   Release hold
                 </button>
+              </div>
+              <div className="mt-4 border-t border-border pt-3">
+                <p className="text-[13px]">
+                  Reserve policy for this seller:{' '}
+                  <strong>
+                    {detail.reserve_percent === null || detail.reserve_percent === undefined
+                      ? 'no reserve configured'
+                      : `${detail.reserve_percent}% of each accrual is withheld`}
+                  </strong>
+                </p>
+                <p className="text-[12px] text-muted-foreground">
+                  The earnings accrual applies this percentage automatically, moving that share of
+                  every credit into the held bucket with a reserve ledger row. Clearing it returns
+                  the seller to the tenant default (or no reserve, when no default is set).
+                </p>
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <label className="text-[12px] text-muted-foreground">
+                    Reserve %
+                    <input
+                      value={reservePct}
+                      onChange={(e) => setReservePct(e.target.value)}
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      className="mt-1 block w-28 rounded-md border px-2 py-1.5 text-[13px]"
+                      placeholder="e.g. 10"
+                    />
+                  </label>
+                  <button
+                    className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                    disabled={acting}
+                    onClick={() => reserveAction(false)}
+                  >
+                    Set reserve
+                  </button>
+                  <button
+                    className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                    disabled={acting}
+                    onClick={() => reserveAction(true)}
+                  >
+                    Clear override
+                  </button>
+                </div>
               </div>
               {detail.wallet_transactions.length > 0 && (
                 <ul className="mt-4 divide-y divide-border text-[13px]">
