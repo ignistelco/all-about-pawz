@@ -220,6 +220,11 @@ export default function PerformanceOverviewPage() {
   if (perf.loading || gov.loading) return <SellerLoading label="Loading your performance…" />
   if (perf.error || !perf.data) return <SellerLoadError error={perf.error || "Failed to load"} />
 
+  // The standing leg reads the governance record separately: if THAT
+  // read failed, standing is unknown — it must never collapse into
+  // "Good standing". (Census fix, 2026-10-23.)
+  const govFailed = Boolean(gov.error || !gov.data)
+
   const openViolations = (gov.data?.violations || []).filter(
     (v) => !["resolved", "closed", "dismissed"].includes(String(v.status || "").toLowerCase()),
   ).length
@@ -237,7 +242,19 @@ export default function PerformanceOverviewPage() {
 
       <RefreshMeasurements onDone={() => perf.reload()} />
 
-      {openViolations === 0 ? (
+      {govFailed ? (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <span>
+            <strong>Standing couldn&apos;t be loaded</strong> — your governance record
+            didn&apos;t load ({gov.error || "no data"}), so your standing is unknown right
+            now.{" "}
+            <Link href="/seller/governance/violations" className="font-medium underline">
+              Check your governance record
+            </Link>
+          </span>
+        </div>
+      ) : openViolations === 0 ? (
         <div className="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm">
           <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
           <span>

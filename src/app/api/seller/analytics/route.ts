@@ -62,8 +62,9 @@ const REPORT_TYPES = [
 // POST /api/seller/analytics — run a report now. Creates the definition
 // (first use) and a run row, computes the summary from the seller's real
 // rows, and closes the run as completed with finished_at set. 'traffic'
-// has no connected seller data source, so its run closes as failed with
-// the reason recorded on the row — the run history tells the truth.
+// reads the storefront's analytics_events, attributed to the seller
+// through the events' items (census fix, 2026-10-23 — the same
+// attribution computeSellerMetrics writes traffic facts with).
 export async function POST(req: NextRequest) {
   const denied = await sellerSectionGuard("analytics");
   if (denied) return denied;
@@ -244,7 +245,26 @@ export async function POST(req: NextRequest) {
         );
         summary = r.rows[0] as Record<string, unknown>;
       } else {
-        failure = "No storefront traffic data source is connected for sellers yet.";
+        // traffic — storefront analytics_events attributed through the
+        // events' items (item → commerce_catalog_items.metadata).
+        const r = await c.query(
+          `SELECT
+             count(*) FILTER (WHERE e.event_name = 'view_item')::int AS product_views,
+             count(DISTINCT e.session_id) FILTER (WHERE e.event_name = 'view_item')::int AS sessions,
+             count(*) FILTER (WHERE e.event_name = 'add_to_cart')::int AS cart_adds,
+             count(*) FILTER (WHERE e.event_name = 'begin_checkout')::int AS checkouts
+           FROM public.analytics_events e
+           WHERE e.created_at >= now() - ($3 || ' days')::interval
+             AND e.event_name IN ('view_item', 'add_to_cart', 'begin_checkout')
+             AND EXISTS (
+               SELECT 1
+                 FROM jsonb_array_elements(coalesce(e.event_data->'items', '[]'::jsonb)) it
+                 JOIN public.commerce_catalog_items ci ON ci.id::text = it->>'item_id'
+                WHERE ci.tenant_id = $1 AND ci.metadata->>'seller_id' = $2
+             )`,
+          [tenant, sellerId, String(days)],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
       }
 
       await c.query(

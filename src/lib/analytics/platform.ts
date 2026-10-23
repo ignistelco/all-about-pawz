@@ -143,6 +143,11 @@ export const METRIC_DEFINITIONS: { key: string; name: string; formula: string; u
   { key: "inventory_days_of_supply", name: "Days of supply", formula: "Units available ÷ (units sold in the last 30 days ÷ 30). Written only when units were sold in the last 30 days.", unit: "days", computable: true },
   { key: "carrier_orders_count", name: "Carrier orders", formula: "All-time count of the seller's attributed commerce_orders carrying the carrier named in the fact's dimension {carrier}.", unit: "count", computable: true },
   { key: "carrier_delivered_count", name: "Carrier delivered orders", formula: "All-time count of the seller's attributed commerce_orders with that carrier whose fulfillment_status (or status) is 'delivered'. Facts carry dimension {carrier}.", unit: "count", computable: true },
+  { key: "traffic_product_views", name: "Traffic — product views (30d)", formula: "Count of storefront view_item events in public.analytics_events over the last 30 days whose items name a product of this seller (event_data.items[].item_id → commerce_catalog_items.metadata.seller_id — the same attribution the sales facts use). Facts carry dimension {period: '30d'}.", unit: "count", computable: true },
+  { key: "traffic_sessions", name: "Traffic — sessions with a product view (30d)", formula: "Distinct session_id values among the seller's attributed view_item events (analytics_events) over the last 30 days. Facts carry dimension {period: '30d'}.", unit: "count", computable: true },
+  { key: "traffic_cart_adds", name: "Traffic — add-to-cart events (30d)", formula: "Count of add_to_cart events in public.analytics_events over the last 30 days attributed to the seller through their items. Facts carry dimension {period: '30d'}.", unit: "count", computable: true },
+  { key: "conversion_cart_rate", name: "Conversion — view-to-cart rate (30d)", formula: "traffic_cart_adds ÷ traffic_product_views × 100 over the same 30 days. Written only when product views > 0 — never as a fabricated 0/0. Facts carry dimension {period: '30d'}.", unit: "%", computable: true },
+  { key: "conversion_checkout_rate", name: "Conversion — view-to-checkout rate (30d)", formula: "Attributed begin_checkout events (analytics_events) ÷ traffic_product_views × 100 over the last 30 days. Written only when product views > 0. Facts carry dimension {period: '30d'}.", unit: "%", computable: true },
 ];
 
 /** Idempotent seed of the definition configuration for one tenant.
@@ -404,6 +409,46 @@ export async function computeSellerMetrics(
         perSeller[sellerId].sales_orders_30d = orders;
         perSeller[sellerId].sales_revenue_30d = revenue;
       }
+    }
+
+    // Traffic + conversion facts (§9.2 / §9.3) — the storefront's own
+    // analytics_events are the traffic source: view_item / add_to_cart /
+    // begin_checkout events carry items[].item_id, attributed to the
+    // seller through commerce_catalog_items.metadata.seller_id (the
+    // sales attribution). Before this block no writer could produce a
+    // fact the Traffic/Conversion pages' needles match, so both pages
+    // were permanently empty despite the events flowing.
+    {
+      const { rows: trows } = await client.query(
+        `SELECT
+           count(*) FILTER (WHERE e.event_name = 'view_item')::int AS views,
+           count(DISTINCT e.session_id) FILTER (WHERE e.event_name = 'view_item')::int AS sessions,
+           count(*) FILTER (WHERE e.event_name = 'add_to_cart')::int AS cart_adds,
+           count(*) FILTER (WHERE e.event_name = 'begin_checkout')::int AS checkouts
+         FROM public.analytics_events e
+         WHERE e.created_at >= now() - interval '30 days'
+           AND e.event_name IN ('view_item', 'add_to_cart', 'begin_checkout')
+           AND EXISTS (
+             SELECT 1
+               FROM jsonb_array_elements(coalesce(e.event_data->'items', '[]'::jsonb)) it
+               JOIN public.commerce_catalog_items ci ON ci.id::text = it->>'item_id'
+              WHERE ci.tenant_id = $1::uuid AND ci.metadata->>'seller_id' = $2
+           )`,
+        [tenantId, sellerId],
+      );
+      const t = trows[0] ?? {};
+      const tdim = { period: "30d" };
+      const views = int(t.views);
+      await writeFact(client, tenantId, sellerId, "traffic_product_views", views, tdim);
+      await writeFact(client, tenantId, sellerId, "traffic_sessions", int(t.sessions), tdim);
+      await writeFact(client, tenantId, sellerId, "traffic_cart_adds", int(t.cart_adds), tdim);
+      factsWritten += 3;
+      if (views > 0) {
+        await writeFact(client, tenantId, sellerId, "conversion_cart_rate", num((int(t.cart_adds) / views) * 100), tdim);
+        await writeFact(client, tenantId, sellerId, "conversion_checkout_rate", num((int(t.checkouts) / views) * 100), tdim);
+        factsWritten += 2;
+      }
+      perSeller[sellerId].traffic_product_views_30d = views;
     }
 
     // Regional facts (§11.7) — all-time, grouped by the US state parsed

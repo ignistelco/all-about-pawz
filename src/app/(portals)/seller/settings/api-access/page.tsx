@@ -1,22 +1,35 @@
 'use client'
 
-// Settings — API access (seller-type entitlement: manufacturer_brand
-// and supplier accounts; the route enforces it — this page renders
-// what the route answers). There is no seller API-key store in the
-// designed schema, so entitled accounts see their entitlement and the
-// provisioning path — no keys are invented here.
+// Settings — API access (§16.1; seller-type entitlement:
+// manufacturer_brand and supplier accounts; the route enforces it —
+// this page renders what the route answers). Entitled accounts manage
+// their own keys here: generate (the secret is shown ONCE), rotate
+// (new key issued, old key revoked), and revoke — backed by
+// /api/seller/api-access over public.api_keys.
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { KeyRound, Upload } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLoading } from "@/components/pawz/seller/SellerData"
 
+type ApiKey = {
+  id: string
+  name: string
+  label?: string | null
+  prefix?: string | null
+  last_four?: string | null
+  scopes?: string[]
+  revoked: boolean
+  last_used?: string | null
+  created_at: string
+}
+
 type ApiAccessData = {
   allowed: boolean
   sellerType: string
   provisioning?: string
-  keys?: unknown[]
+  keys?: ApiKey[]
   error?: string
 }
 
@@ -33,6 +46,74 @@ export default function ApiAccessPage() {
   const [data, setData] = useState<ApiAccessData | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [summary, setSummary] = useState<IntegrationSummary>({ providers: null, webhooks: null, dpa: null })
+  const [newSecret, setNewSecret] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const r = await fetch("/api/seller/api-access", { cache: "no-store" })
+    const d = (await r.json().catch(() => ({}))) as ApiAccessData
+    setData(d)
+  }, [])
+
+  async function generateKey() {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const r = await fetch("/api/seller/api-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "Couldn't generate a key")
+      setNewSecret(d.rawSecret as string)
+      await load()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't generate a key")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revokeKey(id: string) {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const r = await fetch("/api/seller/api-access", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "Couldn't revoke the key")
+      await load()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't revoke the key")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function rotateKey(key: ApiKey) {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const r = await fetch("/api/seller/api-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: key.label || key.name }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "Couldn't rotate the key")
+      setNewSecret(d.rawSecret as string)
+      await revokeKey(key.id)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't rotate the key")
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // §16.1 summary: real integration state from the §16 GET routes.
   // A route that is not available yet (e.g. its migration is unapplied)
@@ -58,18 +139,14 @@ export default function ApiAccessPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch("/api/seller/api-access", { cache: "no-store" })
-      .then(async (r) => {
-        const d = (await r.json().catch(() => ({}))) as ApiAccessData
-        if (!cancelled) setData(d)
-      })
+    load()
       .catch((e) => {
         if (!cancelled) setFailed(e instanceof Error ? e.message : "Failed to load API access")
       })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [load])
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -114,26 +191,83 @@ export default function ApiAccessPage() {
               <span>{TYPE_LABELS[data.sellerType] || data.sellerType}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Credential provisioning</span>
-              <span>Issued by the platform team</span>
-            </div>
-            <div className="flex justify-between">
               <span className="text-muted-foreground">Active API keys</span>
-              <span>None issued yet</span>
+              <span>{(data.keys ?? []).filter((k) => !k.revoked).length}</span>
             </div>
           </div>
           <p className="text-sm text-muted-foreground">
-            Your account type integrates through the API. API access is platform-issued
-            and type-gated — manufacturer brand and supplier accounts only, for importing
-            data — and there is no self-serve key generation or rotation. Contact seller
-            support and an integration credential will be provisioned for your account.
+            Your account type integrates through the API — manufacturer brand and
+            supplier accounts only. Generate a key for your integration; the secret
+            is shown once, when it is created. Rotate replaces a key (new secret,
+            old key revoked); revoke disables a key immediately.
           </p>
-          <Link
-            href="/seller/communication/support"
-            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-          >
-            Ask support about API credentials
-          </Link>
+          {newSecret && (
+            <div className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-4">
+              <p className="text-sm font-semibold">Your new API key — copy it now</p>
+              <code className="block break-all rounded bg-background px-3 py-2 text-xs">{newSecret}</code>
+              <p className="text-xs text-muted-foreground">
+                This secret is shown only once and is never stored in readable form.
+                If you lose it, rotate the key to issue a new one.
+              </p>
+              <button
+                type="button"
+                className="text-sm font-medium text-primary hover:underline"
+                onClick={() => void navigator.clipboard?.writeText(newSecret)}
+              >
+                Copy key
+              </button>
+            </div>
+          )}
+          {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+          <div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void generateKey()}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            >
+              <KeyRound className="h-4 w-4" /> Generate API key
+            </button>
+          </div>
+          {(data.keys ?? []).length > 0 && (
+            <ul className="divide-y rounded-md border">
+              {(data.keys ?? []).map((k) => (
+                <li key={k.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div>
+                    <p className="font-medium">{k.label || k.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      sk_live_{k.prefix ?? "…"}…{k.last_four ?? "…"} · created{" "}
+                      {new Date(k.created_at).toLocaleDateString()}
+                      {k.last_used
+                        ? ` · last used ${new Date(k.last_used).toLocaleDateString()}`
+                        : " · never used"}
+                      {k.revoked ? " · revoked" : ""}
+                    </p>
+                  </div>
+                  {!k.revoked && (
+                    <div className="flex gap-3">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void rotateKey(k)}
+                        className="font-medium text-primary hover:underline disabled:opacity-50"
+                      >
+                        Rotate
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void revokeKey(k.id)}
+                        className="font-medium text-destructive hover:underline disabled:opacity-50"
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
       {data?.allowed && (

@@ -112,6 +112,14 @@ export default function Step9Page() {
       description="Your tax identity, and how products are classified for tax on this marketplace."
       submitLabel="Save tax identity"
       collectData={() => {
+        // A failed read of what's already on file blocks the save: the
+        // checks below would otherwise run against a null record and
+        // misstate the filing. (Census fix, 2026-10-23.)
+        if (tax.error) {
+          throw new Error(
+            `Your saved tax identity couldn't be loaded (${tax.error}). Reload the step before submitting — saving now could misstate what is on file.`,
+          )
+        }
         // Submitting tax identity requires a tax identity: one already
         // on file (shown above), or a number typed in this visit. Saving
         // the step "completed" with neither would record a submission
@@ -146,7 +154,13 @@ export default function Step9Page() {
       <div className="space-y-6">
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">Tax identity</h3>
-          {tax.data?.taxIdLast4 ? (
+          {tax.error ? (
+            <p className="text-sm text-destructive">
+              Couldn&apos;t load your saved tax identity ({tax.error}). What&apos;s on file
+              can&apos;t be shown until it loads — reload to try again. Saving is blocked
+              until then, so a filed tax ID is never mistaken for a missing one.
+            </p>
+          ) : tax.data?.taxIdLast4 ? (
             <p className="text-sm text-muted-foreground">
               Tax ID on file ending in <span className="font-medium text-foreground">{tax.data.taxIdLast4}</span>.
               Enter a new number below only if it has changed — a change re-files your tax verification.
@@ -202,7 +216,11 @@ export default function Step9Page() {
 
         <section className="space-y-3 border-t pt-5">
           <h3 className="text-sm font-semibold">Classifications in force</h3>
-          {classes.size === 0 ? (
+          {tax.error ? (
+            <p className="text-sm text-destructive">
+              Couldn&apos;t load the tax classifications ({tax.error}) — reload to try again.
+            </p>
+          ) : classes.size === 0 ? (
             <p className="text-sm text-muted-foreground">
               No tax rules are configured for this marketplace yet. When they are, the classifications
               applied to your products — goods, services, and their rates per jurisdiction — will be

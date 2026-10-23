@@ -59,6 +59,34 @@ export async function sellerScopedRows(
   return { exists: true, rows }
 }
 
+// commerce_refunds has NO seller_id and NO metadata column (verified
+// live, 2026-10-23 census), so the generic probe above can never scope
+// it and silently returned [] — platform-issued refunds never reached
+// the seller's Refunds surface. A commerce refund belongs to a seller
+// through its keys: its sale (commerce_sales.metadata.seller_id) or
+// its RMA's order (erp_return_authorizations.order_id →
+// commerce_orders.metadata.seller_id). Scope on exactly those.
+export async function sellerCommerceRefunds(
+  c: any,
+  tenant: string,
+  sellerId: string
+): Promise<{ exists: boolean; rows: any[] }> {
+  const { rows } = await c.query(
+    `SELECT f.* FROM public.commerce_refunds f
+      WHERE f.tenant_id = $2
+        AND (
+          EXISTS (SELECT 1 FROM public.commerce_sales s
+                   WHERE s.id = f.sale_id AND s.metadata->>'seller_id' = $1)
+          OR EXISTS (SELECT 1 FROM public.erp_return_authorizations a
+                       JOIN public.commerce_orders o ON o.id::text = a.order_id::text
+                      WHERE a.id = f.rma_id AND o.metadata->>'seller_id' = $1)
+        )
+      ORDER BY f.created_at DESC LIMIT 100`,
+    [sellerId, tenant]
+  )
+  return { exists: true, rows }
+}
+
 // GET /api/seller/returns — return requests, rules, refunds, disputes.
 // The designed stores are the seller_* tables (seller_return_requests,
 // seller_return_rules, seller_refunds, seller_disputes); the generic
@@ -94,7 +122,7 @@ export async function GET(req: NextRequest) {
         sellerScopedRows(c, "customer_return_requests", sellerId),
         sellerScopedRows(c, "seller_return_rules", sellerId),
         sellerScopedRows(c, "seller_refunds", sellerId),
-        sellerScopedRows(c, "commerce_refunds", sellerId),
+        sellerCommerceRefunds(c, tenant, sellerId),
         sellerScopedRows(c, "seller_disputes", sellerId),
       ])
       const requests = [

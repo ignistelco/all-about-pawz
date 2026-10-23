@@ -5,7 +5,7 @@
 
 import Link from "next/link"
 import { BadgeDollarSign, Sparkles, Tag, Trophy } from "lucide-react"
-import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
+import { SellerLoadError, SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
 
 type PricingData = { strategies: Record<string, unknown>[]; autopriceRules: Record<string, unknown>[] }
 type PromoData = { promotions: Record<string, unknown>[] }
@@ -62,6 +62,11 @@ export default function PricingOverviewPage() {
       </div>
       {loading ? (
         <SellerLoading />
+      ) : pricing.error || promos.error || products.error ? (
+        // Every card on this page is a count from one of these three
+        // reads; a failed read is an error state, never a "—" stat
+        // dressed as data. (Census fix, 2026-10-23.)
+        <SellerLoadError error={pricing.error || promos.error || products.error} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {CARDS.map((c) => (

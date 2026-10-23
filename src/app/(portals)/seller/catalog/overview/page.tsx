@@ -17,6 +17,7 @@ import {
   ArrowRight,
   Loader2,
 } from "lucide-react"
+import { SellerLoadError } from "@/components/pawz/seller/SellerData"
 
 type Stats = {
   total: number
@@ -41,13 +42,21 @@ export default function CatalogOverviewPage() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [brands, setBrands] = useState<{ brand_name?: string; status?: string }[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/seller/products", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/seller/catalog", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/seller/products", { cache: "no-store" }).then((r) => {
+        if (!r.ok) throw new Error(`Products failed to load (${r.status})`)
+        return r.json()
+      }),
+      fetch("/api/seller/catalog", { cache: "no-store" }).then((r) => {
+        if (!r.ok) throw new Error(`Catalog failed to load (${r.status})`)
+        return r.json()
+      }),
     ])
       .then(([d, cat]) => {
+        if (d.error || cat.error) throw new Error(d.error || cat.error)
         const products = Array.isArray(d.products) ? d.products : []
         // Status now comes from the products API (metadata status), and
         // suppressions from the governed seller_listings record — both real.
@@ -62,7 +71,11 @@ export default function CatalogOverviewPage() {
           ).length,
         })
       })
-      .catch(() => setStats({ total: 0, active: 0, pending: 0, suppressed: 0 }))
+      .catch((e) => {
+        // A failed read is an error state, never zeroed stats under a
+        // "Counts are live" claim. (Census fix, 2026-10-23.)
+        setLoadError(e instanceof Error ? e.message : "Catalog counts failed to load")
+      })
       .finally(() => setLoading(false))
   }, [])
 
@@ -72,6 +85,14 @@ export default function CatalogOverviewPage() {
     { label: "Pending review", value: stats?.pending ?? 0, icon: Clock, tone: "text-amber-600" },
     { label: "Suppressed", value: stats?.suppressed ?? 0, icon: EyeOff, tone: "text-red-600" },
   ]
+
+  if (!loading && loadError) {
+    return (
+      <div className="space-y-8">
+        <SellerLoadError error={loadError} />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-8">
