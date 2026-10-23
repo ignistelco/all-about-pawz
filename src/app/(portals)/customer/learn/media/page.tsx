@@ -231,6 +231,34 @@ export default function LearnMediaPage() {
             </div>
           )}
 
+          {/* Recent activity (§6.16.12.8): newest media additions and
+              newest learning records, merged newest-first. */}
+          {(items.length > 0 || xapiStatements.length > 0) && (
+            <div className="rounded-xl border bg-card p-4 shadow-sm">
+              <p className="text-[13px] font-semibold text-foreground">Recent activity</p>
+              <ul className="mt-2 space-y-1.5">
+                {[
+                  ...items.slice(0, 3).map((m) => ({
+                    label: `${m.kind === 'model3d' ? '3D model' : 'Added'} · ${m.title}`,
+                    at: m.createdAt,
+                  })),
+                  ...xapiStatements.slice(0, 3).map((s) => ({
+                    label: `${s.verb} · ${s.objectName}`,
+                    at: s.createdAt,
+                  })),
+                ]
+                  .sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')))
+                  .slice(0, 5)
+                  .map((a, i) => (
+                    <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px]">
+                      <span className="text-foreground">{a.label}</span>
+                      <span className="text-[11.5px] text-muted-foreground">{prettyDate(a.at) ?? ''}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+
           {/* Learning records — my xAPI statements (§6.16.12.10) */}
           <section aria-label="Learning records" className="rounded-xl border bg-card p-5 shadow-sm">
             <h2 className="text-[14.5px] font-semibold text-foreground">My learning records (xAPI)</h2>
