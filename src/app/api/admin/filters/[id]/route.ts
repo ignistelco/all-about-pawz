@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
-import { repo, supabaseConfig, supabaseReady } from "@/lib/repo"
+import { deleteFilterGroup, renameFilterGroup } from "@/lib/admin/filters-live"
 
 // ============================================================================
-// /api/admin/filters/[id] — admin-gated PATCH + DELETE for a filter group.
+// /api/admin/filters/[id] — admin-gated PATCH + DELETE for a filter group
+// (a public.attributes row in the live store).
 //
-// DELETE cascades: removes the filter row, its pet_product_filter_values,
-// and its pet_category_filters mappings. PostgREST has no cascade delete
-// out-of-the-box (no FK ON DELETE CASCADE assumed), so we issue parallel
-// DELETEs before the parent delete.
+// PATCH persists name (and slug when supplied) only. The legacy is_active
+// and scope fields have no column in the live store — they are derived
+// from the group's node_filters assignments and cannot be written, so
+// they are ignored here rather than silently pretending to save.
+//
+// DELETE cascades through the filter system's own tables (per-node value
+// selections → assignments → values → the attribute). If product data
+// still references the attribute, the database refuses the final delete
+// and that error is returned as-is.
 // ============================================================================
 
 export const runtime = "nodejs"
@@ -28,15 +34,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
   }
 
-  const payload: Record<string, any> = { ...body }
-  if ("display_order" in payload) payload.display_order = Number(payload.display_order)
-  if ("is_active" in payload) payload.is_active = payload.is_active !== false
-  delete payload.id
-  delete payload.created_at
-  delete payload.values // nested; never persisted on the parent row
-
   try {
-    const updated = await repo.update("pet_product_filters", id, payload)
+    const updated = await renameFilterGroup(id, {
+      name: typeof body.name === "string" ? body.name : undefined,
+      slug: typeof body.slug === "string" ? body.slug : undefined,
+    })
     revalidateShop()
     return NextResponse.json({ filter: updated })
   } catch (e) {
@@ -51,29 +53,8 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
 
   const { id } = await ctx.params
 
-  if (!supabaseReady) {
-    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
-  }
-
-  const headers = {
-    apikey: supabaseConfig.key!,
-    Authorization: `Bearer ${supabaseConfig.key}`,
-  }
-
-  // Cascade: delete child values + mappings before the parent filter.
-  await Promise.all([
-    fetch(
-      `${supabaseConfig.url}/rest/v1/pet_product_filter_values?filter_id=eq.${encodeURIComponent(id)}`,
-      { method: "DELETE", headers },
-    ),
-    fetch(
-      `${supabaseConfig.url}/rest/v1/pet_category_filters?filter_id=eq.${encodeURIComponent(id)}`,
-      { method: "DELETE", headers },
-    ),
-  ])
-
   try {
-    await repo.remove("pet_product_filters", id)
+    await deleteFilterGroup(id)
     revalidateShop()
     return NextResponse.json({ ok: true })
   } catch (e) {

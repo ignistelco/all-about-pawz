@@ -7,22 +7,28 @@ import { useEffect, useState, useCallback } from 'react';
 //
 // Two-column layout:
 //   LEFT  — list of filter groups (Brand, Size, Color, …) with their values
-//           inline. "Add Filter Group" button. Per group: edit name/scope/
-//           is_active, add/remove values, map to categories (multi-select).
-//   RIGHT — flat list of every pet_category_filters mapping for a quick
-//           audit / unmap view.
+//           inline. "Add Filter Group" button. Per group: rename, add/remove
+//           values, map to categories (multi-select).
+//   RIGHT — flat list of every category mapping for a quick audit / unmap.
+//
+// LIVE STORE: groups are taxonomy ATTRIBUTES, values are attribute values,
+// mappings are node_filters assignments on the published taxonomy tree —
+// the same rows the shop reads. A group reaches the storefront only where
+// it is mapped; assignments inherit down the tree. There is no global
+// mapping and no global on/off switch in the live store (see the notice
+// on the page), so neither is offered here.
 // ============================================================================
 
 type FilterValue = {
-  id: number;
-  filter_id: number;
+  id: string;
+  filter_id: string;
   value: string;
   slug: string;
   display_order: number;
 };
 
 type Filter = {
-  id: number;
+  id: string;
   name: string;
   slug: string;
   display_order: number;
@@ -32,17 +38,17 @@ type Filter = {
 };
 
 type Mapping = {
-  id: number;
-  filter_id: number;
-  category_id: number | null;
+  id: string;
+  filter_id: string;
+  category_id: string | null;
   display_order: number;
 };
 
 type Category = {
-  id: number;
+  id: string;
   name: string;
   slug: string;
-  parent_id: number | null;
+  parent_id: string | null;
 };
 
 type ApiResponse = {
@@ -59,11 +65,11 @@ export default function FiltersPage() {
 
   // New-group form
   const [newName, setNewName] = useState('');
-  const [newScope, setNewScope] = useState('global');
   const [showNewForm, setShowNewForm] = useState(false);
 
-  // Inline-edit per group (kept in a map: filterId → draft)
-  const [drafts, setDrafts] = useState<Record<number, { name: string; scope: string; is_active: boolean }>>({});
+  // Inline-edit per group (kept in a map: filterId → draft). Only the name
+  // is editable — the live store has no scope or on/off column for a group.
+  const [drafts, setDrafts] = useState<Record<string, { name: string }>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,11 +100,11 @@ export default function FiltersPage() {
   }
 
   function draftFor(f: Filter) {
-    return drafts[f.id] ?? { name: f.name, scope: f.scope || 'global', is_active: f.is_active };
+    return drafts[f.id] ?? { name: f.name };
   }
 
-  function setDraft(id: number, patch: Partial<{ name: string; scope: string; is_active: boolean }>) {
-    setDrafts((prev) => ({ ...prev, [id]: { ...draftFor({ id } as Filter), ...patch } }));
+  function setDraft(id: string, patch: Partial<{ name: string }>) {
+    setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { name: '' }), ...patch } }));
   }
 
   async function createGroup() {
@@ -111,7 +117,7 @@ export default function FiltersPage() {
       const res = await fetch('/api/admin/filters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newName, scope: newScope, is_active: true }),
+        body: JSON.stringify({ name: newName }),
       });
       if (!res.ok) {
         const e = await res.json().catch(() => ({}));
@@ -119,7 +125,6 @@ export default function FiltersPage() {
         return;
       }
       setNewName('');
-      setNewScope('global');
       setShowNewForm(false);
       flash('Filter group created');
       await load();
@@ -208,7 +213,7 @@ export default function FiltersPage() {
     }
   }
 
-  async function mapCategory(f: Filter, categoryId: number | null) {
+  async function mapCategory(f: Filter, categoryId: string) {
     setBusy(true);
     try {
       const res = await fetch(`/api/admin/filters/${f.id}/map`, {
@@ -221,7 +226,7 @@ export default function FiltersPage() {
         flash(`Map failed: ${e.error || res.statusText}`);
         return;
       }
-      flash(categoryId === null ? 'Mapped globally' : 'Mapped to category');
+      flash('Mapped to category');
       await load();
     } finally {
       setBusy(false);
@@ -246,9 +251,9 @@ export default function FiltersPage() {
     }
   }
 
-  const filterName = (id: number) => data.filters.find((f) => f.id === id)?.name || `#${id}`;
-  const categoryName = (id: number | null) =>
-    id === null ? 'Global' : data.categories.find((c) => c.id === id)?.name || `#${id}`;
+  const filterName = (id: string) => data.filters.find((f) => f.id === id)?.name || id;
+  const categoryName = (id: string | null) =>
+    id === null ? '—' : data.categories.find((c) => c.id === id)?.name || id;
 
   if (loading) return <div className="p-6">Loading filters...</div>;
 
@@ -275,9 +280,21 @@ export default function FiltersPage() {
         </div>
       )}
 
+      <div className="border border-border rounded-lg p-4 bg-muted/30 text-sm space-y-1">
+        <p className="font-semibold">This editor writes to the live taxonomy.</p>
+        <p className="text-muted-foreground">
+          Groups are attributes, values are attribute values, and mappings are assignments on the
+          published category tree — the same rows the shop reads, so changes here reach the
+          storefront. A group shows in the shop only on the categories it is mapped to, and a
+          mapping inherits to that category&apos;s subcategories. There is no global mapping and
+          no global on/off switch in the live store: to retire a group, unmap it from every
+          category.
+        </p>
+      </div>
+
       {showNewForm && (
         <div className="border border-border rounded-lg p-4 bg-muted/30 grid grid-cols-3 gap-4">
-          <div>
+          <div className="col-span-2">
             <label className="text-xs font-bold uppercase text-muted-foreground">Name</label>
             <input
               value={newName}
@@ -285,17 +302,6 @@ export default function FiltersPage() {
               className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
               placeholder="e.g. Size, Color, Material"
             />
-          </div>
-          <div>
-            <label className="text-xs font-bold uppercase text-muted-foreground">Scope</label>
-            <select
-              value={newScope}
-              onChange={(e) => setNewScope(e.target.value)}
-              className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
-            >
-              <option value="global">global</option>
-              <option value="category">category</option>
-            </select>
           </div>
           <div className="flex items-end">
             <button
@@ -316,12 +322,12 @@ export default function FiltersPage() {
             const d = draftFor(f);
             const mappingsForFilter = data.mappings.filter((m) => m.filter_id === f.id);
             const mappedCategoryIds = new Set(
-              mappingsForFilter.map((m) => m.category_id ?? -1),
+              mappingsForFilter.map((m) => m.category_id).filter((x): x is string => !!x),
             );
             return (
               <div key={f.id} className="border border-border rounded-lg p-4 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label className="text-[10px] font-bold uppercase text-muted-foreground">
                       Name
                     </label>
@@ -331,28 +337,17 @@ export default function FiltersPage() {
                       className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
                     />
                   </div>
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-muted-foreground">
-                      Scope
-                    </label>
-                    <select
-                      value={d.scope}
-                      onChange={(e) => setDraft(f.id, { scope: e.target.value })}
-                      className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
-                    >
-                      <option value="global">global</option>
-                      <option value="category">category</option>
-                    </select>
-                  </div>
                   <div className="flex items-end gap-2">
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={d.is_active}
-                        onChange={(e) => setDraft(f.id, { is_active: e.target.checked })}
-                      />
-                      Active
-                    </label>
+                    {mappingsForFilter.length > 0 ? (
+                      <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-green-700">
+                        Live on {mappingsForFilter.length}{' '}
+                        {mappingsForFilter.length === 1 ? 'category' : 'categories'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                        Not mapped — hidden in the shop
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -407,18 +402,11 @@ export default function FiltersPage() {
                   <div className="text-[10px] font-bold uppercase text-muted-foreground mb-1">
                     Mapped to categories
                   </div>
+                  <p className="text-[11px] text-muted-foreground mb-1.5">
+                    Assignments inherit to subcategories — mapping a top-level category covers
+                    its whole subtree.
+                  </p>
                   <div className="flex flex-wrap gap-1.5">
-                    <button
-                      onClick={() => mapCategory(f, null)}
-                      disabled={busy}
-                      className={`px-2 py-1 rounded text-xs border ${
-                        mappedCategoryIds.has(-1)
-                          ? 'bg-ink text-white border-ink'
-                          : 'bg-white border-border text-foreground hover:bg-muted'
-                      }`}
-                    >
-                      Global
-                    </button>
                     {data.categories.map((c) => {
                       const selected = mappedCategoryIds.has(c.id);
                       return (

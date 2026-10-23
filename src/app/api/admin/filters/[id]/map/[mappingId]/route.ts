@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
-import { repo, supabaseReady } from "@/lib/repo"
+import { removeMapping } from "@/lib/admin/filters-live"
 
 // ============================================================================
-// /api/admin/filters/[id]/map/[mappingId] — delete a single
-// pet_category_filters mapping.
+// /api/admin/filters/[id]/map/[mappingId] — delete a single filter→
+// category assignment (a public.node_filters row in the live store),
+// together with its per-node value selections.
 // ============================================================================
 
 export const runtime = "nodejs"
@@ -20,12 +21,8 @@ export async function DELETE(
 
   const { mappingId } = await ctx.params
 
-  if (!supabaseReady) {
-    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
-  }
-
   try {
-    await repo.remove("pet_category_filters", mappingId)
+    await removeMapping(mappingId)
     revalidateShop()
     return NextResponse.json({ ok: true })
   } catch (e) {
