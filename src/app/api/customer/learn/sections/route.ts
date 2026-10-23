@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
 import { sessionForPortal } from "@/lib/portal-session-scope";
+import { TENANT_ID } from "@/lib/crm/enterprise";
 
 // ============================================================================
 // /api/customer/learn/sections?section=<key> — the data behind the pages
@@ -337,6 +338,7 @@ export async function GET(req: NextRequest) {
         const extraCols = [
           ...(noteColSet.has("title") ? ["n.title"] : []),
           ...(noteColSet.has("is_pinned") ? ["n.is_pinned"] : []),
+          ...(noteColSet.has("is_favorite") ? ["n.is_favorite"] : []),
           ...(noteColSet.has("tags") ? ["n.tags"] : []),
           ...(noteColSet.has("note_type") ? ["n.note_type"] : []),
         ];
@@ -361,6 +363,8 @@ export async function GET(req: NextRequest) {
             noteType: str(r.note_type),
             isPinned: Boolean(r.is_pinned),
             pinSupported: noteColSet.has("is_pinned"),
+            isFavorite: Boolean(r.is_favorite),
+            favoriteSupported: noteColSet.has("is_favorite"),
             tags: Array.isArray(r.tags) ? r.tags.map((t: unknown) => String(t)) : [],
             courseId: r.course_id ? String(r.course_id) : null,
             courseTitle: str(r.course_title),
@@ -432,7 +436,7 @@ export async function GET(req: NextRequest) {
       }
 
       case "books": {
-        const [listRows, itemRows, progressRows, monthRows, libraryCols] = await Promise.all([
+        const [listRows, itemRows, progressRows, monthRows, libraryCols, ratingRows, goalRows, finishedRows] = await Promise.all([
           pgQuery<Record<string, any>>(
             `SELECT l.id, l.name, l.description, l.list_type, l.created_at,
                     (SELECT count(*)::int FROM lms.reading_list_items i
@@ -456,9 +460,10 @@ export async function GET(req: NextRequest) {
           pgQuery<Record<string, any>>(
             `SELECT rp.id, rp.content_item_id, rp.reading_status,
                     rp.progress_percentage, rp.current_page, rp.total_pages,
-                    rp.current_section, rp.time_spent_seconds,
+                    rp.current_section, rp.total_sections, rp.time_spent_seconds,
                     rp.last_read_at, rp.completed_at, rp.course_id,
                     ci.title AS item_title, ci.item_type AS item_item_type,
+                    ci.cover_image_url AS cover_url,
                     co.title AS course_title
                FROM lms.reading_progress rp
                LEFT JOIN lms.content_library_items ci ON ci.id = rp.content_item_id
@@ -483,6 +488,30 @@ export async function GET(req: NextRequest) {
               WHERE table_schema = 'lms' AND table_name = 'content_library_items'`,
             [],
           ).catch(() => [] as { column_name: string }[]),
+          // §6.16.7.3.4 — book ratings: per-item average + count and
+          // the learner's own rating (lms.book_ratings, 20261064).
+          pgQuery<Record<string, any>>(
+            `SELECT content_item_id,
+                    ROUND(AVG(rating)::numeric, 1)::float AS avg_rating,
+                    COUNT(*)::int AS rating_count,
+                    MAX(CASE WHEN user_id = $1 THEN rating END) AS my_rating
+               FROM lms.book_ratings
+              GROUP BY content_item_id`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
+          // §6.16.7.4.x — the learner's reading goal (monthly period).
+          pgQuery<Record<string, any>>(
+            `SELECT target_books, target_minutes FROM lms.reading_goals
+              WHERE user_id = $1 AND period = 'month' LIMIT 1`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
+          // Books finished this month — goal progress numerator.
+          pgQuery<Record<string, any>>(
+            `SELECT COUNT(*)::int AS finished
+               FROM lms.reading_progress
+              WHERE user_id = $1 AND completed_at >= date_trunc('month', now())`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]),
         ]);
         const itemsByList = new Map<string, Record<string, unknown>[]>();
         for (const r of itemRows) {
@@ -496,7 +525,7 @@ export async function GET(req: NextRequest) {
           itemsByList.set(String(r.reading_list_id), list);
         }
         const libraryColSet = new Set(libraryCols.map((c) => String(c.column_name)));
-        const coverCol = ["cover_url", "image_url", "thumbnail_url"].find((c) => libraryColSet.has(c));
+        const coverCol = ["cover_image_url", "cover_url", "image_url", "thumbnail_url"].find((c) => libraryColSet.has(c));
         const authorCol = ["author", "authors", "author_name"].find((c) => libraryColSet.has(c));
         let libraryItems: Record<string, unknown>[] = [];
         if (libraryColSet.has("id") && libraryColSet.has("title")) {
@@ -542,12 +571,34 @@ export async function GET(req: NextRequest) {
             currentPage: r.current_page == null ? null : num(r.current_page),
             totalPages: r.total_pages == null ? null : num(r.total_pages),
             currentSection: str(r.current_section),
+            totalSections: r.total_sections == null ? null : num(r.total_sections),
+            coverUrl: str(r.cover_url),
             timeSpentSeconds: r.time_spent_seconds == null ? null : num(r.time_spent_seconds),
             lastReadAt: iso(r.last_read_at),
             completedAt: iso(r.completed_at),
           })),
           hoursThisMonth: Math.round((num(monthRows[0]?.seconds) / 3600) * 10) / 10,
           libraryItems,
+          // §6.16.7.3.4 — ratings by content item + the shelf average.
+          bookRatings: ratingRows.map((r) => ({
+            contentItemId: String(r.content_item_id),
+            average: r.avg_rating == null ? null : num(r.avg_rating),
+            count: num(r.rating_count),
+            mine: r.my_rating == null ? null : num(r.my_rating),
+          })),
+          averageRating: ratingRows.length
+            ? Math.round((ratingRows.reduce((s, r) => s + num(r.avg_rating), 0) / ratingRows.length) * 10) / 10
+            : null,
+          // §6.16.7.4.x — the reading goal with this month's progress.
+          readingGoal: goalRows.length
+            ? {
+                period: "month",
+                targetBooks: goalRows[0].target_books == null ? null : num(goalRows[0].target_books),
+                targetMinutes: goalRows[0].target_minutes == null ? null : num(goalRows[0].target_minutes),
+                booksFinished: num(finishedRows[0]?.finished),
+                minutesRead: Math.round(num(monthRows[0]?.seconds) / 60),
+              }
+            : null,
         });
       }
 
@@ -1004,11 +1055,22 @@ export async function GET(req: NextRequest) {
             ORDER BY created_at DESC LIMIT 100`,
           [],
         );
+        // §6.16.12.10 — the learner's own xAPI statements (the
+        // learning-record view) + SCORM flagging: an asset published
+        // as a SCORM package launches in the player frame.
+        const stmtRows = await pgQuery<Record<string, any>>(
+          `SELECT id, verb, object_type, object_id, result, created_at
+             FROM lms.xapi_statements
+            WHERE actor_user_id = $1
+            ORDER BY created_at DESC LIMIT 25`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
         return noStore({
           section,
           media: rows.map((r) => ({
             id: String(r.id),
             assetType: str(r.media_type),
+            isScorm: str(r.media_type) === "scorm",
             title: str(r.title) ?? "",
             description: str(r.description),
             fileUrl: str(r.public_url),
@@ -1017,6 +1079,14 @@ export async function GET(req: NextRequest) {
             mimeType: str(r.mime_type),
             captionsUrl: str(r.captions_url),
             transcript: str(r.transcript),
+            createdAt: iso(r.created_at),
+          })),
+          xapiStatements: stmtRows.map((r) => ({
+            id: String(r.id),
+            verb: str(r.verb),
+            objectType: str(r.object_type),
+            objectId: str(r.object_id),
+            result: r.result && typeof r.result === "object" ? r.result : {},
             createdAt: iso(r.created_at),
           })),
         });
@@ -1236,6 +1306,19 @@ export async function POST(req: NextRequest) {
         if (!updated.length) return noStore({ error: "note_not_found" }, 404);
         return noStore({ ok: true, noteId, pinned: Boolean(body.pinned) });
       }
+      if (action === "favorite") {
+        // §6.16.6.2.2 — favorite is its own toggle, distinct from pin
+        // (lms.learner_notes.is_favorite, migration 20261064).
+        if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
+        const updated = await pgQuery<Record<string, any>>(
+          `UPDATE lms.learner_notes SET is_favorite = $3, updated_at = now()
+            WHERE id = $1::uuid AND learner_user_id = $2
+            RETURNING id`,
+          [noteId, userId, Boolean(body.favorite)],
+        );
+        if (!updated.length) return noStore({ error: "note_not_found" }, 404);
+        return noStore({ ok: true, noteId, favorite: Boolean(body.favorite) });
+      }
       if (action === "delete") {
         if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
         const deleted = await pgQuery<Record<string, any>>(
@@ -1255,6 +1338,91 @@ export async function POST(req: NextRequest) {
     // use). Idempotent: an item already on any of their lists is a
     // no-op success.
     if (reqSection === "books") {
+      const tenantId = TENANT_ID();
+      // §6.16.7.3.4 — rate a library book (lms.book_ratings, one
+      // rating per learner per book, upserted).
+      if (action === "rate_book") {
+        const contentItemId = String(body.contentItemId || "");
+        const rating = Math.round(Number(body.rating));
+        if (!MSG_UUID_RE.test(contentItemId)) return noStore({ error: "item_not_found" }, 404);
+        if (!(rating >= 1 && rating <= 5)) return noStore({ error: "invalid_rating" }, 400);
+        await pgQuery(
+          `INSERT INTO lms.book_ratings (tenant_id, user_id, content_item_id, rating)
+           VALUES ($1, $2, $3::uuid, $4)
+           ON CONFLICT (tenant_id, user_id, content_item_id)
+           DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()`,
+          [tenantId, userId, contentItemId, rating],
+        );
+        return noStore({ ok: true, contentItemId, rating });
+      }
+      // §6.16.7.4.x — set the learner's reading goal for the period
+      // (lms.reading_goals); the books payload and the calendar's
+      // goal banner both read it back.
+      if (action === "set_reading_goal") {
+        const period = body.period === "week" ? "week" : "month";
+        const targetBooks = Number.isFinite(Number(body.targetBooks)) ? Math.max(0, Math.round(Number(body.targetBooks))) : null;
+        const targetMinutes = Number.isFinite(Number(body.targetMinutes)) ? Math.max(0, Math.round(Number(body.targetMinutes))) : null;
+        await pgQuery(
+          `INSERT INTO lms.reading_goals (tenant_id, user_id, period, target_books, target_minutes)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (tenant_id, user_id, period)
+           DO UPDATE SET target_books = EXCLUDED.target_books,
+                         target_minutes = EXCLUDED.target_minutes, updated_at = now()`,
+          [tenantId, userId, period, targetBooks, targetMinutes],
+        );
+        return noStore({ ok: true, period, targetBooks, targetMinutes });
+      }
+      // §6.16.7.3.3's writer — log reading time/progress against a
+      // book (upserts lms.reading_progress, accumulating
+      // time_spent_seconds; Hours This Month reads it back).
+      if (action === "log_reading") {
+        const contentItemId = String(body.contentItemId || "");
+        if (!MSG_UUID_RE.test(contentItemId)) return noStore({ error: "item_not_found" }, 404);
+        const seconds = Math.max(0, Math.min(6 * 3600, Math.round(Number(body.seconds) || 0)));
+        const page = Number.isFinite(Number(body.currentPage)) ? Math.round(Number(body.currentPage)) : null;
+        const section = typeof body.currentSection === "string" ? body.currentSection.slice(0, 200) : null;
+        const pct = Number.isFinite(Number(body.progressPercentage))
+          ? Math.max(0, Math.min(100, Number(body.progressPercentage)))
+          : null;
+        const done = pct != null && pct >= 100;
+        const existing = await pgQuery<Record<string, any>>(
+          `SELECT id FROM lms.reading_progress WHERE user_id = $1 AND content_item_id = $2::uuid LIMIT 1`,
+          [userId, contentItemId],
+        );
+        if (existing.length) {
+          await pgQuery(
+            `UPDATE lms.reading_progress SET
+               time_spent_seconds = COALESCE(time_spent_seconds, 0) + $3,
+               current_page = COALESCE($4, current_page),
+               current_section = COALESCE($5, current_section),
+               progress_percentage = COALESCE($6, progress_percentage),
+               reading_status = CASE WHEN $7 THEN 'completed' ELSE reading_status END,
+               completed_at = CASE WHEN $7 THEN COALESCE(completed_at, now()) ELSE completed_at END,
+               last_read_at = now(), updated_at = now()
+             WHERE id = $1::uuid AND user_id = $2`,
+            [String(existing[0].id), userId, seconds, page, section, pct, done],
+          );
+        } else {
+          await pgQuery(
+            `INSERT INTO lms.reading_progress
+               (tenant_id, user_id, content_item_id, reading_status, progress_percentage,
+                current_page, current_section, time_spent_seconds, last_read_at, completed_at)
+             VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, now(), $9)`,
+            [
+              tenantId,
+              userId,
+              contentItemId,
+              done ? "completed" : "in_progress",
+              pct,
+              page,
+              section,
+              seconds,
+              done ? new Date().toISOString() : null,
+            ],
+          );
+        }
+        return noStore({ ok: true, contentItemId });
+      }
       if (action !== "add_to_library") {
         return noStore({ error: "unknown_action" }, 400);
       }
