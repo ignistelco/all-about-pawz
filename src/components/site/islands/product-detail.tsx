@@ -15,8 +15,6 @@ import {
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, ExpressCheckoutElement, useElements, useStripe } from "@stripe/react-stripe-js"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
-import { PayPalButtons, usePaypalEnabled } from "@/components/site/paypal-buttons"
-import { portalSessionUserFrom } from "@/components/site/account-nav"
 import { track, priceToDollars } from "@/lib/analytics"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
 import { isSupplierName } from "@/lib/shop/supplier-blocklist"
@@ -156,11 +154,27 @@ function ExpressCheckoutInner({
   const stripe = useStripe()
   const elements = useElements()
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (event: any) => {
     if (!stripe || !elements) return
+    // The buyer never re-types what the wallet already knows: the
+    // shipping details the wallet returns ride the confirmation onto
+    // the PaymentIntent, and the webhook writes them onto the order
+    // (PDP orders collect no address on this page).
+    const ship = event?.shippingAddress
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
-      confirmParams: { return_url: successUrl },
+      confirmParams: {
+        return_url: successUrl,
+        ...(ship?.address
+          ? {
+              shipping: {
+                name: ship.name || event?.billingDetails?.name || "",
+                phone: event?.billingDetails?.phone || undefined,
+                address: ship.address,
+              },
+            }
+          : {}),
+      },
       // Stay on-page when the wallet completes inline; redirect manually.
       redirect: "if_required",
     })
@@ -229,21 +243,31 @@ export function ExpressCheckoutButtons({
     setHidden(false)
     const t = setTimeout(async () => {
       try {
-        const res = await fetch("/api/shop/express-checkout", {
+        // UNIFIED: the buy box creates its PaymentIntent on the same
+        // intent route as the bag checkout (the retired
+        // /api/shop/express-checkout dialect is gone). A guest's email
+        // rides along when the bag already holds one; a signed-in
+        // shopper's email resolves from the session server-side.
+        const cartEmail = useCart.getState().email?.trim() || undefined
+        const res = await fetch("/api/shop/checkout/intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ productId, quantity, plan }),
+          body: JSON.stringify({
+            items: [{ productId, quantity }],
+            plan,
+            source: "express_checkout",
+            ...(cartEmail ? { email: cartEmail } : {}),
+          }),
         })
         const data = await res.json().catch(() => ({}))
-        if (res.status === 401) {
-          // Guest user — hide express wallets, don't bounce them to login.
-          // Add to Bag (guest checkout) still works.
+        if (!res.ok || !data.clientSecret) {
+          // No resolvable email (guest who hasn't given one anywhere)
+          // or checkout unavailable — hide express wallets, don't
+          // bounce them to login. Add to Bag (guest checkout) still
+          // works.
           setHidden(true)
           return
-        }
-        if (!res.ok || !data.clientSecret) {
-          throw new Error(data.error || "Express checkout unavailable.")
         }
         setIntent({
           clientSecret: data.clientSecret,
@@ -299,96 +323,6 @@ export function ExpressCheckoutButtons({
         <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-neutral-400">or</span>
         <span className="h-px flex-1 bg-neutral-200" />
       </div>
-    </div>
-  )
-}
-
-// ===========================================================================
-// PayPal checkout — the PDP's PayPal button (config-gated: hidden until
-// /api/paypal/config reports enabled). The commerce order is written
-// server-side at create-order (price re-verified in lib/shop/quick-order);
-// capture finalizes it. Guests give the email the receipt goes to;
-// signed-in shoppers' session email is used automatically.
-// ===========================================================================
-
-export function PdpPayPalButton({
-  productId,
-  quantity,
-  canBuy,
-}: {
-  productId: string
-  quantity: number
-  canBuy: boolean
-}) {
-  const paypalEnabled = usePaypalEnabled()
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null)
-  const [sessionChecked, setSessionChecked] = useState(false)
-  const [guestEmail, setGuestEmail] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const commerceOrderRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    let live = true
-    fetch("/api/auth/portal-session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!live) return
-        setSessionEmail(portalSessionUserFrom(d)?.email || null)
-        setSessionChecked(true)
-      })
-      .catch(() => {
-        if (live) setSessionChecked(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
-
-  if (!paypalEnabled || !canBuy) return null
-
-  const email = (sessionEmail || guestEmail).trim()
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-
-  return (
-    <div className="mt-3">
-      {!sessionEmail && sessionChecked ? (
-        <input
-          type="email"
-          value={guestEmail}
-          onChange={(e) => setGuestEmail(e.target.value)}
-          placeholder="Email for your receipt"
-          autoComplete="email"
-          aria-label="Email for your receipt"
-          className="mb-2 w-full rounded-lg border border-neutral-300 px-3.5 py-2.5 text-[13.5px] text-neutral-900 outline-none focus:border-neutral-500"
-        />
-      ) : null}
-      <PayPalButtons
-        disabled={!emailValid}
-        createOrder={async () => {
-          const res = await fetch("/api/paypal/create-order", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ productId, quantity, email }),
-          })
-          const data = await res.json().catch(() => ({}))
-          if (!res.ok || !data.paypalOrderId) throw new Error(data.error || "Could not start PayPal checkout.")
-          commerceOrderRef.current = data.commerceOrderId
-          return data.paypalOrderId as string
-        }}
-        onApprove={async (paypalOrderId) => {
-          const res = await fetch("/api/paypal/capture", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paypalOrderId, commerceOrderId: commerceOrderRef.current }),
-          })
-          const data = await res.json().catch(() => ({}))
-          if (!res.ok || !data.ok) throw new Error(data.error || "PayPal payment could not be completed.")
-          // Same confirmation destination the express wallets use.
-          window.location.href = `/shop?checkout=success&order_id=${data.orderId}`
-        }}
-        onError={setError}
-      />
-      {error ? <p className="mt-2 text-[12.5px] font-medium text-red-700">{error}</p> : null}
     </div>
   )
 }
@@ -771,8 +705,9 @@ export function ProductBuyBox({
         canBuy={canBuy}
       />
 
-      {/* 9b — PayPal (config-gated; renders only when PayPal is enabled) */}
-      <PdpPayPalButton productId={cartId} quantity={qty} canBuy={canBuy} />
+      {/* 9b — PayPal rides the express row above through Stripe
+          (paypal: "auto" in the Express Checkout Element) — the unified
+          checkout has no second, PayPal-SDK rail. */}
 
       {/* 10 — Add to Bag (RED) */}
       <button
