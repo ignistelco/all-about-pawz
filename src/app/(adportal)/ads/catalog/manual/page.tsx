@@ -1,17 +1,22 @@
 "use client";
 
-import Link from "next/link";
+import { PageHeader } from "@/components/ads/ui";
+import { CatalogFeedsManager } from "@/components/ads/catalog-feeds-manager";
 
-export default function Page() {
+// Catalog Setup — manual method (AC2).
+export default function CatalogManualPage() {
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Catalog — Manual</h1>
-          <p className="mt-1 text-sm text-neutral-500">Manage manual catalog source.</p>
-        </div>
-      </div>
-
+      <PageHeader
+        title="Catalog — Manual"
+        description="A catalog you fill product by product."
+        breadcrumbs={[
+          { label: "Ad Center", href: "/ads" },
+          { label: "Catalog", href: "/ads/catalog" },
+          { label: "Manual" },
+        ]}
+      />
+      <CatalogFeedsManager />
     </div>
   );
 }

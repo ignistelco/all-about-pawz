@@ -30,7 +30,7 @@ export async function GET() {
       pgQueryStrict<{ impressions: number; clicks: number; reach: number; conversions: number }>(
         `SELECT COALESCE(sum(a.impressions), 0)::float AS impressions,
                 COALESCE(sum(a.clicks), 0)::float AS clicks,
-                COALESCE(sum(a.reach), 0)::float AS reach,
+                count(DISTINCT a.viewer_key)::float AS reach,
                 COALESCE(sum(a.conversions), 0)::float AS conversions
            FROM public.ad_analytics a
            JOIN public.ad_campaigns c ON c.id = a.campaign_id

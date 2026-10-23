@@ -30,9 +30,9 @@ export interface CampaignMetrics {
 }
 
 export interface AnalyticsData {
-  totals: CampaignMetrics & { ctr: number; cpa: number };
+  totals: CampaignMetrics & { ctr: number; cpa: number; reach?: number };
   byCampaign: Array<CampaignMetrics & {
-    id: string; name: string; status: string; objective: string; leads: number;
+    id: string; name: string; status: string; objective: string; leads: number; reach?: number;
   }>;
   byPlacement: Array<{
     placement: string; impressions: number; clicks: number; spend: number;

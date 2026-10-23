@@ -1,66 +1,36 @@
-"use client";
-
 import Link from "next/link";
+import { PageHeader, CardGrid } from "@/components/ads/ui";
 
-export default function Page() {
+// Settings hub — every settings surface for the ad account, each one
+// editing the real settings store it names.
+export default function SettingsPage() {
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Settings</h1>
-        <p className="mt-1 text-sm text-neutral-500">Ad Center settings.</p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Link
-            href="/ads/settings/account"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Account & Business</h3>
-            <p className="mt-1 text-xs text-neutral-500">Business info, account settings</p>
-          </Link>
-          <Link
-            href="/ads/settings/team"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Team & Permissions</h3>
-            <p className="mt-1 text-xs text-neutral-500">Invite members, manage roles</p>
-          </Link>
-          <Link
-            href="/ads/settings/verification"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Verification</h3>
-            <p className="mt-1 text-xs text-neutral-500">Business verification</p>
-          </Link>
-          <Link
-            href="/ads/settings/security"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Security & Documents</h3>
-            <p className="mt-1 text-xs text-neutral-500">2FA, sessions, documents</p>
-          </Link>
-          <Link
-            href="/ads/settings/notifications"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Notification Preferences</h3>
-            <p className="mt-1 text-xs text-neutral-500">Choose what notifications you receive</p>
-          </Link>
-          <Link
-            href="/ads/settings/targeting-defaults"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Targeting Defaults</h3>
-            <p className="mt-1 text-xs text-neutral-500">Pre-fill targeting in campaign builder</p>
-          </Link>
-          <Link
-            href="/ads/settings/api"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">API Access</h3>
-            <p className="mt-1 text-xs text-neutral-500">API keys, webhooks, developer access</p>
-          </Link>
-
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Everything configurable about this ad account."
+        breadcrumbs={[{ label: "Ad Center", href: "/ads" }, { label: "Settings" }]}
+      />
+      <CardGrid
+        cards={[
+          { label: "Account", description: "Identity, status, and billing summary.", href: "/ads/account" },
+          { label: "Marketing Settings", description: "Default objective, CTA, landing domain, UTM tags.", href: "/ads/settings/marketing" },
+          { label: "Branding Settings", description: "Brand name, logo, colors, suitability floor.", href: "/ads/settings/branding" },
+          { label: "Targeting Defaults", description: "The targeting new audiences and campaigns start from.", href: "/ads/settings/targeting-defaults" },
+          { label: "Team Members", description: "The roster and what each person can do.", href: "/ads/account/team" },
+          { label: "Role Permissions", description: "What each role is allowed to do.", href: "/ads/account/team/permissions" },
+          { label: "Account Tier", description: "Your tier and the path to the next.", href: "/ads/account/tiers" },
+          { label: "Verification", description: "Business verification for this account.", href: "/ads/account/verification" },
+          { label: "Notifications", description: "Which events create notifications.", href: "/ads/settings/notifications" },
+          { label: "Billing", description: "Payment methods, invoices, and transactions.", href: "/ads/billing" },
+        ]}
+      />
+      <p className="mt-6 text-sm text-neutral-500">
+        Looking for API access?{" "}
+        <Link href="/ads/settings/api" className="font-medium text-neutral-900 underline">
+          API settings
+        </Link>
+      </p>
     </div>
   );
 }

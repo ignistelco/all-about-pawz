@@ -1,32 +1,88 @@
 "use client";
-import { useState } from "react";
-import Link from "next/link";
-import { PageHeader, MetricCard, DataTable, StatusBadge, FilterBar, BulkActionToolbar, Button } from "@/components/ads/ui";
 
-const rows = [{"id": "1", "name": "Item 1", "status": "active" as const, "updated": "Aug 10, 2026"}, {"id": "2", "name": "Item 2", "status": "active" as const, "updated": "Aug 8, 2026"}, {"id": "3", "name": "Item 3", "status": "draft" as const, "updated": "Aug 6, 2026"}];
+import { useCallback, useEffect, useState } from "react";
+import { PageHeader, DataTable, EmptyState, StatusBadge } from "@/components/ads/ui";
+import { fetchCampaigns, patchCampaign, type CampaignRow } from "@/components/ads/ads-data";
 
-export default function Page() {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const toggleSelect = (id: string) => { const n = new Set(selected); n.has(id) ? n.delete(id) : n.add(id); setSelected(n); };
-  const toggleAll = () => { setSelected(selected.size === rows.length ? new Set() : new Set(rows.map(r => r.id))); };
+// Delivery Type (Y14) — each campaign's delivery type, stored on the
+// campaign row: standard spreads delivery across the day; accelerated
+// spends as fast as inventory allows. Changed here through the same
+// campaign PATCH the campaign editor uses.
+
+interface Row extends CampaignRow {
+  delivery_type: string | null;
+}
+
+const selectCls =
+  "rounded-lg border border-neutral-200 px-2 py-1.5 text-sm text-neutral-900 focus:border-neutral-400 focus:outline-none";
+
+export default function DeliveryTypePage() {
+  const [campaigns, setCampaigns] = useState<Row[]>([]);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setCampaigns((await fetchCampaigns()) as Row[]);
+    } catch {
+      setError("We couldn't load your campaigns.");
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const update = async (id: string, delivery_type: string) => {
+    setError("");
+    setNotice("");
+    try {
+      await patchCampaign(id, { delivery_type });
+      setNotice("Delivery type saved on the campaign.");
+      load();
+    } catch {
+      setError("The delivery type couldn't be saved.");
+    }
+  };
+
   return (
     <div>
-      <PageHeader title="Delivery Type" description="Manage and configure delivery type." breadcrumbs={[{ label: "Ad Center", href: "/ads" }, { label: "Src", href: "/ads/src" }, { label: "App", href: "/ads/src/app" }, { label: "Ads", href: "/ads/src/app/ads" }, { label: "Campaigns", href: "/ads/src/app/ads/campaigns" }, { label: "Create", href: "/ads/src/app/ads/campaigns/create" }, { label: "Delivery Type" }]} actions={<Link href="/ads"><Button variant="secondary">Create</Button></Link>} />
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <MetricCard label="Total" value="3" />
-        <MetricCard label="Active" value="2" />
-        <MetricCard label="Updated" value="Today" />
-      </div>
-      <FilterBar searchPlaceholder="Search…" filters={[{ label: "Status", options: ["Active", "Draft", "Paused"] }]} />
-      <BulkActionToolbar selectedCount={selected.size} actions={[{ label: "Edit", onClick: () => {} }, { label: "Archive", onClick: () => {} }, { label: "Delete", onClick: () => {}, variant: "danger" }]} />
-      <DataTable
-        columns={[
-          { key: "name", label: "Name", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
-          { key: "status", label: "Status", render: (_: string, row: any) => <StatusBadge status={row.status} /> },
-          { key: "updated", label: "Updated", render: (v: string) => <span className="text-neutral-400">{v}</span> },
+      <PageHeader
+        title="Delivery Type"
+        description="Standard delivery spreads a campaign's budget across the day; accelerated delivery spends as fast as eligible inventory allows."
+        breadcrumbs={[
+          { label: "Ad Center", href: "/ads" },
+          { label: "Campaigns", href: "/ads/campaigns" },
+          { label: "Delivery Type" },
         ]}
-        data={rows} selectable selected={selected} onToggleSelect={toggleSelect} onToggleAll={toggleAll}
       />
+      {error && <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
+      {campaigns.length === 0 ? (
+        <EmptyState title="No campaigns yet" description="Delivery type is set per campaign once campaigns exist." />
+      ) : (
+        <DataTable
+          columns={[
+            { key: "name", label: "Campaign", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
+            { key: "status", label: "Status", render: (v: string) => <StatusBadge status={v as never} label={v} /> },
+            {
+              key: "delivery_type",
+              label: "Delivery type",
+              render: (_: unknown, row: Row) => (
+                <select
+                  className={selectCls}
+                  value={row.delivery_type ?? "standard"}
+                  onChange={(e) => update(row.id, e.target.value)}
+                >
+                  <option value="standard">Standard — spread across the day</option>
+                  <option value="accelerated">Accelerated — as fast as possible</option>
+                </select>
+              ),
+            },
+          ]}
+          data={campaigns}
+        />
+      )}
     </div>
   );
 }

@@ -70,6 +70,14 @@ export default function CreateCampaignPage() {
   const [endDate, setEndDate] = useState("");
   const [deliveryType, setDeliveryType] = useState("standard");
   const [cbo, setCbo] = useState(true);
+  // Budget strategy + tier (Y6/Y10) — written to the campaign row by
+  // POST /api/ads/campaigns (budget_strategy / budget_tier_id).
+  const [budgetStrategy, setBudgetStrategy] = useState("lowest_cost");
+  const [budgetTierId, setBudgetTierId] = useState("");
+  const [budgetTiers, setBudgetTiers] = useState<Array<{ id: string; name: string }>>([]);
+  // Device targeting (U15) — the wizard previously hardcoded
+  // devices: [] in the targeting it sent; serve evaluates devices.
+  const [devices, setDevices] = useState<Set<string>>(new Set());
   const [brandSuitability, setBrandSuitability] = useState("Standard");
   const [splitTest, setSplitTest] = useState(false);
   const [imageUrl, setImageUrl] = useState("");
@@ -85,6 +93,10 @@ export default function CreateCampaignPage() {
       .then((r) => (r.ok ? r.json() : { audiences: [] }))
       .then((d) => setSavedAudiences((d.audiences ?? []).map((a: any) => ({ id: a.id, name: a.name }))))
       .catch(() => setSavedAudiences([]));
+    fetch("/api/ads/budget-tiers")
+      .then((r) => (r.ok ? r.json() : { tiers: [] }))
+      .then((d) => setBudgetTiers((d.tiers ?? []).map((t: any) => ({ id: t.id, name: t.name }))))
+      .catch(() => setBudgetTiers([]));
   }, []);
 
   const togglePlacement = (key: string) => {
@@ -136,10 +148,12 @@ export default function CreateCampaignPage() {
           targeting: {
             locations: locationsText.split(",").map((s) => s.trim()).filter(Boolean),
             languages: languagesText.split(",").map((s) => s.trim()).filter(Boolean),
-            devices: [],
+            devices: [...devices],
             age_range: ageRange,
             gender: gender !== "All" ? gender : undefined,
           },
+          budget_strategy: budgetStrategy,
+          budget_tier_id: budgetTierId || null,
           audience_id: savedAudienceId || undefined,
           frequency_cap: freqMax
             ? { max_impressions: Number(freqMax), window_hours: Number(freqWindow) || 24 }
@@ -271,6 +285,22 @@ export default function CreateCampaignPage() {
                   <option>Monthly</option>
                 </select>
               </FormField>
+              <FormField label="Budget strategy" description="How the budget is worked toward the objective. Stored on the campaign and shown in review.">
+                <select value={budgetStrategy} onChange={(e) => setBudgetStrategy(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <option value="lowest_cost">Lowest cost</option>
+                  <option value="cost_cap">Cost cap</option>
+                  <option value="bid_cap">Bid cap</option>
+                  <option value="max_value">Highest value</option>
+                </select>
+              </FormField>
+              <FormField label="Budget tier" description="The published tiers (Budget Tier Recommendations) — the tier's band should contain your budget.">
+                <select value={budgetTierId} onChange={(e) => setBudgetTierId(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <option value="">Auto — by daily budget</option>
+                  {budgetTiers.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </FormField>
               <FormField label="Budget amount">
                 <input type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} placeholder="0.00" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
               </FormField>
@@ -325,6 +355,26 @@ export default function CreateCampaignPage() {
                 </FormField>
                 <FormField label="Languages (comma-separated)">
                   <input type="text" value={languagesText} onChange={(e) => setLanguagesText(e.target.value)} placeholder="e.g. English, Spanish" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                </FormField>
+                <FormField label="Devices" description="Serve matches the viewer's device; none selected = all devices.">
+                  <div className="flex gap-4">
+                    {["mobile", "tablet", "desktop"].map((d) => (
+                      <label key={d} className="flex items-center gap-2 text-sm text-neutral-700">
+                        <input
+                          type="checkbox"
+                          checked={devices.has(d)}
+                          onChange={(e) => {
+                            const next = new Set(devices);
+                            if (e.target.checked) next.add(d);
+                            else next.delete(d);
+                            setDevices(next);
+                          }}
+                          className="h-4 w-4 rounded border-neutral-300"
+                        />
+                        {d}
+                      </label>
+                    ))}
+                  </div>
                 </FormField>
               </div>
               <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-5">

@@ -1,17 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import Link from "next/link";
-
+// The function this mock page stood in for lives on the real surface.
 export default function Page() {
-  return (
-    <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Billing Settings</h1>
-          <p className="mt-1 text-sm text-neutral-500">Configure billing preferences and auto-recharge.</p>
-        </div>
-      </div>
-
-    </div>
-  );
+  redirect("/ads/billing/payment-methods");
 }

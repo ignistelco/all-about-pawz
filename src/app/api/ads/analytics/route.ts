@@ -26,19 +26,20 @@ export async function GET() {
     const organizationId = await orgIdForUser(user.id);
     if (!organizationId) {
       return NextResponse.json({
-        totals: { impressions: 0, clicks: 0, conversions: 0, spend: 0, ctr: 0, cpa: 0 },
+        totals: { impressions: 0, clicks: 0, conversions: 0, spend: 0, reach: 0, ctr: 0, cpa: 0 },
         byCampaign: [],
         byPlacement: [],
       });
     }
     const [totals, byCampaign, byPlacement] = await Promise.all([
       pgQueryStrict<{
-        impressions: number; clicks: number; conversions: number; spend: number;
+        impressions: number; clicks: number; conversions: number; spend: number; reach: number;
       }>(
         `SELECT COALESCE(SUM(a.impressions),0)::int AS impressions,
                 COALESCE(SUM(a.clicks),0)::int AS clicks,
                 COALESCE(SUM(a.conversions),0)::int AS conversions,
-                COALESCE(SUM(a.spend),0)::float AS spend
+                COALESCE(SUM(a.spend),0)::float AS spend,
+                COUNT(DISTINCT a.viewer_key)::int AS reach
            FROM public.ad_analytics a
            JOIN public.ad_campaigns c ON c.id = a.campaign_id
           WHERE c.tenant_id = $1 AND c.organization_id = $2`,
@@ -50,6 +51,7 @@ export async function GET() {
                 COALESCE(SUM(a.clicks),0)::int AS clicks,
                 COALESCE(SUM(a.conversions),0)::int AS conversions,
                 COALESCE(SUM(a.spend),0)::float AS spend,
+                COUNT(DISTINCT a.viewer_key)::int AS reach,
                 (SELECT count(*)::int FROM public.ad_leads l WHERE l.campaign_id = c.id) AS leads
            FROM public.ad_campaigns c
            LEFT JOIN public.ad_analytics a ON a.campaign_id = c.id
@@ -71,7 +73,7 @@ export async function GET() {
         [MASTER_TENANT_ID, organizationId],
       ),
     ]);
-    const t = totals[0] ?? { impressions: 0, clicks: 0, conversions: 0, spend: 0 };
+    const t = totals[0] ?? { impressions: 0, clicks: 0, conversions: 0, spend: 0, reach: 0 };
     return NextResponse.json({
       totals: {
         ...t,
