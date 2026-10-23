@@ -1,73 +1,83 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { PageHeader, DataTable, EmptyState, Button } from "@/components/ads/ui";
+import { count } from "@/components/ads/ads-data";
 
-export default function Page() {
+// Creative Library (Z6) — the account's real creatives from
+// ad_creatives (with delivery counters written by serve/click).
+// Before BL-5 this page rendered four invented assets ("Summer Vibes
+// Banner", "Podcast Spot 30s") with fabricated play counts.
+
+interface Creative {
+  id: string;
+  headline: string | null;
+  audio_url: string | null;
+  status: string;
+  campaign_name: string | null;
+  impressions: number;
+  clicks: number;
+  created_at: string;
+}
+
+export default function CreativeLibraryPage() {
+  const [creatives, setCreatives] = useState<Creative[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/ads/creatives");
+        if (!res.ok) throw new Error("load_failed");
+        const data = await res.json();
+        setCreatives(data.creatives ?? []);
+      } catch {
+        setError("We couldn't load your creative library — check your connection and refresh.");
+      }
+    })();
+  }, []);
+
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Creative Library</h1>
-          <p className="mt-1 text-sm text-neutral-500">Store and reuse approved creative assets. Search, tag, and manage versions.</p>
-        </div>
-                <Link
-          href="/ads/creatives/studio"
-          className="flex h-9 items-center gap-2 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-          Upload Asset
-        </Link>
-      </div>
+      <PageHeader
+        title="Creative Library"
+        description="Every creative on your account, with the delivery serve and click have recorded."
+        actions={<Link href="/ads/creatives/create"><Button>Create Ad</Button></Link>}
+      />
 
-      <div className="rounded-xl border border-neutral-100 bg-white">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-neutral-100 text-left text-xs font-medium uppercase tracking-wider text-neutral-400">
-              <th className="px-4 py-3">Asset</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Size</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Last updated</th>
-              <th className="px-4 py-3">Tags</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="border-b border-neutral-50">
-                <td className="px-4 py-3 text-sm text-neutral-700">Summer Hero Image</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Image</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">1200×628</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Approved</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Aug 10, 2026</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">summer, hero</td>
-            </tr>
-            <tr className="border-b border-neutral-50">
-                <td className="px-4 py-3 text-sm text-neutral-700">Brand Audio 30s</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Audio</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">30s</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Approved</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Aug 8, 2026</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">brand, audio</td>
-            </tr>
-            <tr className="border-b border-neutral-50">
-                <td className="px-4 py-3 text-sm text-neutral-700">Product Video 15s</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Video</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">15s</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">In review</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Aug 5, 2026</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">product, video</td>
-            </tr>
-            <tr className="border-b border-neutral-50">
-                <td className="px-4 py-3 text-sm text-neutral-700">Logo Dark</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Image</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">200×200</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Approved</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">Jul 30, 2026</td>
-                <td className="px-4 py-3 text-sm text-neutral-700">logo</td>
-            </tr>
+      {error && (
+        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
 
-          </tbody>
-        </table>
-      </div>
+      {creatives.length === 0 ? (
+        <EmptyState
+          title="No creatives yet"
+          description="Creatives you add to campaigns are stored here. A campaign with no creative can't serve."
+          action={<Link href="/ads/creatives/create" className="text-sm font-medium text-neutral-900 underline">Create your first ad</Link>}
+        />
+      ) : (
+        <DataTable
+          columns={[
+            { key: "displayName", label: "Creative", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
+            { key: "formatLabel", label: "Format" },
+            { key: "campaign_name", label: "Campaign", render: (v: string | null) => v ?? "—" },
+            { key: "status", label: "Status", render: (v: string) => <span className="capitalize">{v}</span> },
+            { key: "impressions", label: "Impressions", render: (v: number) => count(v) },
+            { key: "clicks", label: "Clicks", render: (v: number) => count(v) },
+            {
+              key: "created_at", label: "Created",
+              render: (v: string) =>
+                new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            },
+          ]}
+          data={creatives.map((c) => ({
+            ...c,
+            displayName: c.headline ?? "Untitled creative",
+            formatLabel: c.audio_url ? "Audio" : "Display",
+          }))}
+        />
+      )}
     </div>
   );
 }

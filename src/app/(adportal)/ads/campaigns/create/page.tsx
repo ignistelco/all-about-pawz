@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader, Button, FormField, EstimatePanel, PolicyPanel, StatusToggle } from "@/components/ads/ui";
 
 // Wizard wired to POST /api/ads/campaigns (public.ad_campaigns). Every
@@ -52,6 +52,65 @@ export default function CreateCampaignPage() {
   const [destUrl, setDestUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // BL-5 (B11.4): every control below is bound to state and submitted.
+  // Before this, the audience inputs, placement checkboxes, frequency
+  // cap, CBO, delivery type, and the media "uploads" were uncontrolled
+  // decoration, and POST hardcoded the group's targeting to '{}'.
+  const [locationsText, setLocationsText] = useState("");
+  const [languagesText, setLanguagesText] = useState("");
+  const [ageRange, setAgeRange] = useState("18–55");
+  const [gender, setGender] = useState("All");
+  const [savedAudienceId, setSavedAudienceId] = useState("");
+  const [savedAudiences, setSavedAudiences] = useState<Array<{ id: string; name: string }>>([]);
+  const [placementInventory, setPlacementInventory] = useState<Array<{ key: string; name: string; cpm_cents: number | null }>>([]);
+  const [selectedPlacements, setSelectedPlacements] = useState<Set<string>>(new Set());
+  const [freqMax, setFreqMax] = useState("");
+  const [freqWindow, setFreqWindow] = useState("24");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [deliveryType, setDeliveryType] = useState("standard");
+  const [cbo, setCbo] = useState(true);
+  const [brandSuitability, setBrandSuitability] = useState("Standard");
+  const [splitTest, setSplitTest] = useState(false);
+  const [imageUrl, setImageUrl] = useState("");
+  const [companionUrl, setCompanionUrl] = useState("");
+  const [audioUrl, setAudioUrl] = useState("");
+
+  useEffect(() => {
+    fetch("/api/ads/placements")
+      .then((r) => (r.ok ? r.json() : { placements: [] }))
+      .then((d) => setPlacementInventory(d.placements ?? []))
+      .catch(() => setPlacementInventory([]));
+    fetch("/api/ads/audiences")
+      .then((r) => (r.ok ? r.json() : { audiences: [] }))
+      .then((d) => setSavedAudiences((d.audiences ?? []).map((a: any) => ({ id: a.id, name: a.name }))))
+      .catch(() => setSavedAudiences([]));
+  }, []);
+
+  const togglePlacement = (key: string) => {
+    const next = new Set(selectedPlacements);
+    next.has(key) ? next.delete(key) : next.add(key);
+    setSelectedPlacements(next);
+  };
+
+  // Delivery estimate from the real rate card (ad_rate_card via
+  // /api/ads/placements): impressions the entered budget buys at the
+  // selected placements' CPM. Replaces the fabricated "~45K / ~560 /
+  // $8.20 / 78%" panel that used to sit here.
+  const budgetNum = budgetAmount ? Number(budgetAmount) : 0;
+  const budgetTotal = commitment === "Daily" ? budgetNum * 30 : budgetNum;
+  const selectedCpms = placementInventory
+    .filter((p) => selectedPlacements.has(p.key))
+    .map((p) => p.cpm_cents ?? 1000);
+  const rateCpmCents = selectedCpms.length
+    ? Math.round(selectedCpms.reduce((a, b) => a + b, 0) / selectedCpms.length)
+    : 1000;
+  const estImpressions = rateCpmCents > 0 ? Math.round((budgetTotal * 100000) / rateCpmCents) : 0;
+  const estimateRows = [
+    { label: budgetTotal ? "Est. impressions (rate card)" : "Est. impressions", value: budgetTotal ? `~${estImpressions.toLocaleString("en-US")}` : "Enter a budget" },
+    { label: "Rate card CPM", value: `$${(rateCpmCents / 100).toFixed(2)}` },
+    { label: "Placements", value: selectedPlacements.size ? String(selectedPlacements.size) : "All" },
+  ];
 
   const submit = async (publish: boolean) => {
     setSaveError("");
@@ -73,10 +132,32 @@ export default function CreateCampaignPage() {
           daily_budget: commitment === "Daily" ? budget : null,
           lifetime_budget: commitment === "Daily" ? null : budget,
           group_name: groupName.trim() || null,
+          placements: selectedPlacements.size ? [...selectedPlacements] : null,
+          targeting: {
+            locations: locationsText.split(",").map((s) => s.trim()).filter(Boolean),
+            languages: languagesText.split(",").map((s) => s.trim()).filter(Boolean),
+            devices: [],
+            age_range: ageRange,
+            gender: gender !== "All" ? gender : undefined,
+          },
+          audience_id: savedAudienceId || undefined,
+          frequency_cap: freqMax
+            ? { max_impressions: Number(freqMax), window_hours: Number(freqWindow) || 24 }
+            : undefined,
+          delivery_type: deliveryType,
+          cbo,
+          brand_suitability: brandSuitability,
+          split_test: splitTest,
+          start_date: startDate || null,
+          end_date: endDate || null,
           creative: {
             headline: adName.trim() || campaignName.trim(),
             cta,
             link_url: destUrl.trim() || "/shop",
+            image_url: imageUrl.trim() || undefined,
+            companion_image: companionUrl.trim() || undefined,
+            audio_url: audioUrl.trim() || undefined,
+            format: audioUrl.trim() ? "audio" : "image",
           },
         }),
       });
@@ -167,8 +248,8 @@ export default function CreateCampaignPage() {
                   <option>Social Issues</option>
                 </select>
               </FormField>
-              <FormField label="Split test" description="Run an A/B test on this campaign.">
-                <StatusToggle active={false} onToggle={() => {}} />
+              <FormField label="Split test" description="Flag this campaign for A/B testing.">
+                <StatusToggle active={splitTest} onToggle={() => setSplitTest(!splitTest)} />
               </FormField>
             </div>
           )},
@@ -176,19 +257,11 @@ export default function CreateCampaignPage() {
           {/* Step 3: Plan & Commitment */},
           {step === 3 && (
             <div className="max-w-xl space-y-5">
-              <h2 className="text-lg font-semibold text-neutral-900">Select your plan</h2>
-              <div className="grid grid-cols-2 gap-4">
-                {["Social Scroll — Medium", "Music Stream — Medium", "Social Scroll — Large", "Music Stream — Large"].map((plan) => (
-                  <div key={plan} className="rounded-xl border border-neutral-200 p-5">
-                    <h3 className="text-sm font-semibold text-neutral-900">{plan}</h3>
-                    <p className="mt-1 text-xs text-neutral-500">Flat-rate plan with optimized delivery</p>
-                  </div>
-                ))}
-              </div>
+              <h2 className="text-lg font-semibold text-neutral-900">Budget & schedule</h2>
               <FormField label="Budget optimization" description="Campaign Budget Optimization (CBO) distributes budget across ad groups automatically.">
-                <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
-                  <option>Campaign Budget Optimization (CBO)</option>
-                  <option>Ad Group Budget</option>
+                <select value={cbo ? "cbo" : "group"} onChange={(e) => setCbo(e.target.value === "cbo")} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <option value="cbo">Campaign Budget Optimization (CBO)</option>
+                  <option value="group">Ad Group Budget</option>
                 </select>
               </FormField>
               <FormField label="Commitment">
@@ -202,12 +275,20 @@ export default function CreateCampaignPage() {
                 <input type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} placeholder="0.00" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
               </FormField>
               <FormField label="Delivery type">
-                <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
-                  <option>Standard</option>
-                  <option>Accelerated</option>
-                  <option>Scheduled</option>
+                <select value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <option value="standard">Standard</option>
+                  <option value="accelerated">Accelerated</option>
+                  <option value="scheduled">Scheduled</option>
                 </select>
               </FormField>
+              <div className="grid grid-cols-2 gap-4">
+                <FormField label="Start date">
+                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                </FormField>
+                <FormField label="End date">
+                  <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                </FormField>
+              </div>
             </div>
           )},
 
@@ -219,41 +300,61 @@ export default function CreateCampaignPage() {
               </FormField>
               <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-5">
                 <h3 className="text-sm font-semibold text-neutral-900">Audience</h3>
-                <FormField label="Locations">
-                  <input type="text" placeholder="United States, Canada…" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                {savedAudiences.length > 0 && (
+                  <FormField label="Saved audience" description="Pick one to merge its targeting into this ad group.">
+                    <select value={savedAudienceId} onChange={(e) => setSavedAudienceId(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                      <option value="">None — set targeting below</option>
+                      {savedAudiences.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
+                  </FormField>
+                )}
+                <FormField label="Locations (US states, comma-separated)" description="Serve matches the viewer's state; leave empty for everywhere.">
+                  <input type="text" value={locationsText} onChange={(e) => setLocationsText(e.target.value)} placeholder="e.g. TN, MS, AR" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
                 <FormField label="Age range">
-                  <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <select value={ageRange} onChange={(e) => setAgeRange(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                     <option>18–55</option><option>18–24</option><option>25–34</option><option>35–44</option><option>45–55</option><option>55+</option>
                   </select>
                 </FormField>
                 <FormField label="Gender">
-                  <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <select value={gender} onChange={(e) => setGender(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                     <option>All</option><option>Male</option><option>Female</option><option>Non-binary</option>
                   </select>
                 </FormField>
-                <FormField label="Language">
-                  <input type="text" placeholder="English" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                <FormField label="Languages (comma-separated)">
+                  <input type="text" value={languagesText} onChange={(e) => setLanguagesText(e.target.value)} placeholder="e.g. English, Spanish" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
               </div>
               <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-5">
                 <h3 className="text-sm font-semibold text-neutral-900">Placements</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {["Automatic (recommended)", "In-Feed Audio", "In-Feed Video", "Top Feed", "Search Ads", "Catalog Ads"].map((p) => (
-                    <label key={p} className="flex items-center gap-2 text-sm text-neutral-700">
-                      <input type="checkbox" className="h-4 w-4 rounded border-neutral-300" defaultChecked={p === "Automatic (recommended)"} />
-                      {p}
+                  {placementInventory.map((p) => (
+                    <label key={p.key} className="flex items-center justify-between gap-2 text-sm text-neutral-700">
+                      <span className="flex items-center gap-2">
+                        <input type="checkbox" checked={selectedPlacements.has(p.key)} onChange={() => togglePlacement(p.key)} className="h-4 w-4 rounded border-neutral-300" />
+                        {p.name}
+                      </span>
+                      {p.cpm_cents != null && <span className="text-xs text-neutral-400">${(p.cpm_cents / 100).toFixed(2)} CPM</span>}
                     </label>
                   ))}
+                  {placementInventory.length === 0 && <p className="text-sm text-neutral-400">Placement inventory unavailable right now — the campaign will serve anywhere.</p>}
                 </div>
+                <p className="text-xs text-neutral-400">None selected = serve anywhere.</p>
               </div>
               <div className="rounded-xl border border-neutral-100 bg-white p-5 space-y-5">
                 <h3 className="text-sm font-semibold text-neutral-900">Delivery & Safety</h3>
-                <FormField label="Frequency cap">
-                  <input type="text" placeholder="e.g. 3 impressions per day" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
-                </FormField>
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField label="Frequency cap — max impressions per viewer">
+                    <input type="number" min="1" value={freqMax} onChange={(e) => setFreqMax(e.target.value)} placeholder="No cap" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                  </FormField>
+                  <FormField label="Cap window (hours)">
+                    <input type="number" min="1" value={freqWindow} onChange={(e) => setFreqWindow(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                  </FormField>
+                </div>
                 <FormField label="Brand suitability">
-                  <select className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                  <select value={brandSuitability} onChange={(e) => setBrandSuitability(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                     <option>Standard</option><option>Limited</option><option>Maximal</option>
                   </select>
                 </FormField>
@@ -265,27 +366,26 @@ export default function CreateCampaignPage() {
           {step === 5 && (
             <div className="flex gap-6">
               <div className="w-64 rounded-xl border border-neutral-100 bg-white p-4">
-                <h3 className="text-sm font-semibold text-neutral-900 mb-3">Asset selector</h3>
-                <div className="space-y-2 text-xs text-neutral-500">
-                  <div className="rounded-lg border border-neutral-200 p-2">Audio files</div>
-                  <div className="rounded-lg border border-neutral-200 p-2">Companion images</div>
-                  <div className="rounded-lg border border-neutral-200 p-2">Logo</div>
-                  <div className="rounded-lg border border-neutral-200 p-2">From Creative Library</div>
-                </div>
+                <h3 className="text-sm font-semibold text-neutral-900 mb-3">Assets</h3>
+                <p className="text-xs text-neutral-500">
+                  Creatives are stored by URL — the same assets the Creative Library lists.
+                </p>
+                <a href="/ads/creatives/library" className="mt-3 inline-block text-xs font-medium text-neutral-900 underline">
+                  Open the Creative Library
+                </a>
               </div>
               <div className="flex-1 space-y-5">
                 <FormField label="Ad name">
                   <input type="text" value={adName} onChange={(e) => setAdName(e.target.value)} placeholder="e.g. Summer Audio Ad 1" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
-                <FormField label="Audio upload">
-                  <div className="rounded-lg border-2 border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-400">
-                    Drag and drop audio file, or click to browse
-                  </div>
+                <FormField label="Image URL" description="The visual the shop ad slots render.">
+                  <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
-                <FormField label="Companion image">
-                  <div className="rounded-lg border-2 border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-400">
-                    Drag and drop image, or click to browse
-                  </div>
+                <FormField label="Audio URL (optional)" description="Setting this makes the creative an audio ad.">
+                  <input type="url" value={audioUrl} onChange={(e) => setAudioUrl(e.target.value)} placeholder="https://…" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                </FormField>
+                <FormField label="Companion image URL (optional)" description="Shown alongside audio creatives in the slot.">
+                  <input type="url" value={companionUrl} onChange={(e) => setCompanionUrl(e.target.value)} placeholder="https://…" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                 </FormField>
                 <FormField label="CTA">
                   <select value={cta} onChange={(e) => setCta(e.target.value)} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
@@ -298,7 +398,16 @@ export default function CreateCampaignPage() {
               </div>
               <div className="w-72 rounded-xl border border-neutral-100 bg-white p-4">
                 <h3 className="text-sm font-semibold text-neutral-900 mb-3">Live preview</h3>
-                <div className="flex h-64 items-center justify-center rounded-lg bg-neutral-50 text-xs text-neutral-400">Ad preview</div>
+                <div className="rounded-lg border border-neutral-200 bg-white p-3">
+                  {(companionUrl || imageUrl) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={companionUrl || imageUrl} alt="" className="h-32 w-full rounded object-cover" />
+                  ) : (
+                    <div className="flex h-32 items-center justify-center rounded bg-neutral-50 text-xs text-neutral-400">No image set</div>
+                  )}
+                  <p className="mt-2 text-sm font-medium text-neutral-900">{adName || campaignName || "Your ad"}</p>
+                  <span className="mt-2 inline-block rounded-full bg-neutral-900 px-3 py-1 text-xs font-medium text-white">{cta}</span>
+                </div>
               </div>
             </div>
           )},
@@ -313,15 +422,15 @@ export default function CreateCampaignPage() {
                   <div className="flex justify-between"><span className="text-neutral-500">Campaign name</span><span className="font-medium text-neutral-900">{campaignName || "—"}</span></div>
                   <div className="flex justify-between"><span className="text-neutral-500">Plan</span><span className="font-medium text-neutral-900">{method || "—"}</span></div>
                   <div className="flex justify-between"><span className="text-neutral-500">Budget</span><span className="font-medium text-neutral-900">{budgetAmount ? `$${budgetAmount} (${commitment.toLowerCase()})` : "—"}</span></div>
-                  <div className="flex justify-between"><span className="text-neutral-500">Delivery type</span><span className="font-medium text-neutral-900">Standard</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Delivery type</span><span className="font-medium capitalize text-neutral-900">{deliveryType}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Schedule</span><span className="font-medium text-neutral-900">{startDate || endDate ? `${startDate || "…"} → ${endDate || "…"}` : "Starts on publish"}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Placements</span><span className="font-medium text-neutral-900">{selectedPlacements.size ? [...selectedPlacements].join(", ") : "All"}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Targeting</span><span className="font-medium text-neutral-900">{[locationsText, languagesText].filter(Boolean).join(" · ") || "Everyone"}</span></div>
+                  <div className="flex justify-between"><span className="text-neutral-500">Frequency cap</span><span className="font-medium text-neutral-900">{freqMax ? `${freqMax} per ${freqWindow}h` : "None"}</span></div>
                 </div>
               </div>
               <div className="w-72 space-y-4">
-                <EstimatePanel estimates={[
-                  { label: "Estimated reach", value: "~45K" },
-                  { label: "Estimated clicks", value: "~560" },
-                  { label: "Estimated CPM", value: "$8.20" },
-                ]} deliveryLikelihood={78} />
+                <EstimatePanel estimates={estimateRows} />
                 <PolicyPanel issues={[]} />
               </div>
             </div>
@@ -331,11 +440,7 @@ export default function CreateCampaignPage() {
         {/* Context panel (steps 3+) */},
         {step >= 3 && step < 6 && (
           <div className="w-72 shrink-0 space-y-4">
-            <EstimatePanel estimates={[
-              { label: "Estimated reach", value: "~45K" },
-              { label: "Estimated clicks", value: "~560" },
-              { label: "Estimated CPM", value: "$8.20" },
-            ]} deliveryLikelihood={78} />
+            <EstimatePanel estimates={estimateRows} />
           </div>
         )}
       </div>

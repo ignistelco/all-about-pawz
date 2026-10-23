@@ -1,46 +1,88 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import { PageHeader, MetricCard, StatusBadge, DataTable, FilterBar, BulkActionToolbar, EmptyState, Button, TabBar, FormField, EstimatePanel, PolicyPanel, ActivityTimeline, CardGrid, StatusToggle } from "@/components/ads/ui";
+import { useEffect, useState } from "react";
+import { PageHeader, StatusBadge, DataTable, EmptyState } from "@/components/ads/ui";
+import { money } from "@/components/ads/ads-data";
 
-const invoices = [
-          { id: "1", invoice: "INV-2026-08", date: "Aug 1, 2026", amount: "$3,680.00", status: "active", due: "Aug 15, 2026" },
-          { id: "2", invoice: "INV-2026-07", date: "Jul 1, 2026", amount: "$2,140.00", status: "completed", due: "Jul 15, 2026" },
-          { id: "3", invoice: "INV-2026-06", date: "Jun 1, 2026", amount: "$1,890.00", status: "completed", due: "Jun 15, 2026" }
-];
+// Invoices (AB9) — an invoice here is a billing-run charge from the
+// real ledger (ad_transactions, type 'charge'): one row per campaign
+// charge, with its Stripe reference on the detail page. Before BL-5
+// the page listed three invented invoices; no invoice could exist
+// because no charge was ever written.
+
+interface Txn {
+  id: string;
+  amount: number;
+  status: string;
+  campaign_name: string | null;
+  created_at: string;
+}
 
 export default function InvoicesPage() {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
-  const toggleSelect = (id: string) => { const n = new Set(selected); n.has(id) ? n.delete(id) : n.add(id); setSelected(n); };
-  const toggleAll = () => { setSelected(selected.size === invoices.length ? new Set() : new Set(invoices.map((item: any) => item.id))); };
+  const [invoices, setInvoices] = useState<Txn[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/ads/billing/transactions");
+        if (!res.ok) throw new Error("load_failed");
+        const data = await res.json();
+        setInvoices(
+          (data.transactions ?? []).filter((t: Txn & { type: string }) => t.type === "charge"),
+        );
+      } catch {
+        setError("We couldn't load your invoices — check your connection and refresh.");
+      }
+    })();
+  }, []);
+
+  const badge = (s: string) =>
+    s === "succeeded"
+      ? { status: "completed", label: "Paid" }
+      : s === "pending"
+        ? { status: "draft", label: "Pending" }
+        : { status: "paused", label: "Failed" };
 
   return (
     <div>
-      <PageHeader title="Invoices" description="View and download billing invoices."  />
+      <PageHeader title="Invoices" description="One invoice per billing charge, from your account's ledger." />
 
-      <FilterBar searchPlaceholder="Search invoices…" onSearch={setSearch} />
+      {error && (
+        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
 
-      <BulkActionToolbar selectedCount={selected.size} actions={[
-          { label: "Download PDF", onClick: () => {} },
-          { label: "Export CSV", onClick: () => {} }
-      ]} />
-
-      <DataTable
-        columns={[
-          { key: "invoice", label: "Invoice", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> },
-          { key: "date", label: "Date" },
-          { key: "amount", label: "Amount" },
-          { key: "status", label: "Status", render: (v: string) => <StatusBadge status={v as any} /> },
-          { key: "due", label: "Due date" }
-        ]}
-        data={invoices}
-        selectable
-        selected={selected}
-        onToggleSelect={toggleSelect}
-        onToggleAll={toggleAll}
-      />
+      {invoices.length === 0 ? (
+        <EmptyState
+          title="No invoices yet"
+          description="When a billing run charges accrued spend, the charge appears here as an invoice."
+        />
+      ) : (
+        <DataTable
+          columns={[
+            {
+              key: "id", label: "Invoice",
+              render: (v: string) => <span className="font-medium text-neutral-900">INV-{v.slice(0, 8).toUpperCase()}</span>,
+            },
+            { key: "campaign_name", label: "Campaign", render: (v: string | null) => v ?? "Account" },
+            {
+              key: "created_at", label: "Date",
+              render: (v: string) =>
+                new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            },
+            { key: "amount", label: "Amount", render: (v: number) => money(v) },
+            {
+              key: "status", label: "Status",
+              render: (v: string) => {
+                const b = badge(v);
+                return <StatusBadge status={b.status as any} label={b.label} />;
+              },
+            },
+          ]}
+          data={invoices}
+          rowHref={(row) => `/ads/billing/invoices/${row.id}`}
+        />
+      )}
     </div>
   );
 }

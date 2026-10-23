@@ -320,6 +320,31 @@ html:has(.pawz-market) {
   gap: 28px;
   align-items: start;
 }
+
+/* Ad Center slots (BL-5) — the right rail the layout reserves for ads,
+   an in-grid row between cards, and a below-grid slot. Every slot is
+   invisible (and takes no space) until AdSlot actually renders a served
+   creative into it; ads never sit above the content. */
+.pawz-market .catalog-ad-rail {
+  display: none;
+}
+.pawz-market .plp-in-grid-slot {
+  grid-column: 1 / -1;
+}
+.pawz-market .plp-in-grid-slot:not(:has(> aside)),
+.pawz-market .plp-below-grid-slot:not(:has(> aside)) {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .pawz-market .catalog-layout:has(> .catalog-ad-rail > aside) {
+    grid-template-columns: 270px minmax(0, 1fr) 300px;
+  }
+  .pawz-market .catalog-ad-rail:has(> aside) {
+    display: block;
+    position: sticky;
+    top: 95px;
+  }
+}
 .pawz-market .category-sidebar {
   position: sticky;
   top: 95px;
