@@ -86,9 +86,16 @@ export default function LearnCalendarPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<{
     events: CalEvent[];
     upcomingAssignments?: UpcomingAssignment[];
+    readingGoal?: {
+      targetBooks: number | null;
+      targetMinutes: number | null;
+      booksFinished: number;
+      minutesRead: number;
+    } | null;
   }>('calendar');
   const events = useMemo(() => data?.events ?? [], [data]);
   const upcomingAssignments = data?.upcomingAssignments ?? [];
+  const readingGoal = data?.readingGoal ?? null;
   const blocked = unauthorized || !!pageError || loading;
 
   const [cursor, setCursor] = useState(() => {
@@ -317,6 +324,29 @@ export default function LearnCalendarPage() {
                   </button>
                 </div>
               </div>
+            </section>
+          )}
+
+          {/* Reading goal banner (§6.16.8.4.4) */}
+          {readingGoal && (readingGoal.targetBooks != null || readingGoal.targetMinutes != null) && (
+            <section
+              aria-label="Reading goal"
+              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3.5"
+            >
+              <span className="text-[13.5px] font-semibold text-foreground">This month&apos;s reading goal</span>
+              {readingGoal.targetBooks != null && (
+                <span className="text-[12.5px] text-muted-foreground">
+                  {readingGoal.booksFinished} of {readingGoal.targetBooks} books finished
+                </span>
+              )}
+              {readingGoal.targetMinutes != null && (
+                <span className="text-[12.5px] text-muted-foreground">
+                  {readingGoal.minutesRead} of {readingGoal.targetMinutes} minutes read
+                </span>
+              )}
+              <Link href="/customer/learn/books" className="text-[12.5px] font-semibold text-primary hover:underline">
+                Update goal
+              </Link>
             </section>
           )}
 

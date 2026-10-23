@@ -711,7 +711,29 @@ export async function GET(req: NextRequest) {
             submissionStatus: str(r.submission_status),
             submittedAt: iso(r.submitted_at),
           }));
-        return noStore({ section, events, upcomingAssignments });
+        // §6.16.8.4.4 — the reading-goal banner data (lms.reading_goals
+        // + this month's real progress), the same numbers the Books
+        // surface shows.
+        const calGoalRows = await pgQuery<Record<string, any>>(
+          `SELECT g.target_books, g.target_minutes,
+                  (SELECT COUNT(*)::int FROM lms.reading_progress rp
+                    WHERE rp.user_id = $1 AND rp.completed_at >= date_trunc('month', now())) AS finished,
+                  (SELECT COALESCE(SUM(time_spent_seconds), 0)::int FROM lms.reading_progress rp2
+                    WHERE rp2.user_id = $1 AND rp2.updated_at >= date_trunc('month', now())) AS seconds
+             FROM lms.reading_goals g
+            WHERE g.user_id = $1 AND g.period = 'month' LIMIT 1`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
+        const readingGoal = calGoalRows.length
+          ? {
+              period: "month",
+              targetBooks: calGoalRows[0].target_books == null ? null : num(calGoalRows[0].target_books),
+              targetMinutes: calGoalRows[0].target_minutes == null ? null : num(calGoalRows[0].target_minutes),
+              booksFinished: num(calGoalRows[0].finished),
+              minutesRead: Math.round(num(calGoalRows[0].seconds) / 60),
+            }
+          : null;
+        return noStore({ section, events, upcomingAssignments, readingGoal });
       }
 
       case "messages": {

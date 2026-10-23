@@ -2,21 +2,22 @@
 
 // ============================================================================
 // Learn Notes (Customer Portal Tree §6.16.6) — the learner's notes over
-// lms.learner_notes: filter tabs (All / Pinned / Summarized / by
-// course), a sort dropdown, note cards with a favorite (pin) toggle
-// and a three-dot menu (open, pin, edit, delete), a full note detail
-// view with the AI summary when one exists, and note creation — all
-// writes through POST /api/customer/learn/sections (owner-scoped).
-// A note's heading is its stored title when the column carries one,
-// otherwise the note's own first line. Pinning persists when the
-// is_pinned column is present (migration 20261097); the control says
-// so honestly when it isn't yet.
+// lms.learner_notes: filter tabs (All / Pinned / Favorites / Summarized
+// / by course), a sort dropdown, note cards with SEPARATE pin and
+// favorite toggles (pin = is_pinned; favorite = is_favorite, migration
+// 20261064 — §6.16.6.2.2) and a three-dot menu (open, pin, favorite,
+// copy, delete), a full note detail view with the AI summary when one
+// exists, and note creation — all writes through POST
+// /api/customer/learn/sections (owner-scoped). A note's heading is its
+// stored title when the column carries one, otherwise the note's own
+// first line.
 // ============================================================================
 
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Copy,
+  Heart,
   MoreVertical,
   Pencil,
   Pin,
@@ -45,6 +46,8 @@ interface NoteRow {
   noteType: string | null;
   isPinned: boolean;
   pinSupported: boolean;
+  isFavorite: boolean;
+  favoriteSupported: boolean;
   tags: string[];
   courseId: string | null;
   courseTitle: string | null;
@@ -52,7 +55,7 @@ interface NoteRow {
   updatedAt: string | null;
 }
 
-type NoteFilter = 'all' | 'pinned' | 'summarized';
+type NoteFilter = 'all' | 'pinned' | 'favorites' | 'summarized';
 type NoteSort = 'updated' | 'created' | 'title';
 
 function noteHeading(n: NoteRow): string {
@@ -90,6 +93,7 @@ export default function LearnNotesPage() {
   const visible = useMemo(() => {
     let list = notes;
     if (filter === 'pinned') list = list.filter((n) => n.isPinned);
+    if (filter === 'favorites') list = list.filter((n) => n.isFavorite);
     if (filter === 'summarized') list = list.filter((n) => n.aiSummary);
     if (courseFilter !== 'all') list = list.filter((n) => n.courseId === courseFilter);
     const sorted = [...list];
@@ -127,6 +131,16 @@ export default function LearnNotesPage() {
       reload();
     } else if (r.error === 'pin_unavailable') {
       setPinNotice(true);
+    } else {
+      setActionError('That change could not be saved. Please try again.');
+    }
+  };
+
+  const toggleFavorite = async (n: NoteRow) => {
+    setActionError(null);
+    const r = await post({ action: 'favorite', noteId: n.id, favorite: !n.isFavorite });
+    if (r.ok) {
+      reload();
     } else {
       setActionError('That change could not be saved. Please try again.');
     }
@@ -223,6 +237,10 @@ export default function LearnNotesPage() {
                   {openNote.isPinned ? <PinOff className="mr-1.5 size-3.5" /> : <Pin className="mr-1.5 size-3.5" />}
                   {openNote.isPinned ? 'Unpin' : 'Pin'}
                 </Button>
+                <Button variant="outline" onClick={() => toggleFavorite(openNote)} className="h-8 rounded-lg px-3 text-[12px] font-semibold">
+                  <Heart className={cn('mr-1.5 size-3.5', openNote.isFavorite && 'fill-current text-destructive')} />
+                  {openNote.isFavorite ? 'Unfavorite' : 'Favorite'}
+                </Button>
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -298,6 +316,7 @@ export default function LearnNotesPage() {
                 [
                   { key: 'all', label: 'All notes' },
                   { key: 'pinned', label: 'Pinned' },
+                  { key: 'favorites', label: 'Favorites' },
                   { key: 'summarized', label: 'With AI summary' },
                 ] as { key: NoteFilter; label: string }[]
               ).map((t) => (
@@ -396,6 +415,17 @@ export default function LearnNotesPage() {
                     </button>
                     <span className="flex shrink-0 items-center gap-1">
                       <button
+                        onClick={() => toggleFavorite(n)}
+                        aria-label={n.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                        aria-pressed={n.isFavorite}
+                        className={cn(
+                          'flex size-7 items-center justify-center rounded-full transition-colors',
+                          n.isFavorite ? 'text-destructive' : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        <Heart className={cn('size-4', n.isFavorite && 'fill-current')} />
+                      </button>
+                      <button
                         onClick={() => togglePin(n)}
                         aria-label={n.isPinned ? 'Unpin note' : 'Pin note'}
                         aria-pressed={n.isPinned}
@@ -434,6 +464,15 @@ export default function LearnNotesPage() {
                               className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium text-foreground hover:bg-muted"
                             >
                               {n.isPinned ? 'Unpin' : 'Pin to top'}
+                            </button>
+                            <button
+                              onClick={() => {
+                                setMenuId(null);
+                                toggleFavorite(n);
+                              }}
+                              className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium text-foreground hover:bg-muted"
+                            >
+                              <Heart className="size-3.5" /> {n.isFavorite ? 'Unfavorite' : 'Favorite'}
                             </button>
                             <button
                               onClick={() => copyNote(n)}

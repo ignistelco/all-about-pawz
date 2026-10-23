@@ -12,7 +12,7 @@
 // ============================================================================
 
 import { useMemo, useState } from 'react';
-import { Box, ExternalLink, FileAudio, FileImage, FileVideo, Layers } from 'lucide-react';
+import { Box, ExternalLink, FileAudio, FileImage, FileVideo, Layers, Play } from 'lucide-react';
 import ModelViewer3D from '@/components/pawz/ModelViewer3D';
 import { cn } from '@/lib/utils';
 import {
@@ -26,6 +26,7 @@ import {
 interface MediaRow {
   id: string;
   assetType: string | null;
+  isScorm?: boolean;
   title: string;
   description: string | null;
   fileUrl: string | null;
@@ -34,6 +35,15 @@ interface MediaRow {
   mimeType: string | null;
   captionsUrl: string | null;
   transcript: string | null;
+  createdAt: string | null;
+}
+
+interface XapiStatement {
+  id: string;
+  verb: string | null;
+  objectType: string | null;
+  objectId: string | null;
+  result: Record<string, unknown>;
   createdAt: string | null;
 }
 
@@ -67,8 +77,13 @@ const KIND_ICON: Record<MediaKind, typeof FileVideo> = {
 };
 
 export default function LearnMediaPage() {
-  const { data, unauthorized, pageError, loading, reload } = useLearnSection<{ media: MediaRow[] }>('media');
+  const { data, unauthorized, pageError, loading, reload } = useLearnSection<{
+    media: MediaRow[];
+    xapiStatements?: XapiStatement[];
+  }>('media');
   const media = useMemo(() => data?.media ?? [], [data]);
+  const xapiStatements = data?.xapiStatements ?? [];
+  const [scormOpen, setScormOpen] = useState<MediaRow | null>(null);
   const blocked = unauthorized || !!pageError || loading;
   const [filter, setFilter] = useState<MediaFilter>('all');
   const [openTranscript, setOpenTranscript] = useState<string | null>(null);
@@ -173,6 +188,15 @@ export default function LearnMediaPage() {
                         </p>
                       )}
                       <span className="flex flex-wrap items-center gap-3">
+                        {m.isScorm && m.fileUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setScormOpen(m)}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground hover:opacity-90"
+                          >
+                            <Play className="size-3.5" /> Launch course
+                          </button>
+                        )}
                         {kind === 'other' && m.fileUrl && (
                           <a
                             href={m.fileUrl}
@@ -206,6 +230,57 @@ export default function LearnMediaPage() {
               })}
             </div>
           )}
+
+          {/* Learning records — my xAPI statements (§6.16.12.10) */}
+          <section aria-label="Learning records" className="rounded-xl border bg-card p-5 shadow-sm">
+            <h2 className="text-[14.5px] font-semibold text-foreground">My learning records (xAPI)</h2>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              Every lesson you start or finish and every quiz you answer is recorded as an xAPI
+              statement — this is the record, newest first.
+            </p>
+            {xapiStatements.length === 0 ? (
+              <p className="mt-3 text-[13px] text-muted-foreground">
+                No statements yet — start a lesson and your first record will appear here.
+              </p>
+            ) : (
+              <ol className="mt-3 space-y-2">
+                {xapiStatements.map((s) => {
+                  const score = (s.result as { score?: { raw?: number; max?: number } })?.score;
+                  return (
+                    <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5">
+                      <span className="text-[13px] text-foreground">
+                        <span className="font-semibold capitalize">{s.verb || 'recorded'}</span>{' '}
+                        {s.objectType || 'activity'}
+                        {score && typeof score.raw === 'number'
+                          ? ` · scored ${score.raw}${typeof score.max === 'number' ? ` of ${score.max}` : ''}`
+                          : ''}
+                      </span>
+                      <span className="text-[11.5px] text-muted-foreground">{prettyDate(s.createdAt) ?? ''}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* SCORM player (§6.16.12.10) */}
+      {scormOpen?.fileUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={scormOpen.title}>
+          <div className="w-full max-w-5xl overflow-hidden rounded-xl bg-card shadow-xl">
+            <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
+              <p className="truncate text-[14px] font-semibold text-foreground">{scormOpen.title}</p>
+              <button
+                type="button"
+                onClick={() => setScormOpen(null)}
+                className="rounded-md border px-3 py-1.5 text-[12px] font-semibold hover:border-primary/50"
+              >
+                Close
+              </button>
+            </div>
+            <iframe src={scormOpen.fileUrl} title={scormOpen.title} className="aspect-video w-full" allow="fullscreen" />
+          </div>
         </div>
       )}
     </LearnSectionShell>
