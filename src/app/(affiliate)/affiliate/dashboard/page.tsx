@@ -27,8 +27,52 @@ type AffLink = {
   code: string;
   destination: string;
   label: string | null;
+  sub_id: string | null;
+  active: boolean;
   clicks: number;
+  conversions: number;
+  earned_cents: number;
   created_at: string;
+};
+type Totals = {
+  earned_cents: number;
+  paid_cents: number;
+  pending_cents: number;
+  earned_mtd_cents: number;
+  earned_ytd_cents: number;
+  clicks: number;
+  conversions: number;
+  conversion_rate: number;
+  available_cents: number;
+};
+type Program = {
+  rate_bps: number | null;
+  cookie_days: number;
+  payout_threshold_cents: number;
+  payout_day_of_month: number;
+  next_payout_date: string;
+};
+type PayoutMethod = {
+  id: string;
+  method_type: string;
+  is_default: boolean;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+type AffNotification = {
+  id: string;
+  notification_type: string;
+  title: string;
+  body: string | null;
+  is_read: boolean;
+  created_at: string;
+};
+type ProductPerf = {
+  product_id: string;
+  name: string;
+  orders: number;
+  units: number;
+  revenue: number;
 };
 type LedgerRow = {
   id: string;
@@ -69,15 +113,28 @@ type Payout = {
   status: string;
   method: string | null;
   created_at: string;
+  paid_at: string | null;
 };
 type Product = { id: string; name: string; brand: string | null; price: number | null };
 type DashData = {
   profile: Profile | null;
   links?: AffLink[];
-  totals?: { earned_cents: number; pending_cents: number; clicks: number; conversions: number };
+  totals?: Totals;
+  program?: Program;
+  tier_progress?: {
+    current: string;
+    next: string | null;
+    next_threshold_cents: number | null;
+    earned_cents: number;
+    pct: number;
+  } | null;
   ledger?: LedgerRow[];
   payouts?: Payout[];
+  payout_methods?: PayoutMethod[];
   products?: Product[];
+  product_performance?: ProductPerf[];
+  notifications?: AffNotification[];
+  series?: { day: string; clicks: number; conversions: number }[];
 };
 
 const NAV = [
@@ -119,9 +176,180 @@ export default function AffiliateDashboardPage() {
 
   const profile = data?.profile ?? null;
   const approved = profile?.status === "active" || profile?.status === "approved";
-  const totals = data?.totals ?? { earned_cents: 0, pending_cents: 0, clicks: 0, conversions: 0 };
+  const totals: Totals = data?.totals ?? {
+    earned_cents: 0,
+    paid_cents: 0,
+    pending_cents: 0,
+    earned_mtd_cents: 0,
+    earned_ytd_cents: 0,
+    clicks: 0,
+    conversions: 0,
+    conversion_rate: 0,
+    available_cents: 0,
+  };
   const links = data?.links ?? [];
   const topLinks = [...links].sort((a, b) => b.clicks - a.clicks).slice(0, 5);
+  const program = data?.program;
+  const payoutMethods = data?.payout_methods ?? [];
+  const notifications = data?.notifications ?? [];
+  const productPerf = data?.product_performance ?? [];
+  const series = data?.series ?? [];
+
+  // ---- Money-spine view state (BL-4) ----
+  const [subId, setSubId] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
+  const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
+  const [requestingPayout, setRequestingPayout] = useState(false);
+  const [pmType, setPmType] = useState<"stripe" | "manual">("stripe");
+  const [pmAccount, setPmAccount] = useState("");
+  const [pmNote, setPmNote] = useState("");
+  const [pmBusy, setPmBusy] = useState(false);
+  const [pmMsg, setPmMsg] = useState<string | null>(null);
+  const [profForm, setProfForm] = useState({
+    display_name: "",
+    bio: "",
+    niche: "",
+    audience_size: "",
+  });
+  const [profBusy, setProfBusy] = useState(false);
+  const [profMsg, setProfMsg] = useState<string | null>(null);
+  const [range, setRange] = useState<7 | 30>(30);
+
+  useEffect(() => {
+    if (profile) {
+      setProfForm({
+        display_name: profile.display_name ?? "",
+        bio: profile.bio ?? "",
+        niche: profile.niche ?? "",
+        audience_size: profile.audience_size ?? "",
+      });
+    }
+    // Re-seed the form when a different profile loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
+
+  async function copyText(text: string, tag: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(tag);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      setCopied(null);
+    }
+  }
+
+  function shareUrl(url: string, title: string) {
+    if (typeof navigator !== "undefined" && "share" in navigator) {
+      void navigator.share({ title, url }).catch(() => undefined);
+    } else {
+      void copyText(url, "share");
+    }
+  }
+
+  async function requestPayout() {
+    setRequestingPayout(true);
+    setPayoutMsg(null);
+    try {
+      const res = await fetch("/api/affiliates/payouts", { method: "POST" });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPayoutMsg("Payout requested — it is with the program team for execution.");
+        await load();
+      } else {
+        setPayoutMsg(j.message || "That payout request could not be placed.");
+      }
+    } finally {
+      setRequestingPayout(false);
+    }
+  }
+
+  async function addPayoutMethod() {
+    setPmBusy(true);
+    setPmMsg(null);
+    try {
+      const res = await fetch("/api/affiliates/payout-methods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          method_type: pmType,
+          stripe_account_id: pmAccount,
+          note: pmNote,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPmAccount("");
+        setPmNote("");
+        setPmMsg("Payout method saved.");
+        await load();
+      } else {
+        setPmMsg(
+          j.error === "valid_stripe_account_id_required"
+            ? "Enter your Stripe Connect account id (it starts with acct_)."
+            : "That payout method could not be saved.",
+        );
+      }
+    } finally {
+      setPmBusy(false);
+    }
+  }
+
+  async function removePayoutMethod(id: string) {
+    await fetch(`/api/affiliates/payout-methods?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    await load();
+  }
+
+  async function saveProfile() {
+    setProfBusy(true);
+    setProfMsg(null);
+    try {
+      const res = await fetch("/api/affiliates/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profForm),
+      });
+      if (res.ok) {
+        setProfMsg("Profile saved.");
+        await load();
+      } else {
+        setProfMsg("Profile could not be saved — try again.");
+      }
+    } finally {
+      setProfBusy(false);
+    }
+  }
+
+  async function patchLink(id: string, patch: Record<string, unknown>) {
+    await fetch("/api/affiliates/links", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...patch }),
+    });
+    await load();
+  }
+
+  async function removeLink(id: string) {
+    await fetch(`/api/affiliates/links?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    await load();
+  }
+
+  function downloadCsv(filename: string, header: string[], rows: (string | number)[][]) {
+    const esc = (v: string | number) => {
+      const s = String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   // ---- Webhooks view state ----
   const [hookSubs, setHookSubs] = useState<HookSub[]>([]);
@@ -201,11 +429,13 @@ export default function AffiliateDashboardPage() {
         body: JSON.stringify({
           destination: destination ?? dest,
           label: linkLabel ?? label,
+          sub_id: subId,
         }),
       });
       if (res.ok) {
         setDest("");
         setLabel("");
+        setSubId("");
         await load();
       }
     } finally {
@@ -284,6 +514,37 @@ export default function AffiliateDashboardPage() {
                     </p>
                   </div>
                 </div>
+                {approved && (
+                  <div className="card">
+                    <div className="actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <button className="btn primary" onClick={() => setView("links")}>
+                        Generate tracking link
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={!topLinks.length}
+                        onClick={() => topLinks[0] && void copyText(`${origin}/r/${topLinks[0].code}`, "top")}
+                      >
+                        {copied === "top" ? "Copied" : "Copy top link"}
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={!topLinks.length}
+                        onClick={() => topLinks[0] && shareUrl(`${origin}/r/${topLinks[0].code}`, "All About Pawz")}
+                      >
+                        Share to social
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={requestingPayout || totals.available_cents <= 0}
+                        onClick={() => void requestPayout()}
+                      >
+                        Request payout
+                      </button>
+                    </div>
+                    {payoutMsg && <p className="muted">{payoutMsg}</p>}
+                  </div>
+                )}
                 <div className="stats">
                   <div className="card stat-top">
                     <span className="small muted">Link clicks</span>
@@ -294,12 +555,46 @@ export default function AffiliateDashboardPage() {
                     <div className="stat-value">{totals.conversions}</div>
                   </div>
                   <div className="card stat-top">
-                    <span className="small muted">Earned commissions</span>
+                    <span className="small muted">Conversion rate</span>
+                    <div className="stat-value">
+                      {(totals.conversion_rate * 100).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Earned commissions (lifetime)</span>
                     <div className="stat-value">{money(totals.earned_cents)}</div>
+                  </div>
+                </div>
+                <div className="stats">
+                  <div className="card stat-top">
+                    <span className="small muted">Earned this month</span>
+                    <div className="stat-value">{money(totals.earned_mtd_cents)}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Earned this year</span>
+                    <div className="stat-value">{money(totals.earned_ytd_cents)}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Paid out</span>
+                    <div className="stat-value">{money(totals.paid_cents)}</div>
                   </div>
                   <div className="card stat-top">
                     <span className="small muted">Pending commissions</span>
                     <div className="stat-value">{money(totals.pending_cents)}</div>
+                  </div>
+                </div>
+                <div className="stats">
+                  <div className="card stat-top">
+                    <span className="small muted">Available balance</span>
+                    <div className="stat-value">{money(totals.available_cents)}</div>
+                  </div>
+                  <div className="card stat-top">
+                    <span className="small muted">Next payout date</span>
+                    <div className="stat-value">
+                      {program
+                        ? new Date(`${program.next_payout_date}T12:00:00`).toLocaleDateString()
+                        : "—"}
+                    </div>
                   </div>
                 </div>
                 <div className="grid2">
@@ -314,6 +609,18 @@ export default function AffiliateDashboardPage() {
                       <div className="listrow" key={l.id}>
                         <span className="rowtext">{l.label ?? l.destination}</span>
                         <span className="rightval">{l.clicks} clicks</span>
+                        <button
+                          className="btn"
+                          onClick={() => void copyText(`${origin}/r/${l.code}`, l.id)}
+                        >
+                          {copied === l.id ? "Copied" : "Copy"}
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => shareUrl(`${origin}/r/${l.code}`, l.label ?? "All About Pawz")}
+                        >
+                          Share
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -335,9 +642,72 @@ export default function AffiliateDashboardPage() {
                     </div>
                     <div className="listrow">
                       <span className="rowtext">Payout method</span>
-                      <span className="rightval">Set in Treasury</span>
+                      <span className="rightval">{payoutMethods.length ? "Done" : "Set in Treasury"}</span>
+                    </div>
+                    <div className="listrow">
+                      <span className="rowtext">First attributed order</span>
+                      <span className="rightval">{totals.conversions ? "Done" : "Not yet"}</span>
                     </div>
                   </div>
+                </div>
+                {data.tier_progress && (
+                  <div className="card">
+                    <div className="card-head">
+                      <h2>Tier progress</h2>
+                      <span className="pill">{data.tier_progress.current}</span>
+                    </div>
+                    {data.tier_progress.next ? (
+                      <>
+                        <div
+                          style={{
+                            height: "8px",
+                            borderRadius: "4px",
+                            background: "#e5e5e0",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${data.tier_progress.pct}%`,
+                              background: "#17191c",
+                            }}
+                          />
+                        </div>
+                        <p className="muted">
+                          {money(data.tier_progress.earned_cents)} earned of{" "}
+                          {money(data.tier_progress.next_threshold_cents ?? 0)} toward{" "}
+                          {data.tier_progress.next}.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="muted">
+                        You hold the highest tier the program defines. Lifetime earned:{" "}
+                        {money(data.tier_progress.earned_cents)}.
+                      </p>
+                    )}
+                  </div>
+                )}
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Notifications</h2>
+                  </div>
+                  {notifications.length === 0 && (
+                    <p className="emptyline">
+                      Nothing yet — commission approvals and payouts land here as they happen.
+                    </p>
+                  )}
+                  {notifications.map((n) => (
+                    <div className="listrow" key={n.id}>
+                      <span className="rowtext">
+                        {n.title}
+                        {n.body ? <small style={{ display: "block" }}>{n.body}</small> : null}
+                      </span>
+                      <span className="rightval">
+                        {new Date(n.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </>
             )}
@@ -360,8 +730,14 @@ export default function AffiliateDashboardPage() {
                   <span className="rowtext">Audience size</span>
                   <span className="rightval">{profile.audience_size ?? "—"}</span>
                 </div>
+                <div className="listrow">
+                  <span className="rowtext">Payout method</span>
+                  <span className="rightval">
+                    {payoutMethods.length ? "On file (Treasury)" : "Add one in Treasury"}
+                  </span>
+                </div>
                 <p className="muted">
-                  Applications are reviewed in the admin CRM queue. When the team
+                  Applications are reviewed at the admin affiliate desk. When the team
                   approves yours, this status flips to active and link generation unlocks.
                 </p>
               </div>
@@ -371,23 +747,61 @@ export default function AffiliateDashboardPage() {
               <div className="card">
                 <div className="card-head">
                   <h2>Personal profile</h2>
-                </div>
-                <div className="listrow">
-                  <span className="rowtext">Name</span>
-                  <span className="rightval">{profile.display_name ?? "—"}</span>
+                  <span className={`pill ${approved ? "positive" : "pending"}`}>{profile.status}</span>
                 </div>
                 <div className="listrow">
                   <span className="rowtext">Email</span>
                   <span className="rightval">{profile.email}</span>
                 </div>
                 <div className="listrow">
-                  <span className="rowtext">Tier</span>
+                  <span className="rowtext">Tier (set by the program team)</span>
                   <span className="rightval">{profile.tier}</span>
                 </div>
-                <div className="listrow">
-                  <span className="rowtext">About</span>
-                  <span className="rightval">{profile.bio ?? "—"}</span>
+                <div className="formgrid">
+                  <div className="field">
+                    <label>Display name</label>
+                    <input
+                      value={profForm.display_name}
+                      onChange={(e) => setProfForm((f) => ({ ...f, display_name: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Creator type / platform</label>
+                    <input
+                      value={profForm.niche}
+                      onChange={(e) => setProfForm((f) => ({ ...f, niche: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Audience size</label>
+                    <input
+                      value={profForm.audience_size}
+                      onChange={(e) => setProfForm((f) => ({ ...f, audience_size: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>About your content</label>
+                    <textarea
+                      rows={3}
+                      value={profForm.bio}
+                      onChange={(e) => setProfForm((f) => ({ ...f, bio: e.target.value }))}
+                    />
+                  </div>
+                  <div className="actions">
+                    <button
+                      className="btn primary"
+                      disabled={profBusy}
+                      onClick={() => void saveProfile()}
+                    >
+                      Save profile
+                    </button>
+                  </div>
                 </div>
+                {profMsg && <p className="muted">{profMsg}</p>}
+                <p className="muted">
+                  Payout methods live in Treasury; notification preferences follow your
+                  account settings.
+                </p>
               </div>
             )}
 
@@ -415,6 +829,14 @@ export default function AffiliateDashboardPage() {
                           placeholder="Instagram bio"
                         />
                       </div>
+                      <div className="field">
+                        <label>Sub-ID (optional — campaign / placement tag)</label>
+                        <input
+                          value={subId}
+                          onChange={(e) => setSubId(e.target.value)}
+                          placeholder="spring-video-1"
+                        />
+                      </div>
                       <div className="actions">
                         <button
                           className="btn primary"
@@ -440,8 +862,36 @@ export default function AffiliateDashboardPage() {
                     <div className="listrow" key={l.id}>
                       <span className="rowtext">
                         {origin}/r/{l.code} → {l.destination}
+                        <small style={{ display: "block" }}>
+                          {l.label ?? "Unlabeled"}
+                          {l.sub_id ? ` · sub: ${l.sub_id}` : ""} ·{" "}
+                          {l.active ? "active" : "paused"}
+                        </small>
                       </span>
-                      <span className="rightval">{l.clicks} clicks</span>
+                      <span className="rightval">
+                        {l.clicks} clicks · {l.conversions} orders · {money(l.earned_cents)}
+                      </span>
+                      <button
+                        className="btn"
+                        onClick={() => void copyText(`${origin}/r/${l.code}`, l.id)}
+                      >
+                        {copied === l.id ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() => shareUrl(`${origin}/r/${l.code}`, l.label ?? "All About Pawz")}
+                      >
+                        Share
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() => void patchLink(l.id, { active: !l.active })}
+                      >
+                        {l.active ? "Pause" : "Activate"}
+                      </button>
+                      <button className="btn" onClick={() => void removeLink(l.id)}>
+                        Remove
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -561,23 +1011,32 @@ export default function AffiliateDashboardPage() {
                 {(data.products ?? []).length === 0 && (
                   <p className="emptyline">No products available right now.</p>
                 )}
-                {(data.products ?? []).map((p) => (
-                  <div className="listrow" key={p.id}>
-                    <span className="rowtext">
-                      {p.name}
-                      {p.brand ? ` · ${p.brand}` : ""}
-                      {p.price != null ? ` · $${Number(p.price).toFixed(2)}` : ""}
-                    </span>
-                    {approved && (
-                      <button
-                        className="btn"
-                        onClick={() => void createLink("/shop", p.name)}
-                      >
-                        Create link
-                      </button>
-                    )}
-                  </div>
-                ))}
+                {(data.products ?? []).map((p) => {
+                  const perf = productPerf.find((x) => x.product_id === p.id);
+                  return (
+                    <div className="listrow" key={p.id}>
+                      <span className="rowtext">
+                        {p.name}
+                        {p.brand ? ` · ${p.brand}` : ""}
+                        {p.price != null ? ` · $${Number(p.price).toFixed(2)}` : ""}
+                        {perf ? (
+                          <small style={{ display: "block" }}>
+                            Your performance: {perf.orders} attributed orders ·{" "}
+                            {perf.units} units · ${perf.revenue.toFixed(2)} revenue
+                          </small>
+                        ) : null}
+                      </span>
+                      {approved && (
+                        <button
+                          className="btn"
+                          onClick={() => void createLink("/shop", p.name)}
+                        >
+                          Create link
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -585,7 +1044,138 @@ export default function AffiliateDashboardPage() {
               <>
                 <div className="card">
                   <div className="card-head">
+                    <h2>Balance</h2>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Available (approved, ready to request)</span>
+                    <span className="rightval">{money(totals.available_cents)}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Pending approval</span>
+                    <span className="rightval">{money(totals.pending_cents)}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Paid out (lifetime)</span>
+                    <span className="rightval">{money(totals.paid_cents)}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Program rate</span>
+                    <span className="rightval">
+                      {program?.rate_bps != null
+                        ? `${(program.rate_bps / 100).toFixed(2)}%`
+                        : "Not configured yet"}
+                    </span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Next payout date</span>
+                    <span className="rightval">
+                      {program
+                        ? new Date(`${program.next_payout_date}T12:00:00`).toLocaleDateString()
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="actions">
+                    <button
+                      className="btn primary"
+                      disabled={requestingPayout || totals.available_cents <= 0}
+                      onClick={() => void requestPayout()}
+                    >
+                      Request payout
+                    </button>
+                  </div>
+                  {program && program.payout_threshold_cents > 0 && (
+                    <p className="muted">
+                      Payouts open at {money(program.payout_threshold_cents)} of available
+                      balance.
+                    </p>
+                  )}
+                  {payoutMsg && <p className="muted">{payoutMsg}</p>}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Payout methods</h2>
+                  </div>
+                  {payoutMethods.length === 0 && (
+                    <p className="emptyline">
+                      No payout method yet — add one so payouts have somewhere to go.
+                    </p>
+                  )}
+                  {payoutMethods.map((m) => (
+                    <div className="listrow" key={m.id}>
+                      <span className="rowtext">
+                        {m.method_type === "stripe"
+                          ? `Stripe Connect ····${String(m.details.stripe_account_last4 ?? "")}`
+                          : `Manual · ${String(m.details.note ?? "")}`}
+                        {m.is_default ? " · default" : ""}
+                      </span>
+                      <button className="btn" onClick={() => void removePayoutMethod(m.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  <div className="formgrid">
+                    <div className="field">
+                      <label>Method</label>
+                      <select
+                        value={pmType}
+                        onChange={(e) => setPmType(e.target.value as "stripe" | "manual")}
+                      >
+                        <option value="stripe">Stripe Connect</option>
+                        <option value="manual">Manual (PayPal / bank note)</option>
+                      </select>
+                    </div>
+                    {pmType === "stripe" ? (
+                      <div className="field">
+                        <label>Stripe Connect account id</label>
+                        <input
+                          value={pmAccount}
+                          onChange={(e) => setPmAccount(e.target.value)}
+                          placeholder="acct_…"
+                        />
+                      </div>
+                    ) : (
+                      <div className="field">
+                        <label>Destination (PayPal email or bank note)</label>
+                        <input
+                          value={pmNote}
+                          onChange={(e) => setPmNote(e.target.value)}
+                          placeholder="you@paypal.example"
+                        />
+                      </div>
+                    )}
+                    <div className="actions">
+                      <button
+                        className="btn primary"
+                        disabled={pmBusy || (pmType === "stripe" ? !pmAccount : !pmNote)}
+                        onClick={() => void addPayoutMethod()}
+                      >
+                        Add payout method
+                      </button>
+                    </div>
+                  </div>
+                  {pmMsg && <p className="muted">{pmMsg}</p>}
+                </div>
+                <div className="card">
+                  <div className="card-head">
                     <h2>Wallet activity</h2>
+                    <button
+                      className="btn"
+                      disabled={(data.ledger ?? []).length === 0}
+                      onClick={() =>
+                        downloadCsv(
+                          "affiliate-statement.csv",
+                          ["date", "description", "status", "amount"],
+                          (data.ledger ?? []).map((r) => [
+                            new Date(r.created_at).toISOString().slice(0, 10),
+                            r.description ?? "Commission",
+                            r.status,
+                            (r.amount_cents / 100).toFixed(2),
+                          ]),
+                        )
+                      }
+                    >
+                      Export statement (CSV)
+                    </button>
                   </div>
                   {(data.ledger ?? []).length === 0 && (
                     <p className="emptyline">No commission activity yet.</p>
@@ -605,14 +1195,18 @@ export default function AffiliateDashboardPage() {
                   </div>
                   {(data.payouts ?? []).length === 0 && (
                     <p className="emptyline">
-                      No payouts yet. Payout methods are confirmed during onboarding;
-                      payouts appear here once commissions clear.
+                      No payouts yet. Add a payout method above; payouts appear here
+                      once you request one and it is executed.
                     </p>
                   )}
                   {(data.payouts ?? []).map((p) => (
                     <div className="listrow" key={p.id}>
                       <span className="rowtext">
                         {new Date(p.created_at).toLocaleDateString()} · {p.status}
+                        {p.method ? ` · ${p.method}` : ""}
+                        {p.paid_at
+                          ? ` · paid ${new Date(p.paid_at).toLocaleDateString()}`
+                          : ""}
                       </span>
                       <span className="rightval">{money(p.amount_cents)}</span>
                     </div>
@@ -622,30 +1216,208 @@ export default function AffiliateDashboardPage() {
             )}
 
             {data && profile && view === "reporting" && (
+              <>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Performance — last {range} days</h2>
+                    <div className="actions" style={{ display: "flex", gap: "8px" }}>
+                      <button className="btn" onClick={() => setRange(7)}>
+                        7 days
+                      </button>
+                      <button className="btn" onClick={() => setRange(30)}>
+                        30 days
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          downloadCsv(
+                            "affiliate-link-performance.csv",
+                            ["code", "destination", "label", "sub_id", "clicks", "orders", "earned"],
+                            links.map((l) => [
+                              l.code,
+                              l.destination,
+                              l.label ?? "",
+                              l.sub_id ?? "",
+                              l.clicks,
+                              l.conversions,
+                              (l.earned_cents / 100).toFixed(2),
+                            ]),
+                          )
+                        }
+                      >
+                        Export links (CSV)
+                      </button>
+                    </div>
+                  </div>
+                  {(() => {
+                    const windowRows = series.slice(-range);
+                    const wClicks = windowRows.reduce((s, r) => s + r.clicks, 0);
+                    const wConvs = windowRows.reduce((s, r) => s + r.conversions, 0);
+                    const max = Math.max(1, ...windowRows.map((r) => r.clicks));
+                    return (
+                      <>
+                        <div className="listrow">
+                          <span className="rowtext">Clicks in window</span>
+                          <span className="rightval">{wClicks}</span>
+                        </div>
+                        <div className="listrow">
+                          <span className="rowtext">Orders in window</span>
+                          <span className="rightval">{wConvs}</span>
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-end",
+                            gap: "2px",
+                            height: "72px",
+                            marginTop: "12px",
+                          }}
+                          aria-label="Daily clicks"
+                        >
+                          {windowRows.map((r) => (
+                            <div
+                              key={r.day}
+                              title={`${r.day}: ${r.clicks} clicks, ${r.conversions} orders`}
+                              style={{
+                                flex: 1,
+                                height: `${Math.max(4, (r.clicks / max) * 100)}%`,
+                                background: r.conversions > 0 ? "#126e68" : "#17191c",
+                                borderRadius: "2px 2px 0 0",
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <p className="muted">
+                          Daily clicks (teal days carried attributed orders).
+                        </p>
+                      </>
+                    );
+                  })()}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Link performance (lifetime)</h2>
+                  </div>
+                  {links.length === 0 && <p className="emptyline">No links yet.</p>}
+                  {links.map((l) => (
+                    <div className="listrow" key={l.id}>
+                      <span className="rowtext">
+                        {l.label ?? l.destination}
+                        {l.sub_id ? ` · sub: ${l.sub_id}` : ""}
+                      </span>
+                      <span className="rightval">
+                        {l.clicks} clicks · {l.conversions} orders · {money(l.earned_cents)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Product performance (lifetime)</h2>
+                  </div>
+                  {productPerf.length === 0 && (
+                    <p className="emptyline">
+                      No attributed product sales yet — they appear after your first
+                      attributed order.
+                    </p>
+                  )}
+                  {productPerf.map((p) => (
+                    <div className="listrow" key={p.product_id}>
+                      <span className="rowtext">{p.name}</span>
+                      <span className="rightval">
+                        {p.orders} orders · {p.units} units · ${p.revenue.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h2>Lifetime summary</h2>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Total clicks</span>
+                    <span className="rightval">{totals.clicks}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Attributed orders</span>
+                    <span className="rightval">{totals.conversions}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Conversion rate</span>
+                    <span className="rightval">
+                      {(totals.conversion_rate * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Earned</span>
+                    <span className="rightval">{money(totals.earned_cents)}</span>
+                  </div>
+                  <div className="listrow">
+                    <span className="rowtext">Pending</span>
+                    <span className="rightval">{money(totals.pending_cents)}</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {data && profile && view === "agreements" && (
               <div className="card">
                 <div className="card-head">
-                  <h2>Reporting</h2>
+                  <h2>Program agreement — your terms in force</h2>
+                  <span className={`pill ${approved ? "positive" : "pending"}`}>{profile.status}</span>
                 </div>
                 <div className="listrow">
-                  <span className="rowtext">Total clicks</span>
-                  <span className="rightval">{totals.clicks}</span>
+                  <span className="rowtext">Commission rate</span>
+                  <span className="rightval">
+                    {program?.rate_bps != null
+                      ? `${(program.rate_bps / 100).toFixed(2)}% of attributed order value`
+                      : "Not configured yet — conversions record at $0 until the program team sets the rate"}
+                  </span>
                 </div>
                 <div className="listrow">
-                  <span className="rowtext">Attributed orders</span>
-                  <span className="rightval">{totals.conversions}</span>
+                  <span className="rowtext">Attribution window</span>
+                  <span className="rightval">
+                    {program ? `${program.cookie_days} days from last click` : "—"}
+                  </span>
                 </div>
                 <div className="listrow">
-                  <span className="rowtext">Earned</span>
-                  <span className="rightval">{money(totals.earned_cents)}</span>
+                  <span className="rowtext">Payout threshold</span>
+                  <span className="rightval">
+                    {program
+                      ? program.payout_threshold_cents > 0
+                        ? money(program.payout_threshold_cents)
+                        : "No minimum"
+                      : "—"}
+                  </span>
                 </div>
                 <div className="listrow">
-                  <span className="rowtext">Pending</span>
-                  <span className="rightval">{money(totals.pending_cents)}</span>
+                  <span className="rowtext">Payout schedule</span>
+                  <span className="rightval">
+                    {program
+                      ? `Monthly — next run ${new Date(`${program.next_payout_date}T12:00:00`).toLocaleDateString()}`
+                      : "—"}
+                  </span>
                 </div>
+                <div className="listrow">
+                  <span className="rowtext">Tier</span>
+                  <span className="rightval">{profile.tier}</span>
+                </div>
+                <div className="listrow">
+                  <span className="rowtext">Member since</span>
+                  <span className="rightval">
+                    {new Date(profile.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+                <p className="muted">
+                  These are the live program settings your commissions are computed
+                  under — the same values the program team administers. Rate changes
+                  apply to conversions recorded after the change; recorded
+                  commissions keep the rate stated on their ledger entry.
+                </p>
               </div>
             )}
 
-            {data && profile && ["invites", "social", "channels", "agreements", "docs"].includes(view) && (
+            {data && profile && ["invites", "social", "channels", "docs"].includes(view) && (
               <div className="card">
                 <div className="card-head">
                   <h2>{NAV.find((n) => n.id === view)?.label}</h2>
