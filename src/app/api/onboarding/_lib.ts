@@ -930,7 +930,7 @@ export async function sendLeashedWelcomeEmail(caseId: string, email: string): Pr
     template: "leashed_welcome",
     subject: "Welcome to Leashed — here's how to get started",
     html: `<p>Welcome to Leashed — the operating system for your grooming business.</p>`
-      + `<p>You just started your Leashed Software application ($69/month). Here's how getting started works:</p>`
+      + `<p>You just started your Leashed Software application ($79/month). Here's how getting started works:</p>`
       + `<p><strong>1. Finish your application.</strong> Business details, verification, and agreements — every answer saves as you go, and you can pick up any time here: <a href="${url}">${url}</a></p>`
       + `<p><strong>2. We review.</strong> Our partnerships team reviews applications in the order they arrive.</p>`
       + `<p><strong>3. Your tenant is provisioned.</strong> On approval, Leashed sets up your business automatically: your own tenant, your team console with staff sign-ins and module access, and your customer booking side — so your clients can book you under your own business.</p>`
