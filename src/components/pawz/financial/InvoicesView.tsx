@@ -200,7 +200,7 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void; onEdit: (i
 };
 
 export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection }) => {
-  const [activeTab, setActiveTab] = useState<'all' | 'open' | 'paid' | 'overdue'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'open' | 'paid' | 'overdue' | 'inbox' | 'spam'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [locationFilter, setLocationFilter] = useState('ALL');
@@ -253,20 +253,39 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
   const openCount = invoices.filter((i) => i.balanceDue > 0).length;
   const paidCount = invoices.filter((i) => i.status === 'PAID').length;
 
-  // Overdue: balanceDue > 0 AND the backend labelled it OVERDUE OR createdAt
-  // older than 15 days.
+  // Overdue (§3.4 spec threshold): balanceDue > 0 AND past due by more
+  // than 30 days — measured from the DUE date (falling back to the
+  // issue/created date when no due date was set), or the backend's own
+  // OVERDUE label.
   const overdue = invoices.filter((i) => {
     if (i.balanceDue <= 0) return false;
     if (i.status === 'OVERDUE') return true;
-    if (!i.createdAt) return false;
-    const ageDays = (Date.now() - new Date(i.createdAt).getTime()) / 86400_000;
-    return ageDays > 15;
+    const basis = i.dueDate ? new Date(i.dueDate + 'T12:00:00').getTime() : i.createdAt ? new Date(i.createdAt).getTime() : NaN;
+    if (isNaN(basis)) return false;
+    return (Date.now() - basis) / 86400_000 > 30;
   });
+
+  // §3.4 summary figures that need the whole ledger (MTD invoiced, paid
+  // this month, average days to pay) come from the Accounting summary
+  // API — the same source the Accounting overview renders.
+  const [acctSummary, setAcctSummary] = useState<{ invoicedMtd: number; paidThisMonth: number; avgDaysToPay: number | null } | null>(null);
+  useEffect(() => {
+    fetch('/api/admin/accounting/summary', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && !d.error) setAcctSummary(d); })
+      .catch(() => {});
+  }, [refreshKey]);
+  const draftCount = invoices.filter((i) => i.status === 'DRAFT').length;
 
   const filtered = invoices.filter((inv) => {
     if (activeTab === 'open' && inv.balanceDue <= 0) return false;
     if (activeTab === 'paid' && inv.status !== 'PAID') return false;
     if (activeTab === 'overdue' && !overdue.includes(inv)) return false;
+    // Views (§3.4): Inbox = live receivables that have left draft and
+    // still carry a balance (what the AR inbox works); Spam = discarded
+    // invoices (void / cancelled) kept out of the working views.
+    if (activeTab === 'inbox' && !(inv.balanceDue > 0 && inv.status !== 'DRAFT' && inv.status !== 'VOID' && inv.status !== 'CANCELLED')) return false;
+    if (activeTab === 'spam' && !(inv.status === 'VOID' || inv.status === 'CANCELLED')) return false;
     if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
     // Location: invoices carry no location_id yet; the single live location
     // is the main shop, so a specific location selection keeps all rows.
@@ -357,19 +376,23 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
 
       <KpiTiles
         tiles={[
+          { label: 'Total Invoiced (MTD)', value: acctSummary ? fmt(acctSummary.invoicedMtd) : '—', icon: <FileText className="h-4 w-4" />, tone: 'info' },
           { label: 'Outstanding Balance', value: fmt(totalOutstanding), icon: <AlertTriangle className="h-4 w-4" />, tone: totalOutstanding > 0 ? 'warning' : 'success' },
-          { label: 'Collected (all-time)', value: fmt(totalPaid), icon: <CheckCircle2 className="h-4 w-4" />, tone: 'success' },
-          { label: 'Open Invoices', value: String(openCount), icon: <Clock className="h-4 w-4" />, tone: 'info' },
-          { label: 'Overdue (>15d)', value: String(overdue.length), icon: <AlertTriangle className="h-4 w-4" />, tone: overdue.length > 0 ? 'destructive' : 'default' },
+          { label: 'Overdue (>30 Days)', value: String(overdue.length), icon: <AlertTriangle className="h-4 w-4" />, tone: overdue.length > 0 ? 'destructive' : 'default' },
+          { label: 'Paid This Month', value: acctSummary ? fmt(acctSummary.paidThisMonth) : '—', icon: <CheckCircle2 className="h-4 w-4" />, tone: 'success' },
+          { label: 'Draft Invoices', value: String(draftCount), icon: <Clock className="h-4 w-4" />, tone: 'default' },
+          { label: 'Average Days to Pay', value: acctSummary?.avgDaysToPay !== null && acctSummary?.avgDaysToPay !== undefined ? `${acctSummary.avgDaysToPay} days` : '—', icon: <Clock className="h-4 w-4" />, tone: 'default' },
         ]}
       />
 
       <PageTabs
         tabs={[
           { id: 'all', label: 'All' },
+          { id: 'inbox', label: 'Inbox' },
           { id: 'open', label: 'Open' },
           { id: 'paid', label: 'Paid' },
           { id: 'overdue', label: 'Overdue' },
+          { id: 'spam', label: 'Spam' },
         ]}
         activeId={activeTab}
         onSelect={(id) => setActiveTab(id as any)}
@@ -447,6 +470,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                 <th className="px-4 py-3 font-semibold">Customer</th>
                 <th className="px-4 py-3 font-semibold">Pet / Service</th>
                 <th className="px-4 py-3 font-semibold">Issued</th>
+                <th className="px-4 py-3 font-semibold">Due Date</th>
                 <th className="px-4 py-3 font-semibold text-right">Total</th>
                 <th className="px-4 py-3 font-semibold text-right">Balance</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
@@ -456,7 +480,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                     <div className="mt-2">Loading invoices…</div>
                   </td>
@@ -464,7 +488,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
               )}
               {!loading && sorted.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">
                     <FileText className="mx-auto h-8 w-8 opacity-40" />
                     <div className="mt-2 font-medium">No invoices match this filter.</div>
                     <div className="text-xs">Click <span className="font-semibold">New Invoice</span> to create the first one.</div>
@@ -503,7 +527,9 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     <div>{dateStr(inv.createdAt)}</div>
-                    {inv.dueDate && <div className="text-xs">due {dateStr(inv.dueDate)}</div>}
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {inv.dueDate ? dateStr(inv.dueDate) : '—'}
                   </td>
                   <td className="px-4 py-3 text-right font-mono font-semibold">{fmt(inv.total, inv.currency)}</td>
                   <td className="px-4 py-3 text-right font-mono">
