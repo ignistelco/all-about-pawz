@@ -59,7 +59,27 @@ export async function GET(req: NextRequest) {
           delta, regressed: delta !== null && delta < 0,
         };
       });
-      return { evals: rows, regressions };
+      // Suites (J3): the suite-level read model — suites are emergent
+      // from run naming (no suite store exists), so the suite list is
+      // derived from the runs themselves: one row per eval_name with
+      // its datasets, run count, models exercised, and latest run.
+      const { rows: suites } = await c.query(
+        `SELECT e.eval_name,
+                count(*)::int AS runs,
+                count(DISTINCT e.dataset_ref)::int AS datasets,
+                array_remove(array_agg(DISTINCT e.dataset_ref), NULL) AS dataset_refs,
+                count(DISTINCT e.model_id)::int AS models,
+                count(DISTINCT e.prompt_id)::int AS prompts,
+                max(e.created_at) AS last_run_at,
+                (array_agg(e.status ORDER BY e.created_at DESC))[1] AS last_status,
+                (array_agg(e.score ORDER BY e.created_at DESC) FILTER (WHERE e.score IS NOT NULL))[1]::float AS latest_score
+           FROM public.ai_evals e
+          WHERE e.tenant_id = $1
+          GROUP BY e.eval_name
+          ORDER BY e.eval_name`,
+        [tenant]
+      );
+      return { evals: rows, regressions, suites };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
