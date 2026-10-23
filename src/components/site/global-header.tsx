@@ -434,14 +434,16 @@ export function GlobalSiteHeader({
           </div>
         </div>
       </header>
+
+      {/* 3. ZIP UTILITY STRIP — the real delivery-zip changer + member
+          links, INSIDE the fixed stack (owner directive 2026-10-23: the
+          strip remains fixed; the page scrolls under it). The spacer
+          measures the whole stack, so the page offset includes it. */}
+      <ShopUtilityStrip />
       </div>{""}
       {/* The page's offset under the fixed stack — exact height, kept in
           sync on resize. Content scrolls UNDER the header from here. */}
       <div className="global-headspacer" aria-hidden="true" style={{ height: stackHeight }} />
-
-      {/* 3. ZIP UTILITY STRIP — the real delivery-zip changer + member
-          links, under the header on EVERY page. */}
-      <ShopUtilityStrip />
 
       {/* 4. MOBILE BOTTOM BAR — Pawzsly (the AI drawer), Shop (the real
           marketplace), Search (the real search field), Account. */}

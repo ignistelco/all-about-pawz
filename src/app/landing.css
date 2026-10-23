@@ -505,8 +505,7 @@ body.lock {
   inset: 0;
   background: linear-gradient(90deg, rgba(8, 8, 10, .80) 0%, rgba(8, 8, 10, .50) 46%, rgba(8, 8, 10, .34) 100%);
 }
-.pawz-landing .campaign-copy,
-.pawz-landing .campaign-tag {
+.pawz-landing .campaign-copy {
   position: relative;
   z-index: 1;
 }
@@ -538,18 +537,6 @@ body.lock {
   font-size: 9px;
   font-weight: 800;
   letter-spacing: .5px;
-}
-.pawz-landing .campaign-tag {
-  margin-left: auto;
-  text-align: center;
-  font-weight: 900;
-  font-size: 14px;
-  line-height: 1.4;
-}
-.pawz-landing .campaign-tag small {
-  display: block;
-  font-size: 8px;
-  letter-spacing: 1px;
 }
 /* INTRO / NEEDS BAND (Teal — the mockup hero stops at this green band) */
 .pawz-landing .intro {
@@ -636,9 +623,6 @@ body.lock {
   }
   .pawz-landing .campaign h2 {
     font-size: 42px;
-  }
-  .pawz-landing .campaign-tag {
-    font-size: 10px;
   }
   .pawz-landing .intro {
     padding: 24px 18px;
