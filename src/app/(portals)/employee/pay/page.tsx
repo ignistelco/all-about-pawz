@@ -10,7 +10,10 @@ import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 // record, read-only), today's clock-in status, and this month's accrued
 // commissions from the real ledger (crm_commission_entries via
 // GET /api/employee/pay). Honest empty states throughout — no rate on the
-// profile means "not set", never an invented number.
+// profile means "not set", never an invented number. Direct deposit is
+// the one self-service write: the employee sets their own bank routing /
+// account / type on the same staff record (PATCH /api/employee/pay);
+// the page only ever displays last-4.
 // ============================================================================
 
 interface PayData {
@@ -32,6 +35,12 @@ interface PayData {
     hoursRegular: number; hoursOvertime: number; grossWages: number;
     taxWithheld: number; commissionAmount: number; netPaid: number;
   }[];
+  directDeposit: {
+    configured: boolean;
+    routingLast4: string | null;
+    accountLast4: string | null;
+    accountType: string | null;
+  } | null;
 }
 
 const TZ = 'America/Chicago';
@@ -61,6 +70,12 @@ export default function EmployeePayPage() {
   const [data, setData] = useState<PayData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [ddRouting, setDdRouting] = useState('');
+  const [ddAccount, setDdAccount] = useState('');
+  const [ddType, setDdType] = useState<'checking' | 'savings'>('checking');
+  const [ddSaving, setDdSaving] = useState(false);
+  const [ddError, setDdError] = useState<string | null>(null);
+  const [ddNotice, setDdNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -94,8 +109,38 @@ export default function EmployeePayPage() {
   }
 
   const { staff, clockToday, period, lines, payStubs } = data;
+  const directDeposit = data.directDeposit;
   const isCommission = staff.payType.includes('commission');
   const openClock = clockToday.find((c) => c.open);
+
+  const saveDirectDeposit = async () => {
+    if (!userId || ddSaving) return;
+    setDdSaving(true);
+    setDdError(null);
+    setDdNotice(null);
+    try {
+      const res = await fetch('/api/employee/pay', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          routing_number: ddRouting.trim(),
+          account_number: ddAccount.trim(),
+          account_type: ddType,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to save direct deposit');
+      setData((d) => (d ? { ...d, directDeposit: j.directDeposit } : d));
+      setDdRouting('');
+      setDdAccount('');
+      setDdNotice('Direct deposit saved — payroll will send your pay to the new account.');
+    } catch (e) {
+      setDdError(e instanceof Error ? e.message : 'Failed to save direct deposit');
+    } finally {
+      setDdSaving(false);
+    }
+  };
 
   return (
     <div className="p-4 sm:p-6 space-y-4 max-w-4xl">
@@ -140,6 +185,77 @@ export default function EmployeePayPage() {
             No commission rate is set on your profile yet, so completed appointments are not accruing commission. Ask a manager to set your rate.
           </div>
         )}
+      </div>
+
+      {/* Direct deposit — the employee's own bank on their staff record.
+          Only last-4 is ever shown; saving replaces the stored numbers. */}
+      <div className="border border-border bg-card">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Direct Deposit
+        </div>
+        <div className="p-4 text-sm space-y-3">
+          {directDeposit?.configured ? (
+            <p>
+              Pay goes to your{' '}
+              <span className="font-semibold">
+                {directDeposit.accountType || 'bank'} account ····{directDeposit.accountLast4}
+              </span>{' '}
+              (routing ····{directDeposit.routingLast4}).
+            </p>
+          ) : (
+            <p className="text-muted-foreground">
+              No direct deposit is set up yet — add your bank below and your pay lands there instead of a paper check.
+            </p>
+          )}
+          <div className="flex items-end gap-3 flex-wrap">
+            <label className="block w-44">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Routing number</span>
+              <input
+                value={ddRouting}
+                onChange={(e) => setDdRouting(e.target.value)}
+                inputMode="numeric"
+                placeholder="9 digits"
+                autoComplete="off"
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block w-52">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account number</span>
+              <input
+                value={ddAccount}
+                onChange={(e) => setDdAccount(e.target.value)}
+                inputMode="numeric"
+                placeholder="Account number"
+                autoComplete="off"
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block w-36">
+              <span className="text-[10px] uppercase text-muted-foreground font-medium">Account type</span>
+              <select
+                value={ddType}
+                onChange={(e) => setDdType(e.target.value as 'checking' | 'savings')}
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm"
+              >
+                <option value="checking">Checking</option>
+                <option value="savings">Savings</option>
+              </select>
+            </label>
+            <button
+              onClick={saveDirectDeposit}
+              disabled={ddSaving || !ddRouting.trim() || !ddAccount.trim()}
+              className="px-4 py-2 bg-primary text-primary-foreground text-sm font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+            >
+              {ddSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {directDeposit?.configured ? 'Replace account' : 'Save direct deposit'}
+            </button>
+          </div>
+          {ddNotice && <p className="text-xs text-success">{ddNotice}</p>}
+          {ddError && <p className="text-xs text-destructive">{ddError}</p>}
+          <p className="text-xs text-muted-foreground">
+            Enter the full numbers to save — for your security, only the last four digits are ever shown back.
+          </p>
+        </div>
       </div>
 
       {/* Today's clock */}
