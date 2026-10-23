@@ -1,5 +1,5 @@
 import { algoliasearch } from "algoliasearch"
-import { ALGOLIA_APP_ID, ALGOLIA_PRODUCTS_INDEX, cleanProductName } from "@/lib/algolia"
+import { algoliaAppId, ALGOLIA_PRODUCTS_INDEX, cleanProductName } from "@/lib/algolia"
 
 // ---------------------------------------------------------------------------
 // Supabase → Algolia product reindex, ported from scripts/index-algolia.ts
@@ -31,7 +31,7 @@ function getAdminClient() {
   if (!key) {
     throw new Error("ALGOLIA_ADMIN_API_KEY is not configured — cannot write the Algolia index")
   }
-  return algoliasearch(ALGOLIA_APP_ID, key)
+  return algoliasearch(algoliaAppId(), key)
 }
 
 type CatalogRow = {

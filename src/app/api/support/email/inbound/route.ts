@@ -54,7 +54,7 @@ async function fetchReceivedBody(tenantId: string, emailId: string): Promise<Rec
 }
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.RESEND_INBOUND_WEBHOOK_SECRET || ""
+  const secret = process.env.RESEND_INBOUND_WEBHOOK_SECRET
   if (!secret) {
     return NextResponse.json({ error: "email_inbound_not_configured" }, { status: 503 })
   }

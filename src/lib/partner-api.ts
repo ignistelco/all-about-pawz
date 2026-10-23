@@ -20,6 +20,7 @@
 
 import { createHash } from "node:crypto";
 import { pgQueryStrict } from "@/lib/pg";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 export interface ApiKeyScope {
   keyId: string;
@@ -69,7 +70,7 @@ export async function authenticateApiKey(req: Request): Promise<ApiKeyScope | nu
     );
     const scope: ApiKeyScope = {
       keyId: portal.id,
-      tenantId: portal.tenant_id ?? "b2a3b20c-9816-5518-92db-f9395c063acd",
+      tenantId: portal.tenant_id ?? MASTER_TENANT_ID,
       sellerId: null,
       tier: "partner",
       source: "portal",

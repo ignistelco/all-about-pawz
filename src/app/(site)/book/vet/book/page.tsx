@@ -17,13 +17,11 @@ export const metadata: Metadata = {
 export default function BookVetPage() {
   return (
     <div className="cv-vetbook">
-      {/* The mockup's sans stack names Inter first; it is not loaded
-          anywhere on the public site, so the page loads the exact font
-          it names (400/700 — the weights the mockup CSS uses). */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap"
-      />
+      {/* The mockup's sans stack names Inter first; it loads from the
+          SELF-HOSTED stylesheet (defect census Class F: no Google Fonts
+          fetch at build or render time), weights 400-700 — covering the
+          400/700 the mockup CSS uses. */}
+      <link rel="stylesheet" href="/fonts/fonts.css" />
       <VetBookStepper />
     </div>
   )

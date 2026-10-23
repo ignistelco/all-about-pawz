@@ -54,7 +54,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function bindKey(): string {
   // Same key material the portal session HMAC uses — server-only.
-  return process.env.SUPABASE_SERVICE_ROLE_KEY || "pawz-dev-secret";
+  // (Defect census, Class C): the dev-secret
+  // literal that lived here meant a deployment missing the env var bound
+  // its tenant-selection cookies with a key printed in source — forgeable
+  // by anyone who can read the repo. Missing env throws, named, at use.
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) {
+    throw new Error(
+      "TENANT_BINDING_NOT_CONFIGURED: SUPABASE_SERVICE_ROLE_KEY is not set",
+    );
+  }
+  return key;
 }
 
 /** Read one cookie's (decoded) value out of a raw Cookie header. */

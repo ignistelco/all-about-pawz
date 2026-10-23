@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo, supabaseReady } from "@/lib/repo"
 import { listCatalogProductsByIds } from "@/lib/enterprise/catalog"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -32,7 +33,7 @@ export const dynamic = "force-dynamic"
 // Returns: { subtotal, discount, total, couponApplied, items: [...] }
 // ============================================================================
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 type CartItem = { id: string; qty: number; quantity?: number }
 

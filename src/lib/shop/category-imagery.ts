@@ -18,6 +18,7 @@
 // ---------------------------------------------------------------------------
 
 import { pgQuery, pgExec } from "@/lib/pg"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "")
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""
@@ -108,7 +109,7 @@ export async function getNodeImageCandidates(nodeId: string, limit = 5): Promise
        JOIN best_media bm ON bm.catalog_item_id = a.id
       ORDER BY a.is_salon_favorite DESC, a.created_at DESC
       LIMIT 200`,
-    [nodeId, process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"],
+    [nodeId, resolveTenantId()],
   )
 
   return rows

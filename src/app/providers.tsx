@@ -14,10 +14,9 @@
 //   • $pageleave         — engagement time per page
 //
 // Env: NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN + NEXT_PUBLIC_POSTHOG_HOST (.env).
-// The project token is a PUBLIC value (PostHog ships it in the client bundle
-// by design — the PostHog wizard writes it directly into the code), so it is
-// hardcoded as the DEFAULT: PostHog initializes on every deployment with
-// zero environment configuration. The env var still overrides it.
+// The token is read from the environment ONLY (defect census, Class C):
+// no literal ships in source. When the variable is absent, PostHog does
+// not initialize and the provider logs a named configuration error.
 // ---------------------------------------------------------------------------
 
 import { Suspense, useEffect } from "react";
@@ -27,7 +26,7 @@ import posthog from "posthog-js";
 import { useAnalyticsConsent } from "@/components/analytics/use-analytics-consent";
 import { isPortalPath } from "@/lib/portal-paths";
 
-const POSTHOG_TOKEN = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN || "phc_BfUNT4MQ9WUkySrvSszn3jN4nLiyT7BpCKqJwXgzNeft";
+const POSTHOG_TOKEN = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
 
 /** Sends one $pageview per app-router view (PostHog's documented pattern). */
@@ -55,7 +54,13 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!granted || !POSTHOG_TOKEN || posthog.__loaded) return;
+    if (!granted || posthog.__loaded) return;
+    if (!POSTHOG_TOKEN) {
+      console.error(
+        "POSTHOG_NOT_CONFIGURED: NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN is not set — analytics disabled",
+      );
+      return;
+    }
     // The portals run on strictly-necessary cookies only — PostHog never
     // initializes there (a visitor entering the public site from a portal
     // gets the saved consent re-applied by GoogleAnalytics and PostHog boots

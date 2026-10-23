@@ -24,14 +24,22 @@
 import { algoliasearch } from "algoliasearch"
 import pg from "pg"
 
-const ALGOLIA_APP_ID = process.env.ALGOLIA_APP_ID || "3WFT3UN75F"
+const ALGOLIA_APP_ID = process.env.ALGOLIA_APP_ID || ""
 const ALGOLIA_ADMIN_KEY = process.env.ALGOLIA_ADMIN_API_KEY || ""
 const POOLER = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || ""
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = process.env.SUPABASE_TENANT_ID || ""
 
 if (!ALGOLIA_ADMIN_KEY) {
   console.error("ERROR: ALGOLIA_ADMIN_API_KEY is required (Admin key, not Search key).")
   console.error("Get it from: Algolia Dashboard → Settings → API Keys → Admin API Key")
+  process.exit(1)
+}
+if (!ALGOLIA_APP_ID) {
+  console.error("ERROR: ALGOLIA_APP_ID is required (no hardcoded fallback).")
+  process.exit(1)
+}
+if (!TENANT_ID) {
+  console.error("ERROR: SUPABASE_TENANT_ID is required (no hardcoded fallback).")
   process.exit(1)
 }
 if (!POOLER) {

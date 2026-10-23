@@ -56,6 +56,7 @@ import { getTemplateDef } from "./email/templates"
 import { isCustomerFacingTemplate, recordCustomerNotification } from "./customer-notifications"
 import { getEmailProviderSettings } from "./email/provider-settings"
 import { resolveResendTemplate, toResendVariables } from "./email/resend-templates"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // Email via Resend npm package, called from Next.js server routes.
@@ -148,7 +149,7 @@ export async function salonAlertDestination(): Promise<string> {
 // The live single-tenant id — the same default every app write uses
 // (customers, bookings, memberships). email_messages/communications have
 // tenant_id NOT NULL; without this the audit row silently never lands.
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 export async function sendEmail(opts: {
   customerId?: string

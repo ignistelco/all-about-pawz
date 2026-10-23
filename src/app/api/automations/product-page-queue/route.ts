@@ -27,6 +27,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { pgQuery } from "@/lib/pg"
 import { SITE_URL } from "@/lib/site-url"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // Warming renders PDPs in parallel chunks; give the cron room to finish.
 export const maxDuration = 300
@@ -95,7 +96,7 @@ async function handle(req: NextRequest) {
             AND COALESCE(ci.metadata->>'slug','') <> ''
             AND NOT EXISTS (SELECT 1 FROM product_page_queue q WHERE q.product_id = ep.id)
           LIMIT $1`,
-        [enqueueMissing, process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"],
+        [enqueueMissing, resolveTenantId()],
       )
       enqueued = ins.length
     }

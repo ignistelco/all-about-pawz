@@ -3,6 +3,7 @@ import "server-only"
 import { repo } from "@/lib/repo"
 import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
 // Quick order — the shared single-product order writer for the quick
@@ -26,7 +27,7 @@ import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 // lets a backfill reconcile inventory, the same as any paid order.)
 // ---------------------------------------------------------------------------
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 const MAX_QTY = 10
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`

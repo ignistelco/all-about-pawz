@@ -4,6 +4,7 @@ import { repo } from "@/lib/repo";
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile";
 import pg from "pg";
 import { toTransactionPooler } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // GET /api/admin/deposits
 //
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
   // customer credit — never limbo), so this registry never shows a
   // deposit nobody has decided about. Best-effort, never blocks.
   await reconcilePastDueBookingDeposits(
-    process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd",
+    resolveTenantId(),
   ).catch(() => {});
 
   // ?audit=1 — recent deposit-related audit events from acct_audit_log (real, no fakes)
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
     try {
       const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
       if (!cs) return NextResponse.json({ audit: [] });
-      const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
+      const TENANT_ID = resolveTenantId();
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();
       try {
@@ -80,7 +81,7 @@ export async function GET(req: NextRequest) {
 
     const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
     if (cs) {
-      const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
+      const TENANT_ID = resolveTenantId();
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();
       try {

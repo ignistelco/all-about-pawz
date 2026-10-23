@@ -26,9 +26,28 @@ import "server-only"
 import { algoliasearch } from "algoliasearch"
 import { displayBrand } from "@/lib/shop/supplier-blocklist"
 
-export const ALGOLIA_APP_ID = process.env.ALGOLIA_APP_ID || "3WFT3UN75F"
-const ALGOLIA_SEARCH_KEY =
-  process.env.ALGOLIA_SEARCH_API_KEY || "42048f3693123ae7b1544e71f1e10586"
+// Keys come from the environment ONLY (defect census, Class C): the
+// literals that lived here meant any deployment without Algolia env
+// vars silently ran on a key printed in source. A missing variable is
+// a configuration failure — the first Algolia use throws this named
+// error, and callers follow their documented contract
+// (searchAlgoliaProducts throws on failure; the search route falls
+// back to the database).
+export function algoliaAppId(): string {
+  const id = process.env.ALGOLIA_APP_ID
+  if (!id) {
+    throw new Error("ALGOLIA_NOT_CONFIGURED: ALGOLIA_APP_ID is not set")
+  }
+  return id
+}
+
+function algoliaSearchKey(): string {
+  const key = process.env.ALGOLIA_SEARCH_API_KEY
+  if (!key) {
+    throw new Error("ALGOLIA_NOT_CONFIGURED: ALGOLIA_SEARCH_API_KEY is not set")
+  }
+  return key
+}
 
 export const ALGOLIA_PRODUCTS_INDEX = "aapawz_products"
 export const ALGOLIA_CATEGORIES_INDEX = "aapawz_categories"
@@ -36,7 +55,7 @@ export const ALGOLIA_CATEGORIES_INDEX = "aapawz_categories"
 // Lazy singleton — the v5 client is lightweight, but keep one instance.
 let _client: ReturnType<typeof algoliasearch> | null = null
 export function getAlgoliaClient() {
-  if (!_client) _client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_SEARCH_KEY)
+  if (!_client) _client = algoliasearch(algoliaAppId(), algoliaSearchKey())
   return _client
 }
 

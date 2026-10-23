@@ -21,6 +21,7 @@ import {
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
+import { resolveTenantId } from "@/lib/tenant-id";
 
 // POST /api/shop/checkout/intent
 // Body: { items: [{productId, quantity}], deliveryMethod: "ship"|"pickup",
@@ -55,7 +56,7 @@ function getStripe(): Stripe {
   return _stripe
 }
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
 

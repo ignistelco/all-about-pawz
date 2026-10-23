@@ -18,6 +18,7 @@
 import { NextResponse } from "next/server";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,8 +47,7 @@ function sessionHomeTenantFromCookies(cookie: string): string | null {
 const SB_URL = (process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co").replace(/\/$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
-export const ADMIN_TENANT_ID = () =>
-  process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
+export const ADMIN_TENANT_ID = () => resolveTenantId();
 
 /** Cookie set by the tenant switcher (POST /api/admin/tenants/active). */
 export const ACTIVE_TENANT_COOKIE = "pawz_active_tenant";

@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { Client as PgClient } from "pg"
 import { toTransactionPooler } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
-const TENANT_ID = "b2a3b20c-9816-5518-92db-f9395c063acd"
+const TENANT_ID = resolveTenantId()
 const DB_CONN = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
 
 function getSupabase() {
@@ -47,6 +48,15 @@ async function insertStaffRecord(userId: string, email: string, name: string, ro
   }
 }
 
+// Accounts created without a caller-supplied password get a random,
+// unrecorded one (defect census, Class C): the shared default literal
+// that lived here meant every such account shared a password printed
+// in source. Entry to these accounts is through the real sign-in and
+// password-reset flows only.
+function randomInitialPassword(): string {
+  return `${crypto.randomUUID()}-${crypto.randomUUID()}`
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
@@ -83,7 +93,7 @@ export async function POST(req: NextRequest) {
 
         if (!userId) {
           const { data: newUser } = await supabase.auth.admin.createUser({
-            email, password: "WelcomePawz123!", email_confirm: true,
+            email, password: randomInitialPassword(), email_confirm: true,
             user_metadata: { name, full_name: name, role: "learner" }
           })
           userId = newUser?.user?.id
@@ -124,7 +134,7 @@ export async function POST(req: NextRequest) {
     if (action === "register" || (email && !password)) {
       if (supabase) {
         const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-          email, password: password || "WelcomePawz123!", email_confirm: true,
+          email, password: password || randomInitialPassword(), email_confirm: true,
           user_metadata: { name, full_name: name, role: "learner" }
         })
         if (authError) return NextResponse.json({ error: authError.message }, { status: 400 })
