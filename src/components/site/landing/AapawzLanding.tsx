@@ -431,16 +431,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               DISCOVER THE EDIT&nbsp;&nbsp;↗
             </a>
           </div>
-          <div className="campaign-tag">
-            THE EVERYDAY
-            <br />
-            UPGRADE
-            <small>
-              CURATED FOR PETS.
-              <br />
-              CHOSEN BY YOU.
-            </small>
-          </div>
         </section>
 
         {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
