@@ -286,56 +286,41 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
 
       <main>
-        {/* SECTION 1 (CONVERTED TO WHITE BACKGROUND): HERO */}
-        <section className="hero">
-          <div className="container herogrid">
-            <div className="herocopy">
-              <div className="kicker">
-                <span className="dot"></span>
-                <span className="eyebrow">
-                  The connected pet-care experience
-                </span>
-              </div>
-              <h1>
-                Every part of their world.
+        {/* SECTION 1: IMAGE HERO (owner mockup home-mockup__6, 2026-10-23 —
+            full-bleed photo with a dark left gradient and white copy;
+            replaces the two-column hero above the intent section). */}
+        <section className="hero-flat" aria-label="Every part of their world">
+          <div
+            className="hero-bg"
+            style={{ backgroundImage: 'url(/images/home-hero.jpg)' }}
+          />
+          <div className="hero-inner">
+            <h1>
+              Every part of
+              <br />
+              their world.
+              <br />
+              <span className="teal">
+                One better
                 <br />
-                <em>One better place.</em>
-              </h1>
-              <p className="lede">
-                Find the right care, the right products, and the right answers
-                for the animals who make your life better.
-              </p>
-              <div className="actions">
-                <a className="btn primary" href="#start">
-                  Find your next step <span>↗</span>
-                </a>
-                <button
-                  className="btn quiet"
-                  id="heroAsk"
-                  onClick={openPawzsly}
-                >
-                  Ask Pawzsly <span>✳</span>
-                </button>
-              </div>
-              <div className="proof">
-                <span className="proofmark">✳</span>
-                <div>
-                  <strong>Care that connects the dots.</strong>Shop, book, learn,
-                  and get guidance in one place.
-                </div>
-              </div>
-            </div>
-            <div>
-              <img
-                className="heroimg"
-                src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=1500&q=88"
-                alt="Golden dog looking toward the camera"
-                referrerPolicy="no-referrer"
-              />
-              <div className="caption">
-                <span>For the life you share</span>
-                <span>01 / The All About Pawz experience</span>
-              </div>
+                place.
+              </span>
+            </h1>
+            <p>
+              Find the right care, the right products, and the right answers
+              for the animals who make your life better.
+            </p>
+            <div className="hero-ctas">
+              <a className="cta-dark" href="#start">
+                FIND YOUR NEXT STEP&nbsp;&nbsp;↗
+              </a>
+              <button
+                className="cta-light"
+                id="heroAsk"
+                onClick={openPawzsly}
+              >
+                ASK PAWZSLY&nbsp;&nbsp;✳
+              </button>
             </div>
           </div>
         </section>
