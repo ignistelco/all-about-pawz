@@ -32,8 +32,9 @@ export async function generateMetadata({
  *  - Signed in → the enrollment card: name, phone, address, and the
  *    chosen course (changeable). Submitting writes the real
  *    lms.enrollments row (via /api/learn/enroll) and lands the person
- *    in the customer portal, where the enrollment + current module
- *    show on their Learn home.
+ *    in the classroom canvas — the platform's Learn door (owner's
+ *    ruling 2026-10-22) — with the just-enrolled course open
+ *    (Journey L11).
  */
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params

@@ -304,7 +304,7 @@ export function AuthExperience({
                     <button className="oauth" type="button" onClick={goApple}>Apple</button>
                   </div>
                 </form>
-                <p className="switch">New to All About Pawz? <Link href="/create-account">Create an account</Link></p>
+                <p className="switch">New to All About Pawz? <Link href={redirectTo ? `/create-account?redirect=${encodeURIComponent(redirectTo)}` : "/create-account"}>Create an account</Link></p>
                 <p className="legal-note">By continuing, you acknowledge that your account is subject to All About Pawz terms, privacy practices, and applicable policies.</p>
               </>
             ) : (
@@ -337,7 +337,7 @@ export function AuthExperience({
                     <button className="oauth" type="button" onClick={goApple}>Apple</button>
                   </div>
                 </form>
-                <p className="switch">Already have an account? <Link href="/access-customer">Sign in</Link></p>
+                <p className="switch">Already have an account? <Link href={redirectTo ? `/access-customer?redirect=${encodeURIComponent(redirectTo)}` : "/access-customer"}>Sign in</Link></p>
                 <p className="legal-note">By continuing, you acknowledge that your account is subject to All About Pawz terms, privacy practices, and applicable policies.</p>
               </>
             )}

@@ -101,7 +101,13 @@ export default function Classroom(){
    const [cr,wr,sr]=await Promise.all([api("/api/courses"),api("/api/workspace"),api("/api/school")]);
    setCourses(cr.courses||[]);setCatalog(cr.catalog||[]);setWs(wr);setSchool(sr);setIdentity(ir);
    const cached=Number(localStorage.getItem(`classroom-${ir.id}-course`));
-   const id=sr.breakCourseId|| (cr.courses.some((c:Course)=>c.id===cached)?cached:cr.courses.find((c:Course)=>/Biology/i.test(c.title))?.id||cr.courses[0]?.id);
+   // A door that names its course wins the opening: the enroll flow
+   // lands here with ?course=<lms uuid> so the canvas opens on the
+   // course just enrolled in (Journey L11), ahead of the break/cache/
+   // default picks below.
+   const wantedUuid=new URLSearchParams(window.location.search).get("course");
+   const wantedId=wantedUuid?(cr.courses||[]).find((c:any)=>c.uuid===wantedUuid)?.id:undefined;
+   const id=wantedId||sr.breakCourseId|| (cr.courses.some((c:Course)=>c.id===cached)?cached:cr.courses.find((c:Course)=>/Biology/i.test(c.title))?.id||cr.courses[0]?.id);
    if(id){const d=await api(`/api/day?courseId=${id}`);setActive(id);setSnap(d.day);setMessages(d.messages||[]);restoreDraft(id,ir.id)}
    else if((cr.catalog||[]).length)setTool("courses");
   }catch(e:any){setError(e.message)}finally{setLoaded(true)}
