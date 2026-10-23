@@ -75,13 +75,28 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
+  // The gate's memory (Journey L4 mechanism, applied to this portal by
+  // the telemed build): a signed-out traveler is sent to the sign-in
+  // door WITH the full destination (path + query) they were headed to,
+  // carried as ?redirect= — /access-customer reads it into
+  // AuthExperience, whose email door posts it to /api/auth/login and
+  // whose Google door passes it as next=, so after sign-in the traveler
+  // returns HERE instead of landing on a default home.
+  const gateDestination = () => {
+    if (typeof window === 'undefined') return '/access-customer';
+    const here = window.location.pathname + window.location.search;
+    return here.startsWith('/vet')
+      ? `/access-customer?redirect=${encodeURIComponent(here)}`
+      : '/access-customer';
+  };
+
   // Auth gate — STALE-WHILE-REVALIDATE (same as the seller/customer shells).
   const session = useSessionQuery((serverUser) => {
     if (serverUser) {
       useAppStore.getState().setUser(serverUser);
     } else {
       useAppStore.getState().setUser(null);
-      router.replace('/access-customer');
+      router.replace(gateDestination());
     }
   });
 
@@ -90,7 +105,7 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
     if (!session.isResolved) return;
     const user = session.user as any;
     if (!user) {
-      router.replace('/access-customer');
+      router.replace(gateDestination());
       return;
     }
     const scope = String(user.scope || '');
@@ -199,7 +214,7 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
           onClick={() => {
             fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
             setUser(null);
-            router.replace('/access-customer');
+            router.replace(gateDestination());
           }}
           className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
         >
