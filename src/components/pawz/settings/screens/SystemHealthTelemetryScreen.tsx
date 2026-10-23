@@ -117,6 +117,26 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
     return () => clearInterval(interval);
   }, [fetchHealth]);
 
+  // Live probe — POST /api/admin/system-health/probe measures the real
+  // services (database round-trip, public website, Supabase auth,
+  // Twilio account, user access) and records the results in the
+  // integration registry this screen renders. Until a probe runs, the
+  // registry holds only what a probe recorded — nothing is inferred.
+  const [probing, setProbing] = useState(false);
+  const [probeMsg, setProbeMsg] = useState<string | null>(null);
+  const runProbe = async () => {
+    setProbing(true); setProbeMsg(null);
+    try {
+      const res = await fetch('/api/admin/system-health/probe', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || `Probe failed (${res.status})`);
+      setProbeMsg(`Probe complete — overall: ${String(d.overall || '').toUpperCase()} · ${(d.results || []).map((r: any) => `${r.name}: ${r.status}`).join(' · ')}`);
+      await fetchHealth();
+    } catch (e) {
+      setProbeMsg(e instanceof Error ? e.message : 'Probe failed');
+    } finally { setProbing(false); }
+  };
+
   const fetchAuditLogs = React.useCallback(async () => {
     try {
       const res = await fetch("/api/admin/audit-logs");
@@ -187,8 +207,15 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
         <div className="flex items-center gap-4 text-[10px] tabular-nums text-muted-foreground/70">
           <span>SUPABASE PROJECT: qdgfkxbkqcnuhckhvhzd</span>
           <span>INTEGRATION REGISTRY: {health ? `${health.integrations.length} RECORDED` : 'NOT LOADED'}</span>
+          <button onClick={runProbe} disabled={probing}
+            className="border border-border px-2 py-1 text-[10px] font-semibold uppercase hover:bg-muted cursor-pointer disabled:opacity-50">
+            {probing ? 'Probing…' : 'Run live probe'}
+          </button>
         </div>
       </div>
+      {probeMsg && (
+        <div className="w-full bg-muted/40 border-b border-border px-4 py-2 text-[11px]">{probeMsg}</div>
+      )}
 
       {/* BREADCRUMB & EXECUTIVE TOOLBAR */}
       <div className="w-full bg-card border-b border-border p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -362,7 +389,7 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
               <div className="p-4 flex-1">
                 {health.integrations.length === 0 ? (
                   <p className="text-[13px] tabular-nums text-muted-foreground leading-relaxed">
-                    No integrations are registered. An integration appears here when a health check
+                    No integrations are registered yet. Run a live probe (top right) to measure the platform services and record them here. An integration appears here when a health check
                     records its state in the registry — no check has been recorded yet, so there is
                     no integration status to report.
                   </p>
