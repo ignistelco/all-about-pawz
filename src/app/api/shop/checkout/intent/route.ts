@@ -35,11 +35,22 @@ import { resolveTenantId } from "@/lib/tenant-id";
 // seller attribution + split, redemption count, salon alert) and then
 // creates a Stripe PaymentIntent instead of a hosted Checkout Session.
 // The client confirms it in-page with the Payment Element (cards +
-// Google Pay / Apple Pay via Stripe); the webhook's
-// payment_intent.succeeded handler finalizes the order through the same
-// mark-paid path as the hosted flow (metadata.flow_type='shop' +
-// commerceOrderId). Prices are final — shipping is baked in and tax is
-// inclusive — so the PI amount is exactly the order total.
+// the remaining Stripe methods) and the Express Checkout Element
+// (Apple Pay / Google Pay / PayPal / Link / Klarna / Amazon Pay —
+// every wallet authenticates through Stripe and returns to the page);
+// the webhook's payment_intent.succeeded handler finalizes the order
+// through the same mark-paid path as the hosted flow
+// (metadata.flow_type='shop' + commerceOrderId). Prices are final —
+// shipping is baked in and tax is inclusive — so the PI amount is
+// exactly the order total.
+//
+// UNIFIED CHECKOUT (2026-10-23): this route is now the ONE shop charge
+// path. The bag page (/checkout), the PDP express buy box, and the
+// quick-checkout modal all create their PaymentIntent here (the PDP /
+// modal pass source: "express_checkout" / "quick_checkout" and, for a
+// Reship plan, plan: "reship"). The former /api/shop/express-checkout
+// dialect is retired; the hosted Session route keeps serving its
+// non-bag consumers (checkout island, §19.3 consult/Rx pages).
 //
 // GUEST CHECKOUT: the session route's sign-in gate stays on that route;
 // this surface (the custom checkout page + quick checkout) accepts a
@@ -76,8 +87,24 @@ export async function POST(req: NextRequest) {
 
   const {
     items, deliveryMethod = "ship",
-    email, phone, notes,
+    phone, notes,
   } = body
+  // Email: the body's valid email wins; a signed-in session's email is
+  // the fallback (the PDP buy box and quick modal don't always hold an
+  // email for a signed-in shopper — the retired express route resolved
+  // it from the session the same way). The gate below still refuses
+  // when neither source yields a valid address.
+  const email =
+    (typeof body?.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())
+      ? body.email.trim()
+      : "") || String(user?.email || "")
+  // Which unified surface created the intent — stamped on the order +
+  // PI metadata so the three surfaces stay distinguishable in the
+  // ledger exactly as the retired express route's orders were.
+  const source: "custom_checkout" | "express_checkout" | "quick_checkout" =
+    body?.source === "express_checkout" || body?.source === "quick_checkout"
+      ? body.source
+      : "custom_checkout"
   // An offer code attached to the bag (Offers page APPLY or typed into
   // the bag) rides along here and is honored in section 2c — validated
   // against the coupon machinery, never trusted from the client.
@@ -128,7 +155,29 @@ export async function POST(req: NextRequest) {
     if (!resolved.ok) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status })
     }
-    const subtotalCents = resolved.subtotalCents
+
+    // 1b. RESHIP (subscribe & save) — the PDP buy box's plan rides the
+    //     unified route now. Same rule the retired express route ran:
+    //     a single-line order whose line is autoship-eligible gets 35%
+    //     off the FIRST order's unit price, capped at $20 per unit, and
+    //     the discounted unit price IS the order price (the express
+    //     route wrote it into the order items the same way). Applied
+    //     before offers, exactly as it stood alone there.
+    let reshipDiscountCents = 0
+    if (
+      body?.plan === "reship" &&
+      resolved.lines.length === 1 &&
+      resolved.lines[0].reshipEligible === true &&
+      resolved.lines[0].unitCents != null
+    ) {
+      const line = resolved.lines[0]
+      const perUnit = Math.min(Math.floor((line.unitCents as number) * 0.35), 2000)
+      if (perUnit > 0) {
+        reshipDiscountCents = perUnit * line.quantity
+        line.unitCents = (line.unitCents as number) - perUnit
+      }
+    }
+    const subtotalCents = resolved.subtotalCents - reshipDiscountCents
 
     const orderItems: { productId: string; name: string; quantity: number; unitPrice: string }[] = []
     for (const line of resolved.lines) {
@@ -252,8 +301,11 @@ export async function POST(req: NextRequest) {
       ...(notes ? { notes: String(notes).slice(0, 500) } : {}),
       metadata: {
         flow_type: "shop",
-        source: "custom_checkout",
+        source,
         cart_items: orderItems,
+        ...(reshipDiscountCents > 0
+          ? { plan: "reship", reship_discount_cents: reshipDiscountCents }
+          : {}),
         ...(discount.applied
           ? {
               discount: fmt(discountCents),
@@ -461,7 +513,12 @@ export async function POST(req: NextRequest) {
       paymentIntent = await getStripe().paymentIntents.create({
         amount: stripeDueCents,
         currency: "usd",
-        automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+        // Redirects "always": PayPal / Klarna / Cash App Pay confirm by
+        // sending the buyer to the provider to authenticate and back
+        // to the page's return_url — the unified checkout's whole
+        // point. "never" (the pre-unification value) silently removed
+        // every redirect method from the Elements.
+        automatic_payment_methods: { enabled: true, allow_redirects: "always" },
         ...(stripeCustomerId
           ? { customer: stripeCustomerId, setup_future_usage: "off_session" }
           : { receipt_email: String(email).toLowerCase() }),
@@ -477,6 +534,10 @@ export async function POST(req: NextRequest) {
           commerceOrderId: commerceOrder?.id || commerceOrderId,
           customerId: customer?.id || "",
           flow_type: "shop",
+          source,
+          ...(reshipDiscountCents > 0
+            ? { plan: "reship", reship_discount_cents: String(reshipDiscountCents) }
+            : {}),
           deliveryMethod: isPickup ? "pickup" : "ship",
           cart_items: JSON.stringify(orderItems),
           customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
@@ -612,6 +673,9 @@ export async function POST(req: NextRequest) {
       giftCardOnly,
       orderId: commerceOrder?.id || commerceOrderId,
       commerceOrderId: commerceOrder?.id || commerceOrderId,
+      // The confirmation destination the PDP / modal express flows
+      // return to (the retired express route minted the same URL).
+      successUrl: `${origin}/shop?checkout=success&order_id=${commerceOrder?.id || commerceOrderId}`,
       totalCents,
       dueCents: stripeDueCents,
       subtotalCents,
