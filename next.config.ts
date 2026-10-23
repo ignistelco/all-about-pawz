@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -211,4 +212,13 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "all-about-pawz-llc",
+  project: "allaboutpawz",
+  // Source-map upload auth comes from the environment (Vercel / CI), never
+  // from a committed value. Without it the build still succeeds; stack
+  // traces just stay minified.
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+});
