@@ -79,7 +79,8 @@ export type ShopProductCard = {
   /** Pre-formatted display price ("$30.00") — empty string when unknown. */
   price: string;
   rating: { avg: number; count: number };
-  /** Brand/sold-as label under the name, when known. */
+  /** Assigned taxonomy category label under the name; null when the
+   *  product has no taxonomy assignment (unclassified). */
   category: string | null;
   /** Product page URL (canonical builder, flat /products/<slug> fallback). */
   url: string;

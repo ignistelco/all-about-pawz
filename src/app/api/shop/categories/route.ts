@@ -1,43 +1,84 @@
 import { NextResponse } from "next/server"
-import { getCategoryTree, type CategoryNode } from "@/lib/categories"
-import { getNavTree, flattenNav } from "@/lib/shop/catalog"
+import { getTaxonomyTree } from "@/lib/shop/taxonomy-db"
 
 // GET /api/shop/categories
-// Public read-only category tree (with visible-product counts rolled up per
-// node) + the canonical customer-facing route for every node. Used by the
-// storefront department bar (ShopNavBar), the shop landing rail, and the
-// admin product editor / categories page. No secrets — only category names,
+// Public read-only category tree + the canonical customer-facing route
+// for every node, served from taxonomy_nodes — the ONE category system.
+// The tree is the same published taxonomy the /shop category pages
+// resolve (getTaxonomyTree: subtree product counts roll up from
+// commerce_catalog_item_taxonomy), so a department shown here is a
+// department whose page renders those products. Used by the storefront
+// mega menu (loadShopDepartments). No secrets — only category names,
 // slugs, paths, and counts.
+//
+// History: this route used to assemble pet_product_categories (the
+// legacy numeric tree) with nav paths joined from the static
+// presentation tree. That store is retired from the read path — the
+// tables remain in the database, nothing reads them for the shop.
+
+export type ShopCategoryOut = {
+  /** taxonomy_nodes.id (uuid). */
+  id: string
+  name: string
+  slug: string
+  productCount: number
+  children: ShopCategoryOut[]
+  /** Canonical route (/shop/dog/grooming/...) — the node's own path. */
+  navPath: string
+  featuredInMegaMenu: boolean | null
+  promoBlurb: string | null
+  heroImage: string | null
+  sortOrder: number | null
+}
+
 export async function GET() {
-  const [tree, navTree] = await Promise.all([getCategoryTree(), getNavTree()])
+  const tree = await getTaxonomyTree()
 
-  // Canonical route per RAW category id — the deepest presentation node that
-  // owns the raw id wins (a leaf's id maps to the leaf's /shop/dog/grooming/
-  // combs path; a department's id maps to /shop/dog/grooming). Consumers link
-  // these directly instead of riding legacy /shop/category/<slug> redirects,
-  // and the department bar's active state matches the real URL.
-  const flatNav = flattenNav(navTree)
-  const ownerByRawId = new Map<number, { path: string; level: number }>()
-  for (const n of flatNav) {
-    for (const id of n.rawIds) {
-      const prev = ownerByRawId.get(id)
-      if (!prev || n.level > prev.level) ownerByRawId.set(id, { path: n.path, level: n.level })
+  const flat: ShopCategoryOut[] = []
+  const leaf = (
+    id: string,
+    name: string,
+    slug: string,
+    productCount: number,
+    navPath: string,
+    heroImage: string | null,
+    children: ShopCategoryOut[],
+  ): ShopCategoryOut => {
+    const out: ShopCategoryOut = {
+      id,
+      name,
+      slug,
+      productCount,
+      children,
+      navPath,
+      featuredInMegaMenu: null,
+      promoBlurb: null,
+      heroImage,
+      sortOrder: null,
     }
+    flat.push(out)
+    return out
   }
 
-  const annotate = (node: CategoryNode): CategoryNode => {
-    node.navPath = ownerByRawId.get(node.id)?.path ?? null
-    node.children.forEach(annotate)
-    return node
-  }
-  tree.categories.forEach(annotate)
-  tree.flat.forEach((f) => {
-    f.navPath = ownerByRawId.get(f.id)?.path ?? null
+  const categories: ShopCategoryOut[] = tree.map((a) => {
+    const animalPath = `/shop/${a.slug}`
+    const groups: ShopCategoryOut[] = a.groups.map((g) => {
+      const groupPath = `${animalPath}/${g.slug}`
+      const subs: ShopCategoryOut[] = g.subcategories.map((s) => {
+        const subPath = `${groupPath}/${s.slug}`
+        const leaves: ShopCategoryOut[] = (s.children || []).map((l) =>
+          leaf(l.id, l.name, l.slug, l.productCount, `${subPath}/${l.slug}`, l.heroImageUrl, []),
+        )
+        return leaf(s.id, s.name, s.slug, s.productCount, subPath, s.heroImageUrl, leaves)
+      })
+      return leaf(g.id, g.name, g.slug, g.productCount, groupPath, g.heroImageUrl, subs)
+    })
+    return leaf(a.id, a.name, a.slug, a.productCount, animalPath, null, groups)
   })
 
   return NextResponse.json({
-    ready: tree.ready,
-    categories: tree.categories,
-    flat: tree.flat,
+    ready: categories.length > 0,
+    categories,
+    flat,
   })
 }

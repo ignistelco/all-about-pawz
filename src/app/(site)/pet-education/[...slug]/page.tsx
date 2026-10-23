@@ -199,7 +199,8 @@ async function fetchShopProducts(nodeIds: string[]): Promise<ShopProductCard[]> 
     priceCents: product.priceCents,
     price: product.priceCents != null ? formatCents(product.priceCents) : "",
     rating: { avg: product.ratingAvg ?? 0, count: product.ratingCount },
-    category: product.brand,
+    // Assigned taxonomy category from the grid loader — never the brand.
+    category: product.category,
     url: urls[i],
   }))
 }

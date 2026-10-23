@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
+import { validateTaxonomyNodeIds } from "@/lib/sellers/taxonomy"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
@@ -177,6 +178,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           }
         }
         meta.brand = body.brand
+      }
+
+      if (body.taxonomy_node_ids !== undefined) {
+        // Category move (taxonomy_nodes): every id must be a published
+        // node of this tenant. The metadata write below carries the new
+        // ids and trg_cci_taxonomy_sync re-materializes the shop's
+        // category membership (commerce_catalog_item_taxonomy), so the
+        // product leaves the old category page and joins the new one.
+        const valid = await validateTaxonomyNodeIds(
+          c as any,
+          body.taxonomy_node_ids,
+        )
+        if (!valid) {
+          return {
+            error: "Unknown category: choose a category from the shop taxonomy.",
+            status: 400,
+          }
+        }
+        meta.taxonomy_node_ids = valid
       }
 
       await c.query(

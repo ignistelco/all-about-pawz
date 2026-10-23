@@ -54,22 +54,20 @@ export function formatCents(cents: number): string {
 // ---------------------------------------------------------------------------
 
 const getRaw = cache(async () => {
-  const [catRows, enterpriseProducts, reviewRows, filterRows, filterValueRows, mappingRows] =
-    await Promise.all([
-      repo.list("pet_product_categories"),
-      listCatalogProducts(),
-      repo.list("product_reviews"),
-      repo.list("pet_product_filters"),
-      repo.list("pet_product_filter_values"),
-      repo.list("pet_category_filters"),
-    ])
+  // Category data does NOT come through here anymore: taxonomy_nodes is
+  // the one category system and the shop reads it via
+  // src/lib/shop/taxonomy-db.ts. The legacy pet_product_categories /
+  // pet_product_filters / pet_category_filters reads that used to ride
+  // this fetch were removed 2026-10-23 (FRONT 1) — the tables remain in
+  // the database for the admin filters editor, but no storefront loader
+  // reads them.
+  const [enterpriseProducts, reviewRows] = await Promise.all([
+    listCatalogProducts(),
+    repo.list("product_reviews"),
+  ])
   return {
-    categories: catRows,
     products: enterpriseProducts as unknown as Row[],
     reviews: reviewRows,
-    filters: filterRows,
-    filterValues: filterValueRows,
-    mappings: mappingRows,
   }
 })
 
@@ -592,51 +590,14 @@ export async function getFilterSections(
     })
   }
 
-  // ---- SQL-mapped filters (brand, coat type, …) ----
-  // Mapped through pet_category_filters (global + category-scoped, inherited
-  // through the resolved scope ids). A group renders only when in-scope
-  // products carry a usable value for it — until structured attribute data
-  // lands in SQL these stay pruned, then appear automatically.
-  const { filters, mappings } = await getRaw()
-  const scopeSet = new Set(scopeIds || [])
-  const mappedFilterIds = new Set<number>()
-  for (const m of mappings as Row[]) {
-    if (scopeIds == null || scopeSet.has(m.category_id)) mappedFilterIds.add(m.filter_id)
-  }
-  const handled = new Set([
-    "price",
-    "rating",
-    "availability",
-    "brand",
-    "foodform",
-    "lifestage",
-    "flavor",
-    "healthfeature",
-    "color",
-    "material",
-    "breedsize",
-    "productweight",
-    "framematerial",
-    "appareltype",
-    "size",
-    "customerrating",
-  ])
-  for (const f of filters as Row[]) {
-    if (!mappedFilterIds.has(f.id) || f.is_active === false) continue
-    if (handled.has(String(f.slug).toLowerCase())) continue
-    const hasValues = inScope.some((p) => {
-      const v = (p as unknown as Record<string, unknown>)[f.slug]
-      return typeof v === "string" && v.trim().length > 0
-    })
-    if (!hasValues) continue
-    sections.push({
-      kind: "check",
-      key: f.slug,
-      label: f.name,
-      options: [],
-      defaultVisible: 6,
-    })
-  }
+  // NOTE: the legacy SQL-mapped filter block that read
+  // pet_category_filters / pet_product_filters was removed 2026-10-23
+  // (FRONT 1). It could never render: it keyed sections to the old
+  // numeric category ids while products carry no such fields. The live
+  // facet assignments live in node_filters over taxonomy_nodes and are
+  // served by the taxonomy PLP path (getNodeFacetSections in
+  // taxonomy-db.ts); this legacy section builder keeps price / rating /
+  // availability / canonical facets for the merch and shop-all scopes.
 
   return sections
 }
