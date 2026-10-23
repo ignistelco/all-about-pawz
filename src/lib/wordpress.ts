@@ -63,7 +63,11 @@ export type WpHandshake =
     }
   | { ok: false; error: string }
 
-async function fetchJson(url: string, headers: Record<string, string>, timeoutMs = 10_000): Promise<{ status: number; json: any }> {
+// Per-fetch budget 5s: the handshake runs two of these in sequence, and a
+// tenant site that cannot answer its REST index within 5s is a failed
+// connection test — surfaced to the owner as a plain-language error — not
+// a reason to hold the connect form open for 10s per leg.
+async function fetchJson(url: string, headers: Record<string, string>, timeoutMs = 5_000): Promise<{ status: number; json: any }> {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
