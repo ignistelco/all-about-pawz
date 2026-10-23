@@ -1485,6 +1485,12 @@ export async function POST(req: NextRequest) {
         if (!newStatus) {
           return NextResponse.json({ ok: false, error: `Unknown review decision "${payload.decision}" — use approve, reject, or a return status` }, { status: 400 });
         }
+        // §2.2.7a — a rejection records its reason (the review notes,
+        // stored on the RMA); reject without one is refused, matching
+        // the oversight POST /api/admin/returns rule.
+        if (newStatus === "rejected" && !notes) {
+          return NextResponse.json({ ok: false, error: "A reason is required to reject a return — add it in the review notes; it is recorded on the return." }, { status: 400 });
+        }
         const updated = await pgExec(
           `UPDATE public.erp_return_authorizations
               SET status = $1::erp_return_status, notes = COALESCE($2, notes),
@@ -1521,10 +1527,26 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Return not found" }, { status: 404 });
         }
         const r = rows[0];
+        // §2.2.7b — the inbound tracking recorded ON the return (latest
+        // commerce_return_events 'tracking_update'), so Track shows the
+        // customer's carrier + number + carrier status, not just the
+        // pipeline dates. Null until staff record tracking on the return.
+        const trackRows = await pgQuery<{ payload: Record<string, unknown> | null; created_at: string }>(
+          `SELECT payload, created_at::text AS created_at
+             FROM public.commerce_return_events
+            WHERE rma_id = $1::uuid AND tenant_id = $2 AND event_type = 'tracking_update'
+            ORDER BY created_at DESC LIMIT 1`,
+          [rmaId, tenant],
+        );
+        const tp = (trackRows[0]?.payload || {}) as Record<string, unknown>;
         const result = {
           rmaId: r.id, rmaNumber: r.rma_number, status: r.status, orderId: r.order_id,
           requestedAt: r.requested_at, approvedAt: r.approved_at,
           receivedAt: r.received_at, completedAt: r.completed_at,
+          carrier: tp.carrier ? String(tp.carrier) : null,
+          trackingNumber: tp.tracking_number ? String(tp.tracking_number) : null,
+          carrierStatus: tp.carrier_status ? String(tp.carrier_status) : null,
+          trackingRecordedAt: trackRows[0]?.created_at ?? null,
         };
         await auditAction({ action, domain: "erp", tableName: "erp_return_authorizations", recordId: rmaId, afterData: { status: r.status }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, returnTracking: result });

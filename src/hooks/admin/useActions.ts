@@ -162,6 +162,7 @@ export const useRescheduleAppointment = () => aptHook("apt_reschedule");
 export const useDuplicateAppointment = () => aptHook("apt_duplicate");
 export const useSendAppointmentReminder = () => aptHook("apt_send_reminder");
 export const useFollowUpAppointment = () => aptHook("apt_follow_up");
+export const useLogCall = () => aptHook("apt_log_call");
 export const useAddToWaitlist = () => aptHook("apt_add_to_waitlist");
 export const useCheckInAppointment = () => aptHook("apt_check_in");
 export const useStartAppointmentService = () => aptHook("apt_in_service");
@@ -632,6 +633,7 @@ export const useRunBirthdayMessages = () => sysHook("sys_run_birthday_msgs");
 export const useRunWinBackCampaign = () => sysHook("sys_run_winback");
 export const useRunPaymentReminders = () => sysHook("sys_run_payment_reminders");
 export const useRunDuplicateDetection = () => sysHook("sys_run_duplicate_detection");
+export const useDismissDuplicateCandidate = () => sysHook("sys_dismiss_duplicate_candidate");
 export const useRunMissingContactInfo = () => sysHook("sys_run_missing_contact_info");
 
 // ---- System ----

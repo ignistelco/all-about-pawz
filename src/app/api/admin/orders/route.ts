@@ -24,8 +24,10 @@ import { withPg } from "@/lib/crm/enterprise"
 // Returns: { orders: [{ id, email, status, paymentStatus, fulfillmentStatus,
 //                       subtotal, totalAmount, deliveryMethod, shippingAddress,
 //                       trackingNumber, carrier, trackingStatus, notes,
+//                       displayStatus, slaDueAt, slaState,
 //                       createdAt, items: [{... warehouses}], pets: [{name, breed}] }],
-//            facets: { all, sla_breach, late, stuck } }   (tenant-wide counts)
+//            facets: { all, sla_breach, late, stuck },   (tenant-wide counts)
+//            counts: { all, unfulfilled, ready, pickup, shipped, delivered } }
 // ============================================================================
 
 export const runtime = "nodejs"
@@ -46,6 +48,39 @@ const FACETS: Record<string, string> = {
   late: `upper(o.fulfillment_status) = 'SHIPPED' AND upper(COALESCE(o.tracking_status,'')) <> 'DELIVERED' AND COALESCE(CASE WHEN o.metadata->>'shipped_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN (o.metadata->>'shipped_at')::timestamptz END, o.updated_at) < now() - interval '48 hours'`,
   stuck: `NOT ${TERMINAL} AND o.updated_at < now() - interval '48 hours'`,
 }
+
+// §2.1.2b — the fulfillment SLA, defined once and computed per order in
+// the list response: an order is DUE 48h after creation while unfulfilled
+// (pending/unfulfilled/processing), and due for delivery 48h after its
+// ship stamp once shipped. States: breach (unfulfilled past due), late
+// (shipped past due, carrier not delivered), due_soon (due within 12h),
+// on_track. Terminal orders carry no SLA. The facet predicates above are
+// the same definitions aggregated; sla_state is the per-order form.
+const SHIPPED_TS = `COALESCE(CASE WHEN o.metadata->>'shipped_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN (o.metadata->>'shipped_at')::timestamptz END, o.updated_at)`
+const UNFULFILLED_CLASS = `upper(o.fulfillment_status) IN ('PENDING','UNFULFILLED','PROCESSING')`
+const SLA_DUE_AT = `CASE
+  WHEN ${TERMINAL} THEN NULL
+  WHEN ${UNFULFILLED_CLASS} THEN o.created_at + interval '48 hours'
+  WHEN upper(o.fulfillment_status) = 'SHIPPED' THEN ${SHIPPED_TS} + interval '48 hours'
+  ELSE NULL END`
+const SLA_STATE = `CASE
+  WHEN ${TERMINAL} THEN NULL
+  WHEN ${UNFULFILLED_CLASS} AND o.created_at < now() - interval '48 hours' THEN 'breach'
+  WHEN upper(o.fulfillment_status) = 'SHIPPED' AND upper(COALESCE(o.tracking_status,'')) <> 'DELIVERED' AND ${SHIPPED_TS} < now() - interval '48 hours' THEN 'late'
+  WHEN ${UNFULFILLED_CLASS} AND o.created_at + interval '48 hours' < now() + interval '12 hours' THEN 'due_soon'
+  WHEN upper(o.fulfillment_status) = 'SHIPPED' AND ${SHIPPED_TS} + interval '48 hours' < now() + interval '12 hours' THEN 'due_soon'
+  WHEN ${UNFULFILLED_CLASS} OR upper(o.fulfillment_status) = 'SHIPPED' THEN 'on_track'
+  ELSE NULL END`
+// The display bucket the Orders queue groups by — computed server-side
+// so the tab/KPI counts (below) and the rows the tabs filter can never
+// disagree (audit §2.1.1: the counts were hardcoded numbers in the view
+// while the rows came from this API).
+const DISPLAY_STATUS = `CASE
+  WHEN upper(o.fulfillment_status) = 'DELIVERED' THEN 'DELIVERED'
+  WHEN upper(o.fulfillment_status) LIKE '%SHIP%' THEN 'SHIPPED'
+  WHEN COALESCE(o.fulfillment_method, '') ILIKE '%pickup%' AND upper(o.status) = 'PAID' THEN 'READY'
+  WHEN COALESCE(o.fulfillment_method, '') ILIKE '%pickup%' THEN 'LOCAL_PICKUP'
+  ELSE 'UNFULFILLED' END`
 
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
@@ -112,11 +147,15 @@ export async function GET(req: NextRequest) {
          o.carrier,
          o.tracking_status,
          o.metadata->>'packed_at' AS packed_at,
+         o.metadata->>'seller_id' AS seller_id,
          o.coupon_id::text AS coupon_id,
          o.stripe_checkout_id,
          o.stripe_payment_intent_id,
          o.created_at::text AS created_at,
          o.updated_at::text AS updated_at,
+         (${DISPLAY_STATUS}) AS display_status,
+         (${SLA_DUE_AT})::text AS sla_due_at,
+         (${SLA_STATE}) AS sla_state,
          c.first_name AS customer_first_name,
          c.last_name AS customer_last_name,
          (SELECT count(*)::int FROM public.commerce_order_items WHERE order_id::text = o.id::text) AS item_count
@@ -196,11 +235,15 @@ export async function GET(req: NextRequest) {
       carrier: r.carrier,
       trackingStatus: r.tracking_status,
       packedAt: r.packed_at || null,
+      sellerId: r.seller_id || null,
       couponId: r.coupon_id,
       stripeCheckoutSessionId: r.stripe_checkout_id,
       stripePaymentIntentId: r.stripe_payment_intent_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+      displayStatus: r.display_status,
+      slaDueAt: r.sla_due_at,
+      slaState: r.sla_state,
       itemCount: r.item_count || 0,
       items: itemsByOrder.get(r.id) || [],
       pets: petsByCustomer.get(r.customer_id) || [],
@@ -228,7 +271,36 @@ export async function GET(req: NextRequest) {
     }
   })
 
-  return NextResponse.json({ orders: rows || [], facets })
+  // §2.1.1 — queue bucket counts over the tenant's whole population, in
+  // the SAME display-status derivation the rows carry, for the Orders
+  // tabs + KPI tiles (which previously rendered hardcoded numbers).
+  // 'ready' counts READY + LOCAL_PICKUP because the Ready tab shows
+  // both; 'pickup' counts by method, as the Pickup tab filters by method.
+  const counts = await withPg(async (client) => {
+    const r = await client.query(
+      `SELECT count(*)::int AS all_count,
+              count(*) FILTER (WHERE ds = 'UNFULFILLED')::int AS unfulfilled,
+              count(*) FILTER (WHERE ds IN ('READY','LOCAL_PICKUP'))::int AS ready,
+              count(*) FILTER (WHERE COALESCE(o.fulfillment_method, '') ILIKE '%pickup%')::int AS pickup,
+              count(*) FILTER (WHERE ds = 'SHIPPED')::int AS shipped,
+              count(*) FILTER (WHERE ds = 'DELIVERED')::int AS delivered
+         FROM (SELECT o.*, (${DISPLAY_STATUS}) AS ds
+                 FROM public.commerce_orders o
+                WHERE o.tenant_id = $1) o`,
+      [tenant],
+    ).catch(() => ({ rows: [] as any[] }))
+    const row = r.rows[0] || {}
+    return {
+      all: row.all_count ?? 0,
+      unfulfilled: row.unfulfilled ?? 0,
+      ready: row.ready ?? 0,
+      pickup: row.pickup ?? 0,
+      shipped: row.shipped ?? 0,
+      delivered: row.delivered ?? 0,
+    }
+  })
+
+  return NextResponse.json({ orders: rows || [], facets, counts })
 }
 
 // ============================================================================

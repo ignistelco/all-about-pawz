@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import { InventoryTabs } from '@/components/pawz/InventoryTabs';
+import { PartnerQuickActions } from '@/components/pawz/PartnerQuickActions';
 import ProductsPage from '@/app/(portals)/admin/products/page';
 import CategoriesPage from '@/app/(portals)/admin/categories/page';
 import BrandsPage from '@/app/(portals)/admin/brands/page';
 import FiltersPage from '@/app/(portals)/admin/filters/page';
 import PromotionsPage from '@/app/(portals)/admin/promotions/page';
 import { cn } from '@/lib/utils';
-import { Package, Boxes, Tags, Tag, Filter, Percent, ClipboardList } from 'lucide-react';
+import { Package, Boxes, Tags, Tag, Filter, Percent, ClipboardList, Handshake } from 'lucide-react';
 
 type Tab = 'inventory' | 'products' | 'categories' | 'brands' | 'filters' | 'promotions';
 
@@ -23,6 +24,7 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 
 export default function InventoryPage() {
   const [tab, setTab] = useState<Tab>('inventory');
+  const [partnerActionsOpen, setPartnerActionsOpen] = useState(false);
 
   return (
     <div className="flex flex-col w-full bg-background text-foreground min-h-full">
@@ -35,6 +37,13 @@ export default function InventoryPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Products & Inventory
           </h1>
+          {/* §2.4.7 — partner-type quick actions (groomers, pharmacy, vets, sellers) */}
+          <button
+            onClick={() => setPartnerActionsOpen(true)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] font-medium hover:bg-accent cursor-pointer"
+          >
+            <Handshake className="size-4" /> Partner Actions
+          </button>
         </div>
         <p className="text-[13px] text-muted-foreground mb-3">
           Manage your catalog, stock levels, categories, brands, filters, and promotions.
@@ -71,6 +80,7 @@ export default function InventoryPage() {
         {tab === 'filters' && <FiltersPage />}
         {tab === 'promotions' && <PromotionsPage />}
       </div>
+      <PartnerQuickActions open={partnerActionsOpen} onClose={() => setPartnerActionsOpen(false)} />
     </div>
   );
 }

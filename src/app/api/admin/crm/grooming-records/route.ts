@@ -67,12 +67,12 @@ export async function GET(req: NextRequest) {
     const where = ["a.tenant_id = $1", "a.status = 'completed'"]; const params: any[] = [tenant]; let pi = 2;
     if (customerId) { where.push(`a.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
     const r = await client.query(
-      `SELECT a.id::text AS id, a.starts_at, a.completed_at AS appt_completed_at,
+      `SELECT a.id::text AS id, a.starts_at, a.started_at AS appt_started_at, a.completed_at AS appt_completed_at,
               a.total, a.amount_paid, a.outstanding_amount, a.internal_notes,
               g.id::text AS gr_id, g.notes AS gr_notes, g.services_summary,
               g.coat_condition, g.skin_condition, g.pet_behavior_notes, g.customer_visible_notes,
               g.duration_minutes, g.recommend_next_visit, g.recommended_next_visit_date,
-              g.completed_at AS gr_completed_at,
+              g.started_at AS gr_started_at, g.completed_at AS gr_completed_at,
               (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
                  JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
                 WHERE ap.appointment_id = a.id) AS pet_names,
@@ -133,6 +133,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ records: r.rows.map((row: any) => {
       const photos = row.gr_id ? photosByRecord.get(String(row.gr_id)) || [] : [];
       const completedAt = row.gr_completed_at || row.appt_completed_at || row.starts_at;
+      // Duration (audit §1.3.4h): the clinical row's recorded minutes
+      // when present; otherwise derived from the real started/completed
+      // stamps — the clinical row's own stamps first, then the
+      // appointment's (started_at is stamped at in_service). Only a
+      // positive span is a duration; anything else stays "—".
+      let durationMinutes: number | null = row.duration_minutes ?? null;
+      if (durationMinutes == null) {
+        const start = row.gr_started_at || row.appt_started_at || row.starts_at;
+        const end = row.gr_completed_at || row.appt_completed_at;
+        if (start && end) {
+          const mins = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+          durationMinutes = mins > 0 ? mins : null;
+        }
+      }
       const outstanding = num(row.outstanding_amount ?? 0);
       const paid = num(row.amount_paid ?? 0);
       return {
@@ -149,8 +163,8 @@ export async function GET(req: NextRequest) {
         status: outstanding > 0 ? "Pending" : paid > 0 ? "Paid" : "Pending",
         cutDetails: row.services_summary || row.gr_notes || row.service_names || "",
         notes: row.gr_notes || row.internal_notes || "",
-        durationMinutes: row.duration_minutes ?? null,
-        duration: durationLabel(row.duration_minutes),
+        durationMinutes,
+        duration: durationLabel(durationMinutes),
         coatCondition: row.coat_condition || null,
         skinCondition: row.skin_condition || null,
         behaviorNotes: row.pet_behavior_notes || null,

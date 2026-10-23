@@ -780,6 +780,73 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, recommendationId: rows[0]?.id ?? null, customerId, snoozedUntil: rows[0]?.snoozed_until ?? null, days });
       }
 
+      case "enroll_rebooking_campaign": {
+        // crm_enroll_rebooking_campaign → enroll_rebooking_campaign (B.1.19.3)
+        // "Add to Rebooking Campaign" enrolls the customer in the tenant's
+        // rebooking AUTOMATION: a row in crm_automation_enrollments against
+        // the workflow_type='rebooking' workflow — the store the audit
+        // found never written (marketing campaigns land in
+        // crm_campaign_members; automations were a promise with no store
+        // leg). The workflow row is resolved per tenant and created on
+        // first use with the manual-enrollment definition; the enrollment
+        // sits 'queued' for the automation executor (cadence = BL-9; the
+        // manual Run executor already processes rebooking outreach).
+        // Re-enrolling a customer with a live enrollment is a no-op that
+        // reports the existing enrollment instead of duplicating it.
+        const customerId = payload.customer_id ? String(payload.customer_id) : "";
+        if (!customerId || !isUuid(customerId)) {
+          return NextResponse.json({ ok: false, error: "customer_id (uuid) is required" }, { status: 400 });
+        }
+        const tenant = resolveTenantId(req);
+        let wf = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.crm_automation_workflows
+            WHERE tenant_id = $1 AND workflow_type = 'rebooking' AND status = 'active'
+            ORDER BY created_at ASC LIMIT 1`,
+          [tenant],
+        );
+        if (!wf.length) {
+          wf = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_automation_workflows
+               (id, tenant_id, name, workflow_type, status, trigger_definition,
+                condition_definition, action_definition, allow_reentry, created_by, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, 'Rebooking Campaign', 'rebooking', 'active',
+                     '{"type":"manual_enrollment"}'::jsonb, '{}'::jsonb,
+                     '{"type":"rebooking_outreach","channel":"email"}'::jsonb, false,
+                     CASE WHEN $2 ~ '^[0-9a-fA-F-]{36}$' THEN $2::uuid ELSE NULL END, now(), now())
+             RETURNING id`,
+            [tenant, actorId],
+          );
+        }
+        const workflowId = wf[0]?.id ?? null;
+        if (!workflowId) {
+          return NextResponse.json({ ok: false, error: "Rebooking workflow could not be resolved" }, { status: 500 });
+        }
+        const existing = await pgQuery<{ id: string; status: string }>(
+          `SELECT id, status FROM public.crm_automation_enrollments
+            WHERE tenant_id = $1 AND workflow_id = $2::uuid AND customer_id = $3::uuid
+              AND status IN ('queued', 'running', 'waiting')
+            ORDER BY created_at DESC LIMIT 1`,
+          [tenant, workflowId, customerId],
+        );
+        if (existing.length) {
+          return NextResponse.json({ ok: true, alreadyEnrolled: true, enrollmentId: existing[0].id, status: existing[0].status, workflowId, customerId });
+        }
+        const rows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.crm_automation_enrollments
+             (id, tenant_id, workflow_id, customer_id, status, current_step, scheduled_for, context, created_at)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'queued', 0, now(),
+                   $4::jsonb, now())
+           RETURNING id`,
+          [tenant, workflowId, customerId, JSON.stringify({ source: "profile_quick_action", enrolled_by: actorId })],
+        );
+        const enrollmentId = rows[0]?.id ?? null;
+        if (!enrollmentId) {
+          return NextResponse.json({ ok: false, error: "Enrollment could not be saved" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_automation_enrollments", recordId: enrollmentId, afterData: { customerId, workflowId, status: "queued" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, enrollmentId, workflowId, customerId, status: "queued" });
+      }
+
       case "print_history": {
         // cust_print_history → print_history
         // Read-only: return a customer's appointment + payment history in a

@@ -17,6 +17,7 @@ import {
   useDuplicateAppointment,
   useAddToWaitlist,
   useFollowUpAppointment,
+  useLogCall,
   useCreateInvoiceAction,
   useAddInventory,
   useSendMagicLink,
@@ -434,12 +435,51 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const duplicateMut = useDuplicateAppointment();
   const waitlistMut = useAddToWaitlist();
   const followUpMut = useFollowUpAppointment();
+  const logCallMut = useLogCall();
+
+  // Call Customer (audit §1.5.2b/§1.24.2) — the call itself is a tel:
+  // handoff to the staff member's phone; the CRM's leg is the log
+  // (apt_log_call → crm_messages channel 'call' on the customer's
+  // communication history). Fire-and-forget: logging never blocks the call.
+  const placeCall = (appt: AppointmentItem) => {
+    if (!appt.customerPhone) {
+      showToast(`No phone number on file for ${appt.customerName || 'this customer'}.`);
+      return;
+    }
+    logCallMut.mutate({ appointment_id: appt.id } as never);
+    window.location.href = `tel:${appt.customerPhone}`;
+  };
   const createInvoiceMut = useCreateInvoiceAction();
   const addInventoryMut = useAddInventory();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Calendar drag & drop / resize (audit §1.4.2d) — persists through the
+  // SAME reschedule action the menu/modal use (apt_reschedule →
+  // appointments/actions case reschedule: updates the slot, writes
+  // status history, sends the branded old→new email). Resolves false on
+  // failure so FullCalendarView reverts the event to its real slot.
+  const handleCalendarReschedule = async (
+    appt: AppointmentItem,
+    newStartIso: string,
+    newEndIso: string | null,
+  ): Promise<boolean> => {
+    try {
+      await rescheduleMut.mutateAsync({
+        appointment_id: appt.id,
+        new_starts_at: newStartIso,
+        new_ends_at: newEndIso,
+      } as never);
+      showToast(`Appointment for ${appt.petName} moved to ${new Date(newStartIso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`);
+      loadAppointments();
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || `Reschedule failed for ${appt.petName} — the original time was kept.`);
+      return false;
+    }
   };
 
   // Local-only status set (optimistic paint). Persistence is the caller's
@@ -554,11 +594,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     } else if (action === 'add-pet') {
       setActiveModal('pet');
     } else if (action === 'call-customer') {
-      if (targetAppt.customerPhone) {
-        window.location.href = `tel:${targetAppt.customerPhone}`;
-      } else {
-        showToast(`No phone number on file for ${targetAppt.customerName || 'this customer'}.`);
-      }
+      placeCall(targetAppt);
     } else if (action === 'view-customer') {
       if (targetAppt.customerId) {
         window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
@@ -882,11 +918,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         showToast(`This appointment isn't linked to a customer record yet.`);
       }
     } else if (actionKey === 'call-customer') {
-      if (appt.customerPhone) {
-        window.location.href = `tel:${appt.customerPhone}`;
-      } else {
-        showToast(`No phone number on file for ${appt.customerName || 'this customer'}.`);
-      }
+      placeCall(appt);
     } else if (actionKey === 'issue-refund') {
       // A.3.17 pattern: refunds issue from the payment record (SA-29,
       // commerce_refunds + GL) — route to Payments, never fake one here.
@@ -1274,6 +1306,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               appointments={filteredAppointments}
               onSelectAppointment={(appt) => handleActionClick('view-details', appt)}
               onAddAppointment={(dateStr) => handleAddNewAppointment(dateStr)}
+              onRescheduleAppointment={handleCalendarReschedule}
             />
           ) : effectiveViewMode === 'kanban' ? (
             /* Kanban Board by Stage */
@@ -1520,13 +1553,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4">Outcome</th>
                         <th className="py-3 px-4">Payment</th>
+                        <th className="py-3 px-4">Unpaid</th>
                         <th className="py-3 px-4 text-right">Assigned Row Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/10 text-foreground text-[13px]">
                       {filteredAppointments.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                          <td colSpan={9} className="py-12 text-center text-muted-foreground">
                             <p className="font-semibold uppercase text-sm">No appointments found</p>
                             <p className="text-[13px] mt-1">Try clearing filters or search query.</p>
                           </td>
@@ -1625,6 +1659,21 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   </div>
                                 </>
                               )}
+                            </td>
+
+                            {/* Unpaid (audit §1.4.4g) — computed from the row's
+                                own total − amount_paid, the same definition
+                                the needs-attention feed uses; the stored
+                                outstanding_amount column is not trusted. */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {(() => {
+                                const unpaid = Math.max(0, (appt.price || 0) - (appt.amountPaid || 0));
+                                return unpaid > 0 ? (
+                                  <span className="font-semibold text-destructive tabular-nums text-[13px]">${unpaid.toFixed(2)}</span>
+                                ) : (
+                                  <span className="text-muted-foreground/70 font-medium">—</span>
+                                );
+                              })()}
                             </td>
 
                             {/* Actions with assigned row-level buttons */}

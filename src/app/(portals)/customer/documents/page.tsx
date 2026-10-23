@@ -5,7 +5,7 @@
 // GET /api/customer/documents with signed download links. The salon
 // uploads these from your pet's record; honest empty state.
 import { useCallback, useEffect, useState } from 'react';
-import { Download, FileText, Loader2 } from 'lucide-react';
+import { Download, FileText, Loader2, StickyNote } from 'lucide-react';
 import { PortalEmptyState } from '@/components/pawz/PortalEmptyState';
 
 interface DocRow {
@@ -20,11 +20,20 @@ interface DocRow {
   url: string | null;
 }
 
+interface NoteRow {
+  id: string;
+  body: string | null;
+  pinned: boolean;
+  petName: string | null;
+  createdAt: string | null;
+}
+
 const fmtDay = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 
 export default function CustomerDocumentsPage() {
   const [docs, setDocs] = useState<DocRow[]>([]);
+  const [notes, setNotes] = useState<NoteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +45,13 @@ export default function CustomerDocumentsPage() {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not load your documents');
       setDocs(Array.isArray(j.documents) ? j.documents : []);
+      // Notes the salon marked for the customer (§1.18.2) — a failure
+      // here must not take the documents list down with it.
+      try {
+        const nres = await fetch('/api/customer/notes', { cache: 'no-store' });
+        const nj = await nres.json().catch(() => ({}));
+        if (nres.ok) setNotes(Array.isArray(nj.notes) ? nj.notes : []);
+      } catch { /* notes are additive */ }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load your documents');
     } finally {
@@ -98,6 +114,34 @@ export default function CustomerDocumentsPage() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Notes from the salon — crm_notes the staff marked
+          customer_visible (§1.18.2), via GET /api/customer/notes. */}
+      {!loading && !error && (
+        <div>
+          <h2 className="font-bar text-lg font-semibold tracking-tight text-foreground">Notes from the salon</h2>
+          <p className="text-[13px] text-muted-foreground mt-1">Care notes and updates the salon shared with you.</p>
+          {notes.length === 0 ? (
+            <p className="mt-3 text-[13px] text-muted-foreground">No notes shared yet. When the salon leaves a note on your record for you, it will appear here.</p>
+          ) : (
+            <div className="mt-3 rounded-xl border border-border bg-card divide-y divide-border">
+              {notes.map((n) => (
+                <div key={n.id} className="flex items-start gap-4 px-5 py-4">
+                  <div className="size-10 rounded-lg bg-muted border border-border flex items-center justify-center shrink-0">
+                    <StickyNote className="size-5 text-muted-foreground" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[14px] text-foreground whitespace-pre-wrap">{n.body}</p>
+                    <p className="text-[12px] text-muted-foreground mt-1">
+                      {n.petName ? `${n.petName} · ` : ''}{fmtDay(n.createdAt)}{n.pinned ? ' · Pinned' : ''}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

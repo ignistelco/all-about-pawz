@@ -21,6 +21,16 @@ interface FullCalendarViewProps {
   onSelectAppointment: (appointment: AppointmentItem) => void;
   onAddAppointment: (dateStr?: string) => void;
   onDateChange?: (dateStr: string) => void;
+  // Audit §1.4.2d — drag/resize persistence. The parent owns the call to
+  // the reschedule action; it resolves true when the new slot was saved
+  // (the calendar keeps the move) and false when it was not (the calendar
+  // reverts the event to its real slot). Without this prop the calendar
+  // is NOT editable — the footer never promises a drag that does nothing.
+  onRescheduleAppointment?: (
+    appointment: AppointmentItem,
+    newStartIso: string,
+    newEndIso: string | null,
+  ) => Promise<boolean>;
 }
 
 export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
@@ -28,6 +38,7 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
   onSelectAppointment,
   onAddAppointment,
   onDateChange,
+  onRescheduleAppointment,
 }) => {
   const [calendarView, setCalendarView] = useState<'dayGridMonth' | 'timeGridWeek' | 'timeGridDay'>('timeGridWeek');
   const [groomerFilter, setGroomerFilter] = useState<string>('All');
@@ -101,6 +112,23 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
 
   const handleDateSelect = (selectInfo: any) => {
     onAddAppointment(selectInfo.startStr);
+  };
+
+  // Drag (move) and resize both land on the same reschedule action with
+  // the event's new start/end. A failed save reverts the event so the
+  // calendar never displays a slot the database doesn't hold.
+  const handleEventDropOrResize = async (info: any) => {
+    const rawAppt = info.event.extendedProps?.raw as AppointmentItem | undefined;
+    if (!rawAppt || !onRescheduleAppointment || !info.event.start) {
+      info.revert();
+      return;
+    }
+    const ok = await onRescheduleAppointment(
+      rawAppt,
+      info.event.start.toISOString(),
+      info.event.end ? info.event.end.toISOString() : null,
+    );
+    if (!ok) info.revert();
   };
 
   const handlePrev = () => {
@@ -259,7 +287,9 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           initialView="timeGridWeek"
           headerToolbar={false}
           events={calendarEvents}
-          editable={true}
+          editable={!!onRescheduleAppointment}
+          eventDrop={handleEventDropOrResize}
+          eventResize={handleEventDropOrResize}
           selectable={true}
           selectMirror={true}
           dayMaxEvents={true}
@@ -305,7 +335,9 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           </span>
         </div>
         <div className="text-muted-foreground/70 font-medium">
-          Drag &amp; drop to reschedule or click any slot to book
+          {onRescheduleAppointment
+            ? 'Drag & drop to reschedule or click any slot to book'
+            : 'Click an appointment to open it or click any slot to book'}
         </div>
       </div>
     </div>

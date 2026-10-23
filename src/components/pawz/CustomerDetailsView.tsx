@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
-import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, Eye, Printer, CheckCheck } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, RefreshCw, Eye, Printer, CheckCheck } from 'lucide-react';
 import Image from 'next/image';
 import { EditPetModal, ManageVaccinesModal, RescheduleModal, AddonServiceModal, AppointmentDetailsModal, ViewGroomingRecordModal, ViewPhotosModal, RecommendNextVisitModal, InvoiceModal, RefundModal, AuditLogModal, CampaignModal, OptInOutModal } from './customer/CustomerModals';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
@@ -1017,7 +1017,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     next_follow_up_at: '',
     lead_status: '',
     conversion_date: '',
+    preferred_location_id: '',
   });
+  // Preferred Location (audit §1.2.3a) — crm_customers.preferred_location_id
+  // is the customer's location boundary: the Customers directory filter keys
+  // off it. It was read-only-by-omission (no surface could assign it); this
+  // picker writes it through the same PATCH as the rest of Lead Info.
+  const [locationOptions, setLocationOptions] = useState<{ id: string; name: string }[]>([]);
   const [leadSaving, setLeadSaving] = useState(false);
   const [leadSavedTick, setLeadSavedTick] = useState(false);
   // Lead Owner picker (1.15) — real staff from crm_staff via the staff
@@ -1059,6 +1065,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setStaffOptions((d?.staff || []).map((s: any) => ({ id: s.id, name: s.displayName || [s.firstName, s.lastName].filter(Boolean).join(' ') || s.id }))))
       .catch(() => {});
+    fetch('/api/admin/crm/locations')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLocationOptions((d?.locations || []).map((l: any) => ({ id: l.id, name: l.name || l.id }))))
+      .catch(() => {});
     if (crmId) {
       fetch(`/api/admin/crm/customers/${crmId}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -1075,6 +1085,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             next_follow_up_at: row.next_follow_up_at ? String(row.next_follow_up_at).slice(0, 10) : '',
             lead_status: row.lead_status || '',
             conversion_date: row.conversion_date ? String(row.conversion_date).slice(0, 10) : '',
+            preferred_location_id: row.preferred_location_id || '',
           });
         })
         .catch(() => {});
@@ -1110,6 +1121,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         next_follow_up_at: leadInfo.next_follow_up_at || null,
         lead_status: leadInfo.lead_status || null,
         conversion_date: leadInfo.conversion_date || null,
+        preferred_location_id: leadInfo.preferred_location_id || null,
       };
       const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
         method: 'PATCH',
@@ -1857,6 +1869,35 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
   };
 
+  // Add to Rebooking Campaign (1.19.3) — enrolls the customer in the
+  // tenant's rebooking automation: a crm_automation_enrollments row
+  // (status 'queued') against the workflow_type='rebooking' workflow,
+  // via the crm_enroll_rebooking_campaign action. Distinct from Add to
+  // Campaign (marketing → crm_campaign_members).
+  const enrollRebookingCampaign = async () => {
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to add them to the rebooking campaign.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'crm_enroll_rebooking_campaign', payload: { customer_id: crmId } }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.ok) {
+        showToast(j?.error || 'Enrollment could not be saved.');
+        return;
+      }
+      showToast(j.alreadyEnrolled
+        ? `${profile.name} is already enrolled in the rebooking campaign.`
+        : `${profile.name} added to the rebooking campaign.`);
+    } catch {
+      showToast('Enrollment could not be saved — network error.');
+    }
+  };
+
   const tabsList = [
     'Overview',
     `Pets (${profile.pets.length})`,
@@ -2520,6 +2561,22 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </select>
                 </label>
                 <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Preferred Location</span>
+                  <select
+                    value={leadInfo.preferred_location_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, preferred_location_id: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— No location assigned —</option>
+                    {locationOptions.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                    {leadInfo.preferred_location_id && !locationOptions.some((l) => l.id === leadInfo.preferred_location_id) && (
+                      <option value={leadInfo.preferred_location_id}>Current location (inactive)</option>
+                    )}
+                  </select>
+                </label>
+                <label className="block">
                   <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Next Follow-Up</span>
                   <input
                     type="date"
@@ -2933,6 +2990,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <BellRing className="w-4 h-4 text-primary" />
                   <span>Snooze Rebooking</span>
+                </button>
+
+                <button
+                  onClick={enrollRebookingCampaign}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-primary" />
+                  <span>Add to Rebooking Campaign</span>
                 </button>
 
                 <button

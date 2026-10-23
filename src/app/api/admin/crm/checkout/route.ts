@@ -49,10 +49,15 @@ export async function POST(req: NextRequest) {
     );
     const receiptId = receiptRows[0]?.id;
 
-    // 2. Mark appointment complete if provided
+    // 2. Mark appointment complete if provided. Checkout IS the payment
+    // processing event for this appointment, so the §1.4.5q "Processed
+    // Payment Sent" state is stamped in the same write (first wins).
     if (appointment_id) {
       await pgExec(
-        `UPDATE public.crm_appointments SET status = 'completed', updated_at = NOW()
+        `UPDATE public.crm_appointments
+            SET status = 'completed',
+                processed_payment_sent_at = COALESCE(processed_payment_sent_at, NOW()),
+                updated_at = NOW()
          WHERE id = $1 AND tenant_id = $2`,
         [appointment_id, tenant],
       );

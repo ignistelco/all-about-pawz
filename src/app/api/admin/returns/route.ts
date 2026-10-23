@@ -186,9 +186,19 @@ export async function GET(req: NextRequest) {
             r.reason_code, r.notes,
             r.requested_at::text AS requested_at, r.approved_at::text AS approved_at,
             r.received_at::text AS received_at, r.completed_at::text AS completed_at,
+            tev.payload->>'carrier' AS tracking_carrier,
+            tev.payload->>'tracking_number' AS tracking_number,
+            tev.payload->>'carrier_status' AS tracking_carrier_status,
+            tev.created_at::text AS tracking_recorded_at,
             (SELECT count(*)::int FROM public.erp_return_lines l
               WHERE l.rma_id = r.id AND l.tenant_id = r.tenant_id) AS line_count
        FROM public.erp_return_authorizations r
+       LEFT JOIN LATERAL (
+         SELECT payload, created_at FROM public.commerce_return_events ev
+          WHERE ev.rma_id = r.id AND ev.tenant_id = r.tenant_id
+            AND ev.event_type = 'tracking_update'
+          ORDER BY ev.created_at DESC LIMIT 1
+       ) tev ON true
        LEFT JOIN public.crm_customers c ON c.id = r.crm_customer_id AND c.tenant_id = r.tenant_id
        LEFT JOIN public.commerce_orders o ON o.id = r.order_id::text AND o.tenant_id = r.tenant_id
        LEFT JOIN public.erp_orders eo ON eo.id = r.order_id AND eo.tenant_id = r.tenant_id
@@ -357,10 +367,59 @@ export async function POST(req: NextRequest) {
   const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
+  // §2.2.7b — inbound-return tracking, recorded ON the return: the
+  // carrier + tracking number the customer is shipping back with, kept
+  // as a commerce_return_events 'tracking_update' event against the RMA
+  // (the designed event store — previously written by nothing) and read
+  // back on the GET above and by the workbench's track_return. Recording
+  // tracking on an approved/awaiting-package RMA moves it to in_transit.
+  if (String(body.action || "") === "tracking") {
+    if (leg !== "rma") {
+      return NextResponse.json({ error: "Inbound tracking is recorded on the RMA leg" }, { status: 400 });
+    }
+    const carrier = String(body.carrier || "").trim().slice(0, 80);
+    const trackingNumber = String(body.tracking_number || "").trim().slice(0, 120);
+    const carrierStatus = body.carrier_status ? String(body.carrier_status).trim().slice(0, 120) : null;
+    if (!carrier || !trackingNumber) {
+      return NextResponse.json({ error: "carrier and tracking_number are required to record inbound tracking" }, { status: 400 });
+    }
+    const cur = await pgQuery<{ status: string }>(
+      `SELECT status::text AS status FROM public.erp_return_authorizations WHERE id = $1::uuid AND tenant_id = $2`,
+      [id, tenant],
+    );
+    if (!cur.length) return NextResponse.json({ error: "Return not found" }, { status: 404 });
+    if (RMA_TERMINAL.includes(cur[0].status)) {
+      return NextResponse.json({ error: `Return is '${cur[0].status}' — it is closed and cannot take tracking` }, { status: 409 });
+    }
+    const newStatus = ["approved", "awaiting_package"].includes(cur[0].status) ? "in_transit" : cur[0].status;
+    await pgQuery(
+      `INSERT INTO public.commerce_return_events
+         (id, tenant_id, rma_id, event_type, old_status, new_status, payload, created_by, created_at)
+       VALUES (gen_random_uuid(), $1, $2::uuid, 'tracking_update', $3, $4, $5::jsonb,
+               CASE WHEN $6 ~ '^[0-9a-fA-F-]{36}$' THEN $6::uuid ELSE NULL END, now())`,
+      [tenant, id, cur[0].status, newStatus, JSON.stringify({ carrier, tracking_number: trackingNumber, carrier_status: carrierStatus, source: "admin_oversight" }), actorId],
+    );
+    if (newStatus !== cur[0].status) {
+      await pgExec(
+        `UPDATE public.erp_return_authorizations
+            SET status = 'in_transit'::erp_return_status, updated_at = now()
+          WHERE id = $1::uuid AND tenant_id = $2`,
+        [id, tenant],
+      );
+    }
+    await auditAction({ action: "track_return_inbound", domain: "erp", tableName: "commerce_return_events", recordId: id, afterData: { carrier, trackingNumber, fromStatus: cur[0].status, newStatus }, actorUserId: actorId, ipAddress: ip });
+    return NextResponse.json({ ok: true, leg, id, carrier, trackingNumber, newStatus, message: `Inbound tracking recorded — return ${newStatus.replace(/_/g, " ")}` });
+  }
+
   if (leg === "request") {
     const newStatus = REQUEST_DECISIONS[String(body.decision || "").toLowerCase()];
     if (!newStatus) {
       return NextResponse.json({ error: `Unknown review decision "${body.decision}" — use approve or reject` }, { status: 400 });
+    }
+    // §2.2.7a — a rejection records its reason: the review's notes ARE
+    // the reason (stored in admin_notes); a reject without one is refused.
+    if (newStatus === "rejected" && !notes) {
+      return NextResponse.json({ error: "A reason is required to reject a return — add it in the review notes; it is recorded on the return." }, { status: 400 });
     }
     const cur = await pgQuery<{ status: string }>(
       `SELECT status FROM public.customer_return_requests WHERE id = $1::uuid AND tenant_id = $2`,
@@ -388,6 +447,11 @@ export async function POST(req: NextRequest) {
     const newStatus = RMA_DECISIONS[String(body.decision || "").toLowerCase()];
     if (!newStatus) {
       return NextResponse.json({ error: `Unknown review decision "${body.decision}" — use approve, reject, or a return status` }, { status: 400 });
+    }
+    // §2.2.7a — same rule as the request leg: rejection requires the
+    // reason, recorded in the RMA's notes.
+    if (newStatus === "rejected" && !notes) {
+      return NextResponse.json({ error: "A reason is required to reject a return — add it in the review notes; it is recorded on the return." }, { status: 400 });
     }
     const cur = await pgQuery<{ status: string }>(
       `SELECT status::text AS status FROM public.erp_return_authorizations WHERE id = $1::uuid AND tenant_id = $2`,

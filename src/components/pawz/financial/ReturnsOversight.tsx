@@ -42,6 +42,8 @@ type Req = {
 type Rma = {
   id: string; rma_number: string; status: string; order_number: string | null;
   customer_name: string | null; reason_code: string | null; line_count: number;
+  tracking_carrier: string | null; tracking_number: string | null;
+  tracking_carrier_status: string | null; tracking_recorded_at: string | null;
   refunds: { id: string; source: string; reference: string | null; amount: string; status: string; refund_method: string | null }[];
 };
 type SellerRefund = {
@@ -91,6 +93,12 @@ export const ReturnsOversight: React.FC<{ onNavigateSection?: (s: DawgNavSection
   useEffect(() => { load(); }, []);
 
   const decide = async (id: string, decision: 'approve' | 'reject') => {
+    // §2.2.7a — rejection requires the reason (the notes field); the API
+    // enforces it too and records it on the return.
+    if (decision === 'reject' && !(notes[id] || '').trim()) {
+      setMsg('Add the reason in the notes field before rejecting — it is recorded on the return.');
+      return;
+    }
     const res = await fetch('/api/admin/returns', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -99,6 +107,32 @@ export const ReturnsOversight: React.FC<{ onNavigateSection?: (s: DawgNavSection
     const j = await res.json().catch(() => ({}));
     setMsg(j.message || j.error || 'Done');
     if (res.ok) load();
+  };
+
+  // §2.2.7b — record inbound tracking on the RMA (carrier + number the
+  // customer is shipping back with), via POST /api/admin/returns
+  // { leg: 'rma', action: 'tracking' }.
+  const [trackForm, setTrackForm] = useState<Record<string, { carrier: string; number: string }>>({});
+  const [trackBusy, setTrackBusy] = useState<string | null>(null);
+  const recordTracking = async (id: string) => {
+    const f = trackForm[id] || { carrier: '', number: '' };
+    if (!f.carrier.trim() || !f.number.trim()) {
+      setMsg('Enter the carrier and the tracking number to record inbound tracking.');
+      return;
+    }
+    setTrackBusy(id);
+    try {
+      const res = await fetch('/api/admin/returns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leg: 'rma', action: 'tracking', id, carrier: f.carrier.trim(), tracking_number: f.number.trim() }),
+      });
+      const j = await res.json().catch(() => ({}));
+      setMsg(j.message || j.error || 'Done');
+      if (res.ok) load();
+    } finally {
+      setTrackBusy(null);
+    }
   };
 
   const requests: Req[] = data?.requests || [];
@@ -226,6 +260,41 @@ export const ReturnsOversight: React.FC<{ onNavigateSection?: (s: DawgNavSection
                   : r.refunds.map((f) => (
                     <span key={f.id} className="mr-3">{f.reference || f.id.slice(0, 8)} · {money(f.amount)} · {f.status} <span className="text-muted-foreground">({f.source})</span></span>
                   ))}
+              </span>
+              {/* §2.2.7b — inbound tracking recorded on the return itself */}
+              <span className="w-full flex flex-wrap items-center gap-2 pt-1">
+                {r.tracking_number ? (
+                  <span>
+                    Inbound: <span className="font-medium">{r.tracking_carrier}</span> · {r.tracking_number}
+                    {r.tracking_carrier_status ? <span className="text-muted-foreground"> · {r.tracking_carrier_status}</span> : null}
+                    {r.tracking_recorded_at ? <span className="text-muted-foreground"> · recorded {age(r.tracking_recorded_at)}</span> : null}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">No inbound tracking recorded</span>
+                )}
+                {!['rejected', 'restocked', 'refunded', 'exchanged', 'completed', 'cancelled'].includes(r.status) && (
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      value={trackForm[r.id]?.carrier || ''}
+                      onChange={(e) => setTrackForm((m) => ({ ...m, [r.id]: { carrier: e.target.value, number: m[r.id]?.number || '' } }))}
+                      placeholder="Carrier (UPS, USPS…)"
+                      className="h-7 px-2 border bg-background text-[11px] w-32"
+                    />
+                    <input
+                      value={trackForm[r.id]?.number || ''}
+                      onChange={(e) => setTrackForm((m) => ({ ...m, [r.id]: { carrier: m[r.id]?.carrier || '', number: e.target.value } }))}
+                      placeholder="Tracking #"
+                      className="h-7 px-2 border bg-background text-[11px] w-40"
+                    />
+                    <button
+                      onClick={() => void recordTracking(r.id)}
+                      disabled={trackBusy === r.id}
+                      className="px-2 py-1 text-[11px] font-medium bg-foreground text-background disabled:opacity-50"
+                    >
+                      {trackBusy === r.id ? 'Saving…' : r.tracking_number ? 'Update tracking' : 'Record tracking'}
+                    </button>
+                  </span>
+                )}
               </span>
             </div>
           ))}

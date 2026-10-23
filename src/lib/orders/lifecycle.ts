@@ -139,6 +139,7 @@ export function existingOrderLabel(
 export async function loadOrderItems(client: PgClient, orderId: string): Promise<any[]> {
   const { rows } = await client.query(
     `SELECT oi.id::text AS id, oi.name AS product_name, ci.sku AS sku,
+            oi.product_id::text AS product_id,
             oi.quantity,
             COALESCE(NULLIF(regexp_replace(oi.unit_price, '[^0-9.]', '', 'g'), ''), '0')::numeric AS unit_price
        FROM public.commerce_order_items oi
@@ -155,6 +156,9 @@ export async function loadOrderItems(client: PgClient, orderId: string): Promise
       product_name: r.product_name,
       name: r.product_name,
       sku: r.sku,
+      // The catalog product behind the line — the order surface's
+      // restock control (§2.1.3f) and Create PO (§2.1.3b) key off it.
+      product_id: r.product_id,
       quantity: qty,
       unit_price: unit,
       total: Math.round(qty * unit * 100) / 100,

@@ -31,6 +31,11 @@ export default function DashboardPage() {
           // then says "No data yet" instead of showing a fabricated 0%.
           { id: 'noshow', label: 'No-Show Rate (30d)', value: k.noShowRate30d != null ? `${k.noShowRate30d}%` : 'No data yet', change: '', period: k.noShowRate30d != null ? `${k.noShowCounts?.noShow ?? 0} of ${k.noShowCounts?.total ?? 0} appointments` : 'no rated appointments in 30 days', isPositive: false, iconName: 'user-plus', colorTheme: 'amber' },
           { id: 'rebook', label: 'Rebook Rate (30d)', value: k.rebookRate30d != null ? `${k.rebookRate30d}%` : 'No data yet', change: '', period: k.rebookRate30d != null ? `${k.rebookCounts?.rebookCustomers ?? 0} of ${k.rebookCounts?.totalCustomers ?? 0} customers rebooked` : 'no completed/confirmed customers in 30 days', isPositive: true, iconName: 'arrows-clockwise', colorTheme: 'blue' },
+          // §1.1.8 / §1.1.9 — these two counts used to be computed only by
+          // the orphaned /api/admin/dashboard route (no live consumer);
+          // they now ride the kpis payload the dashboard actually fetches.
+          { id: 'vax', label: 'Vaccinations Expiring (30d)', value: String(k.vaccinationsExpiring || 0), change: '', period: 'expiring within 30 days', isPositive: false, iconName: 'paw-print', colorTheme: 'amber' },
+          { id: 'docs', label: 'Unsigned Documents', value: String(k.unsignedDocuments || 0), change: '', period: 'awaiting signature', isPositive: false, iconName: 'arrows-clockwise', colorTheme: 'rose' },
         ]);
 
         // Bookings funnel — real stages from the analytics action

@@ -18,6 +18,10 @@ export const dynamic = "force-dynamic";
 //   3. Vaccine expiring — a pet on the appointment has a vaccination in
 //      crm_pet_vaccinations expiring within 30 days (or already expired).
 //   4. No-show history — the customer has a prior no_show appointment.
+//   5. Follow-up tasks — OPEN crm_tasks rows of type follow_up written by
+//      the appointments follow_up action (audit §1.4.6i), surfaced when
+//      due within 7 days (or overdue). This is the read leg that makes
+//      the task store a queue instead of a write-only table.
 // Window: appointments from 30 days ago forward that are not cancelled /
 // no-show themselves. Honest empty list when no signal fires.
 export async function GET(req: NextRequest) {
@@ -98,6 +102,20 @@ export async function GET(req: NextRequest) {
           WHERE a.tenant_id = $1
             AND a.status NOT IN ('cancelled', 'no_show', 'completed')
             AND a.starts_at >= now()
+         UNION ALL
+         SELECT a.id::text, a.appointment_number, a.starts_at, a.status, a.customer_id::text,
+                NULLIF(trim(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), ''),
+                CASE WHEN t.due_at <= now() THEN 'High' ELSE 'Medium' END,
+                'Follow-up due: ' || COALESCE(NULLIF(t.description, ''), t.title),
+                'Work the follow-up task (Tasks) — complete it or snooze it there',
+                t.due_at, 5
+           FROM public.crm_tasks t
+           JOIN public.crm_appointments a ON a.id = t.appointment_id AND a.tenant_id = t.tenant_id
+           JOIN public.crm_customers c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
+          WHERE t.tenant_id = $1
+            AND t.task_type = 'follow_up'
+            AND t.status IN ('open', 'in_progress')
+            AND t.due_at <= now() + interval '7 days'
        ) s
        ORDER BY rank, due_by ASC
        LIMIT 100`,

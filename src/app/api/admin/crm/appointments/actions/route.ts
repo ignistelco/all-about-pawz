@@ -495,8 +495,70 @@ export async function POST(req: NextRequest) {
         if (!noteId) {
           return NextResponse.json({ ok: false, error: "Follow-up note could not be saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, noteId, appointmentId, message: "Follow-up logged" });
+        // Audit §1.4.6i — a follow-up is a TASK, not just a note: write the
+        // crm_tasks row (the store had no writer on any leg) with a due
+        // date. It reads back through the needs-attention feed and the
+        // /api/admin/crm/tasks route, and completes there.
+        const dueAt = payload.due_at ? String(payload.due_at) : null;
+        const taskRows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.crm_tasks
+             (id, tenant_id, customer_id, appointment_id, created_by, task_type, priority, title, description, due_at, status)
+           SELECT gen_random_uuid(), $1, customer_id, $2::uuid,
+                  CASE WHEN $4 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $4::uuid ELSE NULL END,
+                  'follow_up', 'normal', 'Follow-up: appointment', $3,
+                  COALESCE($5::timestamptz, now() + interval '1 day'), 'open'
+             FROM public.crm_appointments WHERE id = $2::uuid AND tenant_id = $1
+           RETURNING id`,
+          [tenant, appointmentId, noteBody, actorId, dueAt],
+        );
+        const taskId = taskRows[0]?.id ?? null;
+        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80), taskId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, noteId, taskId, appointmentId, message: "Follow-up logged" });
+      }
+
+      case "log_call": {
+        // Audit §1.5.2b / §1.24.2 — "Call Customer" is a tel: handoff (the
+        // staff member's own phone places the call; there is no telephony
+        // provider in the codebase). What the CRM owes is the LOG: one
+        // crm_messages row (channel 'call') on the customer's record, so
+        // the call appears in the profile's communication history like
+        // every other contact. The client fires this, then hands off to
+        // tel: — the log write never blocks the call itself.
+        const appointmentId = String(payload.appointment_id || "");
+        if (!appointmentId) {
+          return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
+        }
+        const apptRows = await pgQuery<{ customer_id: string | null; phone: string | null }>(
+          `SELECT a.customer_id::text AS customer_id,
+                  COALESCE(c.mobile_phone, c.phone) AS phone
+             FROM public.crm_appointments a
+             LEFT JOIN public.crm_customers c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
+            WHERE a.id = $1::uuid AND a.tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        const customerId = apptRows[0]?.customer_id ?? null;
+        if (!customerId) {
+          return NextResponse.json({ ok: false, error: "Appointment has no linked customer to log the call against" }, { status: 400 });
+        }
+        const rows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.crm_messages
+             (id, tenant_id, customer_id, channel, direction, status, from_address,
+              to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
+           VALUES (gen_random_uuid(), $1, $2::uuid, 'call', 'outbound', 'completed', NULL,
+                   $3, 'Call to customer', $4, 'tel', now(), $5::jsonb,
+                   CASE WHEN $6 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $6::uuid ELSE NULL END, now())
+           RETURNING id`,
+          [tenant, customerId, apptRows[0]?.phone ?? null,
+           `Staff called the customer from the appointment record (tel: handoff).`,
+           JSON.stringify({ source: "appointment_action", action: "log_call", appointment_id: appointmentId }),
+           actorId],
+        );
+        const messageId = rows[0]?.id ?? null;
+        if (!messageId) {
+          return NextResponse.json({ ok: false, error: "Call could not be logged" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { appointmentId, customerId, channel: "call" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, messageId, appointmentId, customerId });
       }
 
       case "add_to_waitlist": {
@@ -589,9 +651,17 @@ export async function POST(req: NextRequest) {
         }
         const newPaid = Number(appt.amount_paid || 0) + amount;
         const newOutstanding = Math.max(0, Number(appt.total || 0) - newPaid);
+        // Audit §1.4.5q — "Processed Payment Sent" is a flow state, and
+        // THIS is the moment payment is processed: stamp it in the same
+        // write (first processing wins) so the milestone the task
+        // checklist renders reflects the payment event, not a manual
+        // click after the fact. The discrete payment_processed milestone
+        // case below remains for surfaces that record it separately.
         await pgExec(
           `UPDATE public.crm_appointments
-              SET amount_paid = $1, outstanding_amount = $2, updated_at = now()
+              SET amount_paid = $1, outstanding_amount = $2,
+                  processed_payment_sent_at = COALESCE(processed_payment_sent_at, now()),
+                  updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
           [newPaid, newOutstanding, appointmentId, tenant],
         );

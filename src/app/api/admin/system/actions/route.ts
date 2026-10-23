@@ -848,24 +848,103 @@ export async function POST(req: NextRequest) {
             ...(!(r.phone || r.mobile_phone) ? ["phone"] : []),
           ],
         }));
-        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: customers.length }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: customers.length, customers, message: `${customers.length} active customer(s) missing contact info` });
+        // §1.22.4 — persist the worklist: one open crm_tasks row per
+        // customer (task_type 'missing_contact'), deduped against tasks
+        // already open for that customer, so the list survives the run
+        // and is actionable from the CRM tasks read (GET
+        // /api/admin/crm/tasks) instead of living only in this response.
+        const tenant = resolveTenantId(req);
+        let worklistPersisted = 0;
+        for (const c of customers) {
+          const ins = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_tasks
+               (id, tenant_id, customer_id, task_type, priority, title, description, status, created_at, updated_at)
+             SELECT gen_random_uuid(), $1, $2::uuid, 'missing_contact', 'normal', $3, $4, 'open', now(), now()
+              WHERE NOT EXISTS (
+                SELECT 1 FROM public.crm_tasks t
+                 WHERE t.tenant_id = $1 AND t.customer_id = $2::uuid
+                   AND t.task_type = 'missing_contact' AND t.status IN ('open', 'in_progress'))
+             RETURNING id`,
+            [tenant, c.id, `Missing contact info: ${c.missing.join(", ")}`, `${c.name} is missing ${c.missing.join(" and ")} — added by Data Management missing-contact detection.`],
+          ).catch(() => []);
+          if (ins.length) worklistPersisted++;
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: customers.length, worklistPersisted }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: customers.length, customers, worklistPersisted, message: `${customers.length} active customer(s) missing contact info` });
       }
 
       case "run_duplicate_detection":
       case "run_duplicate": {
         // sys_run_duplicate_detection → run_duplicate_detection (legacy alias run_duplicate)
+        const tenant = resolveTenantId(req);
         const dupes = await pgQuery<{ email: string; cnt: string }>(
           `SELECT lower(email) AS email, COUNT(*)::text AS cnt
              FROM public.crm_customers
-            WHERE tenant_id = $1 AND is_active = true AND email IS NOT NULL
+            WHERE tenant_id = $1 AND is_active = true AND email IS NOT NULL AND email <> ''
             GROUP BY lower(email)
             HAVING COUNT(*) > 1
             LIMIT 50`,
-          [resolveTenantId(req)],
+          [tenant],
         );
-        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: dupes.length, duplicates: dupes }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: dupes.length, duplicates: dupes, message: `Detected ${dupes.length} duplicate email clusters` });
+        // §1.22.1 — persist the candidates: every same-email pair lands in
+        // crm_duplicate_candidates (status 'open', match_score 1.0 for an
+        // exact email match). The table's UNIQUE (tenant, entity, a, b)
+        // + ON CONFLICT DO NOTHING keeps re-runs idempotent and never
+        // resurrects a pair already reviewed (dismissed/merged).
+        const persisted = await pgQuery<{ id: string }>(
+          `INSERT INTO public.crm_duplicate_candidates
+             (id, tenant_id, entity_type, record_a, record_b, match_score, match_reasons, status, created_at)
+           SELECT gen_random_uuid(), $1, 'customer', a.id, b.id, 1.0,
+                  jsonb_build_object('field', 'email', 'value', lower(a.email)), 'open', now()
+             FROM public.crm_customers a
+             JOIN public.crm_customers b
+               ON b.tenant_id = a.tenant_id AND lower(b.email) = lower(a.email) AND a.id < b.id
+            WHERE a.tenant_id = $1 AND a.is_active = true AND b.is_active = true
+              AND a.email IS NOT NULL AND a.email <> ''
+           ON CONFLICT (tenant_id, entity_type, record_a, record_b) DO NOTHING
+           RETURNING id`,
+          [tenant],
+        );
+        // Read back the full open-candidate worklist (this run's finds
+        // plus any still open from earlier runs) for the panel.
+        const candidates = await pgQuery<{ id: string; record_a: string; record_b: string; a_name: string | null; b_name: string | null; email: string | null; created_at: string }>(
+          `SELECT dc.id::text AS id, dc.record_a::text AS record_a, dc.record_b::text AS record_b,
+                  NULLIF(TRIM(COALESCE(ca.first_name, '') || ' ' || COALESCE(ca.last_name, '')), '') AS a_name,
+                  NULLIF(TRIM(COALESCE(cb.first_name, '') || ' ' || COALESCE(cb.last_name, '')), '') AS b_name,
+                  lower(ca.email) AS email, dc.created_at::text AS created_at
+             FROM public.crm_duplicate_candidates dc
+             JOIN public.crm_customers ca ON ca.id = dc.record_a
+             JOIN public.crm_customers cb ON cb.id = dc.record_b
+            WHERE dc.tenant_id = $1 AND dc.entity_type = 'customer' AND dc.status = 'open'
+            ORDER BY dc.created_at DESC
+            LIMIT 100`,
+          [tenant],
+        );
+        await auditAction({ action, domain: "crm", tableName: "crm_duplicate_candidates", recordId: null, afterData: { count: dupes.length, persisted: persisted.length, openCandidates: candidates.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: dupes.length, duplicates: dupes, persisted: persisted.length, candidates, message: `Detected ${dupes.length} duplicate email clusters` });
+      }
+
+      case "dismiss_duplicate_candidate": {
+        // sys_dismiss_duplicate_candidate → review leg for the persisted
+        // candidate worklist (§1.22.1): marks the pair dismissed with the
+        // reviewer stamped, so detection re-runs never resurrect it.
+        const candidateId = payload.candidate_id ? String(payload.candidate_id) : "";
+        if (!candidateId) {
+          return NextResponse.json({ ok: false, error: "candidate_id is required" }, { status: 400 });
+        }
+        const updated = await pgExec(
+          `UPDATE public.crm_duplicate_candidates
+              SET status = 'dismissed',
+                  reviewed_by = CASE WHEN $3 ~ '^[0-9a-fA-F-]{36}$' THEN $3::uuid ELSE reviewed_by END,
+                  reviewed_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid AND status = 'open'`,
+          [resolveTenantId(req), candidateId, actorId],
+        );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Candidate not found or already reviewed" }, { status: 404 });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_duplicate_candidates", recordId: candidateId, afterData: { status: "dismissed" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, candidateId, status: "dismissed" });
       }
 
       // ───────────────────────────────────────────────────────────────────

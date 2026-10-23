@@ -78,6 +78,12 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
 
   const doReview = (decision: 'approve' | 'reject') => {
     if (!reviewRma) return;
+    // §2.2.7a — rejection requires the reason (the review notes, recorded
+    // on the RMA); the API enforces it too.
+    if (decision === 'reject' && !reviewNotes.trim()) {
+      setMsg('A reason is required to reject a return — add it in the review notes; it is recorded on the return.');
+      return;
+    }
     reviewReturn.mutate({ return_id: reviewRma.id, decision, notes: reviewNotes || undefined } as any, {
       onSuccess: (res: any) => {
         setMsg(res?.message || `Return ${decision === 'approve' ? 'approved for inspection' : 'rejected'}.`);
@@ -318,6 +324,18 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
                 <li className="pt-2 border-t border-border">
                   <span className="text-xs uppercase tracking-wider text-muted-foreground">Current status: </span>
                   <span className="font-semibold">{trackInfo.status}</span>
+                </li>
+                {/* §2.2.7b — inbound tracking recorded on the return */}
+                <li className="pt-2 border-t border-border">
+                  <span className="text-xs uppercase tracking-wider text-muted-foreground">Inbound tracking: </span>
+                  {trackInfo.trackingNumber ? (
+                    <span className="font-semibold">
+                      {trackInfo.carrier} · {trackInfo.trackingNumber}
+                      {trackInfo.carrierStatus ? <span className="font-normal text-muted-foreground"> · {trackInfo.carrierStatus}</span> : null}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">None recorded — record it from Returns Oversight on this RMA.</span>
+                  )}
                 </li>
               </ol>
             )}
