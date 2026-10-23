@@ -25,7 +25,13 @@ import {
   resolveRegisterStaff,
   setStaffRegisterPin,
   isValidPinFormat,
+  verifyRegisterPin,
+  verifyStaffPin,
 } from "@/lib/enterprise/register-pin"
+import { voidPosSale } from "@/lib/enterprise/pos"
+import { pgQuery } from "@/lib/pg"
+import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { getTwilioConfig, sendSms } from "@/lib/support/twilio"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -70,14 +76,29 @@ export async function GET(req: NextRequest) {
 
   // Cashier identity for the register header — the signed-in staff member
   // (display only; opened_by/created_by columns are staff UUIDs and are
-  // not populated from the client).
-  let cashier: { name: string | null; email: string | null } | null = null
+  // not populated from the client). staffId + isManager drive the
+  // register's per-employee permissions: manager-tier cashiers (portal
+  // owners) reach refund/void/override directly; everyone else escalates
+  // through the manager-PIN override, which is a DIFFERENT credential
+  // from the register access PIN (register-pin.ts design rule).
+  let cashier: { name: string | null; email: string | null; staffId: string | null; isManager: boolean } | null = null
   try {
     const user: any = await getCurrentUser()
     if (user) {
+      const staff = await resolveRegisterStaff(String(user.id)).catch(() => null)
+      let isManager = false
+      try {
+        const rows = await pgQuery<{ is_owner: boolean; role_type: string }>(
+          `SELECT is_owner, role_type FROM public.portal_users WHERE user_id = $1::uuid LIMIT 1`,
+          [String(user.id)],
+        )
+        isManager = !!rows[0]?.is_owner || rows[0]?.role_type === "owner"
+      } catch { /* stays false — override remains the path */ }
       cashier = {
-        name: user.user_metadata?.full_name || user.user_metadata?.name || null,
+        name: user.user_metadata?.full_name || user.user_metadata?.name || staff?.displayName || null,
         email: user.email || null,
+        staffId: staff?.id ?? null,
+        isManager,
       }
     }
   } catch { /* header simply omits the cashier line */ }
@@ -229,6 +250,7 @@ export async function POST(req: NextRequest) {
         depositAmount: body.depositAmount || 0,
         notes: body.notes || "",
         createdBy: body.createdBy,
+        ageVerification: body.ageVerification || null,
       }
       if (!input.registerSessionId || input.lines.length === 0)
         return NextResponse.json({ error: "registerSessionId + lines required" }, { status: 400 })
@@ -237,6 +259,121 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: result.error }, { status: result.error.includes("JOURNAL_UNBALANCED") ? 500 : 400 })
       }
       return NextResponse.json({ sale: result })
+    }
+
+    if (action === "void_sale") {
+      // Void ≠ refund: cancels a completed sale whose session is still
+      // open, unwinding tenders, drawer cash, gift cards and the GL
+      // entry (lib/enterprise/pos voidPosSale). Reason is required —
+      // a void without a stated reason is how tills leak.
+      const { saleId, reason } = body
+      if (!saleId || !String(reason || "").trim())
+        return NextResponse.json({ error: "saleId + reason required" }, { status: 400 })
+      const user: any = await getCurrentUser().catch(() => null)
+      const staff = user?.id ? await resolveRegisterStaff(String(user.id)).catch(() => null) : null
+      const result = await voidPosSale({
+        saleId: String(saleId), reason: String(reason).trim(),
+        tenantId: tenant, voidedBy: staff?.id ?? null,
+      })
+      if ("error" in result) return NextResponse.json({ error: result.error }, { status: 400 })
+      const actorId = await getActorIdFromRequest(req).catch(() => null)
+      await auditAction({
+        action: "pos_void_sale", domain: "commerce", tableName: "commerce_sales",
+        recordId: String(saleId), actorUserId: actorId, ipAddress: req.headers.get("x-forwarded-for"),
+        afterData: { reason: String(reason).trim(), reversalJournalEntryId: result.reversalJournalEntryId },
+      }).catch(() => {})
+      return NextResponse.json({ ok: true, ...result })
+    }
+
+    if (action === "verify_pin") {
+      // Lock-screen unlock: verify the SIGNED-IN cashier's own register
+      // PIN (the access credential — appropriate here; this grants no
+      // approval power, it re-admits the same operator).
+      const pin = body.pin ? String(body.pin) : ""
+      const user: any = await getCurrentUser().catch(() => null)
+      if (!user?.id) return NextResponse.json({ error: "Sign in required" }, { status: 401 })
+      const staff = await resolveRegisterStaff(String(user.id)).catch(() => null)
+      if (!staff) return NextResponse.json({ ok: false, verdict: "no_staff_profile" })
+      const verdict = await verifyStaffPin(staff.id, pin)
+      return NextResponse.json({ ok: verdict === "ok", verdict })
+    }
+
+    if (action === "verify_manager_pin") {
+      // Manager override: a DIFFERENT credential class from the access
+      // PIN — the PIN of a staff member whose linked portal user is an
+      // owner (portal_users.is_owner / role_type 'owner'). The
+      // approver's identity is returned and recorded; the register
+      // access PIN is never consulted here (register-pin.ts rule).
+      const pin = body.pin ? String(body.pin) : ""
+      if (!isValidPinFormat(pin)) return NextResponse.json({ ok: false, error: "PIN must be 4–8 digits" }, { status: 400 })
+      const candidates = await pgQuery<{ id: string; display_name: string | null; register_pin_hash: string }>(
+        `SELECT s.id::text AS id, s.display_name, s.register_pin_hash
+           FROM public.crm_staff s
+           JOIN public.portal_users pu ON pu.user_id = s.user_id
+          WHERE s.tenant_id = $1 AND s.register_pin_hash IS NOT NULL
+            AND (pu.is_owner = true OR pu.role_type = 'owner')`,
+        [tenant],
+      ).catch(() => [] as { id: string; display_name: string | null; register_pin_hash: string }[])
+      for (const c of candidates) {
+        if (verifyRegisterPin(pin, c.register_pin_hash)) {
+          return NextResponse.json({ ok: true, managerId: c.id, managerName: c.display_name || "Manager" })
+        }
+      }
+      return NextResponse.json({ ok: false, error: "No manager matched that PIN" }, { status: 403 })
+    }
+
+    if (action === "record_override") {
+      // The audit leg of a manager override (price override applied at
+      // the register). The override itself is cart state; THIS is what
+      // makes it accountable: who approved, what changed, which line.
+      const actorId = await getActorIdFromRequest(req).catch(() => null)
+      await auditAction({
+        action: "pos_manager_override", domain: "commerce", tableName: "commerce_sales",
+        recordId: null, actorUserId: actorId, ipAddress: req.headers.get("x-forwarded-for"),
+        afterData: {
+          kind: String(body.kind || "price_override"),
+          managerId: body.managerId || null, managerName: body.managerName || null,
+          description: body.description || null,
+          oldPrice: body.oldPrice ?? null, newPrice: body.newPrice ?? null,
+        },
+      }).catch(() => {})
+      return NextResponse.json({ ok: true })
+    }
+
+    if (action === "send_sms_receipt") {
+      // SMS receipt via the tenant's Twilio configuration — the same
+      // resolver the support inbox sends with. Unconfigured is an
+      // honest 422 (the register button used to be permanently
+      // disabled claiming exactly this); provider errors surface.
+      const { saleId, phone } = body
+      if (!saleId || !String(phone || "").trim())
+        return NextResponse.json({ error: "saleId + phone required" }, { status: 400 })
+      const sales = await pgQuery<{ sale_number: string; total: string; line_count: number }>(
+        `SELECT s.sale_number, s.total::text AS total,
+                (SELECT COUNT(*)::int FROM public.commerce_sale_lines l WHERE l.sale_id = s.id) AS line_count
+           FROM public.commerce_sales s WHERE s.id = $1::uuid AND s.tenant_id = $2 LIMIT 1`,
+        [String(saleId), tenant],
+      )
+      const sale = sales[0]
+      if (!sale) return NextResponse.json({ error: "Sale not found" }, { status: 404 })
+      const shim = { query: async (text: string, params: unknown[]) => ({ rows: await pgQuery(text, params as any[]) }) }
+      const cfg = await getTwilioConfig(shim as any, tenant)
+      if (!cfg.configured) {
+        return NextResponse.json(
+          { error: "SMS is not configured for this business — add Twilio credentials in Settings → Twilio to send SMS receipts." },
+          { status: 422 },
+        )
+      }
+      const nameRows = await pgQuery<{ value_text: string | null }>(
+        `SELECT value_text FROM public.cms_global_content
+          WHERE tenant_id = $1 AND content_key = 'org_business_name' AND locale = 'en-US' LIMIT 1`,
+        [tenant],
+      ).catch(() => [] as { value_text: string | null }[])
+      const biz = nameRows[0]?.value_text || "All About Pawz"
+      const text = `${biz} receipt ${sale.sale_number}: $${Number(sale.total).toFixed(2)} for ${sale.line_count} item${sale.line_count === 1 ? "" : "s"}. Thank you!`
+      const sent = await sendSms(cfg, String(phone).trim(), text)
+      if (!sent.ok) return NextResponse.json({ error: sent.error || "SMS failed to send" }, { status: 502 })
+      return NextResponse.json({ ok: true, sid: sent.sid || null })
     }
 
     if (action === "refund") {

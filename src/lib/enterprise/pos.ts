@@ -36,6 +36,15 @@ export type PosCatalogItem = {
   categoryName?: string | null
   subscriptionPlanCode?: string | null
   subscriptionPlanInterval?: string | null
+  /** The salon's own favorites flag (commerce_catalog_items.metadata
+   *  is_salon_favorite) — 193 live products carry it; the register's
+   *  Favorites surface reads it. */
+  isSalonFavorite?: boolean
+  /** Age-verification flags from catalog metadata (age_restricted /
+   *  min_age). No live product carries them today; the register's
+   *  attestation flow keys off these the moment one does. */
+  ageRestricted?: boolean
+  minAge?: number | null
 }
 
 export type PosCategory = {
@@ -170,6 +179,9 @@ export async function getPosCatalog(tenantId?: string): Promise<{ items: PosCata
              ci.short_description,
              cp.price, cp.compare_at_price,
              COALESCE(stock.qty, 0) AS stock,
+             (ci.metadata->>'is_salon_favorite') = 'true' AS is_salon_favorite,
+             (ci.metadata->>'age_restricted') = 'true' AS age_restricted,
+             CASE WHEN (ci.metadata->>'min_age') ~ '^[0-9]+$' THEN (ci.metadata->>'min_age')::int END AS min_age,
              cc.name AS category_name
       FROM public.commerce_catalog_items ci
       LEFT JOIN public.commerce_prices cp
@@ -208,6 +220,9 @@ export async function getPosCatalog(tenantId?: string): Promise<{ items: PosCata
         compareAtPrice: p.compare_at_price ? Number(p.compare_at_price) : null,
         stock: Number(p.stock) || 0, posEnabled: p.pos_enabled,
         categoryName: cat,
+        isSalonFavorite: p.is_salon_favorite === true,
+        ageRestricted: p.age_restricted === true,
+        minAge: p.min_age != null ? Number(p.min_age) : null,
       })
     }
     for (const s of services) {
@@ -482,6 +497,11 @@ export type PosSaleInput = {
   depositAmount?: number
   notes?: string
   createdBy?: string
+  /** Age-verification attestation captured at the register when the
+   *  cart held an age-restricted item: the customer's date of birth as
+   *  checked against ID, and the staff member who checked it. Stored
+   *  in the sale's metadata — the audit trail for the attestation. */
+  ageVerification?: { dateOfBirth: string; verifiedByStaffId?: string | null } | null
 }
 
 export async function completePosSale(input: PosSaleInput): Promise<PosSaleResult | { error: string; idempotent?: boolean }> {
@@ -682,7 +702,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         input.customerId || null, input.petId || null, input.appointmentId || null,
         subtotal, discountTotal, taxTotal, total, paidTotal, changeDue,
         input.createdBy || null,
-        JSON.stringify({ notes: input.notes || "", staffId: input.staffId || null, depositAmount: input.depositAmount || 0 }),
+        JSON.stringify({ notes: input.notes || "", staffId: input.staffId || null, depositAmount: input.depositAmount || 0, ageVerification: input.ageVerification || null }),
       ])
       const saleId = saleRows[0].id
 
@@ -1581,6 +1601,171 @@ async function postReversalJournalEntry(
   await client.query(`INSERT INTO public.acct_journal_lines (tenant_id, entity_id, journal_entry_id, line_no, account_id, description, debit, credit) VALUES ($1, $2, $3, 2, $4, 'Refund - cash/check return', 0, $5)`, [tenant, entityId, journalEntryId, creditAcct, totalCredit])
 
   return journalEntryId
+}
+
+// ============================================================================
+// WRITE — void a completed sale (distinct from a refund)
+//
+// A void cancels a sale that should never have settled (wrong ticket,
+// duplicate ring) while its register session is still OPEN — after the
+// session closes, money movement is the refund path's job, and this
+// function refuses. Everything the sale did is unwound in one
+// transaction:
+//   · commerce_sales → status 'voided' + voided_at + void_reason
+//   · commerce_payments → status 'voided'
+//   · gift-card tenders → balances restored, 'void_reversal' ledger rows
+//   · drawer → the session's expected_cash loses the net cash the sale
+//     kept (the same netting completePosSale applied)
+//   · GL → a reversing journal entry that mirrors the sale's original
+//     entry line-for-line with debits/credits swapped (when the sale
+//     carries a journal entry; a sale without one voids without a GL
+//     leg rather than inventing accounts)
+// ============================================================================
+
+export async function voidPosSale(input: {
+  saleId: string
+  reason: string
+  tenantId?: string
+  voidedBy?: string | null
+}): Promise<{ ok: true; saleNumber: string; reversalJournalEntryId: string | null } | { error: string }> {
+  // Error contract mirrors processRefund: business refusals are
+  // RETURNED as { error } (withPg swallows throws into null).
+  const out = (await withPg(async (client) => {
+    const tenant = input.tenantId ?? DEFAULT_TENANT()
+    await client.query("BEGIN")
+    try {
+      const { rows: saleRows } = await client.query(
+        `SELECT id, sale_number, status, total, register_session_id, metadata
+           FROM public.commerce_sales
+          WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        [input.saleId, tenant],
+      )
+      const sale = saleRows[0]
+      if (!sale) { await client.query("ROLLBACK").catch(() => {}); return { error: "Sale not found" } }
+      if (sale.status === "voided") { await client.query("ROLLBACK").catch(() => {}); return { error: "This sale is already voided" } }
+      if (sale.status !== "completed") { await client.query("ROLLBACK").catch(() => {}); return { error: `Only a completed sale can be voided (this one is ${sale.status}) — use Refund for settled sales` } }
+      if (!sale.register_session_id) { await client.query("ROLLBACK").catch(() => {}); return { error: "This sale has no register session — it cannot be voided at the register" } }
+      const { rows: sessRows } = await client.query(
+        `SELECT id, status FROM public.commerce_register_sessions WHERE id = $1 AND tenant_id = $2`,
+        [sale.register_session_id, tenant],
+      )
+      if (!sessRows[0] || sessRows[0].status !== "open") {
+        await client.query("ROLLBACK").catch(() => {})
+        return { error: "The register session for this sale is closed — a closed session's sales are settled through Refund, not Void" }
+      }
+
+      // Tenders: drawer netting + gift-card restoration.
+      const { rows: pays } = await client.query(
+        `SELECT p.id, p.amount, p.external_reference, pm.method_type, pm.code
+           FROM public.commerce_payments p
+           LEFT JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
+          WHERE p.sale_id = $1 AND p.tenant_id = $2`,
+        [sale.id, tenant],
+      )
+      let cashTendered = 0
+      let nonCashTendered = 0
+      for (const p of pays) {
+        if (p.method_type === "cash") cashTendered += Number(p.amount) || 0
+        else nonCashTendered += Number(p.amount) || 0
+        if (p.code === "STORE_CREDIT" || p.external_reference) {
+          const cardNumber = p.external_reference ? String(p.external_reference) : null
+          if (cardNumber) {
+            const { rows: gcRows } = await client.query(
+              `SELECT id, balance, status FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2 FOR UPDATE`,
+              [cardNumber, tenant],
+            )
+            if (gcRows[0]) {
+              const before = Number(gcRows[0].balance) || 0
+              const after = Math.round((before + Number(p.amount)) * 100) / 100
+              await client.query(
+                `UPDATE public.commerce_gift_cards
+                    SET balance = $2, status = CASE WHEN status IN ('redeemed','partially_redeemed') THEN 'active' ELSE status END
+                  WHERE id = $1`,
+                [gcRows[0].id, after],
+              )
+              await client.query(
+                `INSERT INTO public.commerce_gift_card_transactions
+                   (gift_card_id, sale_id, transaction_type, amount, balance_before, balance_after, created_by)
+                 VALUES ($1, $2, 'void_reversal', $3, $4, $5, $6)`,
+                [gcRows[0].id, sale.id, Number(p.amount), before, after, input.voidedBy || null],
+              )
+            }
+          }
+        }
+      }
+      const netCashKept = Math.min(cashTendered, Math.max(0, Number(sale.total) - nonCashTendered))
+      if (netCashKept > 0) {
+        await client.query(
+          `UPDATE public.commerce_register_sessions SET expected_cash = expected_cash - $2 WHERE id = $1`,
+          [sale.register_session_id, netCashKept],
+        )
+      }
+
+      await client.query(
+        `UPDATE public.commerce_payments SET status = 'voided' WHERE sale_id = $1 AND tenant_id = $2`,
+        [sale.id, tenant],
+      )
+      await client.query(
+        `UPDATE public.commerce_sales
+            SET status = 'voided', voided_at = now(), void_reason = $3
+          WHERE id = $1 AND tenant_id = $2`,
+        [sale.id, tenant, input.reason || "Voided at register"],
+      )
+
+      // GL reversal — mirror the original entry's lines, swapped.
+      let reversalJournalEntryId: string | null = null
+      const meta = (typeof sale.metadata === "string" ? JSON.parse(sale.metadata || "{}") : sale.metadata) || {}
+      const originalEntryId = meta.journalEntryId ? String(meta.journalEntryId) : null
+      if (originalEntryId) {
+        const { rows: lines } = await client.query(
+          `SELECT account_id, description, debit, credit FROM public.acct_journal_lines
+            WHERE journal_entry_id = $1 ORDER BY line_no`,
+          [originalEntryId],
+        )
+        if (lines.length > 0) {
+          const { rows: entities } = await client.query(`SELECT id FROM public.acct_entities WHERE tenant_id = $1 LIMIT 1`, [tenant])
+          const { rows: books } = await client.query(`SELECT id FROM public.acct_books WHERE tenant_id = $1 LIMIT 1`, [tenant])
+          const { rows: periods } = await client.query(`SELECT id FROM public.acct_periods WHERE tenant_id = $1 AND CURRENT_DATE BETWEEN start_date AND end_date LIMIT 1`, [tenant])
+          const entityId = entities[0]?.id
+          const bookId = books[0]?.id
+          const periodId = periods[0]?.id
+          if (entityId && bookId && periodId) {
+            const totalDebit = lines.reduce((s: number, l: any) => s + Number(l.credit || 0), 0)
+            const totalCredit = lines.reduce((s: number, l: any) => s + Number(l.debit || 0), 0)
+            const { rows: batchRows } = await client.query(
+              `INSERT INTO public.acct_journal_batches (tenant_id, entity_id, book_id, batch_no, source, status, description, source_system)
+               VALUES ($1, $2, $3, $4, 'integration', 'posted', 'POS void batch', 'commerce') RETURNING id`,
+              [tenant, entityId, bookId, `JB-VOID-${Date.now()}`],
+            )
+            const { rows: jeRows } = await client.query(
+              `INSERT INTO public.acct_journal_entries (tenant_id, entity_id, book_id, batch_id, period_id, entry_date, posting_date, source, source_id, reference, memo, currency, total_debit, total_credit, status)
+               VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, CURRENT_DATE, 'system', $6, $7, $8, 'USD', $9, $10, 'posted') RETURNING id`,
+              [tenant, entityId, bookId, batchRows[0].id, periodId, sale.id, `VOID-${sale.sale_number}`, `Void of ${sale.sale_number}: ${input.reason || "register void"}`, totalDebit, totalCredit],
+            )
+            reversalJournalEntryId = jeRows[0].id
+            for (let i = 0; i < lines.length; i++) {
+              const l = lines[i]
+              await client.query(
+                `INSERT INTO public.acct_journal_lines (tenant_id, entity_id, journal_entry_id, line_no, account_id, description, debit, credit)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                [tenant, entityId, reversalJournalEntryId, i + 1, l.account_id, `Void reversal — ${l.description || sale.sale_number}`, Number(l.credit || 0), Number(l.debit || 0)],
+              )
+            }
+          }
+        }
+      }
+
+      await client.query("COMMIT")
+      return { ok: true as const, saleNumber: String(sale.sale_number), reversalJournalEntryId }
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {})
+      return { error: e instanceof Error ? e.message : "Void failed" }
+    }
+  })) as
+    | { ok: true; saleNumber: string; reversalJournalEntryId: string | null }
+    | { error: string }
+    | null
+  return out ?? { error: "Database unavailable" }
 }
 
 // ============================================================================
