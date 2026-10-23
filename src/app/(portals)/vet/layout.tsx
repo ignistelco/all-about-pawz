@@ -110,6 +110,12 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
     }
     const scope = String(user.scope || '');
     if (scope === 'vet' || scope === 'pharmacy' || scope === 'admin') return;
+    // A HELD vet/pharmacy grant admits even when another portal is
+    // primary (one identity, many portals — the grants ride on the
+    // portal-session user). Judging the primary alone replaced a
+    // grant-holding vet to another portal's dashboard.
+    const grantScopes = ((user.grants ?? []) as any[]).map((g) => String(g?.scope || ''));
+    if (grantScopes.includes('vet') || grantScopes.includes('pharmacy')) return;
     if (scope === 'seller') return router.replace('/seller/dashboard');
     if (scope === 'employee') return router.replace('/employee/dashboard');
     return router.replace('/customer/dashboard');
@@ -119,7 +125,13 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!session.isResolved || !session.user) return;
     const scope = String((session.user as any).scope || '');
-    if (!['vet', 'pharmacy', 'admin'].includes(scope)) return;
+    const grantScopes = (((session.user as any).grants ?? []) as any[]).map((g) => String(g?.scope || ''));
+    if (
+      !['vet', 'pharmacy', 'admin'].includes(scope) &&
+      !grantScopes.includes('vet') &&
+      !grantScopes.includes('pharmacy')
+    )
+      return;
     let alive = true;
     fetch('/api/vet/modules', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -134,11 +146,24 @@ export default function VetLayout({ children }: { children: React.ReactNode }) {
 
   const user = (session.user as any) || currentUser;
   const scope = String(user?.scope || '');
-  const admitted = scope === 'vet' || scope === 'pharmacy' || scope === 'admin';
-  const role: TelemedRole | 'admin' =
-    grants?.role === 'pharmacy' || scope === 'pharmacy'
+  const grantScopes = ((user?.grants ?? []) as any[]).map((g) => String(g?.scope || ''));
+  const admitted =
+    scope === 'vet' ||
+    scope === 'pharmacy' ||
+    scope === 'admin' ||
+    grantScopes.includes('vet') ||
+    grantScopes.includes('pharmacy');
+  // The role follows the ADMITTING identity: a pharmacy-grant holder
+  // whose primary is another portal is pharmacy here, not vet.
+  const roleScope = ['vet', 'pharmacy', 'admin'].includes(scope)
+    ? scope
+    : grantScopes.includes('pharmacy')
       ? 'pharmacy'
-      : grants?.role === 'admin' || scope === 'admin'
+      : scope;
+  const role: TelemedRole | 'admin' =
+    grants?.role === 'pharmacy' || roleScope === 'pharmacy'
+      ? 'pharmacy'
+      : grants?.role === 'admin' || roleScope === 'admin'
         ? 'admin'
         : 'vet';
 
