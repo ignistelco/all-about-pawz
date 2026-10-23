@@ -26,18 +26,12 @@ function fmt(iso: string | null) {
 
 export default function LabResultsPage() {
   const [labs, setLabs] = useState<Lab[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
       const res = await fetch('/api/customer/telemedicine/labs');
       const body = await res.json().catch(() => null);
-      if (res.status === 503 && body?.code === 'STORE_NOT_PROVISIONED') {
-        setNotice(body.error);
-        setLabs([]);
-        return;
-      }
       if (!res.ok) {
         setError(body?.error ?? 'Could not load lab results.');
         return;
@@ -57,11 +51,6 @@ export default function LabResultsPage() {
         they come in.
       </p>
 
-      {notice ? (
-        <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {notice}
-        </div>
-      ) : null}
       {error ? (
         <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -70,7 +59,7 @@ export default function LabResultsPage() {
 
       {labs === null ? (
         <p className="mt-6 text-sm text-muted-foreground">Loading…</p>
-      ) : labs.length === 0 && !notice ? (
+      ) : labs.length === 0 ? (
         <p className="mt-6 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">
           No lab work on record yet. When your veterinarian orders a test,
           it will appear here.

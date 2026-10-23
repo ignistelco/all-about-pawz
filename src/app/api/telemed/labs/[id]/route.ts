@@ -4,10 +4,7 @@ import {
   resolveTelemedVet,
   rxSessionUser,
 } from "@/lib/telemedicine/patients"
-import {
-  CareStoreMissingError,
-  enterLabResult,
-} from "@/lib/telemedicine/care-stores"
+import { enterLabResult } from "@/lib/telemedicine/care-stores"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -63,16 +60,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Lab order not found." }, { status: 404 })
     }
     return NextResponse.json({ lab: outcome.lab })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) {
-      return NextResponse.json(
-        {
-          error: "Lab results aren't available yet — the lab store hasn't been set up.",
-          code: "STORE_NOT_PROVISIONED",
-        },
-        { status: 503 },
-      )
-    }
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }

@@ -1,10 +1,18 @@
 import type pg from "pg"
+import {
+  writeTelemedAudit,
+  requestIp,
+  requestUserAgent,
+} from "@/lib/telemedicine/audit"
 
 // ============================================================================
 // Telemedicine §21 REGULATORY & COMPLIANCE — census + the one admin
-// read the section was missing. Read-only: this module writes nothing
-// and appends no audit row (an aggregate regulatory read materializes
-// no patient's record — audit.ts's THE LINE).
+// read the section was missing. The READ writes nothing and appends
+// no audit row (an aggregate regulatory read materializes no
+// patient's record — audit.ts's THE LINE). The module's one WRITE is
+// the legal-review desk (BL-14, setStateVcprRuleLegalReview below):
+// the stamp on clinical.state_vcpr_rules is a governance act, and it
+// IS audited (vcpr_rule.legal_reviewed / _cleared).
 //
 // The tree (§21, verbatim):
 //   "21.1 Multi-state operations ⚡ M11,M5 P1
@@ -23,9 +31,10 @@ import type pg from "pg"
 //   virtual VCPR allowed in 11 states, barred in 40;
 //   requires_synchronous_video true in all 51; day-supply caps
 //   (max_non_antimicrobial_days / max_antimicrobial_days /
-//   max_flea_tick_days) carried per state; legal_reviewed stamped on
-//   0 of 51 rows (the fields exist; no row carries a completed legal
-//   review — stated as the data fact it is). Enforcement/consumption
+//   max_flea_tick_days) carried per state; legal_reviewed was
+//   stamped on 0 of 51 rows at census with NO surface able to stamp
+//   it — the legal-review desk (BL-14, below) is that surface now;
+//   the read's summary reports the live count. Enforcement/consumption
 //   points, each read firsthand:
 //   * the §19 booking gate (api/customer/telemedicine/consults) —
 //     refuses a new consult 422 VCPR_NOT_ALLOWED_IN_STATE where the
@@ -42,16 +51,18 @@ import type pg from "pg"
 //   (telemed-onboarding-credentialing lineage — a separate ship-batch
 //   branch; it converges at assembly, so it is cross-referenced
 //   here, not duplicated).
-//   §6.2's STATE FLAG, reported precisely per Sunny's open point:
-//   the tree's §6.2 text is one sentence — "Controlled substances
-//   (gated, DEA-verified pharmacies only)" — and the gate it states
-//   (the partner record's DEA packet: dea_number_on_file AND a
-//   dea_number present AND unexpired) IS enforced at transmission in
-//   prescriptions.ts. state_vcpr_rules.allows_controlled_substances
-//   is returned as display DATA only and enforced NOWHERE; its live
-//   value is false in all 51 states, so the distinction moves no
-//   outcome today. Whether it should also gate is SUNNY'S OPEN
-//   POINT — this bite reports it and does not flip it.
+//   §6.2's STATE FLAG: the tree's §6.2 text is one sentence —
+//   "Controlled substances (gated, DEA-verified pharmacies only)" —
+//   and the gate it states (the partner record's DEA packet:
+//   dea_number_on_file AND a dea_number present AND unexpired) IS
+//   enforced at transmission in prescriptions.ts. The state flag
+//   (state_vcpr_rules.allows_controlled_substances) was display-only
+//   at census; under the owner's 2026-10-23 ruling (nothing in the
+//   document is reserved — every item is a build item) it is now
+//   ENFORCED at transmission too (BL-14): a seeded rule row that
+//   forbids controlled substances refuses the send, and the sibling
+//   compounding / extra-label allowances gate at authoring. This
+//   read reports the enforcement as the fact it now is.
 //
 // 21.1 — the state rules table half is 21.2's store (above). The
 //   licensure half: veterinarian_licenses is the per-state license
@@ -168,7 +179,7 @@ export interface TelemedRegulatory {
   controlledSubstances: {
     source: "state_vcpr_rules + prescriptions.ts §6.2 gate"
     deaGateEnforcedAt: "transmission"
-    stateFlagEnforcement: "display_only"
+    stateFlagEnforcement: "transmission"
     statesAllowing: number
   }
   paymentsCompliance: {
@@ -207,26 +218,7 @@ export async function getTelemedRegulatory(
        FROM clinical.state_vcpr_rules
       ORDER BY state_code ASC`,
   )
-  const states: StateVcprRuleRow[] = rules.rows.map((r: any) => ({
-    stateCode: String(r.state_code),
-    stateName: String(r.state_name),
-    virtualVcprAllowed: r.virtual_vcpr_allowed === true,
-    requiresSynchronousVideo: r.requires_synchronous_video === true,
-    maxNonAntimicrobialDays:
-      r.max_non_antimicrobial_days == null ? null : Number(r.max_non_antimicrobial_days),
-    maxAntimicrobialDays:
-      r.max_antimicrobial_days == null ? null : Number(r.max_antimicrobial_days),
-    maxFleaTickDays: r.max_flea_tick_days == null ? null : Number(r.max_flea_tick_days),
-    allowsControlledSubstances: r.allows_controlled_substances === true,
-    allowsCompounding: r.allows_compounding === true,
-    allowsExtraLabelUse: r.allows_extra_label_use === true,
-    notes: r.notes ?? null,
-    legalReviewed: r.legal_reviewed === true,
-    legalReviewedAt: r.legal_reviewed_at
-      ? new Date(r.legal_reviewed_at).toISOString()
-      : null,
-    legalReviewedBy: r.legal_reviewed_by ?? null,
-  }))
+  const states: StateVcprRuleRow[] = rules.rows.map(shapeStateVcprRuleRow)
   const countWhere = (fn: (s: StateVcprRuleRow) => boolean) =>
     states.filter(fn).length
 
@@ -304,7 +296,7 @@ export async function getTelemedRegulatory(
     controlledSubstances: {
       source: "state_vcpr_rules + prescriptions.ts §6.2 gate",
       deaGateEnforcedAt: "transmission",
-      stateFlagEnforcement: "display_only",
+      stateFlagEnforcement: "transmission",
       statesAllowing: csAllowed,
     },
     paymentsCompliance: {
@@ -314,4 +306,100 @@ export async function getTelemedRegulatory(
       payments: { total: payTotal, byStatus: payByStatus },
     },
   }
+}
+
+function shapeStateVcprRuleRow(r: any): StateVcprRuleRow {
+  return {
+    stateCode: String(r.state_code),
+    stateName: String(r.state_name),
+    virtualVcprAllowed: r.virtual_vcpr_allowed === true,
+    requiresSynchronousVideo: r.requires_synchronous_video === true,
+    maxNonAntimicrobialDays:
+      r.max_non_antimicrobial_days == null ? null : Number(r.max_non_antimicrobial_days),
+    maxAntimicrobialDays:
+      r.max_antimicrobial_days == null ? null : Number(r.max_antimicrobial_days),
+    maxFleaTickDays: r.max_flea_tick_days == null ? null : Number(r.max_flea_tick_days),
+    allowsControlledSubstances: r.allows_controlled_substances === true,
+    allowsCompounding: r.allows_compounding === true,
+    allowsExtraLabelUse: r.allows_extra_label_use === true,
+    notes: r.notes ?? null,
+    legalReviewed: r.legal_reviewed === true,
+    legalReviewedAt: r.legal_reviewed_at
+      ? new Date(r.legal_reviewed_at).toISOString()
+      : null,
+    legalReviewedBy: r.legal_reviewed_by ?? null,
+  }
+}
+
+// ----------------------------------------------------------------------------
+// §21.1 / BL-14 — THE LEGAL-REVIEW DESK: the in-product seat where a
+// state rule gets marked legally reviewed. state_vcpr_rules carried
+// legal_reviewed / legal_reviewed_at / legal_reviewed_by from its
+// first migration and NO surface could stamp them (0 of 51 rows
+// reviewed at census, with accreditation vets coming — the review
+// had no home). The desk stamps the row and writes the audit trail;
+// clearing a stamp clears all three fields (an unreviewed rule must
+// not keep a reviewer's name). The rules table is tenant-less
+// reference data — the audit row rides the acting admin's tenant,
+// exactly as the read's shape carries it.
+// ----------------------------------------------------------------------------
+
+export type SetLegalReviewResult =
+  | { ok: true; state: StateVcprRuleRow }
+  | { ok: false; error: "state_not_found" }
+
+export async function setStateVcprRuleLegalReview(
+  client: pg.Client,
+  input: {
+    tenantId: string
+    stateCode: string
+    reviewed: boolean
+    actorAuthUserId: string | null
+    /** The stamp recorded in legal_reviewed_by (the reviewer's seat). */
+    reviewerLabel: string
+    req: Request
+  },
+): Promise<SetLegalReviewResult> {
+  const code = input.stateCode.trim().toUpperCase()
+  const upd = await client.query(
+    `UPDATE clinical.state_vcpr_rules
+        SET legal_reviewed = $2,
+            legal_reviewed_at = CASE WHEN $2 THEN now() ELSE NULL END,
+            legal_reviewed_by = CASE WHEN $2 THEN $3 ELSE NULL END
+      WHERE state_code = $1
+      RETURNING state_code`,
+    [code, input.reviewed, input.reviewerLabel],
+  )
+  if (!upd.rows[0]) return { ok: false, error: "state_not_found" }
+  await writeTelemedAudit(client, {
+    tenantId: input.tenantId,
+    actorId: input.actorAuthUserId,
+    actorType: "admin",
+    action: input.reviewed
+      ? "vcpr_rule.legal_reviewed"
+      : "vcpr_rule.legal_review_cleared",
+    reason: input.reviewed
+      ? `state VCPR rule ${code} marked legally reviewed (legal-review desk) — stamp: ${input.reviewerLabel}`
+      : `legal review stamp cleared for state VCPR rule ${code} (legal-review desk)`,
+    details: {
+      stateCode: code,
+      legalReviewed: input.reviewed,
+      legalReviewedBy: input.reviewed ? input.reviewerLabel : null,
+    },
+    ipAddress: requestIp(input.req),
+    userAgent: requestUserAgent(input.req),
+  })
+  const reread = await client.query(
+    `SELECT state_code, state_name, virtual_vcpr_allowed,
+            requires_synchronous_video, max_non_antimicrobial_days,
+            max_antimicrobial_days, max_flea_tick_days,
+            allows_controlled_substances, allows_compounding,
+            allows_extra_label_use, notes, legal_reviewed,
+            legal_reviewed_at, legal_reviewed_by
+       FROM clinical.state_vcpr_rules
+      WHERE state_code = $1`,
+    [code],
+  )
+  if (!reread.rows[0]) return { ok: false, error: "state_not_found" }
+  return { ok: true, state: shapeStateVcprRuleRow(reread.rows[0]) }
 }

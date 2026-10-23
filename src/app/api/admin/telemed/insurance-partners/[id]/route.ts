@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { requireModuleApi } from "@/lib/admin/modules"
-import { CareStoreMissingError } from "@/lib/telemedicine/care-stores"
 import { updateInsurancePartner } from "@/lib/telemedicine/insurance-partners"
 
 export const runtime = "nodejs"
@@ -40,16 +39,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Partner not found." }, { status: 404 })
     }
     return NextResponse.json({ partner })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) {
-      return NextResponse.json(
-        {
-          error: "The insurance partners store hasn't been set up yet (migration 20261085).",
-          code: "STORE_NOT_PROVISIONED",
-        },
-        { status: 503 },
-      )
-    }
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }
 }

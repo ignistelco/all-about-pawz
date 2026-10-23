@@ -25,7 +25,6 @@ const inputCls =
 export default function VetLabsPage() {
   const [labs, setLabs] = useState<Lab[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [order, setOrder] = useState({ petId: '', testName: '', sessionId: '' });
   const [summaries, setSummaries] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -33,11 +32,6 @@ export default function VetLabsPage() {
   async function load() {
     const res = await fetch('/api/telemed/labs');
     const body = await res.json().catch(() => null);
-    if (res.status === 503 && body?.code === 'STORE_NOT_PROVISIONED') {
-      setNotice(body.error);
-      setLabs([]);
-      return;
-    }
     if (!res.ok) {
       setError(body?.error ?? 'Could not load the lab queue.');
       return;
@@ -108,11 +102,6 @@ export default function VetLabsPage() {
         own Lab Results page as soon as you enter them.
       </p>
 
-      {notice ? (
-        <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {notice}
-        </div>
-      ) : null}
       {error ? (
         <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -123,7 +112,7 @@ export default function VetLabsPage() {
         <p className="mt-6 text-sm text-gray-500">Loading…</p>
       ) : (
         <>
-          {labs.length === 0 && !notice ? (
+          {labs.length === 0 ? (
             <p className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
               No lab orders yet.
             </p>
@@ -186,47 +175,45 @@ export default function VetLabsPage() {
             </ul>
           )}
 
-          {!notice ? (
-            <form onSubmit={placeOrder} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
-              <h2 className="text-sm font-semibold text-gray-900">Order a test</h2>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block text-xs text-gray-500">
-                  Patient (pet id, from the patient record)
-                  <input
-                    className={inputCls}
-                    value={order.petId}
-                    onChange={(e) => setOrder({ ...order, petId: e.target.value })}
-                    required
-                  />
-                </label>
-                <label className="block text-xs text-gray-500">
-                  Test name
-                  <input
-                    className={inputCls}
-                    value={order.testName}
-                    onChange={(e) => setOrder({ ...order, testName: e.target.value })}
-                    placeholder="e.g. CBC, Chemistry panel"
-                    required
-                  />
-                </label>
-                <label className="block text-xs text-gray-500">
-                  Consult id (optional)
-                  <input
-                    className={inputCls}
-                    value={order.sessionId}
-                    onChange={(e) => setOrder({ ...order, sessionId: e.target.value })}
-                  />
-                </label>
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              >
-                {busy ? 'Working…' : 'Place order'}
-              </button>
-            </form>
-          ) : null}
+          <form onSubmit={placeOrder} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
+            <h2 className="text-sm font-semibold text-gray-900">Order a test</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block text-xs text-gray-500">
+                Patient (pet id, from the patient record)
+                <input
+                  className={inputCls}
+                  value={order.petId}
+                  onChange={(e) => setOrder({ ...order, petId: e.target.value })}
+                  required
+                />
+              </label>
+              <label className="block text-xs text-gray-500">
+                Test name
+                <input
+                  className={inputCls}
+                  value={order.testName}
+                  onChange={(e) => setOrder({ ...order, testName: e.target.value })}
+                  placeholder="e.g. CBC, Chemistry panel"
+                  required
+                />
+              </label>
+              <label className="block text-xs text-gray-500">
+                Consult id (optional)
+                <input
+                  className={inputCls}
+                  value={order.sessionId}
+                  onChange={(e) => setOrder({ ...order, sessionId: e.target.value })}
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {busy ? 'Working…' : 'Place order'}
+            </button>
+          </form>
         </>
       )}
     </div>

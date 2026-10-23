@@ -114,6 +114,24 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       )
     }
+    if (authored.error === "compounding_barred_by_state") {
+      return NextResponse.json(
+        {
+          error:
+            "The state this consult was held in does not allow compounded medications under its VCPR rule, so this prescription cannot be written as compounded.",
+        },
+        { status: 422 },
+      )
+    }
+    if (authored.error === "extra_label_barred_by_state") {
+      return NextResponse.json(
+        {
+          error:
+            "The state this consult was held in does not allow extra-label use under its VCPR rule, so this prescription cannot be written as extra-label.",
+        },
+        { status: 422 },
+      )
+    }
     return NextResponse.json({ error: "That consult isn't on your roster." }, { status: 404 })
   }
   return NextResponse.json({

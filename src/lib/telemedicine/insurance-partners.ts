@@ -1,6 +1,5 @@
 import type pg from "pg"
 import { MASTER_TENANT } from "@/lib/telemedicine/customer"
-import { CareStoreMissingError } from "@/lib/telemedicine/care-stores"
 
 // ============================================================================
 // Telemedicine §7.2 — insurance partners (clinical.insurance_partners,
@@ -8,8 +7,10 @@ import { CareStoreMissingError } from "@/lib/telemedicine/care-stores"
 // insurers themselves had no store. This is a plain reference store:
 // the admin desk records real partners (name, status, contacts, claims
 // portal) and the care team reads the active list. Nothing here
-// invents a partner — the store ships empty. Fail-soft on 42P01 via
-// CareStoreMissingError, like the other late clinical stores.
+// invents a partner — the store ships empty. The table is applied
+// and verified present in the live clinical schema (2026-10-23);
+// like care-stores.ts, this module no longer wraps its queries in a
+// may-be-missing posture — a database failure propagates as one.
 // ============================================================================
 
 export interface InsurancePartner {
@@ -40,31 +41,20 @@ function row(r: any): InsurancePartner {
   }
 }
 
-function rethrow(err: unknown): never {
-  if ((err as { code?: string } | null)?.code === "42P01") {
-    throw new CareStoreMissingError("insurance_partners")
-  }
-  throw err
-}
-
 export async function listInsurancePartners(
   client: pg.Client,
   opts: { activeOnly?: boolean } = {},
 ): Promise<InsurancePartner[]> {
-  try {
-    const res = await client.query(
-      `SELECT id, name, status, contact_name, contact_email, contact_phone,
-              website, claims_portal_url, notes, created_at
-         FROM clinical.insurance_partners
-        WHERE tenant_id = $1 ${opts.activeOnly ? "AND status = 'active'" : ""}
-        ORDER BY (status = 'active') DESC, name ASC
-        LIMIT 200`,
-      [MASTER_TENANT()],
-    )
-    return res.rows.map(row)
-  } catch (err) {
-    rethrow(err)
-  }
+  const res = await client.query(
+    `SELECT id, name, status, contact_name, contact_email, contact_phone,
+            website, claims_portal_url, notes, created_at
+       FROM clinical.insurance_partners
+      WHERE tenant_id = $1 ${opts.activeOnly ? "AND status = 'active'" : ""}
+      ORDER BY (status = 'active') DESC, name ASC
+      LIMIT 200`,
+    [MASTER_TENANT()],
+  )
+  return res.rows.map(row)
 }
 
 export interface InsurancePartnerInput {
@@ -81,31 +71,27 @@ export async function createInsurancePartner(
   client: pg.Client,
   input: InsurancePartnerInput,
 ): Promise<InsurancePartner> {
-  try {
-    const res = await client.query(
-      `INSERT INTO clinical.insurance_partners
-         (tenant_id, name, contact_name, contact_email, contact_phone,
-          website, claims_portal_url, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id`,
-      [
-        MASTER_TENANT(),
-        input.name,
-        input.contactName ?? null,
-        input.contactEmail ?? null,
-        input.contactPhone ?? null,
-        input.website ?? null,
-        input.claimsPortalUrl ?? null,
-        input.notes ?? null,
-      ],
-    )
-    const all = await listInsurancePartners(client)
-    const created = all.find((p) => p.id === res.rows[0].id)
-    if (!created) throw new Error("partner insert returned no row")
-    return created
-  } catch (err) {
-    rethrow(err)
-  }
+  const res = await client.query(
+    `INSERT INTO clinical.insurance_partners
+       (tenant_id, name, contact_name, contact_email, contact_phone,
+        website, claims_portal_url, notes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id`,
+    [
+      MASTER_TENANT(),
+      input.name,
+      input.contactName ?? null,
+      input.contactEmail ?? null,
+      input.contactPhone ?? null,
+      input.website ?? null,
+      input.claimsPortalUrl ?? null,
+      input.notes ?? null,
+    ],
+  )
+  const all = await listInsurancePartners(client)
+  const created = all.find((p) => p.id === res.rows[0].id)
+  if (!created) throw new Error("partner insert returned no row")
+  return created
 }
 
 export async function updateInsurancePartner(
@@ -128,17 +114,13 @@ export async function updateInsurancePartner(
   if (patch.notes !== undefined) add("notes", patch.notes)
   if (patch.status !== undefined) add("status", patch.status)
   if (sets.length === 0) return null
-  try {
-    const res = await client.query(
-      `UPDATE clinical.insurance_partners SET ${sets.join(", ")}, updated_at = now()
-        WHERE tenant_id = $1 AND id = $2::uuid
-        RETURNING id`,
-      values,
-    )
-    if (res.rowCount === 0) return null
-    const all = await listInsurancePartners(client)
-    return all.find((p) => p.id === partnerId) ?? null
-  } catch (err) {
-    rethrow(err)
-  }
+  const res = await client.query(
+    `UPDATE clinical.insurance_partners SET ${sets.join(", ")}, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2::uuid
+      RETURNING id`,
+    values,
+  )
+  if (res.rowCount === 0) return null
+  const all = await listInsurancePartners(client)
+  return all.find((p) => p.id === partnerId) ?? null
 }

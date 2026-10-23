@@ -46,7 +46,19 @@ export const dynamic = "force-dynamic";
 //                        verified license (§1.4 feeds §1.3) — else 422.
 //   reject_credential    credential_status → REJECTED
 //   activate             requires VERIFIED: veterinarians.status →
-//                        active and application.status → approved
+//                        active and application.status → approved —
+//                        AND mints the sign-in (§1.2.1/§1.3's last
+//                        mile, closed 2026-10-23): when the roster
+//                        record carries no user_id, activation runs
+//                        the onboarding provisioner's steps (auth
+//                        user/invite → portal_users seat → vet
+//                        identity grant → roster link → vet_profiles
+//                        row) so approval → first login is one act,
+//                        not a staff hand operation. The outcome
+//                        rides the response as activationProvisioning
+//                        and the audit trail either way; a
+//                        provisioning failure never un-activates the
+//                        vet — it is named, not silent.
 //   approve_application  lead_only track: application.status → approved
 //   reject_application   application.status → rejected
 // Every action writes an activity_log audit row naming the actor.
@@ -115,6 +127,114 @@ async function detail(tenant: string, id: string) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// §1.2.1 / §1.3 — activation's last mile: mint the sign-in. The desk's
+// create_veterinarian links veterinarians.user_id from a portal_users
+// row with the same email WHEN ONE EXISTS; when none does, the roster
+// record's user_id stayed NULL and the approved vet could never sign
+// in (approval → first login was a staff hand operation). This runs
+// the onboarding provisioner's own steps (api/admin/onboarding/
+// _provision.ts — the module whose header names this exact defect):
+// auth user first (invite by email), the portal_users seat WITH
+// user_id (id := the auth user id, the provisioner's convention), the
+// vet identity grant (grants are grants-first — a seat without a
+// grant is invisible to a holder of any other grant), the roster
+// link, and the vet_profiles row the onboarding path writes.
+// Idempotent: an already-linked roster returns at the first check,
+// and every step below is find-or-create.
+// ---------------------------------------------------------------------------
+
+type ActivationProvisioning = {
+  accountLinked: boolean;
+  invited?: boolean;
+  note: string;
+};
+
+async function provisionVetSignIn(opts: {
+  tenant: string;
+  application: { email: string; contact_name: string; practice_name: string };
+  vet: VeterinarianRow;
+  actor: string;
+}): Promise<ActivationProvisioning> {
+  const { tenant, application, vet, actor } = opts;
+  if (vet.user_id) {
+    return {
+      accountLinked: true,
+      note: "The roster record was already linked to a sign-in account — nothing to mint.",
+    };
+  }
+  const { ensureAuthUser, upsertPortalUser, issueIdentityGrant } = await import(
+    "@/app/api/admin/onboarding/_provision"
+  );
+  const auth = await ensureAuthUser(application.email, application.contact_name);
+  // The provisioner's helpers take a pg-client-shaped object; the desk
+  // runs on pgQueryStrict, so adapt it — same queries, same order.
+  const client = {
+    query: async (text: string, params?: unknown[]) => {
+      const rows = await pgQueryStrict<Record<string, unknown>>(text, params as unknown[]);
+      return { rows, rowCount: rows.length };
+    },
+  };
+  const portalUserId = await upsertPortalUser(client, {
+    tenantId: tenant,
+    userId: auth.userId,
+    roleType: "vet",
+    portal: "vet",
+    displayName: application.contact_name,
+    email: application.email,
+    phone: null,
+    isOwner: false,
+    actor,
+  });
+  await issueIdentityGrant(client, {
+    userId: auth.userId,
+    tenantId: tenant,
+    displayName: application.contact_name,
+    scope: "vet",
+    role: "vet",
+    membershipRole: "vet",
+  });
+  await pgQueryStrict(
+    `UPDATE clinical.veterinarians SET user_id = $2::uuid, updated_at = now()
+      WHERE id = $1::uuid AND tenant_id = $3 AND user_id IS NULL`,
+    [vet.id, auth.userId, tenant],
+  );
+  // Vet-portal profile parity with the onboarding path: vet_profiles
+  // is read by portal_users.id, which the upsert sets equal to the
+  // auth user id. License facts come from the vet's own license rows;
+  // the practice name is the application's.
+  const licenses = await loadLicenses(vet.id);
+  const lic = licenses[0];
+  await pgQueryStrict(
+    `INSERT INTO clinical.vet_profiles
+       (tenant_id, portal_user_id, license_number, license_state,
+        license_expires_at, specialty, clinic_name, status)
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'active')
+     ON CONFLICT (tenant_id, portal_user_id)
+     DO UPDATE SET license_number = EXCLUDED.license_number,
+                   license_state = EXCLUDED.license_state,
+                   license_expires_at = EXCLUDED.license_expires_at,
+                   clinic_name = EXCLUDED.clinic_name,
+                   status = 'active', updated_at = now()`,
+    [
+      tenant,
+      portalUserId,
+      lic?.license_number ?? null,
+      lic?.state_code ?? null,
+      lic?.expires_at ?? null,
+      vet.specialties?.[0] ?? null,
+      application.practice_name || null,
+    ],
+  );
+  return {
+    accountLinked: true,
+    invited: auth.invited,
+    note: auth.invited
+      ? "Sign-in minted at activation: an invite was emailed to the vet, and the portal seat, vet grant, roster link, and vet profile were written — approval to first login is now one act."
+      : "Sign-in linked at activation: the vet already held an auth account; the portal seat, vet grant, roster link, and vet profile were written.",
+  };
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -158,6 +278,7 @@ export async function POST(
     if (!application) return NextResponse.json({ error: "Application not found." }, { status: 404 });
     const actor = await telemedActor();
     const veterinarian = await loadVeterinarianByApplication(tenant, id);
+    let activationProvisioning: ActivationProvisioning | null = null;
 
     const setAppStatus = async (status: string, auditAction: string, summary: string) => {
       await pgQueryStrict(
@@ -407,6 +528,38 @@ export async function POST(
           [vet.id, tenant],
         );
         await setAppStatus("approved", "telemed.vet_activated", `${application.contact_name} activated as a telemedicine veterinarian.`);
+        // §1.2.1/§1.3 last mile: mint the sign-in in the same act.
+        // A provisioning failure never un-activates the vet — the
+        // outcome is named on the response and in the audit trail.
+        try {
+          activationProvisioning = await provisionVetSignIn({
+            tenant,
+            application,
+            vet,
+            actor,
+          });
+          await writeTelemedAudit({
+            tenant,
+            entity: "vet_partner_application",
+            entityId: id,
+            action: "telemed.vet_signin_provisioned",
+            summary: activationProvisioning.note,
+            actor,
+          });
+        } catch (e) {
+          activationProvisioning = {
+            accountLinked: false,
+            note: `Activation stands, but the sign-in was NOT provisioned: ${e instanceof Error ? e.message : "provisioning failed"}. The vet cannot sign in until provisioning is re-run (re-activation is idempotent) or the account is minted from the onboarding console.`,
+          };
+          await writeTelemedAudit({
+            tenant,
+            entity: "vet_partner_application",
+            entityId: id,
+            action: "telemed.vet_signin_provision_failed",
+            summary: activationProvisioning.note,
+            actor,
+          }).catch(() => undefined);
+        }
         break;
       }
       case "approve_application": {
@@ -431,7 +584,11 @@ export async function POST(
     }
 
     const d = await detail(tenant, id);
-    return NextResponse.json({ ok: true, ...d });
+    return NextResponse.json({
+      ok: true,
+      ...d,
+      ...(activationProvisioning ? { activationProvisioning } : {}),
+    });
   } catch (e) {
     const status = (e as { status?: number })?.status;
     if (status === 409) {

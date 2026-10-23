@@ -2,29 +2,22 @@ import type pg from "pg"
 import { MASTER_TENANT } from "@/lib/telemedicine/customer"
 
 // ============================================================================
-// Telemedicine §9.3 + §4.2 — the two clinical stores the census found
-// missing entirely: medication reminders (clinical.med_reminders,
-// migration 20261082) and lab results (clinical.lab_results, migration
-// 20261083). Every function here is fail-soft about the tables not
-// existing yet: a 42P01 surfaces as CareStoreMissingError and the API
-// layer answers an honest "not provisioned yet" instead of a 500 or a
-// fabricated empty list presented as real.
+// Telemedicine §9.3 + §4.2 — medication reminders
+// (clinical.med_reminders, migration 20261082) and lab results
+// (clinical.lab_results, migration 20261083).
+//
+// POSTURE (corrected 2026-10-23): this access layer was written
+// fail-soft for the tables' absence — every query wrapped so a 42P01
+// surfaced as a "not provisioned yet" answer. That posture is why
+// the census marked §4.2 PARTIAL ("the store is treated by its own
+// code as may-be-missing"), and it is no longer true: both tables
+// are applied and verified present in the live clinical schema.
+// The wrappers are gone. These functions run their queries like
+// every other wired store in the portal; a database failure is a
+// database failure and propagates to the API layer's ordinary error
+// answer — the code no longer maintains a fictional provisioning
+// state for stores that exist.
 // ============================================================================
-
-export class CareStoreMissingError extends Error {
-  readonly code = "42P01"
-  constructor(table: string) {
-    super(`clinical store not provisioned: ${table}`)
-    this.name = "CareStoreMissingError"
-  }
-}
-
-function rethrow(err: unknown, table: string): never {
-  if ((err as { code?: string } | null)?.code === "42P01") {
-    throw new CareStoreMissingError(table)
-  }
-  throw err
-}
 
 // ---------------------------------------------------------------------------
 // §9.3 — medication reminders (owner-owned)
@@ -72,20 +65,16 @@ export async function listRemindersForOwner(
   client: pg.Client,
   crmCustomerId: string,
 ): Promise<MedReminder[]> {
-  try {
-    const res = await client.query(
-      `SELECT ${REMINDER_COLS}
-         FROM clinical.med_reminders mr
-         LEFT JOIN public.crm_pets p ON p.id = mr.pet_id AND p.tenant_id = $1
-        WHERE mr.tenant_id = $1 AND mr.client_id = $2
-        ORDER BY mr.is_active DESC, mr.created_at DESC
-        LIMIT 200`,
-      [MASTER_TENANT(), crmCustomerId],
-    )
-    return res.rows.map(reminderRow)
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  const res = await client.query(
+    `SELECT ${REMINDER_COLS}
+       FROM clinical.med_reminders mr
+       LEFT JOIN public.crm_pets p ON p.id = mr.pet_id AND p.tenant_id = $1
+      WHERE mr.tenant_id = $1 AND mr.client_id = $2
+      ORDER BY mr.is_active DESC, mr.created_at DESC
+      LIMIT 200`,
+    [MASTER_TENANT(), crmCustomerId],
+  )
+  return res.rows.map(reminderRow)
 }
 
 export interface ReminderInput {
@@ -104,34 +93,30 @@ export async function createReminder(
   petId: string,
   input: ReminderInput,
 ): Promise<MedReminder> {
-  try {
-    const res = await client.query(
-      `INSERT INTO clinical.med_reminders
-         (tenant_id, pet_id, client_id, medication_name, dosage, frequency,
-          times_of_day, starts_on, ends_on, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,
-               COALESCE($8::date, CURRENT_DATE), $9::date, $10)
-       RETURNING id`,
-      [
-        MASTER_TENANT(),
-        petId,
-        crmCustomerId,
-        input.medicationName,
-        input.dosage ?? null,
-        input.frequency ?? null,
-        JSON.stringify(input.timesOfDay ?? []),
-        input.startsOn ?? null,
-        input.endsOn ?? null,
-        input.notes ?? null,
-      ],
-    )
-    const list = await listRemindersForOwner(client, crmCustomerId)
-    const created = list.find((r) => r.id === res.rows[0].id)
-    if (!created) throw new Error("reminder insert returned no row")
-    return created
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  const res = await client.query(
+    `INSERT INTO clinical.med_reminders
+       (tenant_id, pet_id, client_id, medication_name, dosage, frequency,
+        times_of_day, starts_on, ends_on, notes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,
+             COALESCE($8::date, CURRENT_DATE), $9::date, $10)
+     RETURNING id`,
+    [
+      MASTER_TENANT(),
+      petId,
+      crmCustomerId,
+      input.medicationName,
+      input.dosage ?? null,
+      input.frequency ?? null,
+      JSON.stringify(input.timesOfDay ?? []),
+      input.startsOn ?? null,
+      input.endsOn ?? null,
+      input.notes ?? null,
+    ],
+  )
+  const list = await listRemindersForOwner(client, crmCustomerId)
+  const created = list.find((r) => r.id === res.rows[0].id)
+  if (!created) throw new Error("reminder insert returned no row")
+  return created
 }
 
 export async function updateReminder(
@@ -155,19 +140,15 @@ export async function updateReminder(
   if (patch.notes !== undefined) add("notes", patch.notes)
   if (patch.isActive !== undefined) add("is_active", patch.isActive)
   if (sets.length === 0) return null
-  try {
-    const res = await client.query(
-      `UPDATE clinical.med_reminders SET ${sets.join(", ")}, updated_at = now()
-        WHERE tenant_id = $1 AND client_id = $2 AND id = $3::uuid
-        RETURNING id`,
-      values,
-    )
-    if (res.rowCount === 0) return null
-    const list = await listRemindersForOwner(client, crmCustomerId)
-    return list.find((r) => r.id === reminderId) ?? null
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  const res = await client.query(
+    `UPDATE clinical.med_reminders SET ${sets.join(", ")}, updated_at = now()
+      WHERE tenant_id = $1 AND client_id = $2 AND id = $3::uuid
+      RETURNING id`,
+    values,
+  )
+  if (res.rowCount === 0) return null
+  const list = await listRemindersForOwner(client, crmCustomerId)
+  return list.find((r) => r.id === reminderId) ?? null
 }
 
 export async function deleteReminder(
@@ -175,16 +156,12 @@ export async function deleteReminder(
   crmCustomerId: string,
   reminderId: string,
 ): Promise<boolean> {
-  try {
-    const res = await client.query(
-      `DELETE FROM clinical.med_reminders
-        WHERE tenant_id = $1 AND client_id = $2 AND id = $3::uuid`,
-      [MASTER_TENANT(), crmCustomerId, reminderId],
-    )
-    return (res.rowCount ?? 0) > 0
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  const res = await client.query(
+    `DELETE FROM clinical.med_reminders
+      WHERE tenant_id = $1 AND client_id = $2 AND id = $3::uuid`,
+    [MASTER_TENANT(), crmCustomerId, reminderId],
+  )
+  return (res.rowCount ?? 0) > 0
 }
 
 /** Reminders due to fire today for the notification pass: active,
@@ -197,47 +174,39 @@ export interface DueReminder extends MedReminder {
 }
 
 export async function listDueReminders(client: pg.Client): Promise<DueReminder[]> {
-  try {
-    const res = await client.query(
-      `SELECT ${REMINDER_COLS},
-              c.email AS owner_email, c.phone AS owner_phone,
-              COALESCE(c.preferred_name, c.first_name) AS owner_name
-         FROM clinical.med_reminders mr
-         LEFT JOIN public.crm_pets p ON p.id = mr.pet_id AND p.tenant_id = $1
-         LEFT JOIN public.crm_customers c ON c.id = mr.client_id AND c.tenant_id = $1
-        WHERE mr.tenant_id = $1 AND mr.is_active = true
-          AND mr.starts_on <= CURRENT_DATE
-          AND (mr.ends_on IS NULL OR mr.ends_on >= CURRENT_DATE)
-          AND (mr.last_sent_on IS NULL OR mr.last_sent_on < CURRENT_DATE)
-        ORDER BY mr.created_at ASC
-        LIMIT 500`,
-      [MASTER_TENANT()],
-    )
-    return res.rows.map((r: any) => ({
-      ...reminderRow(r),
-      ownerEmail: r.owner_email ?? null,
-      ownerPhone: r.owner_phone ?? null,
-      ownerName: r.owner_name ?? null,
-    }))
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  const res = await client.query(
+    `SELECT ${REMINDER_COLS},
+            c.email AS owner_email, c.phone AS owner_phone,
+            COALESCE(c.preferred_name, c.first_name) AS owner_name
+       FROM clinical.med_reminders mr
+       LEFT JOIN public.crm_pets p ON p.id = mr.pet_id AND p.tenant_id = $1
+       LEFT JOIN public.crm_customers c ON c.id = mr.client_id AND c.tenant_id = $1
+      WHERE mr.tenant_id = $1 AND mr.is_active = true
+        AND mr.starts_on <= CURRENT_DATE
+        AND (mr.ends_on IS NULL OR mr.ends_on >= CURRENT_DATE)
+        AND (mr.last_sent_on IS NULL OR mr.last_sent_on < CURRENT_DATE)
+      ORDER BY mr.created_at ASC
+      LIMIT 500`,
+    [MASTER_TENANT()],
+  )
+  return res.rows.map((r: any) => ({
+    ...reminderRow(r),
+    ownerEmail: r.owner_email ?? null,
+    ownerPhone: r.owner_phone ?? null,
+    ownerName: r.owner_name ?? null,
+  }))
 }
 
 export async function markReminderSent(
   client: pg.Client,
   reminderId: string,
 ): Promise<void> {
-  try {
-    await client.query(
-      `UPDATE clinical.med_reminders
-          SET last_sent_on = CURRENT_DATE, updated_at = now()
-        WHERE tenant_id = $1 AND id = $2::uuid`,
-      [MASTER_TENANT(), reminderId],
-    )
-  } catch (err) {
-    rethrow(err, "med_reminders")
-  }
+  await client.query(
+    `UPDATE clinical.med_reminders
+        SET last_sent_on = CURRENT_DATE, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2::uuid`,
+    [MASTER_TENANT(), reminderId],
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -293,36 +262,28 @@ export async function listLabsForOwner(
   client: pg.Client,
   crmCustomerId: string,
 ): Promise<LabResult[]> {
-  try {
-    const res = await client.query(
-      `SELECT ${LAB_COLS} ${LAB_FROM}
-        WHERE lr.tenant_id = $1 AND lr.client_id = $2
-        ORDER BY lr.ordered_at DESC
-        LIMIT 200`,
-      [MASTER_TENANT(), crmCustomerId],
-    )
-    return res.rows.map(labRow)
-  } catch (err) {
-    rethrow(err, "lab_results")
-  }
+  const res = await client.query(
+    `SELECT ${LAB_COLS} ${LAB_FROM}
+      WHERE lr.tenant_id = $1 AND lr.client_id = $2
+      ORDER BY lr.ordered_at DESC
+      LIMIT 200`,
+    [MASTER_TENANT(), crmCustomerId],
+  )
+  return res.rows.map(labRow)
 }
 
 /** The vet's lab queue: everything pending first, then recent results
  *  across the practice (clinical-team visibility, same posture as the
  *  consultation queue). */
 export async function listLabsForPractice(client: pg.Client): Promise<LabResult[]> {
-  try {
-    const res = await client.query(
-      `SELECT ${LAB_COLS} ${LAB_FROM}
-        WHERE lr.tenant_id = $1
-        ORDER BY (lr.status = 'pending') DESC, lr.ordered_at DESC
-        LIMIT 200`,
-      [MASTER_TENANT()],
-    )
-    return res.rows.map(labRow)
-  } catch (err) {
-    rethrow(err, "lab_results")
-  }
+  const res = await client.query(
+    `SELECT ${LAB_COLS} ${LAB_FROM}
+      WHERE lr.tenant_id = $1
+      ORDER BY (lr.status = 'pending') DESC, lr.ordered_at DESC
+      LIMIT 200`,
+    [MASTER_TENANT()],
+  )
+  return res.rows.map(labRow)
 }
 
 export async function createLabOrder(
@@ -335,28 +296,24 @@ export async function createLabOrder(
     testName: string
   },
 ): Promise<LabResult> {
-  try {
-    const res = await client.query(
-      `INSERT INTO clinical.lab_results
-         (tenant_id, pet_id, client_id, session_id, ordered_by_vet_id, test_name)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id`,
-      [
-        MASTER_TENANT(),
-        input.petId,
-        input.clientId,
-        input.sessionId ?? null,
-        input.orderedByVetId,
-        input.testName,
-      ],
-    )
-    const list = await listLabsForPractice(client)
-    const created = list.find((l) => l.id === res.rows[0].id)
-    if (!created) throw new Error("lab insert returned no row")
-    return created
-  } catch (err) {
-    rethrow(err, "lab_results")
-  }
+  const res = await client.query(
+    `INSERT INTO clinical.lab_results
+       (tenant_id, pet_id, client_id, session_id, ordered_by_vet_id, test_name)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id`,
+    [
+      MASTER_TENANT(),
+      input.petId,
+      input.clientId,
+      input.sessionId ?? null,
+      input.orderedByVetId,
+      input.testName,
+    ],
+  )
+  const list = await listLabsForPractice(client)
+  const created = list.find((l) => l.id === res.rows[0].id)
+  if (!created) throw new Error("lab insert returned no row")
+  return created
 }
 
 export async function enterLabResult(
@@ -368,29 +325,25 @@ export async function enterLabResult(
     markReviewed?: boolean
   },
 ): Promise<LabResult | null> {
-  try {
-    const res = await client.query(
-      `UPDATE clinical.lab_results
-          SET result_summary = $3,
-              results = COALESCE($4::jsonb, results),
-              status = CASE WHEN $5 THEN 'reviewed' ELSE 'resulted' END,
-              resulted_at = COALESCE(resulted_at, now()),
-              reviewed_at = CASE WHEN $5 THEN now() ELSE reviewed_at END,
-              updated_at = now()
-        WHERE tenant_id = $1 AND id = $2::uuid
-        RETURNING id`,
-      [
-        MASTER_TENANT(),
-        labId,
-        input.resultSummary,
-        input.results ? JSON.stringify(input.results) : null,
-        input.markReviewed === true,
-      ],
-    )
-    if (res.rowCount === 0) return null
-    const list = await listLabsForPractice(client)
-    return list.find((l) => l.id === labId) ?? null
-  } catch (err) {
-    rethrow(err, "lab_results")
-  }
+  const res = await client.query(
+    `UPDATE clinical.lab_results
+        SET result_summary = $3,
+            results = COALESCE($4::jsonb, results),
+            status = CASE WHEN $5 THEN 'reviewed' ELSE 'resulted' END,
+            resulted_at = COALESCE(resulted_at, now()),
+            reviewed_at = CASE WHEN $5 THEN now() ELSE reviewed_at END,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2::uuid
+      RETURNING id`,
+    [
+      MASTER_TENANT(),
+      labId,
+      input.resultSummary,
+      input.results ? JSON.stringify(input.results) : null,
+      input.markReviewed === true,
+    ],
+  )
+  if (res.rowCount === 0) return null
+  const list = await listLabsForPractice(client)
+  return list.find((l) => l.id === labId) ?? null
 }

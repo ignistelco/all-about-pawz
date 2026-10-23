@@ -47,17 +47,31 @@ import {
 //
 //   §6.2 CONTROLLED SUBSTANCES — the tree's text, verbatim: "Controlled
 //   substances (gated, DEA-verified pharmacies only)". That sentence is
-//   the whole gate his text states: a controlled-substance prescription
-//   may be TRANSMITTED only to a DEA-verified pharmacy. DEA-verified is
-//   read from the partner record's §1.7 packet: dea_number_on_file AND a
-//   dea_number present AND its registration unexpired (dea_expires_at
+//   the gate his text states: a controlled-substance prescription may
+//   be TRANSMITTED only to a DEA-verified pharmacy. DEA-verified is
+//   read from the partner record's §1.7 packet: dea_number_on_file AND
+//   a dea_number present AND its registration unexpired (dea_expires_at
 //   null or >= today). The gate is enforced at TRANSMISSION (the only
-//   point a pharmacy is involved). At authoring, the gate evaluation and
-//   the prescribed-under state's rule row (state_vcpr_rules — including
-//   its allows_controlled_substances flag, which §6.2's text does NOT
-//   invoke) are returned as DATA for display; authoring itself is the
-//   vet's clinical act under the consult's VCPR and is not gated here.
-//   Nothing beyond the text is enforced — no invented clinical policy.
+//   point a pharmacy is involved).
+//
+//   STATE FLAG (BL-14 / §21.3, enforced 2026-10-23): the prescribed-
+//   under state's rule row ALSO gates transmission and authoring now.
+//   At census the state_vcpr_rules.allows_controlled_substances flag
+//   was display-only, enforced NOWHERE, and this file's first writer
+//   deliberately left it uninvoked pending a ruling. The owner's
+//   2026-10-23 ruling closed that question — everything in the
+//   document is a build item, and a state rule that forbids
+//   controlled substances is law data the platform holds, not a
+//   display decoration. So: a controlled Rx whose prescribed-under
+//   state's SEEDED rule row sets allows_controlled_substances = false
+//   refuses transmission (controlled_barred_by_state), and the
+//   sibling allowances gate at AUTHORING: a compounded Rx where the
+//   state bars compounding (compounding_barred_by_state) and an
+//   extra-label Rx where the state bars extra-label use
+//   (extra_label_barred_by_state) refuse to be written. A state with
+//   no rule row bars nothing — an absent row is not a law. If a rule
+//   row is wrong, the correction seat is the §21 surface (the rules
+//   read + the legal-review desk), not silence at the gate.
 //
 //   vcpr_type — prescriptions.vcpr_type is NOT NULL free text; no code or
 //   tree anywhere names its values, so this first writer sets the
@@ -257,14 +271,22 @@ function shapeVetRx(r: any): VetPrescription {
 export interface RxGateFacts {
   isControlledSubstance: boolean
   partner: { name: string; deaVerified: boolean } | null
-  /** §6.2's gate outcome for transmission right now. */
+  /** §6.2's gate outcome for transmission right now — BOTH gates. */
   transmissionAllowed: boolean
   gateRule: string
   stateRule: VcprRule | null
+  /**
+   * The prescribed-under state's rule forbids controlled substances
+   * outright (allows_controlled_substances = false on a seeded row).
+   * Enforced at transmission since BL-14/§6.2 (2026-10-23) — see the
+   * header. A state with NO rule row does not bar: an absent row is
+   * not a law.
+   */
+  stateBarsControlledSubstances: boolean
 }
 
 const SECTION_62_RULE =
-  "§6.2 Controlled substances (gated, DEA-verified pharmacies only)"
+  "§6.2 Controlled substances (gated, DEA-verified pharmacies only, and only where the prescribed-under state allows them)"
 
 async function gateFacts(
   client: pg.Client,
@@ -273,9 +295,15 @@ async function gateFacts(
 ): Promise<RxGateFacts> {
   const partner = await getFulfillmentPartner(client)
   const stateRule = await getVcprRule(client, prescribedUnderState)
-  const transmissionAllowed = !isControlledSubstance
-    ? partner !== null
-    : partner !== null && partner.deaVerified
+  const stateBarsControlledSubstances =
+    isControlledSubstance &&
+    stateRule !== null &&
+    stateRule.allowsControlledSubstances === false
+  const transmissionAllowed = stateBarsControlledSubstances
+    ? false
+    : !isControlledSubstance
+      ? partner !== null
+      : partner !== null && partner.deaVerified
   return {
     isControlledSubstance,
     partner: partner
@@ -284,6 +312,7 @@ async function gateFacts(
     transmissionAllowed,
     gateRule: SECTION_62_RULE,
     stateRule,
+    stateBarsControlledSubstances,
   }
 }
 
@@ -303,7 +332,15 @@ export interface AuthorRxInput {
 
 export type AuthorRxResult =
   | { ok: true; prescription: VetPrescription; gate: RxGateFacts }
-  | { ok: false; error: "consult_not_found" | "consult_not_completed"; status?: string }
+  | {
+      ok: false
+      error:
+        | "consult_not_found"
+        | "consult_not_completed"
+        | "compounding_barred_by_state"
+        | "extra_label_barred_by_state"
+      status?: string
+    }
 
 /**
  * Author a prescription from a COMPLETED consult (§6.3's input side).
@@ -330,6 +367,19 @@ export async function authorPrescription(
     return { ok: false, error: "consult_not_completed", status: session.status }
   }
   const prescribedUnderState = String(session.patient_state || "").trim().toUpperCase()
+  // §21.3 state allowances at authoring: compounding and extra-label
+  // use are lawful only where the prescribed-under state's rule row
+  // allows them. A seeded row that forbids the act refuses the write;
+  // a state with no rule row bars nothing (an absent row is not a law).
+  const stateRule = prescribedUnderState
+    ? await getVcprRule(client, prescribedUnderState)
+    : null
+  if (input.isCompounded && stateRule && stateRule.allowsCompounding === false) {
+    return { ok: false as const, error: "compounding_barred_by_state" as const }
+  }
+  if (input.isExtraLabelUse && stateRule && stateRule.allowsExtraLabelUse === false) {
+    return { ok: false as const, error: "extra_label_barred_by_state" as const }
+  }
   const vcprType = session.vcpr_id ? "virtual" : "consult_established"
   const ins = await client.query(
     `INSERT INTO clinical.prescriptions
@@ -422,15 +472,19 @@ export type SendRxResult =
         | "not_written"
         | "no_fulfillment_partner"
         | "controlled_substance_gate"
+        | "controlled_barred_by_state"
       status?: string
       rule?: string
       partnerName?: string
+      stateCode?: string
     }
 
 /**
  * "Send to Pharmacy" (§6.3) — transmits a written Rx to THE fulfillment
- * partner (addendum model). §6.2's gate is enforced here: a controlled
- * substance transmits only to a DEA-verified partner.
+ * partner (addendum model). §6.2's gates are enforced here: a
+ * controlled substance transmits only where the prescribed-under
+ * state's rule allows controlled substances at all, and only to a
+ * DEA-verified partner.
  */
 export async function sendPrescriptionToPharmacy(
   client: pg.Client,
@@ -443,6 +497,23 @@ export async function sendPrescriptionToPharmacy(
   if (!rx) return { ok: false, error: "not_found" }
   if (rx.status !== "written") {
     return { ok: false, error: "not_written", status: rx.status }
+  }
+  // §6.2 state bar (BL-14): the prescribed-under state's seeded rule
+  // forbids controlled substances — the prescription cannot lawfully
+  // transmit there, whatever the partner's packet says. Checked
+  // before partner resolution: a barred state has no lawful send.
+  if (rx.isControlledSubstance) {
+    const stateRule = rx.prescribedUnderState
+      ? await getVcprRule(client, rx.prescribedUnderState.toUpperCase())
+      : null
+    if (stateRule && stateRule.allowsControlledSubstances === false) {
+      return {
+        ok: false,
+        error: "controlled_barred_by_state",
+        stateCode: rx.prescribedUnderState,
+        rule: SECTION_62_RULE,
+      }
+    }
   }
   const partner = await getFulfillmentPartner(client)
   if (!partner) return { ok: false, error: "no_fulfillment_partner" }

@@ -3,12 +3,14 @@ import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { getStripe } from "@/lib/stripe"
 import {
   recordSessionCharge,
   transitionSessionCharge,
   getAdminPaymentsOverview,
   type ChargeTransitionAction,
 } from "@/lib/telemedicine/billing"
+import { executeConsultRefund } from "@/lib/telemedicine/charge-execution"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -38,10 +40,15 @@ export const dynamic = "force-dynamic"
 //     carries the refunds.create call descriptor production will
 //     execute.
 //
-// ⚠️ NO live Stripe call is made or attempted here and NO money
-// moves: execution is production-side (live keys exist only in the
-// production env). GL treatment of telemed charges is untouched — no
-// journal entries are posted by these acts.
+// The record/transition acts above make NO live Stripe call — they
+// record the state the processor reports. ONE act here executes:
+//   action "execute_refund" {paymentId} → BL-2/§17.5: run the
+//     recorded refunds.create call against Stripe for real
+//     (charge-execution.ts, under the shared money-out mode gate —
+//     test mode, or live only production-side), then record the
+//     refunded state through the same transition machine. GL
+//     treatment of telemed charges is untouched — no journal entries
+//     are posted by these acts.
 // ============================================================================
 
 export async function GET(req: Request) {
@@ -79,9 +86,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "bad_json" }, { status: 400 })
   }
   const action = String(body?.action || "").trim()
-  if (action !== "record" && !TRANSITION_ACTIONS.includes(action as ChargeTransitionAction)) {
+  if (
+    action !== "record" &&
+    action !== "execute_refund" &&
+    !TRANSITION_ACTIONS.includes(action as ChargeTransitionAction)
+  ) {
     return NextResponse.json(
-      { ok: false, error: "bad_action", message: "action must be record | succeed | fail | refund." },
+      { ok: false, error: "bad_action", message: "action must be record | succeed | fail | refund | execute_refund." },
       { status: 400 },
     )
   }
@@ -98,6 +109,55 @@ export async function POST(req: Request) {
       { ok: false, error: "missing_payment", message: "This act needs the charge record id." },
       { status: 400 },
     )
+  }
+  if (action === "execute_refund") {
+    try {
+      const tenantId = resolveTenantId(req)
+      const executed = await withPg((client) =>
+        executeConsultRefund(client, getStripe(), {
+          tenantId,
+          paymentId,
+          actorAuthUserId,
+          req,
+        }),
+      ).catch(() => null)
+      if (!executed) {
+        return NextResponse.json(
+          { ok: false, error: "db_unavailable" },
+          { status: 503 },
+        )
+      }
+      if (!executed.ok) {
+        const statusByError: Record<string, number> = {
+          not_found: 404,
+          execution_refused: 403,
+          stripe_unconfigured: 503,
+          bad_state: 409,
+          no_stripe_charge: 409,
+          stripe_error: 502,
+        }
+        return NextResponse.json(
+          {
+            ok: false,
+            error: executed.error,
+            message: executed.message || executed.error,
+            status: executed.status,
+          },
+          { status: statusByError[executed.error] || 409 },
+        )
+      }
+      return NextResponse.json({
+        ok: true,
+        executed: true,
+        refundId: executed.refundId,
+        charge: executed.charge,
+      })
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: "db_unavailable", message: err instanceof Error ? err.message : "db" },
+        { status: 503 },
+      )
+    }
   }
   const actorAuthUserId = await getActorIdFromRequest(req)
   try {

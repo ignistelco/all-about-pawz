@@ -30,15 +30,19 @@ export type { TelemedVetActor }
 // delay; a buyer Case freezes the transaction's payout → resolution →
 // platform intervenes).
 //
-// ⚠️ NO live Stripe calls are made or attempted by this module. Live
-// processor keys exist ONLY in the production env (Sunny's standing
-// rule); execution is production-side. Everything here is RECORDED
-// state on the platform's own stores + the payload builders in
-// connect-payloads.ts that production execution will consume. NO
-// money moves, and NO journal entries are posted: the GL treatment of
-// telemed charges (when a recorded charge becomes recognized revenue,
-// and on which accounts) is an accounting-spine decision this bite
-// deliberately does not make silently — it is named, not taken.
+// EXECUTION (BL-2, 2026-10-23): this module is the charge's RECORD
+// and state machine; the live Stripe calls live in
+// telemedicine/charge-execution.ts, which executes the destination
+// charge through Stripe Checkout (payloads from connect-payloads.ts)
+// and the refund through refunds.create. Outcomes return here two
+// ways: staff record the processor-reported state at the admin desk
+// (transitionSessionCharge, actor "admin"), and the Stripe webhook
+// applies it directly (applyStripeChargeOutcome, actor "system") —
+// one transition machine, two reporters, so a consult charge is now
+// COLLECTED, not just bookkept. NO journal entries are posted by the
+// charge leg: the GL recognition of telemed charges remains the
+// accounting spine's recorded treatment (the payout release posts its
+// own balanced entry in payout-execution.ts, as it already did).
 //
 // THE TREE (quoted verbatim):
 //   "1.8 Payout account setup                          ★ ⚡ M3        P1"
@@ -180,19 +184,20 @@ export type { TelemedVetActor }
 //   vocabulary registered in audit.ts):
 //     payment.recorded    (admin — the charge record was created;
 //                          details carry the split + its source)
-//     payment.succeeded   (admin — recorded succeeded; paid_at
-//                          stamped; Stripe ids as recorded inputs)
-//     payment.failed      (admin)
-//     payment.refunded    (admin — recorded refunded; refunded_at
+//     payment.succeeded   (admin | system — succeeded; paid_at
+//                          stamped; Stripe ids from the reporter's
+//                          record or the live charge itself)
+//     payment.failed      (admin | system)
+//     payment.refunded    (admin | system — refunded; refunded_at
 //                          stamped; details carry the refunds.create
-//                          CALL DESCRIPTOR production will execute)
+//                          CALL DESCRIPTOR the execution runs)
 //     insurance_claim.paid (vet — §8.3's settle; details carry the
 //                          claim id + the settled approved amount)
-//   The record/transition acts are PLATFORM acts (staff-gated routes)
-//   because the charge's execution is production-side: staff record
-//   the state the processor reports, exactly as the Trust Center
-//   records case actions on the seller side. Refusals are not
-//   mutations and write no row.
+//   The record/transition acts run through ONE machine with two
+//   reporters: staff at the admin desk (staff-gated routes, actor
+//   "admin") and the Stripe webhook applying the processor's own
+//   report (actor "system"). Refusals are not mutations and write
+//   no row.
 // ============================================================================
 
 const PAYMENT_SELECT = `
@@ -244,6 +249,15 @@ export async function getSessionCharge(
     [tenantId, sessionId],
   )
   return res.rows[0] ? shapeCharge(res.rows[0]) : null
+}
+
+/** One charge record by its id, with its session's vet (execution seat). */
+export async function getSessionChargeById(
+  client: pg.Client,
+  tenantId: string,
+  paymentId: string,
+): Promise<(SessionCharge & { vetId: string | null }) | null> {
+  return getChargeById(client, tenantId, paymentId)
 }
 
 async function getChargeById(
@@ -410,14 +424,19 @@ const TRANSITION_STATES: Record<ChargeTransitionAction, { from: string[]; to: st
   refund: { from: ["succeeded"], to: "refunded" },
 }
 
-export async function transitionSessionCharge(
+interface ChargeTransitionActor {
+  actorAuthUserId: string | null
+  actorType: "admin" | "system"
+  req: Request | null
+}
+
+async function runChargeTransition(
   client: pg.Client,
   tenantId: string,
-  actorAuthUserId: string | null,
-  req: Request,
   paymentId: string,
   action: ChargeTransitionAction,
   input: ChargeTransitionInput,
+  actor: ChargeTransitionActor,
 ): Promise<ChargeTransitionResult> {
   const current = await getChargeById(client, tenantId, paymentId)
   if (!current) return { ok: false, error: "not_found" }
@@ -472,8 +491,8 @@ export async function transitionSessionCharge(
     if (cancelled.rows[0]) {
       await writeTelemedAudit(client, {
         tenantId,
-        actorId: actorAuthUserId,
-        actorType: "admin",
+        actorId: actor.actorAuthUserId,
+        actorType: actor.actorType,
         action: "payout.cancelled",
         consultationSessionId: charge.sessionId,
         reason: `vet payout cancelled — the charge was refunded before release`,
@@ -484,8 +503,8 @@ export async function transitionSessionCharge(
           amountCents: Number(cancelled.rows[0].amount_cents),
           cause: "charge_refunded",
         },
-        ipAddress: requestIp(req),
-        userAgent: requestUserAgent(req),
+        ipAddress: actor.req ? requestIp(actor.req) : null,
+        userAgent: actor.req ? requestUserAgent(actor.req) : null,
       })
     }
   }
@@ -505,8 +524,11 @@ export async function transitionSessionCharge(
   }
   if (action === "refund") {
     // The intervention's execution contract rides the audit row: the
-    // exact refunds.create call production will make (descriptor —
-    // see connect-payloads.ts). The record never claims it ran.
+    // exact refunds.create call (descriptor — see connect-payloads.ts).
+    // When the refund is EXECUTED by charge-execution.ts this same call
+    // runs against Stripe and the refund's id lands on that module's
+    // audit row; a staff-recorded refund carries the descriptor as the
+    // record of the call to make.
     details.refundCall = buildConsultRefundCall({
       paymentIntentId: pi,
       tenantId,
@@ -516,8 +538,8 @@ export async function transitionSessionCharge(
   }
   await writeTelemedAudit(client, {
     tenantId,
-    actorId: actorAuthUserId,
-    actorType: "admin",
+    actorId: actor.actorAuthUserId,
+    actorType: actor.actorType,
     action: auditAction,
     consultationSessionId: charge.sessionId,
     reason:
@@ -525,10 +547,99 @@ export async function transitionSessionCharge(
         ? `consult charge refund recorded — owner to be made whole from the charge (reverse transfer + fee returned at execution)`
         : `consult charge recorded ${rule.to}`,
     details,
-    ipAddress: requestIp(req),
-    userAgent: requestUserAgent(req),
+    ipAddress: actor.req ? requestIp(actor.req) : null,
+    userAgent: actor.req ? requestUserAgent(actor.req) : null,
   })
   return { ok: true, charge }
+}
+
+/** The platform act: staff record the processor-reported state. */
+export async function transitionSessionCharge(
+  client: pg.Client,
+  tenantId: string,
+  actorAuthUserId: string | null,
+  req: Request,
+  paymentId: string,
+  action: ChargeTransitionAction,
+  input: ChargeTransitionInput,
+): Promise<ChargeTransitionResult> {
+  return runChargeTransition(client, tenantId, paymentId, action, input, {
+    actorAuthUserId,
+    actorType: "admin",
+    req,
+  })
+}
+
+// ----------------------------------------------------------------------------
+// §8.1 / BL-2 — the Stripe-reported outcome, applied by the webhook.
+// The live charge (charge-execution.ts) executes against Stripe; its
+// outcomes arrive as webhook events and land HERE, through the same
+// transition machine the staff acts use — one state machine, two
+// reporters. Idempotent: an outcome already reflected on the record
+// (same target state, same PaymentIntent) reports applied: false and
+// writes nothing, so webhook replays and races with a staff act are
+// safe. The actor on the audit rows is "system" — the processor, not
+// a person, reported this state.
+// ----------------------------------------------------------------------------
+
+export type StripeChargeOutcome =
+  | {
+      kind: "succeeded"
+      stripePaymentIntentId: string
+      stripeTransferId?: string | null
+    }
+  | { kind: "failed"; stripePaymentIntentId?: string | null }
+  | { kind: "refunded"; stripePaymentIntentId?: string | null }
+
+export type ApplyStripeOutcomeResult =
+  | { ok: true; charge: SessionCharge; applied: boolean }
+  | { ok: false; error: "not_recorded" | "bad_state"; status?: string }
+
+export async function applyStripeChargeOutcome(
+  client: pg.Client,
+  tenantId: string,
+  sessionId: string,
+  outcome: StripeChargeOutcome,
+): Promise<ApplyStripeOutcomeResult> {
+  const recorded = await getSessionCharge(client, tenantId, sessionId)
+  if (!recorded) return { ok: false, error: "not_recorded" }
+  const action: ChargeTransitionAction =
+    outcome.kind === "succeeded"
+      ? "succeed"
+      : outcome.kind === "failed"
+        ? "fail"
+        : "refund"
+  const target = TRANSITION_STATES[action].to
+  if (recorded.status === target) {
+    const sameIntent =
+      outcome.kind !== "succeeded" ||
+      !outcome.stripePaymentIntentId ||
+      recorded.stripePaymentIntentId === outcome.stripePaymentIntentId
+    if (sameIntent) return { ok: true, charge: recorded, applied: false }
+  }
+  const res = await runChargeTransition(
+    client,
+    tenantId,
+    recorded.id,
+    action,
+    {
+      stripePaymentIntentId:
+        "stripePaymentIntentId" in outcome
+          ? outcome.stripePaymentIntentId
+          : null,
+      stripeTransferId:
+        outcome.kind === "succeeded" ? outcome.stripeTransferId : null,
+    },
+    { actorAuthUserId: null, actorType: "system", req: null },
+  )
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.error === "not_found" ? "not_recorded" : "bad_state",
+      status: res.status,
+    }
+  }
+  return { ok: true, charge: res.charge, applied: true }
 }
 
 // ----------------------------------------------------------------------------

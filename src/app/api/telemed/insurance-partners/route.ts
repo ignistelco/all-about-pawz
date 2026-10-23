@@ -2,7 +2,6 @@ import { NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { resolveTelemedVet, rxSessionUser } from "@/lib/telemedicine/patients"
 import { resolvePharmacyActor } from "@/lib/telemedicine/prescriptions"
-import { CareStoreMissingError } from "@/lib/telemedicine/care-stores"
 import { listInsurancePartners } from "@/lib/telemedicine/insurance-partners"
 
 export const runtime = "nodejs"
@@ -36,10 +35,7 @@ export async function GET() {
       )
     }
     return NextResponse.json({ partners: result.partners })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) {
-      return NextResponse.json({ partners: [], provisioned: false })
-    }
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }

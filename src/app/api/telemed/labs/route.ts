@@ -6,7 +6,6 @@ import {
   rxSessionUser,
 } from "@/lib/telemedicine/patients"
 import {
-  CareStoreMissingError,
   createLabOrder,
   listLabsForPractice,
 } from "@/lib/telemedicine/care-stores"
@@ -18,17 +17,6 @@ export const dynamic = "force-dynamic"
 // migration 20261083): list the practice's orders and place a new one
 // against a real pet (the owner is derived from the pet's record,
 // never supplied by the caller).
-
-function notProvisioned() {
-  return NextResponse.json(
-    {
-      error:
-        "Lab results aren't available yet — the lab store hasn't been set up.",
-      code: "STORE_NOT_PROVISIONED",
-    },
-    { status: 503 },
-  )
-}
 
 async function vetGate() {
   const user = await rxSessionUser()
@@ -56,9 +44,8 @@ export async function GET() {
       )
     }
     return NextResponse.json({ labs: result.labs })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }
 
@@ -121,8 +108,7 @@ export async function POST(req: NextRequest) {
       )
     }
     return NextResponse.json({ lab: result.lab }, { status: 201 })
-  } catch (err) {
-    if (err instanceof CareStoreMissingError) return notProvisioned()
-    throw err
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
   }
 }
