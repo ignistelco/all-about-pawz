@@ -71,12 +71,17 @@ export function phoneKey(raw: string | null | undefined): string | null {
 
 export async function sendSms(
   cfg: TwilioConfig, to: string, body: string,
-): Promise<{ ok: boolean; sid?: string; error?: string }> {
+  opts?: { statusCallback?: string },
+): Promise<{ ok: boolean; sid?: string; status?: string; error?: string }> {
   if (!cfg.configured || !cfg.accountSid || !cfg.authToken || !cfg.fromNumber) {
     return { ok: false, error: "twilio_not_configured" }
   }
   try {
     const form = new URLSearchParams({ To: to, From: cfg.fromNumber, Body: body })
+    // Delivery-status handling: when the caller supplies the platform's
+    // status-callback URL, Twilio posts queued/sent/delivered/failed
+    // transitions there (see /api/twilio/status).
+    if (opts?.statusCallback) form.set("StatusCallback", opts.statusCallback)
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`,
       {
@@ -90,7 +95,36 @@ export async function sendSms(
     )
     const json: any = await res.json().catch(() => null)
     if (!res.ok) return { ok: false, error: json?.message || `twilio_http_${res.status}` }
-    return { ok: true, sid: json?.sid }
+    return { ok: true, sid: json?.sid, status: json?.status }
+  } catch (e: any) {
+    return { ok: false, error: e?.message || "twilio_unreachable" }
+  }
+}
+
+/** Read one message's live delivery status back from Twilio. */
+export async function fetchSmsStatus(
+  cfg: TwilioConfig, sid: string,
+): Promise<{ ok: boolean; status?: string; errorCode?: string | null; errorMessage?: string | null; error?: string }> {
+  if (!cfg.configured || !cfg.accountSid || !cfg.authToken) {
+    return { ok: false, error: "twilio_not_configured" }
+  }
+  try {
+    const res = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Messages/${encodeURIComponent(sid)}.json`,
+      {
+        headers: {
+          Authorization: "Basic " + Buffer.from(`${cfg.accountSid}:${cfg.authToken}`).toString("base64"),
+        },
+      },
+    )
+    const json: any = await res.json().catch(() => null)
+    if (!res.ok) return { ok: false, error: json?.message || `twilio_http_${res.status}` }
+    return {
+      ok: true,
+      status: json?.status,
+      errorCode: json?.error_code != null ? String(json.error_code) : null,
+      errorMessage: json?.error_message ?? null,
+    }
   } catch (e: any) {
     return { ok: false, error: e?.message || "twilio_unreachable" }
   }

@@ -10,6 +10,11 @@ import {
   logTicketEvent,
 } from "@/lib/support/tickets";
 import { resolveActingStaff } from "@/lib/support/actor";
+import {
+  recordSmsMessage,
+  sendSmsStrict,
+  SmsNotConfiguredError,
+} from "@/lib/messaging/sms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,8 +43,12 @@ export const dynamic = "force-dynamic";
 //             Support Desk works — plus a portal bell row for shop-linked
 //             customers. Thread + bell are best-effort: they run after the
 //             email has been delivered and never fail the send.
-//     sms   → 501. No SMS provider is wired anywhere in the codebase yet;
-//             we refuse rather than fake-send.
+//     sms   → a real Twilio send via lib/messaging/sms (the platform's
+//             one SMS provider, BL-10), recorded on the customer's
+//             Support conversation exactly like the email leg — or as a
+//             standalone crm_messages row when no CRM record is linked —
+//             so it lands in the SMS history the moment it is sent. An
+//             unconfigured provider fails loudly; never a fake send.
 
 const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v || "");
@@ -195,39 +204,41 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const text = String(payload?.body || "").trim();
   if (!text) return NextResponse.json({ ok: false, error: "Message body is required" }, { status: 400 });
 
-  if (channel === "sms") {
-    return NextResponse.json(
-      { ok: false, error: "SMS sending isn't available yet — no SMS provider is configured." },
-      { status: 501 },
-    );
-  }
-  if (channel !== "email") {
+  if (channel !== "email" && channel !== "sms") {
     return NextResponse.json({ ok: false, error: `Unsupported channel: ${channel}` }, { status: 400 });
   }
 
-  // Resolve the customer: the email (shop record first, CRM record as
-  // fallback — the long-standing order) AND the CRM link the support
+  // Resolve the customer: contact details (shop record first, CRM record
+  // as fallback — the long-standing order) AND the CRM link the support
   // thread hangs off. Both lookups always run: the thread write below
-  // needs the CRM customer even when the email came from the shop record.
+  // needs the CRM customer even when the contact came from the shop
+  // record. The SMS leg additionally resolves the phone (CRM mobile
+  // first, then CRM phone, then the shop record) and the transactional
+  // SMS opt-in flag the send paths honour.
   const resolved = await withPg(async (c) => {
     const tenant = resolveTenantId(req);
     let shopFound = false;
     let shopEmail: string | null = null;
+    let shopPhone: string | null = null;
+    let shopSmsOptIn: boolean | null = null;
     try {
       const shop = await c.query(
-        `SELECT email FROM public.customers WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+        `SELECT email, phone, "smsTransactionalOptIn" AS sms_opt_in FROM public.customers WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
         [id, tenant],
       );
       if (shop.rows[0]) {
         shopFound = true;
         if ((shop.rows[0] as any).email) shopEmail = String((shop.rows[0] as any).email);
+        if ((shop.rows[0] as any).phone) shopPhone = String((shop.rows[0] as any).phone);
+        if (typeof (shop.rows[0] as any).sms_opt_in === "boolean") shopSmsOptIn = (shop.rows[0] as any).sms_opt_in;
       }
     } catch { /* fall through to CRM lookup */ }
-    let crm: { id: string; name: string | null; email: string | null; sourceCustomerId: string | null } | null = null;
+    let crm: { id: string; name: string | null; email: string | null; phone: string | null; smsOptIn: boolean | null; sourceCustomerId: string | null } | null = null;
     try {
       const crmIdParam = String(payload?.crm_id || "");
       const r = await c.query(
-        `SELECT id::text AS id, first_name, last_name, email, source_customer_id
+        `SELECT id::text AS id, first_name, last_name, email, phone, mobile_phone,
+                transactional_sms_opt_in, source_customer_id
            FROM public.crm_customers
           WHERE tenant_id = $1 AND (source_customer_id = $2 OR id::text = $2 OR id::text = $3)
           LIMIT 1`,
@@ -239,14 +250,161 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           id: String(row.id),
           name: [row.first_name, row.last_name].filter(Boolean).join(" ") || null,
           email: row.email ? String(row.email) : null,
+          phone: (row.mobile_phone ? String(row.mobile_phone) : null) || (row.phone ? String(row.phone) : null),
+          smsOptIn: typeof row.transactional_sms_opt_in === "boolean" ? row.transactional_sms_opt_in : null,
           sourceCustomerId: row.source_customer_id ? String(row.source_customer_id) : null,
         };
       }
-    } catch { /* no CRM link — email-only send, as before */ }
+    } catch { /* no CRM link — contact-only send, as before */ }
+    if (!shopFound && !crm) return null;
     const email = shopEmail || crm?.email || null;
-    if (!email) return null;
-    return { email, crm, shopCustomerId: shopFound ? id : (crm?.sourceCustomerId ?? null) };
+    const phone = crm?.phone || shopPhone || null;
+    const smsOptIn = crm ? crm.smsOptIn : shopSmsOptIn;
+    return { email, phone, smsOptIn, crm, shopCustomerId: shopFound ? id : (crm?.sourceCustomerId ?? null) };
   });
+  if (!resolved) {
+    return NextResponse.json(
+      { ok: false, error: "Customer not found." },
+      { status: 404 },
+    );
+  }
+
+  // ── SMS leg (BL-10): a real Twilio send through the platform's one
+  // SMS provider module, recorded on the same Support conversation the
+  // email leg writes (or as a standalone crm_messages row when the
+  // customer has no CRM record), so the send appears in the customer's
+  // SMS history with its Twilio delivery status.
+  if (channel === "sms") {
+    const phone = resolved.phone;
+    if (!phone) {
+      return NextResponse.json(
+        { ok: false, error: "This customer has no phone number on file." },
+        { status: 400 },
+      );
+    }
+    if (resolved.smsOptIn === false) {
+      return NextResponse.json(
+        { ok: false, error: "This customer has opted out of text messages." },
+        { status: 403 },
+      );
+    }
+    const tenant = resolveTenantId(req);
+    const staff = await resolveActingStaff().catch(() => null);
+    const smsSend = await withPg(async (c) => {
+      try {
+        const sent = await sendSmsStrict(c, tenant, phone, text);
+        return { ok: true as const, sent };
+      } catch (e) {
+        return { ok: false as const, error: e as Error };
+      }
+    });
+    if (!smsSend) {
+      return NextResponse.json({ ok: false, error: "Database unavailable — the text was not sent." }, { status: 503 });
+    }
+    if (!smsSend.ok) {
+      // The failed attempt is still recorded (status 'failed' with the
+      // reason) so the history never silently drops a message.
+      await withPg(async (c) => {
+        await recordSmsMessage(c, {
+          tenantId: tenant,
+          customerId: resolved.crm?.id ?? null,
+          toAddress: phone,
+          body: text,
+          status: "failed",
+          failureReason: smsSend.error.message,
+          createdBy: staff?.staffId ?? null,
+          metadata: { source: "profile_direct_message" },
+        });
+      }).catch(() => null);
+      const status = smsSend.error instanceof SmsNotConfiguredError ? 503 : 502;
+      return NextResponse.json({ ok: false, error: smsSend.error.message }, { status });
+    }
+    const sent = smsSend.sent;
+    // Record the send: on the Support conversation when a CRM record is
+    // linked (identical model to the email leg below, channel 'sms'),
+    // with the desk lifecycle stamps; otherwise a standalone row.
+    let messageId: string | null = null;
+    let thread: { ticketRef: string; messageId: string; bell: boolean } | null = null;
+    if (resolved.crm) {
+      const crm = resolved.crm;
+      thread = await withPg(async (c) => {
+        const { ticket } = await getOrCreateCustomerTicket(
+          c, tenant,
+          { id: crm.id, name: crm.name, email: crm.email || resolved.email },
+          "Text message from All About Pawz",
+        );
+        const msg = await appendTicketMessage(c, tenant, ticket, {
+          customerId: crm.id,
+          channel: "sms",
+          direction: "outbound",
+          status: "sent",
+          fromAddress: sent.from,
+          toAddress: phone,
+          subject: null,
+          body: text,
+          createdBy: staff?.staffId ?? null,
+          provider: "twilio",
+          providerMessageId: sent.sid,
+          deliveryStatus: sent.status,
+          metadata: { source: "profile_direct_message" },
+        });
+        await c.query(
+          `UPDATE public.support_tickets
+              SET first_public_reply_at = COALESCE(first_public_reply_at, now()),
+                  status = CASE WHEN status = 'open' THEN 'pending' ELSE status END,
+                  updated_at = now()
+            WHERE id = $1::uuid`,
+          [ticket.id],
+        ).catch(() => {});
+        await logTicketEvent(c, tenant, ticket.id, {
+          type: "reply",
+          actorStaffId: staff?.staffId ?? null,
+          actorLabel: staff?.name ?? null,
+          detail: { messageId: msg.id, source: "profile_direct_message", channel: "sms" },
+        }).catch(() => {});
+        let bell = false;
+        if (resolved.shopCustomerId) {
+          await c.query(
+            `INSERT INTO public.customer_notifications
+               (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
+             VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
+                     'You have a new message from the salon — read it in Support.',
+                     '/customer/support', $4, now())`,
+            [tenant, resolved.shopCustomerId, "Text message from All About Pawz", msg.id],
+          ).then(() => { bell = true; }).catch(() => {});
+        }
+        return { ticketRef: ticket.ticketRef, messageId: msg.id, bell };
+      }).catch(() => null);
+      messageId = thread?.messageId ?? null;
+    }
+    if (!messageId) {
+      messageId = await withPg(async (c) =>
+        recordSmsMessage(c, {
+          tenantId: tenant,
+          customerId: resolved.crm?.id ?? null,
+          toAddress: phone,
+          fromAddress: sent.from,
+          body: text,
+          status: "sent",
+          providerMessageId: sent.sid,
+          deliveryStatus: sent.status,
+          createdBy: staff?.staffId ?? null,
+          metadata: { source: "profile_direct_message", shop_customer_id: id },
+        }),
+      ).catch(() => null);
+    }
+    if (!messageId) {
+      return NextResponse.json(
+        { ok: false, error: "The text was sent but could not be recorded — check the customer's history before resending.", providerMessageId: sent.sid },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({
+      ok: true, channel: "sms", status: "sent",
+      messageId, providerMessageId: sent.sid, thread,
+    });
+  }
+
   if (!resolved?.email) {
     return NextResponse.json(
       { ok: false, error: "This customer has no email address on file." },

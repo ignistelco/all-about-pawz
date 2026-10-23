@@ -577,6 +577,25 @@ export default function PosPage() {
       setReceiptMsg(`Receipt emailed to ${data.emailed || email.trim()}.`);
     } catch { setReceiptMsg('Email failed'); } finally { setReceiptBusy(false); }
   };
+  // Audit 3.8 / BL-10: SMS receipt — a real Twilio text via
+  // POST /api/admin/pos/receipt { channel: 'sms' } (lib/messaging/sms).
+  // The API fails loudly when no provider is configured; we surface
+  // that message instead of pretending the text went out.
+  const smsReceiptCopy = async () => {
+    if (!lastSale?.saleId || receiptBusy) return;
+    const phone = prompt('Text receipt to (phone number):', '');
+    if (phone === null) return;
+    setReceiptBusy(true); setReceiptMsg('');
+    try {
+      const res = await fetch('/api/admin/pos/receipt', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ saleId: lastSale.saleId, channel: 'sms', phone: phone.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setReceiptMsg(data.error || 'Text failed'); return; }
+      setReceiptMsg(`Receipt texted to ${data.texted || phone.trim()}.`);
+    } catch { setReceiptMsg('Text failed'); } finally { setReceiptBusy(false); }
+  };
 
   // Audit 3.8: Refund/Return — wired to the existing `refund` API action.
   const processSaleRefund = async () => {
@@ -1072,10 +1091,10 @@ export default function PosPage() {
                 className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
                 <Printer className="size-3.5" /> { /* Reprint: the receipt print view — prints on this device's printer via the print dialog */ } Reprint
               </button>
-              {/* Audit 3.8: SMS receipt — no SMS provider configured, honest disabled state */}
-              <button disabled title="SMS receipts not configured — no SMS provider connected"
-                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold opacity-40 cursor-not-allowed flex items-center justify-center gap-1.5">
-                <MessageSquare className="size-3.5" /> SMS
+              {/* Audit 3.8 / BL-10: SMS receipt — real Twilio send via /api/admin/pos/receipt */}
+              <button onClick={smsReceiptCopy} disabled={receiptBusy} title="Text the receipt to the customer"
+                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5">
+                <MessageSquare className="size-3.5" /> {receiptBusy ? 'Sending…' : 'SMS'}
               </button>
             </div>
             <div className="flex gap-2">
