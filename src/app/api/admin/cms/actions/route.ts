@@ -664,6 +664,66 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, policyId: saved.id, slug: saved.slug, title, url: `/policies/${saved.slug}`, message: "Policy updated — live on the public policies pages" });
       }
 
+      // ───────────────────────────────────────────────────────────────────
+      // SERVICES PAGE — GIFT CARDS / CREDITS BLOCK
+      // (§4.1: no gift-card block existed in this case list at all. The
+      // block's content lives in cms_global_content under
+      // 'services_gift_cards_block' (value_json) — the store every CMS
+      // surface reads — and the read case returns the live program
+      // facts (active cards + outstanding liability) beside it so the
+      // editor shows the real program, not a placeholder.)
+      // ───────────────────────────────────────────────────────────────────
+
+      case "gift_cards_block": {
+        const tenant = resolveTenantId(req);
+        const cfgRows = await pgQuery<{ value_json: unknown }>(
+          `SELECT value_json FROM public.cms_global_content
+            WHERE tenant_id = $1 AND content_key = 'services_gift_cards_block' AND locale = 'en-US' LIMIT 1`,
+          [tenant],
+        );
+        const facts = await pgQuery<{ active_cards: number; liability: string }>(
+          `SELECT COUNT(*) FILTER (WHERE status = 'active')::int AS active_cards,
+                  COALESCE(SUM(balance) FILTER (WHERE status = 'active'), 0)::text AS liability
+             FROM public.commerce_gift_cards WHERE tenant_id = $1`,
+          [tenant],
+        );
+        return NextResponse.json({
+          ok: true,
+          block: (cfgRows[0]?.value_json as Record<string, unknown>) ?? {
+            enabled: false, headline: "Gift Cards & Store Credit",
+            body: "Give the gift of a fresh groom — gift cards and store credit are redeemable in-store and at the register.",
+            ctaLabel: "Buy a Gift Card", ctaUrl: "/gift-cards",
+          },
+          program: { activeCards: facts[0]?.active_cards ?? 0, outstandingLiability: Number(facts[0]?.liability ?? 0) },
+        });
+      }
+
+      case "edit_gift_cards_block": {
+        const tenant = resolveTenantId(req);
+        const block = {
+          enabled: payload.enabled === true,
+          headline: String(payload.headline || "Gift Cards & Store Credit").slice(0, 120),
+          body: String(payload.body || "").slice(0, 600),
+          ctaLabel: String(payload.cta_label || "Buy a Gift Card").slice(0, 60),
+          ctaUrl: String(payload.cta_url || "/gift-cards").slice(0, 200),
+        };
+        const rows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.cms_global_content
+             (id, tenant_id, content_key, label, value_text, value_json, content_group, locale, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, 'services_gift_cards_block', 'Services Page — Gift Cards & Credits Block', NULL, $2::jsonb, 'services', 'en-US', now(), now())
+           ON CONFLICT (tenant_id, content_key, locale)
+           DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = now()
+           RETURNING id`,
+          [tenant, JSON.stringify(block)],
+        );
+        const blockId = rows[0]?.id ?? null;
+        if (!blockId) {
+          return NextResponse.json({ ok: false, error: "Gift cards block could not be saved" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: blockId, afterData: { contentKey: "services_gift_cards_block", enabled: block.enabled }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, blockId, block, message: "Gift cards & credits block saved" });
+      }
+
       default:
         return NextResponse.json({ error: `Unknown action: ${action} (short: ${shortAction})` }, { status: 400 });
     }

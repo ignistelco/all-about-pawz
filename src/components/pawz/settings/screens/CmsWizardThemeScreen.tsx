@@ -330,6 +330,139 @@ export const CmsWizardThemeScreen: React.FC<ScreenProps> = ({
           </div>
         </div>
       </div>
+
+      {/* AI PAGE BUILDER — the tab is labeled "AI Web Builder"; this
+          panel is the actual capability (POST /api/admin/cms/ai-generate
+          via the platform AI gateway). Draft-only: applying writes
+          through cms_update_page, which revisions + audits the edit. */}
+      <AiPageBuilderPanel showToast={showToast} />
+    </div>
+  );
+};
+
+type PageDraft = {
+  headline: string; subheadline: string;
+  sections: { heading: string; body: string }[];
+  cta: { label: string; url: string };
+  parseNote?: string;
+};
+
+const AiPageBuilderPanel: React.FC<{ showToast: (msg: string) => void }> = ({ showToast }) => {
+  const [brief, setBrief] = useState('');
+  const [pageTitle, setPageTitle] = useState('');
+  const [draft, setDraft] = useState<PageDraft | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [pages, setPages] = useState<{ id: string; slug: string; title: string }[]>([]);
+  const [targetPageId, setTargetPageId] = useState('');
+  const [applying, setApplying] = useState(false);
+
+  React.useEffect(() => {
+    fetch('/api/admin/cms/actions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cms_overview', payload: {} }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.overview?.pages) setPages(d.overview.pages); })
+      .catch(() => {});
+  }, []);
+
+  const generate = async () => {
+    setGenerating(true); setGenError(null); setDraft(null);
+    try {
+      const res = await fetch('/api/admin/cms/ai-generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ brief, pageTitle }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || 'Generation failed');
+      setDraft(d.draft as PageDraft);
+    } catch (e) {
+      setGenError(e instanceof Error ? e.message : 'Generation failed');
+    } finally { setGenerating(false); }
+  };
+
+  const apply = async () => {
+    if (!draft || !targetPageId) return;
+    setApplying(true);
+    try {
+      const bodyText = [
+        draft.headline, '', draft.subheadline, '',
+        ...draft.sections.flatMap((s) => [s.heading, s.body, '']),
+        `${draft.cta.label}: ${draft.cta.url}`,
+      ].join('\n');
+      const res = await fetch('/api/admin/cms/actions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cms_update_page',
+          payload: {
+            page_id: targetPageId,
+            title: pageTitle || undefined,
+            body: bodyText,
+            blocks: [
+              { type: 'hero', headline: draft.headline, subheadline: draft.subheadline },
+              ...draft.sections.map((s) => ({ type: 'section', heading: s.heading, body: s.body })),
+              { type: 'cta', label: draft.cta.label, url: draft.cta.url },
+            ],
+            change_note: 'AI-generated draft applied from the page builder',
+          },
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d?.ok) throw new Error(d?.error || 'Apply failed');
+      showToast(`AI DRAFT APPLIED — PAGE UPDATED (REVISION ${d.version ?? ''})`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message.toUpperCase() : 'APPLY FAILED');
+    } finally { setApplying(false); }
+  };
+
+  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-md';
+  return (
+    <div className="border-t border-border p-6 space-y-4">
+      <div>
+        <h3 className="font-display text-md font-semibold tracking-tight">AI Page Builder</h3>
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          Describe a page and the platform AI gateway drafts it. Nothing publishes from here: review the draft,
+          pick the page it belongs to, and apply — the change goes through the normal page editor with a revision.
+        </p>
+      </div>
+      <input value={pageTitle} onChange={(e) => setPageTitle(e.target.value)} placeholder="Page title (e.g. Puppy's First Groom)" className={inputCls} />
+      <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={3}
+        placeholder="Brief: what is this page for, who is it for, what should it say?" className={inputCls} />
+      <div className="flex items-center gap-3">
+        <button onClick={generate} disabled={generating || !brief.trim()}
+          className="bg-black text-white px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+          {generating ? 'Generating…' : 'Generate Draft'}
+        </button>
+        {genError && <span className="text-[12px] text-destructive">{genError}</span>}
+      </div>
+      {draft && (
+        <div className="border border-border rounded-md p-4 space-y-3 bg-muted/20">
+          <div>
+            <div className="text-lg font-semibold">{draft.headline}</div>
+            <div className="text-[12px] text-muted-foreground">{draft.subheadline}</div>
+          </div>
+          {draft.sections.map((s, i) => (
+            <div key={i}>
+              <div className="text-[13px] font-semibold">{s.heading}</div>
+              <p className="text-[12px] text-muted-foreground leading-relaxed">{s.body}</p>
+            </div>
+          ))}
+          <div className="text-[12px]">CTA: <span className="font-semibold">{draft.cta.label}</span> → {draft.cta.url}</div>
+          {draft.parseNote && <p className="text-[11px] text-warning">{draft.parseNote}</p>}
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
+            <select value={targetPageId} onChange={(e) => setTargetPageId(e.target.value)}
+              className="bg-card border border-border px-2 py-2 text-[12px] rounded-md cursor-pointer">
+              <option value="">— apply to page —</option>
+              {pages.map((p) => <option key={p.id} value={p.id}>{p.title} (/{p.slug})</option>)}
+            </select>
+            <button onClick={apply} disabled={applying || !targetPageId}
+              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+              {applying ? 'Applying…' : 'Apply Draft to Page'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

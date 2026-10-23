@@ -41,7 +41,23 @@ export async function GET(req: NextRequest) {
         ORDER BY sort_order, created_at`,
       [tenant],
     );
-    return NextResponse.json({ links, total: links.length });
+    // Built-in quick links (§4.0 Quick Links — Stripe Dashboard and
+    // Video Tutorials were named in the tree but existed nowhere: the
+    // Stripe dashboard link lived only inside Stripe Connections, and
+    // no tutorials link existed at all). Built-ins are served with the
+    // tenant's stored links unless the tenant already has a link with
+    // the same label (theirs wins) — they are platform defaults, not
+    // stored rows, so they never duplicate and can't be retired into a
+    // broken state.
+    const BUILTINS: QuickLinkRow[] = [
+      { id: "builtin:stripe-dashboard", label: "Stripe Dashboard", url: "https://dashboard.stripe.com", icon: "stripe", sort_order: 900, opens_new_tab: true, is_active: true },
+      { id: "builtin:video-tutorials", label: "Video Tutorials", url: "/learn", icon: "video", sort_order: 901, opens_new_tab: false, is_active: true },
+    ];
+    const storedLabels = new Set(links.map((l) => l.label.trim().toLowerCase()));
+    const merged = includeInactive
+      ? links
+      : [...links, ...BUILTINS.filter((b) => !storedLabels.has(b.label.toLowerCase()))];
+    return NextResponse.json({ links: merged, total: merged.length });
   } catch (err: any) {
     console.error("[GET /api/admin/settings/quick-links]", err);
     return NextResponse.json({ error: err?.message || "Failed to load quick links" }, { status: 500 });
