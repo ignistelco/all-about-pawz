@@ -6,7 +6,6 @@ import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStrip
 import { useQuickAdd } from "@/lib/shop/quick-add-store"
 import { formatCents } from "@/lib/wizard/cart-store"
 import { getStripePromise } from "@/lib/shop/stripe-client"
-import { PayPalButtons, usePaypalEnabled } from "@/components/site/paypal-buttons"
 
 // ---------------------------------------------------------------------------
 // QuickAddModal — Jaizon's quick-add-modal.html, wired live:
@@ -14,10 +13,12 @@ import { PayPalButtons, usePaypalEnabled } from "@/components/site/paypal-button
 //     description, option pills (only when the payload carries real
 //     purchasable options), quantity stepper, "Checkout now · $X ↗",
 //     trust ticks, Details / Shipping / Reviews tabs.
-//   view 2 (payment): summary line, payment-method tiles — Google Pay /
-//     Apple Pay (Stripe Express Checkout Element), Credit / Debit
-//     (Stripe Payment Element), PayPal (PayPal JS SDK, config-gated) —
-//     all on the express-checkout PaymentIntent (guest email accepted).
+//   view 2 (payment): summary line, then ONE unified Stripe surface —
+//     the Express Checkout Element row (Apple Pay / Google Pay / PayPal
+//     / Link / Klarna / Amazon Pay, all authenticating through Stripe)
+//     above the Payment Element (card + the rest) — on the SAME
+//     /api/shop/checkout/intent PaymentIntent the bag checkout uses
+//     (guest email accepted). No method tiles, no PayPal-SDK rail.
 //     The bag is never involved: this is quick CHECKOUT, not quick add.
 // Mounted ONCE in DesignChrome; opened from any product card through
 // the useQuickAdd store. Prices shown are display values — the server
@@ -62,12 +63,8 @@ const QA_CSS = `
 .qa-content h2{font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;font-weight:400;letter-spacing:-.045em;margin:0;font-size:39px;line-height:1;margin-bottom:10px}
 .qa-lede{font-size:12px;color:#68716d;line-height:1.6;margin:0}
 .qa-summary{display:flex;justify-content:space-between;gap:14px;padding:15px 0;border-top:1px solid #dfe5e1;border-bottom:1px solid #dfe5e1;font-size:13px;margin:18px 0}
-.qa-pay-options{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:17px 0}
-.qa-pay-option{min-height:48px;border:1px solid #dce2de;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;color:#111}
-.qa-pay-option.active{border:2px solid #087f80;background:#f1f8f6}
-.qa-pay-icon{font-size:17px;font-weight:800}
-.qa-gpay .qa-pay-icon{color:#4285f4}
-.qa-paypal .qa-pay-icon{color:#0877bc}
+.qa-or{display:flex;align-items:center;gap:12px;color:#929a95;font:700 10px 'SFMono-Regular',Consolas,monospace;letter-spacing:.12em;margin:16px 0}
+.qa-or:before,.qa-or:after{content:"";height:1px;background:#dfe5e1;flex:1}
 .qa-field{width:100%;border:1px solid #d8dfdb;border-radius:8px;padding:12px;font:13px Inter,system-ui,sans-serif;color:#111;margin-bottom:11px;background:#fff}
 .qa-field:focus{outline:2px solid #b8d9d2;border-color:#087f80}
 .qa-pay-now{width:100%;padding:15px;border:0;border-radius:5px;background:#f05a24;color:#fff;font-weight:800;cursor:pointer;font-size:14px}
@@ -82,7 +79,6 @@ const QA_CSS = `
 @media(max-width:600px){.qa-shade{padding:0}.qa-modal{max-height:100vh;max-height:100dvh;width:100%;display:block}.qa-visual{min-height:235px}.qa-thumbs{left:12px;bottom:10px}.qa-thumb{width:36px;height:36px}.qa-content{padding:27px 22px}.qa-content h1{font-size:42px}.qa-close{right:12px;top:12px}.qa-pay-options{gap:7px}}
 `
 
-type Tile = "gpay" | "apple" | "paypal" | "card"
 type View = "product" | "payment" | "success"
 
 const money = (cents: number) => formatCents(cents)
@@ -109,11 +105,13 @@ function Stars({ avg, count }: { avg?: number | null; count?: number }) {
 function CardPayInner({
   totalCents,
   email,
+  orderId,
   onSuccess,
   onError,
 }: {
   totalCents: number
   email: string
+  orderId: string
   onSuccess: () => void
   onError: (msg: string) => void
 }) {
@@ -134,6 +132,11 @@ function CardPayInner({
         }
         const { error, paymentIntent } = await stripe.confirmPayment({
           elements,
+          // Redirect methods (PayPal, Klarna…) authenticate off-page
+          // and return to the shop's confirmation, same as the PDP.
+          confirmParams: {
+            return_url: `${window.location.origin}/shop?checkout=success&order_id=${orderId}`,
+          },
           redirect: "if_required",
         })
         if (error) {
@@ -173,11 +176,13 @@ function CardPayInner({
   )
 }
 
-function WalletPayInner({
+function ExpressPayInner({
+  orderId,
   onSuccess,
   onError,
   onNoWallets,
 }: {
+  orderId: string
   onSuccess: () => void
   onError: (msg: string) => void
   onNoWallets: () => void
@@ -188,17 +193,43 @@ function WalletPayInner({
     <ExpressCheckoutElement
       options={{
         buttonHeight: 48,
-        paymentMethods: { applePay: "always", googlePay: "always", link: "auto" },
+        // The PDP buy box's proven configuration — every wallet Stripe
+        // offers this buyer, PayPal included (it authenticates in
+        // Stripe's PayPal flow and returns, like Google Pay).
+        paymentMethods: {
+          applePay: "always",
+          googlePay: "always",
+          link: "auto",
+          paypal: "auto",
+          klarna: "auto",
+          amazonPay: "auto",
+        },
       }}
       onReady={({ availablePaymentMethods }) => {
         if (!availablePaymentMethods || Object.keys(availablePaymentMethods).length === 0) {
           onNoWallets()
         }
       }}
-      onConfirm={async () => {
+      onConfirm={async (event: any) => {
         if (!stripe || !elements) return
+        // The wallet's shipping details ride the confirmation onto
+        // the PaymentIntent; the webhook writes them onto the order
+        // (quick checkout collects no address of its own).
+        const ship = event?.shippingAddress
         const { error, paymentIntent } = await stripe.confirmPayment({
           elements,
+          confirmParams: {
+            return_url: `${window.location.origin}/shop?checkout=success&order_id=${orderId}`,
+            ...(ship?.address
+              ? {
+                  shipping: {
+                    name: ship.name || event?.billingDetails?.name || "",
+                    phone: event?.billingDetails?.phone || undefined,
+                    address: ship.address,
+                  },
+                }
+              : {}),
+          },
           redirect: "if_required",
         })
         if (error) {
@@ -216,19 +247,16 @@ function WalletPayInner({
 export function QuickAddModal() {
   const product = useQuickAdd((s) => s.product)
   const closeQuickAdd = useQuickAdd((s) => s.closeQuickAdd)
-  const paypalEnabled = usePaypalEnabled()
 
   const [view, setView] = useState<View>("product")
   const [qty, setQty] = useState(1)
   const [optionId, setOptionId] = useState<string | null>(null)
   const [email, setEmail] = useState("")
-  const [tile, setTile] = useState<Tile>("card")
   const [intent, setIntent] = useState<{ clientSecret: string; orderId: string } | null>(null)
   const [intentBusy, setIntentBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [noWallets, setNoWallets] = useState(false)
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null)
-  const paypalCommerceOrderRef = useRef<string | null>(null)
 
   // Reset every time a new product opens the modal.
   useEffect(() => {
@@ -236,12 +264,10 @@ export function QuickAddModal() {
     setView("product")
     setQty(1)
     setOptionId(product.options?.[0]?.id ?? null)
-    setTile("card")
     setIntent(null)
     setError(null)
     setNoWallets(false)
     setSuccessOrderId(null)
-    paypalCommerceOrderRef.current = null
   }, [product])
 
   // Scroll lock while open — with scrollbar-width compensation on the
@@ -273,26 +299,31 @@ export function QuickAddModal() {
   const totalCents = unitCents != null ? unitCents * qty : null
   const buyProductId = selectedOption?.id ?? product?.id ?? ""
   const emailValid = EMAIL_RE.test(email.trim())
-  const method: "card" | "wallet" | "paypal" = tile === "paypal" ? "paypal" : tile === "card" ? "card" : "wallet"
   const stripePromise = useMemo(() => getStripePromise(), [])
 
-  // Create (or re-create) the express-checkout PaymentIntent when the
-  // payment view has everything it needs: a card/wallet method, a valid
-  // guest email, and a changed product/qty/email key.
+  // Create (or re-create) the unified PaymentIntent when the payment
+  // view has everything it needs: a valid guest email and a changed
+  // product/qty/email key. UNIFIED: the modal rides the same intent
+  // route as the bag checkout (source: "quick_checkout") — the retired
+  // /api/shop/express-checkout dialect is gone.
   const intentKey = `${buyProductId}|${qty}|${email.trim().toLowerCase()}`
   const intentKeyRef = useRef<string>("")
   useEffect(() => {
-    if (!product || view !== "payment" || method === "paypal" || !emailValid || !stripePromise) return
+    if (!product || view !== "payment" || !emailValid || !stripePromise) return
     if (intentKeyRef.current === intentKey && intent) return
     setIntentBusy(true)
     setError(null)
     const t = setTimeout(async () => {
       try {
-        const res = await fetch("/api/shop/express-checkout", {
+        const res = await fetch("/api/shop/checkout/intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ productId: buyProductId, quantity: qty, email: email.trim(), plan: "once" }),
+          body: JSON.stringify({
+            items: [{ productId: buyProductId, quantity: qty }],
+            email: email.trim(),
+            source: "quick_checkout",
+          }),
         })
         const data = await res.json().catch(() => ({}))
         if (!res.ok || !data.clientSecret) throw new Error(data.error || "Checkout is unavailable right now.")
@@ -306,7 +337,7 @@ export function QuickAddModal() {
     }, 450)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product, view, method, emailValid, intentKey, stripePromise])
+  }, [product, view, emailValid, intentKey, stripePromise])
 
   if (!product) return null
 
@@ -459,23 +490,7 @@ export function QuickAddModal() {
                 <strong>{totalCents != null ? money(totalCents) : "—"}</strong>
               </div>
 
-              <div className="qa-label">Choose payment method</div>
-              <div className="qa-pay-options" role="group" aria-label="Payment method">
-                <button type="button" className={`qa-pay-option qa-gpay${tile === "gpay" ? " active" : ""}`} onClick={() => setTile("gpay")}>
-                  <span className="qa-pay-icon">G&nbsp;Pay</span> Google Pay
-                </button>
-                <button type="button" className={`qa-pay-option${tile === "apple" ? " active" : ""}`} onClick={() => setTile("apple")}>
-                  <span className="qa-pay-icon">●</span> Apple Pay
-                </button>
-                {paypalEnabled ? (
-                  <button type="button" className={`qa-pay-option qa-paypal${tile === "paypal" ? " active" : ""}`} onClick={() => setTile("paypal")}>
-                    <span className="qa-pay-icon">P</span> PayPal
-                  </button>
-                ) : null}
-                <button type="button" className={`qa-pay-option${tile === "card" ? " active" : ""}`} onClick={() => setTile("card")}>
-                  <span className="qa-pay-icon">▰</span> Credit / Debit
-                </button>
-              </div>
+              <div className="qa-label">Pay with wallet, PayPal, or card</div>
 
               <input
                 className="qa-field"
@@ -487,39 +502,8 @@ export function QuickAddModal() {
                 aria-label="Email address"
               />
 
-              {method === "paypal" ? (
-                <>
-                  {!emailValid ? (
-                    <p className="qa-lede">Enter your email above to continue with PayPal.</p>
-                  ) : (
-                    <PayPalButtons
-                      createOrder={async () => {
-                        const res = await fetch("/api/paypal/create-order", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ productId: buyProductId, quantity: qty, email: email.trim() }),
-                        })
-                        const data = await res.json().catch(() => ({}))
-                        if (!res.ok || !data.paypalOrderId) throw new Error(data.error || "Could not start PayPal checkout.")
-                        paypalCommerceOrderRef.current = data.commerceOrderId
-                        return data.paypalOrderId as string
-                      }}
-                      onApprove={async (paypalOrderId) => {
-                        const res = await fetch("/api/paypal/capture", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ paypalOrderId, commerceOrderId: paypalCommerceOrderRef.current }),
-                        })
-                        const data = await res.json().catch(() => ({}))
-                        if (!res.ok || !data.ok) throw new Error(data.error || "PayPal payment could not be completed.")
-                        handleSuccess(data.orderId)
-                      }}
-                      onError={(msg) => setError(msg)}
-                    />
-                  )}
-                </>
-              ) : !stripePromise ? (
-                <div className="qa-status err">Card and wallet payments are unavailable right now.</div>
+              {!stripePromise ? (
+                <div className="qa-status err">Payments are unavailable right now.</div>
               ) : !emailValid ? (
                 <p className="qa-lede">Enter your email above to continue — it's where your receipt goes.</p>
               ) : intentBusy && !intent ? (
@@ -530,17 +514,26 @@ export function QuickAddModal() {
                   stripe={stripePromise}
                   options={{ clientSecret: intent.clientSecret, appearance: { variables: { borderRadius: "8px" } } }}
                 >
-                  {method === "card" ? (
-                    <CardPayInner totalCents={totalCents ?? 0} email={email.trim()} onSuccess={() => handleSuccess(intent.orderId)} onError={setError} />
-                  ) : noWallets ? (
-                    <p className="qa-lede">No wallets are available on this device — pay by card or PayPal instead.</p>
-                  ) : (
-                    <WalletPayInner
-                      onSuccess={() => handleSuccess(intent.orderId)}
-                      onError={setError}
-                      onNoWallets={() => setNoWallets(true)}
-                    />
-                  )}
+                  {/* ONE intent, ONE surface: the wallet row first,
+                      then the Payment Element for card + the rest. */}
+                  {!noWallets ? (
+                    <>
+                      <ExpressPayInner
+                        orderId={intent.orderId}
+                        onSuccess={() => handleSuccess(intent.orderId)}
+                        onError={setError}
+                        onNoWallets={() => setNoWallets(true)}
+                      />
+                      <div className="qa-or">OR PAY ANOTHER WAY</div>
+                    </>
+                  ) : null}
+                  <CardPayInner
+                    totalCents={totalCents ?? 0}
+                    email={email.trim()}
+                    orderId={intent.orderId}
+                    onSuccess={() => handleSuccess(intent.orderId)}
+                    onError={setError}
+                  />
                 </Elements>
               ) : null}
 
