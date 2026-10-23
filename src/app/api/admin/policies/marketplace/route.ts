@@ -12,12 +12,14 @@ export const dynamic = "force-dynamic"
 // F4 · Policy Management + H1 · Policy Authoring + H3 · Acceptance Tracking
 // — the ADMIN authoring side of marketplace seller policies.
 //
-// Three different things are called "policies" on this platform; this route
-// is ONLY the third:
-//   1. Document Center articles — authored at /admin/docs.
-//   2. SITE policies (doc_articles content_type='policy', the legal pages)
-//      — authored in the Document Center, served via /api/admin/policies.
-//      Separate store; never touched here.
+// "Policies" on this platform live in ONE store since BL-13
+// (public.seller_policies + versions + precedence); this route authors
+// the MARKETPLACE SELLER POLICIES layer of it:
+//   1. Document Center articles — authored at /admin/docs (documents,
+//      not policies; the doc store's policy content-type is retired).
+//   2. SITE policies (the legal pages) — a layer of this same store
+//      (category 'Site policy'), served via /api/admin/policies; that
+//      surface's writer, never touched here.
 //   3. MARKETPLACE SELLER POLICIES — the governance rules sellers read and
 //      accept. Real stores (columns verified firsthand via
 //      information_schema, 2026-10-14; every table carries ONLY a primary

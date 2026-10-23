@@ -128,9 +128,11 @@ export async function resolveCitation(
     };
   }
   // 3. The site policies (the /policies surface — community guidelines seat).
-  // S1: site policies live in the doc store (doc_articles, policy type).
+  // BL-13: site policies live in the one policy store (seller_policies,
+  // category 'Site policy') — the same store step 2 reads for seller
+  // policies; the doc store's policy content-type is retired.
   const { rows: site } = await c.query(
-    `SELECT id, title FROM public.doc_articles WHERE tenant_id = $1 AND content_type = 'policy' AND title = $2 LIMIT 1`,
+    `SELECT id, title FROM public.seller_policies WHERE tenant_id = $1 AND category = 'Site policy' AND title = $2 LIMIT 1`,
     [tenant, seat.siteTitle],
   );
   if (site[0]) {
@@ -148,19 +150,15 @@ async function verifyCitationRow(
 ): Promise<boolean> {
   if (!citationResolved(citation)) return false;
   const table =
-    citation.source === "seller_policies"
-      ? "public.seller_policies"
-      : citation.source === "brand_opt_outs"
-        ? "public.brand_opt_outs"
-        : "public.doc_articles";
+    citation.source === "brand_opt_outs" ? "public.brand_opt_outs" : "public.seller_policies";
   const extra =
     citation.source === "brand_opt_outs"
       ? "AND status = 'applied'"
       : citation.source === "site_policies"
-        ? "AND content_type = 'policy'"
+        ? "AND category = 'Site policy'"
         : "";
-  // All three seats carry uuid ids (the site-policy seat moved to
-  // doc_articles in S1; its ids are uuids like the other two).
+  // All seats carry uuid ids (the site-policy seat lives in
+  // seller_policies since BL-13; its ids are uuids like the others).
   const idExpr = "$2::uuid";
   const { rows } = await c.query(
     `SELECT id FROM ${table} WHERE tenant_id = $1 AND id = ${idExpr} ${extra} LIMIT 1`,
@@ -1525,7 +1523,7 @@ export async function getOperatorOverview(c: Client, tenant: string) {
           WHERE tenant_id = $1 AND status = 'published' ORDER BY title`,
         [tenant],
       ),
-      c.query(`SELECT id, title FROM public.doc_articles WHERE tenant_id = $1 AND content_type = 'policy' ORDER BY sort NULLS LAST, title`, [tenant]),
+      c.query(`SELECT id, title FROM public.seller_policies WHERE tenant_id = $1 AND category = 'Site policy' ORDER BY title`, [tenant]),
       c.query(
         `SELECT id, name, path, node_type, depth FROM public.taxonomy_nodes
           WHERE tenant_id = $1 AND node_type IN ('animal','department','category')

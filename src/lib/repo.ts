@@ -161,19 +161,22 @@ const NOT_CONFIGURED = new Error(
   "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY in .env, then restart the dev server.",
 )
 
-// S1 (franchise-authoring spec): the "policies" resource reads/writes the
-// Document Center doc store — doc_articles(content_type='policy', published) —
-// never public.policies. Rows are mapped back to the legacy policy shape
-// ({id,title,body,"order",createdAt,updatedAt}) callers already consume.
-function mapDocPolicyRow(r: Row): Row {
+// BL-13 (twin-store consolidation): the "policies" resource reads/writes
+// the ONE policy store — public.seller_policies (published rows) — never
+// public.policies and no longer the doc store's policy content-type.
+// Rows are mapped back to the legacy policy shape
+// ({id,title,body,"order",createdAt,updatedAt}) callers already consume;
+// seller_policies has no sort column, so "order" maps null and lists
+// order by title.
+function mapSellerPolicyRow(r: Row): Row {
   return {
     id: r.id, title: r.title, body: r.body ?? null,
-    order: r.sort ?? null, slug: r.slug, status: r.status,
+    order: null, slug: r.slug, status: r.status,
     createdAt: r.created_at ?? null, updatedAt: r.updated_at ?? null,
     tenant_id: r.tenant_id,
   }
 }
-const DOC_POLICY_SELECT = "id,tenant_id,title,slug,body,sort,status,created_at,updated_at"
+const SELLER_POLICY_SELECT = "id,tenant_id,title,slug,body,status,created_at,updated_at"
 
 // ---- Supabase REST helper ----
 async function sb<T = any>(path: string, init: RequestInit = {}): Promise<T> {
@@ -239,10 +242,10 @@ export const repo: Repo = {
     if (r === "policies") {
       const fetchPolicies = async () => {
         try {
-          const rows = await sb<Row[]>(`doc_articles?select=${DOC_POLICY_SELECT}&content_type=eq.policy&status=eq.published&order=sort.asc,title.asc`)
-          return (rows || []).map(mapDocPolicyRow)
+          const rows = await sb<Row[]>(`seller_policies?select=${SELLER_POLICY_SELECT}&status=eq.published&order=title.asc`)
+          return (rows || []).map(mapSellerPolicyRow)
         } catch (e) {
-          console.error("[repo] list failed for policies (doc store):", e instanceof Error ? e.message : String(e))
+          console.error("[repo] list failed for policies (seller_policies):", e instanceof Error ? e.message : String(e))
           return []
         }
       }
@@ -284,8 +287,8 @@ export const repo: Repo = {
   async get(r, id) {
     if (!supabaseReady) return null
     if (r === "policies") {
-      const rows = await sb<Row[]>(`doc_articles?select=${DOC_POLICY_SELECT}&id=eq.${encodeURIComponent(id)}&content_type=eq.policy&limit=1`)
-      return rows && rows[0] ? mapDocPolicyRow(rows[0]) : null
+      const rows = await sb<Row[]>(`seller_policies?select=${SELLER_POLICY_SELECT}&id=eq.${encodeURIComponent(id)}&limit=1`)
+      return rows && rows[0] ? mapSellerPolicyRow(rows[0]) : null
     }
     const t = TABLE[r]
     const rows = await sb<Row[]>(`${t}?id=eq.${encodeURIComponent(id)}&limit=1`)
@@ -297,12 +300,12 @@ export const repo: Repo = {
     if (r === "policies") {
       const title = String(data.title || "").trim()
       const slug = title.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120)
-      const rows = await sb<Row[]>("doc_articles", {
+      const rows = await sb<Row[]>("seller_policies", {
         method: "POST",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ tenant_id: TENANT_ID, title, slug, audience_slug: "buyer", content_type: "policy", status: "published", body: data.body ?? null, sort: Number(data.order ?? data.sort ?? 0), published_at: new Date().toISOString() }),
+        body: JSON.stringify({ tenant_id: TENANT_ID, title, slug, layer: "Policy", category: "Site policy", status: "published", body: data.body ?? null, current_version: 1 }),
       })
-      return rows && rows[0] ? mapDocPolicyRow(rows[0]) : data
+      return rows && rows[0] ? mapSellerPolicyRow(rows[0]) : data
     }
     const t = TABLE[r]
     const rows = await sb<Row[]>(t, {
@@ -319,15 +322,13 @@ export const repo: Repo = {
       const patch: Row = {}
       if (data.title !== undefined) patch.title = data.title
       if (data.body !== undefined) patch.body = data.body
-      if (data.order !== undefined) patch.sort = data.order
-      if (data.sort !== undefined) patch.sort = data.sort
       if (data.title !== undefined) patch.slug = String(data.title).toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120)
-      const rows = await sb<Row[]>(`doc_articles?id=eq.${encodeURIComponent(id)}&content_type=eq.policy`, {
+      const rows = await sb<Row[]>(`seller_policies?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify(patch),
       })
-      return rows && rows[0] ? mapDocPolicyRow(rows[0]) : data
+      return rows && rows[0] ? mapSellerPolicyRow(rows[0]) : data
     }
     const t = TABLE[r]
     const rows = await sb<Row[]>(`${t}?id=eq.${encodeURIComponent(id)}`, {
@@ -341,10 +342,10 @@ export const repo: Repo = {
     invalidateCms(`cms:list:${r}`)
     invalidateCms("cms:settings")
     if (r === "policies") {
-      await sb(`doc_articles?id=eq.${encodeURIComponent(id)}&content_type=eq.policy`, {
+      await sb(`seller_policies?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ status: "retired" }),
+        body: JSON.stringify({ status: "archived" }),
       })
       return { ok: true }
     }
@@ -364,7 +365,7 @@ export const repo: Repo = {
       sb<Row[]>("services?select=id"), sb<Row[]>("commerce_products?select=id"),
       sb<Row[]>("gallery_photos?select=id"), sb<Row[]>("pricing_packages?select=id"),
       sb<Row[]>("add_ons?select=id"), sb<Row[]>("faqs?select=id"),
-      sb<Row[]>("doc_articles?select=id&content_type=eq.policy"), sb<Row[]>("testimonials?select=id"),
+      sb<Row[]>("seller_policies?select=id"), sb<Row[]>("testimonials?select=id"),
       sb<Row[]>("bookings?select=*&order=createdAt.desc&limit=50"),
       sb<Row[]>("consultations?select=id"),
       sb<Row[]>("contact_messages?select=*&order=createdAt.desc&limit=50"),
