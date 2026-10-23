@@ -15,19 +15,27 @@
 //     (owner's ruling 2026-10-22) — enrolled → your course inside the
 //     canvas; not enrolled → the published catalog is presented inside
 //     the canvas to start learning.
+//   · BL-7 convergence (2026-10-23): the §6.16 depth that used to live
+//     only on the portal face now lives here too, over the SAME APIs
+//     (→ lms.*): Books & Reads, Media and Share via
+//     /api/customer/learn/sections, gamification (badges, points,
+//     streaks, mastery, confidence, momentum) via
+//     /api/customer/learn/home, and global + voice search via
+//     /api/customer/learn/search — canvas search no longer stops at
+//     already-loaded courses and work.
 //   · Known island residue in the wider family (tracked in the deep
 //     dive, not hidden): /api/professor, /api/learner-professor and
 //     /api/knowledge still run on the island store, and the Atlas→Press
 //     generate save lands outside lms.*.
 // ============================================================================
 import {useEffect,useRef,useState, type ReactNode} from "react";
-import {BookOpen,GraduationCap,CalendarDays,MessageSquare,FolderOpen,StickyNote,ClipboardList,House,Video,Library,ChevronRight,ChevronLeft,ArrowUpRight,ArrowRight,ArrowLeft,Volume2,VolumeX,Hand,Search,Send,Check,CheckCheck,Clock3,Pause,Play,X,FileText,Target,HelpCircle,Headphones,ExternalLink,Upload,Plus,Mic,Square,RefreshCw,Layers,NotebookPen,Link2,ShieldCheck,ChevronDown,Bell,LogOut} from "lucide-react";
+import {BookOpen,GraduationCap,CalendarDays,MessageSquare,FolderOpen,StickyNote,ClipboardList,House,Video,Library,ChevronRight,ChevronLeft,ArrowUpRight,ArrowRight,ArrowLeft,Volume2,VolumeX,Hand,Search,Send,Check,CheckCheck,Clock3,Pause,Play,X,FileText,Target,HelpCircle,Headphones,ExternalLink,Upload,Plus,Mic,Square,RefreshCw,Layers,NotebookPen,Link2,ShieldCheck,ChevronDown,Bell,LogOut,Share2,Trophy,BookMarked,Clapperboard,Flame,Award,Copy,UserPlus,Users} from "lucide-react";
 
 import CourseBuilder from "./course-builder";
 
-type Tool="lesson"|"courses"|"companion"|"assignments"|"quizzes"|"submissions"|"grades"|"resources"|"calendar"|"inbox"|"meeting"|"notes"|"evidence"|"files"|"ledger";
+type Tool="lesson"|"courses"|"companion"|"assignments"|"quizzes"|"submissions"|"grades"|"resources"|"calendar"|"inbox"|"meeting"|"notes"|"evidence"|"files"|"ledger"|"books"|"media"|"share"|"progress";
 type Course={id:number;title:string;grade:string;area:string;statute:string;companion:any};
-const TOOLS:[Tool,string,any][]=[["lesson","Classroom",House],["courses","My courses",GraduationCap],["companion","Companion",BookOpen],["assignments","Assignments",ClipboardList],["quizzes","Quizzes",HelpCircle],["grades","Grades",GraduationCap],["notes","Notebook",NotebookPen],["resources","Resources",Library],["calendar","Calendar",CalendarDays],["inbox","Inbox",MessageSquare],["files","Files",FolderOpen],["meeting","Meeting",Video]];
+const TOOLS:[Tool,string,any][]=[["lesson","Classroom",House],["courses","My courses",GraduationCap],["companion","Companion",BookOpen],["assignments","Assignments",ClipboardList],["quizzes","Quizzes",HelpCircle],["grades","Grades",GraduationCap],["progress","Progress",Trophy],["notes","Notebook",NotebookPen],["books","Books",BookMarked],["resources","Resources",Library],["calendar","Calendar",CalendarDays],["inbox","Inbox",MessageSquare],["files","Files",FolderOpen],["media","Media",Clapperboard],["meeting","Meeting",Video],["share","Share",Share2]];
 const EMPTY={notes:[],events:[],files:[],assignments:[],messages:[],evidence:[]};
 const EMPTY_SCHOOL={enrollments:[],schedule:[],grades:[],submissions:[],meetings:[],inbox:[],resources:[],events:[],schoolDate:""};
 function short(c:any){return c?.title||"Course"}
@@ -68,6 +76,14 @@ export default function Classroom(){
  const [meetingLink,setMeetingLink]=useState(""),[meetingLinks,setMeetingLinks]=useState<Record<string,string>>({});
  const scroll=useRef<HTMLDivElement>(null),lock=useRef(false),video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null);
  const [camera,setCamera]=useState(false),[cameraError,setCameraError]=useState("");
+ // BL-7 depth state: the portal-face payloads, loaded lazily per tool.
+ const [learnHome,setLearnHome]=useState<any>(null),[booksData,setBooksData]=useState<any>(null),[mediaData,setMediaData]=useState<any>(null),[shareData,setShareData]=useState<any>(null);
+ const [depthBusy,setDepthBusy]=useState(""),[depthError,setDepthError]=useState<Record<string,string>>({});
+ const [gResults,setGResults]=useState<any>(null),[listening,setListening]=useState(false);
+ const [bookTab,setBookTab]=useState<"continue"|"finished"|"library"|"add">("continue"),[addingId,setAddingId]=useState(""),[highlightId,setHighlightId]=useState("");
+ const [mediaFilter,setMediaFilter]=useState("all"),[mediaTranscript,setMediaTranscript]=useState("");
+ const [shareResource,setShareResource]=useState(""),[shareExpiry,setShareExpiry]=useState("never"),[createdLink,setCreatedLink]=useState(""),[copiedLink,setCopiedLink]=useState(false);
+ const [groupName,setGroupName]=useState(""),[groupDesc,setGroupDesc]=useState(""),[inviteGroup,setInviteGroup]=useState(""),[inviteUser,setInviteUser]=useState(""),[contacts,setContacts]=useState<any>(null),[inviteDone,setInviteDone]=useState(false),[shareError,setShareError]=useState("");
  const course=courses.find(c=>c.id===active),day=snap?.day,lessons=course?.companion?.sections||[],lesson=lessons[day?.currentLesson||0]||{};
  const enrollment=school.enrollments.find((e:any)=>e.courseId===active);
  const state=day?.state,locked=state==="BREAK_LOCKED",handoff=state==="HUMAN_HANDOFF";
@@ -92,6 +108,77 @@ export default function Classroom(){
  useEffect(()=>{if(loaded&&identity?.id&&active){localStorage.setItem(`classroom-${identity.id}-draft-${active}`,JSON.stringify({draft,note,question}))}},[draft,note,question,active,loaded,identity?.id]);
  useEffect(()=>{if(tool!=="meeting"){stream.current?.getTracks().forEach(t=>t.stop());setCamera(false)}},[tool]);
  function restoreDraft(id:number,userId=identity?.id){try{const saved=JSON.parse(localStorage.getItem(`classroom-${userId}-draft-${id}`)||"{}");setDraft(saved.draft||"");setNote(saved.note||"");setQuestion(saved.question||"")}catch{setDraft("");setNote("");setQuestion("")}}
+
+ // ---- BL-7 depth: the portal face's Learn APIs, consumed by the canvas.
+ async function learnFetch(url:string,body?:any){
+  let r:Response;
+  try{r=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined)}
+  catch{throw new Error("The Learn service is starting up. Please wait a moment and try again.")}
+  const j:any=await r.json().catch(()=>null);
+  if(r.status===401)throw new Error("Sign in through your customer portal to open this part of your classroom.");
+  if(!r.ok||!j)throw new Error(j?.error||"Request failed");
+  return j;
+ }
+ async function loadDepth(key:"home"|"books"|"media"|"share"){
+  setDepthBusy(key);setDepthError(e=>({...e,[key]:""}));
+  try{
+   const j=await learnFetch(key==="home"?"/api/customer/learn/home":`/api/customer/learn/sections?section=${key}`);
+   if(key==="home")setLearnHome(j);else if(key==="books")setBooksData(j);else if(key==="media")setMediaData(j);else setShareData(j);
+  }catch(e:any){setDepthError(prev=>({...prev,[key]:e.message}))}
+  finally{setDepthBusy("")}
+ }
+ useEffect(()=>{if(tool==="progress"&&!learnHome)void loadDepth("home");if(tool==="books"&&!booksData)void loadDepth("books");if(tool==="media"&&!mediaData)void loadDepth("media");if(tool==="share"&&!shareData)void loadDepth("share")},[tool]);
+ // Global search (§6.16.1.1.4): the same endpoint the portal shell uses —
+ // published courses + lessons in enrolled courses, debounced.
+ useEffect(()=>{if(search.trim().length<2){setGResults(null);return}const t=setTimeout(async()=>{try{const r=await fetch(`/api/customer/learn/search?q=${encodeURIComponent(search.trim())}`);const j=r.ok?await r.json():null;if(j&&!j.error)setGResults(j)}catch{}},250);return()=>clearTimeout(t)},[search]);
+ const voiceSupported=typeof window!=="undefined"&&("SpeechRecognition" in window||"webkitSpeechRecognition" in window);
+ function startVoice(){
+  const w=window as any;const Ctor=w.SpeechRecognition||w.webkitSpeechRecognition;if(!Ctor)return;
+  const rec=new Ctor();rec.lang="en-US";
+  rec.onresult=(e:any)=>{const t=e.results?.[0]?.[0]?.transcript||"";if(t)setSearch(t)};
+  rec.onend=()=>setListening(false);rec.onerror=()=>setListening(false);
+  setListening(true);try{rec.start()}catch{setListening(false)}
+ }
+ function openGlobalCourse(gc:any){
+  setSearch("");
+  const enrolled=courses.find(c=>(c as any).uuid===gc.id);
+  if(enrolled){void changeCourse(enrolled.id);return}
+  const cat=catalog.find((c:any)=>c.uuid===gc.id);
+  if(cat){void enrollIn(cat);return}
+  setNotice(`"${gc.title}" is a published course — find it under My courses to enroll.`);navigate("courses");
+ }
+ function openGlobalLesson(gl:any){
+  setSearch("");
+  const enrolled=courses.find(c=>short(c)===gl.courseTitle);
+  if(enrolled){void changeCourse(enrolled.id);return}
+  setNotice(`That lesson is in ${gl.courseTitle||"a published course"} — enroll from My courses to open it here.`);navigate("courses");
+ }
+ async function sharePost(payload:any){return learnFetch("/api/customer/learn/sections",{section:"share",...payload})}
+ async function createShareLink(){
+  const [resourceType,resourceId]=shareResource.split(":");
+  if(!resourceType||!resourceId){setShareError("Choose something to share first.");return}
+  setDepthBusy("share-link");setShareError("");setCreatedLink("");setCopiedLink(false);
+  try{const r=await sharePost({action:"create_link",resourceType,resourceId,expiresDays:shareExpiry==="never"?null:Number(shareExpiry)});if(r.url)setCreatedLink(r.url);await loadDepth("share")}
+  catch{setShareError("That link could not be created. Please try again.")}finally{setDepthBusy("")}
+ }
+ async function createGroup(){
+  if(!groupName.trim()){setShareError("Give the group a name first.");return}
+  setDepthBusy("share-group");setShareError("");
+  try{await sharePost({action:"create_group",name:groupName,description:groupDesc});setGroupName("");setGroupDesc("");await loadDepth("share")}
+  catch{setShareError("That group could not be created. Please try again.")}finally{setDepthBusy("")}
+ }
+ async function loadContacts(){if(contacts!==null)return;try{const j=await learnFetch("/api/customer/learn/sections?section=messages");setContacts(j.contacts||[])}catch{setContacts([])}}
+ async function sendInvite(){
+  if(!inviteGroup||!inviteUser){setShareError("Choose a group and a person to invite.");return}
+  setDepthBusy("share-invite");setShareError("");setInviteDone(false);
+  try{await sharePost({action:"invite",groupId:inviteGroup,inviteeUserId:inviteUser});setInviteDone(true);await loadDepth("share")}
+  catch{setShareError("That invite could not be sent. You can only invite your course contacts.")}finally{setDepthBusy("")}
+ }
+ async function addToLibrary(item:any){
+  setAddingId(item.id);
+  try{await learnFetch("/api/customer/learn/sections",{section:"books",action:"add_to_library",contentItemId:item.id});await loadDepth("books");setBookTab("library")}
+  catch{setError("That book could not be added. Please try again.")}finally{setAddingId("")}
+ }
 
  useEffect(()=>{if(!voice||!latest?.content||busy)return;readAloud(latest.content);return()=>window.speechSynthesis?.cancel()},[latest?.id,voice]);
  useEffect(()=>{if(identity?.id){try{setMeetingLinks(JSON.parse(localStorage.getItem(`${saveKey}-meetings`)||"{}"))}catch{}}},[identity?.id]);
@@ -214,6 +301,99 @@ export default function Classroom(){
   if(tool==="notes")return <div className="surface-padding"><span className="eyebrow">YOUR THINKING, KEPT TOGETHER</span><h2>Notebook</h2><div className="notebook"><small>{short(course)} / {lesson.title}</small><textarea aria-label="Notebook entry" placeholder="Start with an idea, a question, or something you want to remember…" value={note} onChange={e=>setNote(e.target.value)}/><button className="primary" onClick={saveNote} disabled={!note.trim()}><Check size={15}/> Save note</button></div><h3>Saved notes</h3>{ws.notes.filter((n:any)=>n.courseId===active).map((n:any)=><article className="saved-note" key={n.id}><b>{n.title}</b><p>{n.body}</p><small>{new Date(n.updatedAt).toLocaleDateString()}</small></article>)}</div>;
   if(tool==="files")return <div className="surface-padding"><div className="upload-zone"><Upload size={28}/><h3>Bring your work into the room.</h3><p>PDF, documents, images and other files · up to 10 MB</p><label className="primary">Choose a file<input type="file" aria-label="Upload file" hidden onChange={e=>{if(e.target.files?.[0])void upload(e.target.files[0])}}/></label></div>{ws.files.map((f:any)=><a className="resource-row" key={f.id} href={`/api/workspace/files/${f.id}`} download><FileText size={20}/><div><b>{f.name}</b><small>{f.mime} · {Math.ceil((f.size||0)/1024)} KB</small></div><ArrowUpRight size={16}/></a>)}</div>;
   if(tool==="evidence"||tool==="ledger")return <div className="surface-padding"><p className="demo-note">AI-accepted reasoning is formative evidence, not certified mastery.</p>{(snap?.attempts||[]).slice().reverse().map((a:any)=><article className="evidence-entry" key={a.id}><span className={`status ${a.passed?"good":""}`}>{a.workKind} · {a.passed?"Accepted":"Needs work"}</span><h3>{a.item}</h3><blockquote>{a.response}</blockquote><p>{a.feedback}</p><small>{new Date(a.createdAt).toLocaleString()}</small></article>)}{tool==="ledger"&&(snap?.events||[]).slice().reverse().map((e:any)=><div className="ledger-event" key={e.id}><Clock3 size={14}/><b>{e.eventType.replaceAll("_"," ").toLowerCase()}</b><time>{clock(e.createdAt)}</time></div>)}{!totalAttempts&&<Empty title="Evidence grows from your work">Attempts and feedback will appear here—not completion counters.</Empty>}</div>;
+  if(tool==="progress"){
+   if(depthError.home)return <div className="surface-padding"><Empty title="Your progress could not be loaded">{depthError.home}</Empty><button className="secondary" onClick={()=>loadDepth("home")}>Try again</button></div>;
+   if(!learnHome)return <div className="surface-padding"><Empty title="Loading your progress…">Badges, points, streaks and mastery from your learning record.</Empty></div>;
+   const h=learnHome,streakTop=(h.streaks||[]).reduce((a:number,s:any)=>Math.max(a,s.currentStreakDays||0),0),streakLong=(h.streaks||[]).reduce((a:number,s:any)=>Math.max(a,s.longestStreakDays||0),0);
+   return <div className="surface-padding">
+    <div className="stat-cards">
+     <div className="stat-card"><small>Points</small><b>{h.points?h.points.totalPoints:"—"}</b><span>{h.points?`${h.points.pointsThisWeek} this week · ${h.points.pointsThisMonth} this month`:"No points recorded yet"}</span></div>
+     <div className="stat-card"><small><Flame size={11}/> Streak</small><b>{(h.streaks||[]).length?`${streakTop} day${streakTop===1?"":"s"}`:"—"}</b><span>{(h.streaks||[]).length?`Longest streak ${streakLong} days`:"No streak yet — today can start one"}</span></div>
+     <div className="stat-card"><small>Momentum</small><b>{(h.streaks||[]).length?`${streakTop} day streak`:"—"}</b><span>{h.points?`${h.points.pointsThisWeek} points this week`:"Momentum derives from your streak and this week's points"}</span></div>
+     <div className="stat-card"><small>Confidence</small><b>{h.confidence?Number(h.confidence.averageScore).toFixed(2):"—"}</b><span>{h.confidence?`${h.confidence.assessmentsCount} AI competency assessment${h.confidence.assessmentsCount===1?"":"s"} · latest level ${h.confidence.latestLevel||"—"}`:"No competency assessments yet"}</span></div>
+    </div>
+    <h3>Mastery</h3>
+    {h.mastery?<><p className="subtle">Average {h.mastery.averagePercentage}% across {h.mastery.skillsTracked} skills · {h.mastery.signedOffCount} signed off{h.mastery.topSkill?` · strongest: ${h.mastery.topSkill.name} (${h.mastery.topSkill.progressPercentage}%)`:""}</p>{(h.skillProgress||[]).map((s:any)=><div className="work-row" key={s.id}><div><b>{s.skillName||"Skill"}</b><small>{s.competencyLevel||"In progress"}{s.isSignedOff?" · Signed off":""} · {s.assessmentCount} assessment{s.assessmentCount===1?"":"s"}</small></div><div className="progress-track"><div className="progress-fill" style={{width:`${Math.min(100,Math.max(0,s.progressPercentage||0))}%`}}/></div><span className="status">{Math.round(s.progressPercentage||0)}%</span></div>)}</>:<p className="subtle">No skill progress recorded yet. Assessed work in your courses builds your mastery here.</p>}
+    <h3>Achievement badges</h3>
+    {(h.badges||[]).length?<div className="badge-grid">{h.badges.map((b:any)=><div className="badge-card" key={b.id}>{b.iconUrl?<img src={b.iconUrl} alt=""/>:<Award size={26}/>}<b>{b.name||"Badge"}</b><small>{b.badgeType||"Achievement"}{b.pointsValue?` · ${b.pointsValue} pts`:""}</small><small>{b.awardedAt?new Date(b.awardedAt).toLocaleDateString():""}</small></div>)}</div>:<Empty title="No badges yet">Badges you earn in your courses will be displayed here.</Empty>}
+    {(h.pointTransactions||[]).length>0&&<><h3>Recent points</h3>{h.pointTransactions.slice(0,8).map((t:any)=><div className="work-row" key={t.id}><div><b>{t.reason||"Points earned"}</b><small>{t.sourceType||""}{t.createdAt?` · ${new Date(t.createdAt).toLocaleDateString()}`:""}</small></div><span className="status good">+{t.points}</span></div>)}</>}
+   </div>;
+  }
+  if(tool==="books"){
+   if(depthError.books)return <div className="surface-padding"><Empty title="Your books could not be loaded">{depthError.books}</Empty><button className="secondary" onClick={()=>loadDepth("books")}>Try again</button></div>;
+   if(!booksData)return <div className="surface-padding"><Empty title="Opening your books…">Reading lists, reading progress and the library from your learning record.</Empty></div>;
+   const b=booksData,progress=b.readingProgress||[],inProg=progress.filter((p:any)=>!p.completedAt&&p.readingStatus!=="completed"),fin=progress.filter((p:any)=>p.completedAt||p.readingStatus==="completed");
+   const vals=progress.map((p:any)=>p.progressPercentage).filter((v:any)=>v!=null),overall=vals.length?Math.round(vals.reduce((a:number,v:number)=>a+v,0)/vals.length):null;
+   const lists=b.readingLists||[],libItems=b.libraryItems||[];
+   const bookCard=(p:any)=><div className="work-row" key={p.id}><span className="book-tile" style={{background:tone}}>{(p.itemTitle||"R").charAt(0).toUpperCase()}</span><div><b>{p.itemTitle||"Reading in progress"}</b><small>{p.itemType?`${p.itemType.replaceAll("_"," ")} · `:""}{p.courseTitle||""}{p.currentSection?` · ${p.currentSection}`:""}</small><small>{p.currentPage!=null&&p.totalPages!=null?`Page ${p.currentPage} of ${p.totalPages}`:p.currentPage!=null?`Page ${p.currentPage}`:""}{p.lastReadAt?` · Last read ${new Date(p.lastReadAt).toLocaleDateString()}`:""}</small>{p.progressPercentage!=null&&<div className="progress-line"><div className="progress-track"><div className="progress-fill" style={{width:`${Math.min(100,Math.max(0,p.progressPercentage))}%`}}/></div><span>{Math.round(p.progressPercentage)}%</span></div>}</div>{p.contentItemId&&<button className="secondary" onClick={()=>{setHighlightId(p.contentItemId);setBookTab("library")}}>Continue</button>}</div>;
+   return <div className="surface-padding">
+    <div className="stat-cards">
+     <div className="stat-card"><small>Reading progress</small><b>{overall==null?"—":`${overall}%`}</b><span>Across everything you&apos;re reading</span></div>
+     <div className="stat-card"><small>Books read</small><b>{fin.length}</b><span>Finished reads</span></div>
+     <div className="stat-card"><small>Hours this month</small><b>{b.hoursThisMonth??0}</b><span>Time spent reading</span></div>
+    </div>
+    <div className="depth-tabs" role="tablist" aria-label="Books views">{([["continue",`Continue reading (${inProg.length})`],["finished",`Finished (${fin.length})`],["library","My library"],["add","Add to library"]] as const).map(([k,label])=><button key={k} role="tab" aria-selected={bookTab===k} className={bookTab===k?"selected":""} onClick={()=>setBookTab(k)}>{label}</button>)}</div>
+    {bookTab==="continue"&&(inProg.length?inProg.map(bookCard):<Empty title="Nothing in progress">You don&apos;t have any reading under way. Add a book from the library and it will show up here as you read.</Empty>)}
+    {bookTab==="finished"&&(fin.length?fin.map((p:any)=><div className="work-row" key={p.id}><span className="book-tile" style={{background:tone}}>{(p.itemTitle||"B").charAt(0).toUpperCase()}</span><div><b>{p.itemTitle||"Finished read"}</b><small>{p.courseTitle?`${p.courseTitle} · `:""}{p.completedAt?`Finished ${new Date(p.completedAt).toLocaleDateString()}`:"Finished"}</small></div><CheckCheck size={18}/></div>):<Empty title="No finished reads yet">Books you finish will be listed here.</Empty>)}
+    {bookTab==="library"&&(lists.length?lists.map((l:any)=><div key={l.id}><h3>{l.title}</h3>{l.description&&<p className="subtle">{l.description}</p>}{(l.items||[]).length?(l.items||[]).map((i:any)=><div className={`work-row${i.contentItemId&&i.contentItemId===highlightId?" highlight":""}`} key={i.id}><span className="book-tile" style={{background:tone}}>{(i.title||"B").charAt(0).toUpperCase()}</span><div><b>{i.title||"Untitled item"}</b>{i.itemType&&<small>{i.itemType.replaceAll("_"," ")}</small>}</div></div>):<p className="subtle">This list is empty.</p>}</div>):<Empty title="Your library is empty">You haven&apos;t saved any reading lists yet. Add a book from the library and your shelf will start here.</Empty>)}
+    {bookTab==="add"&&(libItems.length?libItems.map((item:any)=><div className="work-row" key={item.id}>{item.coverUrl?<img className="book-cover" src={item.coverUrl} alt=""/>:<span className="book-tile" style={{background:tone}}>{(item.title||"B").charAt(0).toUpperCase()}</span>}<div><b>{item.title}</b><small>{item.author||""}{item.itemType?`${item.author?" · ":""}${item.itemType.replaceAll("_"," ")}`:""}</small></div><button className="secondary" disabled={addingId===item.id} onClick={()=>addToLibrary(item)}>{addingId===item.id?"Adding…":"Add to library"}</button></div>):<Empty title="Nothing to add right now">Every library book is already on your lists, or the school hasn&apos;t stocked the library yet.</Empty>)}
+   </div>;
+  }
+  if(tool==="media"){
+   if(depthError.media)return <div className="surface-padding"><Empty title="Media could not be loaded">{depthError.media}</Empty><button className="secondary" onClick={()=>loadDepth("media")}>Try again</button></div>;
+   if(!mediaData)return <div className="surface-padding"><Empty title="Opening media…">Published course media from your school.</Empty></div>;
+   const rows=mediaData.media||[];
+   const kindOf=(x:any)=>{const t=(x.assetType||"").toLowerCase(),mime=(x.mimeType||"").toLowerCase();if(t.includes("video")||mime.startsWith("video/"))return "video";if(t.includes("audio")||t.includes("podcast")||mime.startsWith("audio/"))return "audio";if(t.includes("image")||t.includes("diagram")||mime.startsWith("image/"))return "image";return "other"};
+   const counts:Record<string,number>={video:0,audio:0,image:0,other:0};rows.forEach((x:any)=>{counts[kindOf(x)]++});
+   const visible=mediaFilter==="all"?rows:rows.filter((x:any)=>kindOf(x)===mediaFilter);
+   if(!rows.length)return <div className="surface-padding"><Empty title="No media published">Your school hasn&apos;t published any media yet. Videos, audio, and diagrams from your courses will appear here.</Empty></div>;
+   return <div className="surface-padding">
+    <p className="subtle">Published course media — lessons on video and audio, diagrams, and more. Upload is a school-side action in this data model, so nothing here pretends otherwise.</p>
+    <div className="depth-tabs" role="tablist" aria-label="Media filters">{([["all",`All (${rows.length})`],["video",`Video (${counts.video})`],["audio",`Audio (${counts.audio})`],["image",`Images (${counts.image})`],["other",`Other (${counts.other})`]] as const).map(([k,label])=><button key={k} role="tab" aria-selected={mediaFilter===k} className={mediaFilter===k?"selected":""} onClick={()=>setMediaFilter(k)}>{label}</button>)}</div>
+    {visible.length?<div className="media-grid">{visible.map((x:any)=>{const kind=kindOf(x);return <article className="media-card" key={x.id}>
+     {kind==="video"&&x.fileUrl?<video controls preload="metadata" poster={x.thumbnailUrl||undefined} src={x.fileUrl}>{x.captionsUrl&&<track kind="captions" src={x.captionsUrl} label="Captions"/>}</video>:kind==="image"&&x.fileUrl?<img src={x.fileUrl} alt={x.title}/>:x.thumbnailUrl?<img src={x.thumbnailUrl} alt=""/>:<div className="media-fallback"><Clapperboard size={34}/></div>}
+     <div className="media-body"><b>{x.title}</b><small>{(x.assetType||"media").replaceAll("_"," ")}{x.durationSeconds?` · ${Math.floor(x.durationSeconds/60)}:${String(Math.round(x.durationSeconds%60)).padStart(2,"0")}`:""}{x.createdAt?` · ${new Date(x.createdAt).toLocaleDateString()}`:""}</small>
+     {kind==="audio"&&x.fileUrl&&<audio controls preload="metadata" src={x.fileUrl}/>}
+     {x.description&&<p>{x.description}</p>}
+     {kind==="other"&&x.fileUrl&&<a className="text-button" href={x.fileUrl} target="_blank" rel="noreferrer">Open media <ExternalLink size={13}/></a>}
+     {x.transcript&&<button className="text-button" onClick={()=>setMediaTranscript(mediaTranscript===x.id?"":x.id)}>{mediaTranscript===x.id?"Hide transcript":"View transcript"}</button>}
+     {x.transcript&&mediaTranscript===x.id&&<div className="transcript-box">{x.transcript}</div>}
+     </div></article>})}</div>:<Empty title="Nothing in this filter">No media of this kind has been published yet.</Empty>}
+   </div>;
+  }
+  if(tool==="share"){
+   if(depthError.share)return <div className="surface-padding"><Empty title="Share could not be loaded">{depthError.share}</Empty><button className="secondary" onClick={()=>loadDepth("share")}>Try again</button></div>;
+   if(!shareData)return <div className="surface-padding"><Empty title="Opening share…">Your share links and study groups.</Empty></div>;
+   const s=shareData,links=s.sharedLinks||[],groups=s.studyGroups||[],sh=s.shareable||{notes:[],readingLists:[],notebookPages:[]};
+   const resourceOptions=[...(sh.notes||[]).map((n:any)=>({key:`note:${n.id}`,label:`Note — ${n.label}`})),...(sh.readingLists||[]).map((n:any)=>({key:`reading_list:${n.id}`,label:`Reading list — ${n.label}`})),...(sh.notebookPages||[]).map((n:any)=>({key:`notebook_page:${n.id}`,label:`Notebook page — ${n.label}`}))];
+   const RES_LABEL:Record<string,string>={note:"Note",reading_list:"Reading list",notebook_page:"Notebook page"};
+   return <div className="surface-padding">
+    {shareError&&<div className="notice error" role="alert"><span>{shareError}</span><button aria-label="Dismiss message" onClick={()=>setShareError("")}><X size={15}/></button></div>}
+    <h3>Share a link</h3>
+    {resourceOptions.length?<>
+     <div className="share-controls">
+      <select aria-label="What to share" value={shareResource} onChange={e=>setShareResource(e.target.value)}><option value="">Choose what to share…</option>{resourceOptions.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}</select>
+      <select aria-label="Link expiry" value={shareExpiry} onChange={e=>setShareExpiry(e.target.value)}><option value="never">Never expires</option><option value="7">Expires in 7 days</option><option value="30">Expires in 30 days</option><option value="90">Expires in 90 days</option></select>
+      <button className="primary" disabled={depthBusy==="share-link"} onClick={createShareLink}>{depthBusy==="share-link"?"Creating…":"Create link"}</button>
+     </div>
+     {createdLink&&<div className="created-link"><code>{createdLink}</code><button className="secondary" onClick={()=>{const full=createdLink.startsWith("http")?createdLink:`${window.location.origin}${createdLink}`;navigator.clipboard?.writeText(full).then(()=>setCopiedLink(true)).catch(()=>{})}}>{copiedLink?<><Check size={13}/> Copied</>:<><Copy size={13}/> Copy link</>}</button><small>This link is shown once — copy it now. Anyone with it can view the resource until it expires or is turned off.</small></div>}
+    </>:<p className="subtle">You don&apos;t have anything shareable yet. Notes you write, reading lists you keep, and notebook pages you make can be shared from here.</p>}
+    <h3>Your share links</h3>
+    {links.length?links.map((l:any)=><div className="work-row" key={l.id}><Link2 size={18}/><div><b>{RES_LABEL[l.resourceType]||"Shared resource"}</b><small>{l.shareType?`${l.shareType.replaceAll("_"," ")} access · `:""}{l.accessCount} view{l.accessCount===1?"":"s"}{l.createdAt?` · Created ${new Date(l.createdAt).toLocaleDateString()}`:""}</small></div><span className="status">{l.expiresAt?`Expires ${new Date(l.expiresAt).toLocaleDateString()}`:"No expiry"}</span></div>):<Empty title="No share links yet">You haven&apos;t shared anything. Create a link above and it will be tracked here.</Empty>}
+    <h3>Study groups</h3>
+    {groups.length?groups.map((g:any)=><div className="work-row" key={g.id}><Users size={18}/><div><b>{g.groupName}</b>{g.description&&<small>{g.description}</small>}</div><span className="status">{g.currentMembers}{g.maxMembers?` / ${g.maxMembers}`:""} members{g.myRole?` · You: ${g.myRole}`:""}</span></div>):<Empty title="No study groups yet">You&apos;re not in any study groups. Create one below, or accept an invite from a classmate.</Empty>}
+    <div className="share-grid">
+     <div className="depth-panel"><h3>Create a group</h3><div className="depth-form"><input aria-label="Group name" placeholder="Group name" maxLength={120} value={groupName} onChange={e=>setGroupName(e.target.value)}/><input aria-label="Group description" placeholder="What is this group for? (optional)" maxLength={500} value={groupDesc} onChange={e=>setGroupDesc(e.target.value)}/><button className="primary" disabled={depthBusy==="share-group"} onClick={createGroup}>{depthBusy==="share-group"?"Creating…":"Create group"}</button></div></div>
+     <div className="depth-panel"><h3><UserPlus size={15}/> Invite to a group</h3>{groups.length?<div className="depth-form">
+      <select aria-label="Group" value={inviteGroup} onFocus={loadContacts} onChange={e=>setInviteGroup(e.target.value)}><option value="">Choose a group…</option>{groups.map((g:any)=><option key={g.id} value={g.id}>{g.groupName}</option>)}</select>
+      <select aria-label="Person to invite" value={inviteUser} onFocus={loadContacts} onChange={e=>setInviteUser(e.target.value)}><option value="">Choose a contact…</option>{(contacts||[]).map((c:any)=><option key={c.userId} value={c.userId}>{c.name||"Contact"}{c.context?` — ${c.context}`:""}</option>)}</select>
+      <button className="primary" disabled={depthBusy==="share-invite"} onClick={sendInvite}>{depthBusy==="share-invite"?"Inviting…":"Invite"}</button>
+      {inviteDone&&<p className="subtle">Invited — they&apos;ll see the group in their Share page.</p>}
+      <small>Invites add the person to the group in Learn. No email is sent from here.</small>
+     </div>:<p className="subtle">Create a group first, then invite your classmates here.</p>}</div>
+    </div>
+   </div>;
+  }
   if(tool==="meeting")return <div className="surface-padding"><div className="intro-row"><div><span className="eyebrow">MEETING ROOM</span><h2>A place for human support.</h2></div><Video size={26}/></div><p className="subtle">Professor keeps your place. Connect a meeting link to join your co-host’s actual call.</p><div className="meeting-preview">{camera?<video ref={video} muted playsInline/>:<><Video size={35}/><p>Your camera is off</p></>}<span>LOCAL PREVIEW · NOT TRANSMITTING</span></div><button className="secondary" onClick={cameraPreview}>{camera?<Square size={15}/>:<Video size={15}/>} {camera?"Stop camera":"Test camera"}</button>{cameraError&&<p role="alert">{cameraError}</p>}{(school.meetings.length?school.meetings:[{id:"general",title:"Classroom co-host",room:"No provider connected"}]).map((m:any)=><div className="meeting-detail" key={m.id}><h3>{m.title}</h3><p>{m.room} · {m.startsAt?new Date(m.startsAt).toLocaleString():"Schedule with your co-host"}</p>{meetingLinks[String(m.id)]?<a className="primary" target="_blank" rel="noreferrer" href={meetingLinks[String(m.id)]}>Open connected meeting <ExternalLink size={14}/></a>:<><span className="status">Meeting link required</span><form className="meeting-link" onSubmit={e=>{e.preventDefault();storeMeeting(String(m.id))}}><input aria-label="Meeting URL" placeholder="https://meet.google.com/…" value={meetingLink} onChange={e=>setMeetingLink(e.target.value)}/><button className="secondary" disabled={!meetingLink}>Connect</button></form><small>Saved to this browser. No call is created by connecting a link.</small></>}</div>)}</div>;
   return null;
  }
@@ -224,7 +404,7 @@ export default function Classroom(){
    <span className="brand-divider"/>
    <div className="learner-id"><span className="avatar">{initialsOf(identity?.name)}</span><div><b>{identity?.name||"Learner"}</b><small>{course?.grade||"Diploma"} <span>· Leashed learner</span></small></div></div>
    <label className="course-switch"><BookOpen size={17}/><select aria-label="Active course" value={active} disabled={!!busy||locked||!courses.length} onChange={e=>changeCourse(Number(e.target.value))}>{!courses.length&&<option value={0}>Your classroom</option>}{courses.map(c=><option key={c.id} value={c.id}>{short(c)}</option>)}</select></label>
-   <div className="search-wrap"><Search size={16}/><input aria-label="Search classroom" placeholder="Find a lesson, course or task" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button aria-label="Close search" onClick={()=>setSearch("")}><X size={15}/></button>}{search&&<div className="search-results">{filteredCourses.map(c=><button key={c.id} onClick={()=>{setSearch("");void changeCourse(c.id)}}><BookOpen size={15}/><span>{short(c)}<small>Enrolled course</small></span></button>)}{searchItems.map(i=><button key={i.course.id+i.key} onClick={()=>{setSearch("");void startWork(i)}}><FileText size={15}/><span>{i.title}<small>{short(i.course)} · {i.kind}</small></span></button>)}{!filteredCourses.length&&!searchItems.length&&<p>No matching courses or tasks.</p>}</div>}</div>
+   <div className="search-wrap"><Search size={16}/><input aria-label="Search classroom" placeholder="Find a lesson, course or task" value={search} onChange={e=>setSearch(e.target.value)}/>{voiceSupported&&<button type="button" className={`voice-btn${listening?" listening":""}`} aria-label="Voice search" aria-pressed={listening} onClick={startVoice}><Mic size={15}/></button>}{search&&<button aria-label="Close search" onClick={()=>setSearch("")}><X size={15}/></button>}{search&&<div className="search-results">{filteredCourses.map(c=><button key={c.id} onClick={()=>{setSearch("");void changeCourse(c.id)}}><BookOpen size={15}/><span>{short(c)}<small>Enrolled course</small></span></button>)}{searchItems.map(i=><button key={i.course.id+i.key} onClick={()=>{setSearch("");void startWork(i)}}><FileText size={15}/><span>{i.title}<small>{short(i.course)} · {i.kind}</small></span></button>)}{(gResults?.courses||[]).filter((gc:any)=>!(courses as any[]).some((c:any)=>c.uuid===gc.id)).map((gc:any)=><button key={"g"+gc.id} onClick={()=>openGlobalCourse(gc)}><GraduationCap size={15}/><span>{gc.title}<small>Published course{gc.category?` · ${gc.category}`:""} — enroll to open</small></span></button>)}{(gResults?.lessons||[]).map((gl:any)=><button key={"l"+gl.id} onClick={()=>openGlobalLesson(gl)}><BookOpen size={15}/><span>{gl.title}<small>Lesson{gl.courseTitle?` · ${gl.courseTitle}`:""}</small></span></button>)}{!filteredCourses.length&&!searchItems.length&&!(gResults?.courses||[]).length&&!(gResults?.lessons||[]).length&&<p>No matching courses or tasks.</p>}</div>}</div>
    <button className="icon-btn notifications" aria-label="Open inbox" onClick={()=>navigate("inbox")}><Bell size={19}/>{ws.messages.length>0&&<i/>}</button>
    <button className="icon-btn" aria-label={voice?"Mute Professor":"Enable Professor voice"} onClick={()=>{setVoice(v=>!v);if(voice){window.speechSynthesis?.cancel();setSpeaking(false)}}}>{voice?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
    <button className="icon-btn" aria-label="Sign out" onClick={()=>{document.cookie="leashed_user=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";window.location.href="/learn/sign-in"}}><LogOut size={19}/></button>
