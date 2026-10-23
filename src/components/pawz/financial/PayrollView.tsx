@@ -94,7 +94,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [compForm, setCompForm] = useState({
     pay_type: 'hourly', hourly_rate: '', salary_amount: '',
     salary_period: 'annual', commission_rate: '',
+    // Withholding profile (acct_payroll_employees.tax_info) — the inputs
+    // the run engine computes tax_withheld from. taxLoaded gates sending
+    // tax_profile on save, so a failed profile read can never wipe it.
+    tax_federal_percent: '', tax_state_percent: '', tax_local_percent: '',
+    tax_additional_amount: '',
   });
+  const [taxLoaded, setTaxLoaded] = useState(false);
   const [compSaving, setCompSaving] = useState(false);
   const [compError, setCompError] = useState<string | null>(null);
   const [addEmpSaving, setAddEmpSaving] = useState(false);
@@ -141,9 +147,30 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       salary_amount: e.salaryAmount ? String(e.salaryAmount) : '',
       salary_period: e.salaryPeriod || 'annual',
       commission_rate: e.commissionRate == null ? '' : String(e.commissionRate),
+      tax_federal_percent: '', tax_state_percent: '', tax_local_percent: '',
+      tax_additional_amount: '',
     });
+    setTaxLoaded(false);
     setCompError(null);
     setShowEditComp(true);
+    // Prefill the recorded withholding profile (blank = none on file).
+    fetch(`/api/admin/payroll/employees/${e.id}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d?.ok) return;
+        const tp = d.tax_profile;
+        setTaxLoaded(true);
+        if (tp) {
+          setCompForm((f) => ({
+            ...f,
+            tax_federal_percent: tp.federal_percent != null ? String(tp.federal_percent) : '',
+            tax_state_percent: tp.state_percent != null ? String(tp.state_percent) : '',
+            tax_local_percent: tp.local_percent != null ? String(tp.local_percent) : '',
+            tax_additional_amount: tp.additional_amount != null ? String(tp.additional_amount) : '',
+          }));
+        }
+      })
+      .catch(() => {});
   };
 
   const handleSaveComp = async () => {
@@ -151,10 +178,21 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
     setCompSaving(true);
     setCompError(null);
     try {
+      const { tax_federal_percent, tax_state_percent, tax_local_percent, tax_additional_amount, ...payFields } = compForm;
       const r = await fetch(`/api/admin/payroll/employees/${selectedEmployee.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(compForm),
+        body: JSON.stringify({
+          ...payFields,
+          ...(taxLoaded ? {
+            tax_profile: {
+              federal_percent: tax_federal_percent === '' ? null : Number(tax_federal_percent),
+              state_percent: tax_state_percent === '' ? null : Number(tax_state_percent),
+              local_percent: tax_local_percent === '' ? null : Number(tax_local_percent),
+              additional_amount: tax_additional_amount === '' ? null : Number(tax_additional_amount),
+            },
+          } : {}),
+        }),
       });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to save compensation');
@@ -331,6 +369,37 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<{ run: any; items: any[] } | null>(null);
   const [runDetailLoading, setRunDetailLoading] = useState(false);
+  // Run lifecycle (BL-3): draft → approved → paid → posted (+ void from
+  // draft), via PATCH /api/admin/payroll/runs/[id]. 'pay' runs the
+  // disbursement gates + writes the quarter's 941 record; 'post' posts
+  // the balanced JE and stamps journal_id (see lib/payroll/lifecycle.ts).
+  const [runActionBusy, setRunActionBusy] = useState<string | null>(null);
+  const [runActionError, setRunActionError] = useState<string | null>(null);
+  const handleRunAction = async (action: string) => {
+    if (!runDetail?.run?.id) return;
+    if (action === 'void' && !window.confirm('Void this draft run? Its timesheets return to approved and its commission lines return to pending.')) return;
+    setRunActionBusy(action);
+    setRunActionError(null);
+    try {
+      const r = await fetch(`/api/admin/payroll/runs/${runDetail.run.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Transition failed');
+      const r2 = await fetch(`/api/admin/payroll/runs/${runDetail.run.id}`, { cache: 'no-store' });
+      const d2 = await r2.json();
+      if (d2.ok) setRunDetail({ run: d2.run, items: d2.items || [] });
+      const r3 = await fetch('/api/admin/payroll/runs', { cache: 'no-store' });
+      const d3 = await r3.json();
+      setPayrollRuns(d3.runs || []);
+    } catch (e) {
+      setRunActionError(e instanceof Error ? e.message : 'Transition failed');
+    } finally {
+      setRunActionBusy(null);
+    }
+  };
   React.useEffect(() => {
     if (!selectedRunId && payrollRuns.length > 0) setSelectedRunId(payrollRuns[0].id);
   }, [payrollRuns, selectedRunId]);
@@ -1248,6 +1317,29 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   <div className="p-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase">
                     {runDetail.run.number} · {runDetail.run.pay_period_start} → {runDetail.run.pay_period_end} · PAY DATE {runDetail.run.pay_date}
                   </div>
+                  {/* Run lifecycle actions — the run's status drives which
+                      transitions exist; the server enforces the same
+                      machine plus the disbursement gates. */}
+                  <div className="p-2.5 border-b border-border flex flex-wrap items-center gap-2 text-[10px]">
+                    <span className="font-semibold uppercase">Status: {String(runDetail.run.status).toUpperCase()}</span>
+                    {runDetail.run.status === 'posted' && runDetail.run.journal_id && (
+                      <span className="text-muted-foreground">· JOURNAL ENTRY {String(runDetail.run.journal_id).slice(0, 8)}…</span>
+                    )}
+                    <span className="flex-1" />
+                    {runDetail.run.status === 'draft' && (
+                      <>
+                        <button onClick={() => handleRunAction('approve')} disabled={!!runActionBusy} className="bg-primary text-primary-foreground px-2.5 py-1 font-semibold cursor-pointer disabled:opacity-50">{runActionBusy === 'approve' ? 'APPROVING…' : 'APPROVE RUN'}</button>
+                        <button onClick={() => handleRunAction('void')} disabled={!!runActionBusy} className="border border-border px-2.5 py-1 font-semibold cursor-pointer disabled:opacity-50">{runActionBusy === 'void' ? 'VOIDING…' : 'VOID RUN'}</button>
+                      </>
+                    )}
+                    {runDetail.run.status === 'approved' && (
+                      <button onClick={() => handleRunAction('pay')} disabled={!!runActionBusy} className="bg-primary text-primary-foreground px-2.5 py-1 font-semibold cursor-pointer disabled:opacity-50">{runActionBusy === 'pay' ? 'PAYING…' : 'MARK PAID — DISBURSE'}</button>
+                    )}
+                    {runDetail.run.status === 'paid' && (
+                      <button onClick={() => handleRunAction('post')} disabled={!!runActionBusy} className="bg-primary text-primary-foreground px-2.5 py-1 font-semibold cursor-pointer disabled:opacity-50">{runActionBusy === 'post' ? 'POSTING…' : 'POST TO BOOKS'}</button>
+                    )}
+                    {runActionError && <span className="w-full text-red-600 font-semibold">{runActionError}</span>}
+                  </div>
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-muted/40 border-b border-border text-[10px] uppercase font-semibold tabular-nums">
@@ -1274,7 +1366,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                       ))}
                     </tbody>
                   </table>
-                  <p className="p-2.5 text-[10px] text-muted-foreground">Tax withheld is $0.00 on every stub — no withholding engine exists; net equals gross.</p>
+                  <p className="p-2.5 text-[10px] text-muted-foreground">Tax withheld is computed per line by the withholding engine from the employee&apos;s recorded tax profile; a line with no profile on file withholds $0.00 and is flagged in the run summary. Net = gross − tax − post-tax deductions.</p>
                 </div>
               )}
             </div>
@@ -1310,9 +1402,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="border border-border p-4 bg-card">
               <h2 className="text-xs font-semibold uppercase mb-2">Status</h2>
               <p className="text-xs text-muted-foreground">
-                Payroll runs record tax_withheld as $0.00 — there is no withholding engine, so no
-                computed tax liabilities exist. The forms below are the only tax forms on record
-                (payroll_tax_forms); when the list is empty, no forms have been filed or recorded yet.
+                Payroll runs compute tax withheld per employee from their recorded withholding
+                profiles. When a run is paid, the quarter&apos;s Form 941 record is written to
+                payroll_tax_forms from the paid runs (status: draft — recorded, not filed). The
+                forms below are the tax forms on record; when the list is empty, no run has been
+                paid yet, so no forms have been recorded.
               </p>
             </div>
             <div className="border border-border p-4 bg-card">
@@ -1404,6 +1498,28 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
               )}
               <p className="col-span-2 text-muted-foreground">
                 Commission accrues automatically when this employee&apos;s appointments are completed, and is paid out in payroll runs. Leave a rate blank to clear it — no rate means no accrual.
+              </p>
+              <div className="col-span-2 border-t border-border pt-3">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Withholding Profile — recorded tax inputs (tax_info)</span>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Federal Withholding (%)</span>
+                <input type="number" min="0" max="100" step="0.1" value={compForm.tax_federal_percent} onChange={(e) => setCompForm({ ...compForm, tax_federal_percent: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="—" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">State Withholding (%)</span>
+                <input type="number" min="0" max="100" step="0.1" value={compForm.tax_state_percent} onChange={(e) => setCompForm({ ...compForm, tax_state_percent: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="—" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Local Withholding (%)</span>
+                <input type="number" min="0" max="100" step="0.1" value={compForm.tax_local_percent} onChange={(e) => setCompForm({ ...compForm, tax_local_percent: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="—" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Additional Withholding ($ / run)</span>
+                <input type="number" min="0" step="0.01" value={compForm.tax_additional_amount} onChange={(e) => setCompForm({ ...compForm, tax_additional_amount: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="—" />
+              </label>
+              <p className="col-span-2 text-muted-foreground">
+                Payroll computes this employee&apos;s tax withheld from these recorded inputs — there is no statutory rate table in the system and no rate is ever invented. All blank means no profile on file: withholding is $0.00 and the run flags the line. Tennessee has no state income tax on wages; record a state percent only if the employee&apos;s profile carries one.
               </p>
               {compError && <div className="col-span-2 text-red-600 font-semibold">{compError}</div>}
             </div>
