@@ -71,6 +71,7 @@ export const SECTION_MODULE: Record<string, string> = {
   'trust-safety': 'trust_safety',
   messages: 'support',
   settings: 'administration',
+  'identity-grants': 'administration',
   policies: 'policies',
   docs: 'docs',
   // Franchise Management Portal (network administration — master-only

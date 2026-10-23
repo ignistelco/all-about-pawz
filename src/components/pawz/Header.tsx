@@ -18,7 +18,6 @@ import {
   PawPrint,
   Phone,
   Plus,
-  Scissors,
   Search,
   Settings,
   UserCog,
@@ -32,6 +31,7 @@ import {
   pillarAllowed,
   sectionAllowed,
 } from '@/lib/admin/portal-nav';
+import { PortalSwitcher } from '@/components/pawz/PortalSwitcher';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -476,24 +476,13 @@ export const Header: React.FC<HeaderProps> = ({
                     Admin Settings
                   </DropdownMenuItem>
                 )}
-                {currentUser?.role === 'groomer' && (
-                  <DropdownMenuItem
-                    onClick={() => window.location.href = '/employee'}
-                    className="cursor-pointer text-[13px]"
-                  >
-                    <Scissors className="size-4" />
-                    Employee Portal
-                  </DropdownMenuItem>
-                )}
-                {currentUser?.role === 'seller' && (
-                  <DropdownMenuItem
-                    onClick={() => window.location.href = '/seller'}
-                    className="cursor-pointer text-[13px]"
-                  >
-                    <LayoutGrid className="size-4" />
-                    Seller Center
-                  </DropdownMenuItem>
-                )}
+                {/* Portal switching (X1): the grant-driven switcher replaces
+                    the old role-guess links, which navigated without
+                    re-primarying the session. It renders only the portals
+                    this identity actually holds (identity_grants via
+                    /api/auth/portal-session) and switches through
+                    POST /api/auth/switch. */}
+                <PortalSwitcher />
                 <DropdownMenuItem
                   onClick={() => onNavigateSection('profile')}
                   className="cursor-pointer text-[13px]"
