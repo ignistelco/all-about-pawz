@@ -51,6 +51,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   ] },
   { id: 'crm-send-message', domain: 'crm', label: 'Send Message', icon: 'MessageSquare', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'body', label: 'Message', type: 'textarea', required: true, placeholder: 'Message text' } ] },
   { id: 'crm-add-note', domain: 'crm', label: 'Add Note', icon: 'StickyNote', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'body', label: 'Note', type: 'textarea', required: true, placeholder: 'Note text' } ] },
+  { id: 'crm-intake-form', domain: 'crm', label: 'Intake Form', icon: 'ClipboardCheck', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'pet_id', label: 'Pet ID', type: 'uuid', placeholder: '00000000-0000-...' }, { name: 'name', label: 'Form Name', type: 'text', placeholder: 'Customer Intake Form' } ] },
   // 2. Customer
   { id: 'cust-take-payment', domain: 'customer', label: 'Take Payment', icon: 'CreditCard', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
@@ -70,6 +71,13 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   { id: 'cust-merge-household', domain: 'customer', label: 'Merge Household', icon: 'Users', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [
     { name: 'customer_ids', label: 'Customer IDs (comma-separated)', type: 'textarea', required: true, placeholder: 'uuid1, uuid2' },
     { name: 'name', label: 'Household Name', type: 'text', placeholder: 'Smith Household' },
+  ] },
+  { id: 'cust-edit-customer', domain: 'customer', label: 'Edit Customer', icon: 'FileEdit', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [
+    { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+    { name: 'first_name', label: 'First Name', type: 'text', placeholder: 'Jane' },
+    { name: 'last_name', label: 'Last Name', type: 'text', placeholder: 'Doe' },
+    { name: 'email', label: 'Email', type: 'email', placeholder: 'jane@example.com' },
+    { name: 'phone', label: 'Phone', type: 'text', placeholder: '555-123-4567' },
   ] },
   { id: 'cust-update-documents', domain: 'customer', label: 'Update Documents', icon: 'FileEdit', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [
     { name: 'document_id', label: 'Document ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
@@ -155,6 +163,11 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'customer_id', label: 'Customer ID (optional)', type: 'uuid' },
   ] },
   { id: 'order-restock', domain: 'orders', label: 'Restock / Add New Inventory', icon: 'Package', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
+    { name: 'sku_id', label: 'SKU ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+    { name: 'quantity', label: 'Quantity', type: 'number', required: true, placeholder: '10' },
+    { name: 'unit_cost', label: 'Unit Cost', type: 'number', placeholder: '15.50' },
+  ] },
+  { id: 'order-add-inventory', domain: 'orders', label: 'Add Inventory', icon: 'ListPlus', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
     { name: 'sku_id', label: 'SKU ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
     { name: 'quantity', label: 'Quantity', type: 'number', required: true, placeholder: '10' },
     { name: 'unit_cost', label: 'Unit Cost', type: 'number', placeholder: '15.50' },
