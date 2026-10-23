@@ -343,8 +343,21 @@ type PolicyRule = {
   window_days: number; is_legal_minimum: boolean; notes: string | null; is_active: boolean;
 };
 
+type ExemptionRequest = {
+  id: string; seller_id: string; seller_name: string | null; status: string;
+  appeal_text: string; decision: string | null; decided_at: string | null; created_at: string;
+};
+type SellerRuleRow = {
+  id: string; seller_id: string; seller_name: string | null; rule_type: string;
+  listing_id: string | null; is_active: boolean; created_at: string;
+};
+
 const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const [policyRules, setPolicyRules] = useState<PolicyRule[]>([]);
+  const [exemptionRequests, setExemptionRequests] = useState<ExemptionRequest[]>([]);
+  const [sellerRules, setSellerRules] = useState<SellerRuleRow[]>([]);
+  const [ruleUsage, setRuleUsage] = useState<Record<string, number>>({});
+  const [usageBasis, setUsageBasis] = useState('');
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [sellers, setSellers] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -358,6 +371,14 @@ const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) =>
       .then((r) => (r.ok ? r.json() : {}))
       .then((j: any) => {
         setPolicyRules(j.policyRules || []);
+        setExemptionRequests(j.exemptionRequests || []);
+        setSellerRules(j.sellerRules || []);
+        const usage: Record<string, number> = {};
+        for (const u of (j.ruleUsage || []) as Array<{ rule_id: string; resolved_requests: number }>) {
+          usage[u.rule_id] = Number(u.resolved_requests || 0);
+        }
+        setRuleUsage(usage);
+        setUsageBasis(j.rule_usage_basis || '');
         setCategories(j.categories || []);
         setSellers(j.sellers || []);
         setLoading(false);
@@ -524,6 +545,88 @@ const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) =>
           </div>
           <button onClick={createSellerRule} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white">Create seller rule</button>
         </div>
+      </div>
+
+      <h3 className="text-sm font-semibold uppercase tracking-wide mt-6">Exemption requests — decisions</h3>
+      <p className="text-[11px] text-muted-foreground mt-0.5">
+        Sellers file return-policy exemption requests from their Return rules page (seller_appeals,
+        type return_policy_exemption). The decision is stamped on the request, audited, and notified
+        to the seller. A decided request is final at this desk.
+      </p>
+      <div className="border mt-3 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[10px] uppercase text-muted-foreground border-b">
+              <th className="p-2.5 font-medium">Seller</th>
+              <th className="p-2.5 font-medium">Request</th>
+              <th className="p-2.5 font-medium">Filed</th>
+              <th className="p-2.5 font-medium">Status</th>
+              <th className="p-2.5 font-medium">Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!loading && exemptionRequests.length === 0 && (
+              <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No exemption requests filed.</td></tr>
+            )}
+            {exemptionRequests.map((x) => (
+              <tr key={x.id} className="border-b align-top">
+                <td className="p-2.5">{x.seller_name || x.seller_id}</td>
+                <td className="p-2.5 text-muted-foreground whitespace-pre-wrap max-w-md">{x.appeal_text}</td>
+                <td className="p-2.5">{new Date(x.created_at).toLocaleDateString()}</td>
+                <td className="p-2.5 capitalize">{x.status}</td>
+                <td className="p-2.5">
+                  {x.status === 'pending' ? (
+                    <div className="flex gap-1.5">
+                      <button onClick={() => void call('POST', { leg: 'exemption', id: x.id, decision: 'approved' }, 'Exemption approved — the seller has been notified.')} className="px-2 py-1 text-[11px] font-medium border">Approve</button>
+                      <button onClick={() => void call('POST', { leg: 'exemption', id: x.id, decision: 'denied' }, 'Exemption denied — the seller has been notified.')} className="px-2 py-1 text-[11px] font-medium border text-red-700">Deny</button>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {x.decision || x.status}
+                      {x.decided_at ? ` · ${new Date(x.decided_at).toLocaleDateString()}` : ''}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className="text-sm font-semibold uppercase tracking-wide mt-6">Seller rules &amp; usage</h3>
+      <p className="text-[11px] text-muted-foreground mt-0.5">
+        Source: seller_return_rules. Usage (Keep It / Replacement): {usageBasis || 'reported by the desk read.'}
+      </p>
+      <div className="border mt-3 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[10px] uppercase text-muted-foreground border-b">
+              <th className="p-2.5 font-medium">Seller</th>
+              <th className="p-2.5 font-medium">Rule type</th>
+              <th className="p-2.5 font-medium">Scope</th>
+              <th className="p-2.5 font-medium">Active</th>
+              <th className="p-2.5 font-medium">Resolved returns since rule recorded</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!loading && sellerRules.length === 0 && (
+              <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No seller rules recorded.</td></tr>
+            )}
+            {sellerRules.map((r) => (
+              <tr key={r.id} className="border-b align-top">
+                <td className="p-2.5">{r.seller_name || r.seller_id}</td>
+                <td className="p-2.5 capitalize">{r.rule_type.replace(/_/g, ' ')}</td>
+                <td className="p-2.5">{r.listing_id ? 'Item-level' : 'Store-wide'}</td>
+                <td className="p-2.5">{r.is_active ? 'Yes' : 'No'}</td>
+                <td className="p-2.5">
+                  {r.rule_type === 'keep_it' || r.rule_type === 'replacement'
+                    ? (ruleUsage[r.id] ?? 0)
+                    : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
   );

@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { notifySeller } from "@/lib/sellers/notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,12 +60,17 @@ async function loadSellerRules(tenant: string) {
   );
 }
 
+const EXEMPTION_COLS = `a.id::text AS id, a.seller_id::text AS seller_id,
+  COALESCE(s.display_name, s.legal_name) AS seller_name,
+  a.status, a.appeal_text, a.decision, a.decided_by::text AS decided_by,
+  a.decided_at::text AS decided_at, a.created_at::text AS created_at`;
+
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("orders", "read");
   if (gate) return gate;
   const tenant = resolveTenantId(req);
 
-  const [policyRules, sellerRules, categories, sellers] = await Promise.all([
+  const [policyRules, sellerRules, categories, sellers, exemptionRequests, ruleUsage] = await Promise.all([
     loadPolicyRules(tenant),
     loadSellerRules(tenant),
     pgQuery<Record<string, any>>(
@@ -78,9 +84,46 @@ export async function GET(req: NextRequest) {
          FROM public.sellers WHERE tenant_id = $1 ORDER BY name`,
       [tenant]
     ).catch(() => [] as Record<string, any>[]),
+    // D3 · Exemption requests: sellers file these into seller_appeals
+    // (appeal_type 'return_policy_exemption', born 'pending') — the
+    // decision leg below is theirs; pending first.
+    pgQuery<Record<string, any>>(
+      `SELECT ${EXEMPTION_COLS} FROM public.seller_appeals a
+         LEFT JOIN public.sellers s ON s.id = a.seller_id
+        WHERE a.tenant_id = $1 AND a.appeal_type = 'return_policy_exemption'
+        ORDER BY (a.status = 'pending') DESC, a.created_at DESC LIMIT 200`,
+      [tenant]
+    ).catch(() => [] as Record<string, any>[]),
+    // D2 · Keep-it / replacement usage: no per-request rule link exists
+    // in the schema, so usage is reported by the derivation the data
+    // supports — the seller's return requests that reached a resolved
+    // state (completed / refunded) while the rule has been on record.
+    // The basis ships with the numbers; nothing is attributed to a
+    // specific request the record doesn't tie to the rule.
+    pgQuery<Record<string, any>>(
+      `SELECT g.id::text AS rule_id, g.rule_type,
+              count(rr.id)::int AS resolved_requests
+         FROM public.seller_return_rules g
+         LEFT JOIN public.seller_return_requests rr
+           ON rr.tenant_id = g.tenant_id AND rr.seller_id = g.seller_id
+          AND rr.status IN ('completed', 'refunded')
+          AND rr.updated_at >= g.created_at
+        WHERE g.tenant_id = $1 AND g.rule_type IN ('keep_it', 'replacement')
+        GROUP BY g.id, g.rule_type`,
+      [tenant]
+    ).catch(() => [] as Record<string, any>[]),
   ]);
 
-  return NextResponse.json({ policyRules, sellerRules, categories, sellers });
+  return NextResponse.json({
+    policyRules,
+    sellerRules,
+    categories,
+    sellers,
+    exemptionRequests,
+    ruleUsage,
+    rule_usage_basis:
+      "Per keep_it/replacement rule: the seller's return requests resolved (completed/refunded) since the rule was recorded. The schema carries no per-request rule link, so usage is reported at seller scope under the rule's lifetime — never attributed to a specific request.",
+  });
 }
 
 function validWindowDays(v: unknown): number | null {
@@ -187,7 +230,66 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, rule: full[0] }, { status: 201 });
   }
 
-  return NextResponse.json({ error: `Unknown leg "${leg}" — use "policy" or "seller"` }, { status: 400 });
+  // ── leg "exemption": decide a seller's return-policy exemption
+  // request (seller_appeals, appeal_type 'return_policy_exemption').
+  // The decision stamps the appeals store's own decision columns
+  // (decision / decided_by / decided_at — the F2 shape), audits, and
+  // notifies the seller, who watches the outcome on their Return rules
+  // page (the seller read of this same store).
+  if (leg === "exemption") {
+    const id = String(body.id || "").trim();
+    const decision = String(body.decision || "").trim().toLowerCase();
+    if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+    if (!["approved", "denied"].includes(decision)) {
+      return NextResponse.json({ error: "decision must be approved or denied" }, { status: 400 });
+    }
+    const before = await pgQuery<{ seller_id: string; status: string }>(
+      `SELECT seller_id::text AS seller_id, status FROM public.seller_appeals
+        WHERE tenant_id = $1 AND id = $2::uuid AND appeal_type = 'return_policy_exemption'`,
+      [tenant, id]
+    );
+    if (!before.length) return NextResponse.json({ error: "exemption request not found" }, { status: 404 });
+    if (before[0].status !== "pending") {
+      return NextResponse.json(
+        { error: `This exemption request is already ${before[0].status} — a decided request is not re-decided from this desk.` },
+        { status: 409 }
+      );
+    }
+    const updated = await pgExec(
+      `UPDATE public.seller_appeals
+          SET status = $3, decision = $3, decided_by = $4::uuid, decided_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2::uuid AND status = 'pending'`,
+      [tenant, id, decision, actorId]
+    );
+    if (!updated) return NextResponse.json({ error: "exemption request changed under the decision" }, { status: 409 });
+    await writeSellerAudit(null, {
+      tenantId: tenant, sellerId: before[0].seller_id, actorId, ipAddress: requestIp(req),
+      action: "return_policy_exemption.decided", entityType: "seller_appeal",
+      entityId: id,
+      beforeState: { status: "pending" },
+      afterState: { status: decision, decision, note: body.note ? String(body.note).slice(0, 1000) : null },
+    });
+    await notifySeller({
+      tenantId: tenant,
+      sellerId: before[0].seller_id,
+      event: "governance",
+      type: "return_exemption_decided",
+      title: decision === "approved" ? "Return-policy exemption approved" : "Return-policy exemption denied",
+      body:
+        decision === "approved"
+          ? "The platform approved your return-policy exemption request. The exemption is in effect as recorded on your Return rules page."
+          : "The platform denied your return-policy exemption request. The platform return policy continues to apply in full.",
+      link: "/seller/returns",
+    });
+    const rows = await pgQuery<Record<string, any>>(
+      `SELECT ${EXEMPTION_COLS} FROM public.seller_appeals a
+         LEFT JOIN public.sellers s ON s.id = a.seller_id WHERE a.id = $1::uuid`,
+      [id]
+    );
+    return NextResponse.json({ ok: true, request: rows[0] });
+  }
+
+  return NextResponse.json({ error: `Unknown leg "${leg}" — use "policy", "seller", or "exemption"` }, { status: 400 });
 }
 
 export async function PATCH(req: NextRequest) {
