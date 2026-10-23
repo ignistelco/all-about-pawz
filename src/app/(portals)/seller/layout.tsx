@@ -72,13 +72,28 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     return unsub;
   }, []);
 
+  // The signed-out bounce carries the traveler's destination — the full
+  // in-portal path + query — as ?redirect= through the seller access door
+  // and back (the door + /api/auth/login already honor a same-site
+  // ?redirect=; dropping it here stranded deep links at the portal home,
+  // the same disease the customer gate's L4 fix closed).
+  const accessSellerUrl = () => {
+    const dest =
+      typeof window !== 'undefined'
+        ? window.location.pathname + window.location.search
+        : pathname || '/seller';
+    return dest.startsWith('/seller')
+      ? `/access-seller?redirect=${encodeURIComponent(dest)}`
+      : '/access-seller';
+  };
+
   // Auth gate — STALE-WHILE-REVALIDATE.
   const session = useSessionQuery((serverUser) => {
     if (serverUser) {
       useAppStore.getState().setUser(serverUser);
     } else {
       useAppStore.getState().setUser(null);
-      router.replace('/access-seller');
+      router.replace(accessSellerUrl());
     }
   });
 
@@ -91,7 +106,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     if (!session.isResolved) return;
     const user = session.user as any;
     if (!user) {
-      router.replace('/access-seller');
+      router.replace(accessSellerUrl());
       return;
     }
     if (isSeller(user)) return; // ✓ seller employee
