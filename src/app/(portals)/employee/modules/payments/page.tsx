@@ -9,10 +9,12 @@ import { cn } from '@/lib/utils';
 // Payments — §7.3 as a scoped surface INSIDE the employee portal (Sunny,
 // 2026-10-14). The location's payment ledger for assigned staff: what
 // came in, when, how, from whom, and what it settled — from
-// GET /api/employee/modules/payments. Read-only by design: payments are
-// recorded against an invoice (Invoices surface) or at the register.
-// The API enforces the assignment; a person without it gets the plain
-// not-part-of-your-role state (the API 403s).
+// GET /api/employee/modules/payments. Staff at write level or above
+// also TAKE payments here: the form settles a real open invoice through
+// POST /api/employee/modules/payments (the B.3 record-payment spine,
+// the same one the Invoices surface runs). The API enforces the
+// assignment; a person without it gets the plain not-part-of-your-role
+// state (the API 403s).
 // ============================================================================
 
 interface PaymentRow {
@@ -34,6 +36,14 @@ interface Summary {
   received_count: number;
   pending_count: number;
   refunded_count: number;
+}
+
+interface OpenInvoice {
+  id: string;
+  invoice_number: string;
+  total: number;
+  balance_due: number;
+  status: string;
 }
 
 const TZ = 'America/Chicago';
@@ -78,6 +88,16 @@ export default function EmployeePaymentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notAssigned, setNotAssigned] = useState(false);
   const [q, setQ] = useState('');
+  const [accessLevel, setAccessLevel] = useState<string>('read');
+  const [openInvoices, setOpenInvoices] = useState<OpenInvoice[]>([]);
+  const [takeInvoiceId, setTakeInvoiceId] = useState('');
+  const [takeAmount, setTakeAmount] = useState('');
+  const [takeMethod, setTakeMethod] = useState('card');
+  const [takeReference, setTakeReference] = useState('');
+  const [taking, setTaking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [takeError, setTakeError] = useState<string | null>(null);
+  const canWrite = accessLevel === 'write' || accessLevel === 'full';
 
   const load = useCallback(
     async (search: string) => {
@@ -97,6 +117,15 @@ export default function EmployeePaymentsPage() {
         if (!res.ok) throw new Error(j.error || 'Failed to load payments');
         setPayments(Array.isArray(j.payments) ? j.payments : []);
         if (j.summary) setSummary(j.summary);
+        if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
+        if (Array.isArray(j.openInvoices)) {
+          setOpenInvoices(j.openInvoices);
+          setTakeInvoiceId((cur) =>
+            cur && j.openInvoices.some((i: OpenInvoice) => i.id === cur)
+              ? cur
+              : j.openInvoices[0]?.id || '',
+          );
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load payments');
       } finally {
@@ -105,6 +134,45 @@ export default function EmployeePaymentsPage() {
     },
     [userId],
   );
+
+  const selectedInvoice = openInvoices.find((i) => i.id === takeInvoiceId) || null;
+
+  const takePayment = async () => {
+    if (!userId || !selectedInvoice) return;
+    const amount = parseFloat(takeAmount);
+    if (!(amount > 0)) {
+      setTakeError('Enter an amount greater than $0.');
+      return;
+    }
+    setTaking(true);
+    setTakeError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/employee/modules/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          invoice_id: selectedInvoice.id,
+          amount,
+          method: takeMethod,
+          reference: takeReference.trim() || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to record the payment');
+      setNotice(
+        `Payment ${j.paymentNumber} recorded against invoice ${j.invoice?.id || selectedInvoice.invoice_number} — balance now ${money(j.invoice?.balanceDue ?? 0)}.`,
+      );
+      setTakeAmount('');
+      setTakeReference('');
+      await load(q);
+    } catch (e) {
+      setTakeError(e instanceof Error ? e.message : 'Failed to record the payment');
+    } finally {
+      setTaking(false);
+    }
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -133,6 +201,75 @@ export default function EmployeePaymentsPage() {
           <SummaryCard label="Payments received" value={String(summary.received_count)} />
           <SummaryCard label="Pending" value={String(summary.pending_count)} />
           <SummaryCard label="Refunded" value={String(summary.refunded_count)} />
+        </div>
+      )}
+
+      {canWrite && !notAssigned && (
+        <div className="bg-card border border-border rounded-xl shadow-card p-4 space-y-3">
+          <p className="text-[13px] font-semibold text-foreground">Take a payment</p>
+          {openInvoices.length === 0 ? (
+            <p className="text-[13px] text-muted-foreground">No open invoices to take payment against right now.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <label className="block md:col-span-2">
+                  <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Invoice</span>
+                  <select
+                    value={takeInvoiceId}
+                    onChange={(e) => {
+                      setTakeInvoiceId(e.target.value);
+                      const inv = openInvoices.find((i) => i.id === e.target.value);
+                      if (inv) setTakeAmount(String(inv.balance_due.toFixed(2)));
+                    }}
+                    className={inputCls}
+                  >
+                    {openInvoices.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.invoice_number} — {money(i.balance_due)} due
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Amount</span>
+                  <input
+                    value={takeAmount}
+                    onChange={(e) => setTakeAmount(e.target.value)}
+                    inputMode="decimal"
+                    placeholder={selectedInvoice ? selectedInvoice.balance_due.toFixed(2) : '0.00'}
+                    className={inputCls}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Method</span>
+                  <select value={takeMethod} onChange={(e) => setTakeMethod(e.target.value)} className={inputCls}>
+                    <option value="card">Card</option>
+                    <option value="cash">Cash</option>
+                    <option value="check">Check</option>
+                    <option value="venmo">Venmo</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                <input
+                  value={takeReference}
+                  onChange={(e) => setTakeReference(e.target.value)}
+                  placeholder="Reference (optional) — check #, last 4, note"
+                  className={cn(inputCls, 'max-w-md')}
+                />
+                <button
+                  onClick={takePayment}
+                  disabled={taking || !selectedInvoice}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                >
+                  {taking && <Loader2 className="size-4 animate-spin" />} Record payment
+                </button>
+              </div>
+            </>
+          )}
+          {notice && <p className="text-[13px] text-success">{notice}</p>}
+          {takeError && <p className="text-[13px] text-destructive">{takeError}</p>}
         </div>
       )}
 
