@@ -545,6 +545,44 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         console.error("[stripe/webhook] seller attribution failed:", e?.message)
       }
 
+      // 2c. Destination-charge stamp backfill (BL-1): when the charge
+      // that paid this order was a marketplace destination charge, the
+      // order carries metadata.destination_charge — the stamp the
+      // accrual engine reads to keep the order out of the
+      // collect-then-transfer leg (its net already moved to the
+      // seller's connected account at charge time). Checkout stamps it
+      // when the session/intent is created; this is the repair path
+      // for a stamp that didn't land, read back off the PaymentIntent
+      // itself (payload-library metadata + transfer_data). Idempotent
+      // and failure-isolated, like the attribution backfill above.
+      try {
+        const piId =
+          typeof session?.payment_intent === "string"
+            ? session.payment_intent
+            : null
+        const stripe = getStripe()
+        if (piId && stripe) {
+          const pi = await stripe.paymentIntents
+            .retrieve(piId)
+            .catch(() => null)
+          if (pi && pi.metadata?.type === "marketplace_destination_charge") {
+            const { stampDestinationChargeFromPaymentIntent } = await import(
+              "@/lib/sellers/connect"
+            )
+            await withPg(async (c) => {
+              await stampDestinationChargeFromPaymentIntent(
+                c as any,
+                TENANT_ID(),
+                String(commerceOrderId),
+                pi as any,
+              )
+            })
+          }
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] destination charge stamp failed:", e?.message)
+      }
+
       // 3. Decrement inventory + log fulfillment event
       const cartRaw = session?.metadata?.cart_items
       const cartItems = typeof cartRaw === "string" ? JSON.parse(cartRaw) : (Array.isArray(cartRaw) ? cartRaw : [])
@@ -1015,6 +1053,9 @@ async function postStripePaymentToGl(
 // 2026-10-16: the same Connect rail as sellers) sync the same way into
 // their own seats — best-effort: an account that belongs to no vet is a
 // no-op, and a telemed sync failure never fails the tenant sync.
+// Marketplace SELLER Express accounts sync into seller_stripe_accounts
+// the same way (BL-1: lib/sellers/connect.ts is the store's writer, and
+// payout preflight reads these flags) — best-effort, same terms.
 async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
   const account = event.data?.object as Stripe.Account
   if (!account?.id) return
@@ -1031,6 +1072,16 @@ async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
     )
   } catch (e) {
     console.error("[stripe/webhook] telemed vet connect sync failed:", e)
+  }
+  try {
+    const { syncSellerConnectByStripeId } = await import(
+      "@/lib/sellers/connect"
+    )
+    await withPg((client) =>
+      syncSellerConnectByStripeId(client as any, account),
+    )
+  } catch (e) {
+    console.error("[stripe/webhook] seller connect sync failed:", e)
   }
 }
 

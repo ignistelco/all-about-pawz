@@ -86,6 +86,20 @@
 // the artifact store for generated statements does not exist yet, and
 // a URL is never invented.
 //
+// DESTINATION-CHARGED ORDERS (BL-1, 2026-10-23): when shop checkout
+// charged a single-seller order as a Stripe destination charge (the
+// payload-library model: application fee stripped at the charge, net
+// transferred to the seller's connected account at charge time), the
+// order carries metadata.destination_charge with the fee Stripe
+// actually stripped. Such an order is accrued RECORD-ONLY here: it is
+// stamped (earnings_fee = the stripped application fee, as dollars;
+// earnings_fees records it as the referral fee, the fee the
+// application fee is) so statements and per-order records stay
+// complete — but it creates NO payout and NO wallet credit, because
+// the platform never held its net. Paying it again through the
+// collect-then-transfer leg would pay the seller twice. Orders
+// without the stamp flow through the full netting below, unchanged.
+
 // NOT HERE, named rather than faked: refund clawbacks against accrued
 // orders (seller_refunds has no accrual link yet — a refund on an
 // accrued order is handled today by an A5 hold, recorded by hand) and
@@ -128,6 +142,13 @@ export type AccrualSellerResult = {
   seller_id: string;
   seller_name: string;
   orders: number;
+  /** Destination-charged orders recorded (not netted) in this run —
+   *  their nets moved at charge time; see the module header. */
+  destination_orders: number;
+  /** Application fees Stripe stripped on those orders (dollars) —
+   *  recorded as their referral fee; never part of gross/fees/net,
+   *  which describe only the platform-collected leg. */
+  destination_fees: number;
   gross: number;
   fees: number;
   net: number;
@@ -163,6 +184,9 @@ function feeOnBasis(fee: ResolvedFee, basis: number): number {
 export type AccrualSummary = {
   sellers: AccrualSellerResult[];
   orders_accrued: number;
+  /** Orders accrued record-only because checkout destination-charged
+   *  them (subset of orders_accrued). */
+  destination_orders: number;
   total_net: number;
   zero_net_sellers: number;
   delay_unconfigured_sellers: number;
@@ -178,10 +202,15 @@ export async function accrueSellerEarnings(
 ): Promise<AccrualSummary> {
   const policy = await readPayoutDelayPolicy(client as any, tenantId);
 
-  // Claim the earnable, un-accrued orders for this tenant.
+  // Claim the earnable, un-accrued orders for this tenant. The
+  // destination-charge stamp rides along: a stamped order's fee is
+  // the application fee Stripe stripped at charge time (cents, as
+  // recorded by checkout / the webhook backfill) — it is recorded,
+  // never re-computed or re-charged here.
   const { rows: orders } = await client.query(
     `SELECT o.id, o.metadata->>'seller_id' AS seller_id,
-            ${FIRST_NUMBER}::numeric AS total
+            ${FIRST_NUMBER}::numeric AS total,
+            (o.metadata#>>'{destination_charge,application_fee_cents}')::numeric AS dest_fee_cents
        FROM public.commerce_orders o
        JOIN public.sellers s
          ON s.id::text = o.metadata->>'seller_id' AND s.tenant_id = o.tenant_id
@@ -199,6 +228,7 @@ export async function accrueSellerEarnings(
   const summary: AccrualSummary = {
     sellers: [],
     orders_accrued: 0,
+    destination_orders: 0,
     total_net: 0,
     zero_net_sellers: 0,
     delay_unconfigured_sellers: 0,
@@ -222,14 +252,32 @@ export async function accrueSellerEarnings(
   }
   if (orders.length === 0) return summary;
 
-  const bySeller = new Map<string, { id: string; total: number }[]>();
+  const bySeller = new Map<
+    string,
+    { id: string; total: number; destFeeCents: number | null }[]
+  >();
   for (const o of orders) {
     const list = bySeller.get(String(o.seller_id)) ?? [];
-    list.push({ id: String(o.id), total: money(o.total) });
+    list.push({
+      id: String(o.id),
+      total: money(o.total),
+      destFeeCents:
+        o.dest_fee_cents === null || o.dest_fee_cents === undefined
+          ? null
+          : Number(o.dest_fee_cents),
+    });
     bySeller.set(String(o.seller_id), list);
   }
 
-  for (const [sellerId, sellerOrders] of bySeller) {
+  for (const [sellerId, claimedOrders] of bySeller) {
+    // Partition the claim: destination-charged orders are recorded
+    // only (below); the platform-collected remainder flows through
+    // the full fee netting, exactly as before.
+    const destOrders = claimedOrders.filter((o) => o.destFeeCents !== null);
+    const sellerOrders = claimedOrders.filter((o) => o.destFeeCents === null);
+    const destinationFees = money(
+      destOrders.reduce((sum, o) => sum + (o.destFeeCents ?? 0), 0) / 100,
+    );
     const { rows: sellerRows } = await client.query(
       `SELECT display_name, commission_rate::float AS commission_rate
          FROM public.sellers WHERE tenant_id = $1 AND id = $2::uuid`,
@@ -386,7 +434,10 @@ export async function accrueSellerEarnings(
           `Earnings accrual — ${sellerOrders.length} delivered order${sellerOrders.length === 1 ? "" : "s"}`,
         ],
       );
-    } else {
+    } else if (sellerOrders.length > 0) {
+      // Zero-net counts only platform-collected claims: a seller whose
+      // claim was entirely destination-charged was already paid by the
+      // charge — they are not a zero-net case.
       summary.zero_net_sellers += 1;
     }
 
@@ -406,6 +457,35 @@ export async function accrueSellerEarnings(
       );
     }
 
+    // Destination-charged orders: RECORD-ONLY stamps (see the module
+    // header). earnings_fee is the application fee Stripe stripped, in
+    // dollars; earnings_fees records it as the referral fee — the fee
+    // the application fee is — with every other type at zero (nothing
+    // else was charged on this leg). earnings_payout_id is NULL: no
+    // payout exists or ever will for this order on this platform.
+    for (const o of destOrders) {
+      const feeDollars = money((o.destFeeCents ?? 0) / 100);
+      const byType: Record<FeeType, number> = {
+        referral: feeDollars,
+        fulfillment: 0,
+        storage: 0,
+        advertising: 0,
+        payment_processing: 0,
+      };
+      await client.query(
+        `UPDATE public.commerce_orders
+            SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                  'earnings_accrued_at', to_jsonb(now()),
+                  'earnings_fee', to_jsonb($3::numeric),
+                  'earnings_fees', $4::jsonb,
+                  'earnings_payout_id', to_jsonb(NULL::text),
+                  'earnings_via', to_jsonb('destination_charge'::text)),
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, o.id, feeDollars, JSON.stringify(byType)],
+      );
+    }
+
     await writeSellerAudit(client as any, {
       tenantId,
       sellerId,
@@ -415,7 +495,9 @@ export async function accrueSellerEarnings(
       entityType: "seller_payout",
       entityId: payoutId,
       afterState: {
-        orders: sellerOrders.length,
+        orders: claimedOrders.length,
+        destination_orders: destOrders.length,
+        destination_fees: destinationFees,
         gross,
         fees,
         net,
@@ -432,7 +514,9 @@ export async function accrueSellerEarnings(
     summary.sellers.push({
       seller_id: sellerId,
       seller_name: String(seller.display_name || ""),
-      orders: sellerOrders.length,
+      orders: claimedOrders.length,
+      destination_orders: destOrders.length,
+      destination_fees: destinationFees,
       gross,
       fees,
       net,
@@ -445,7 +529,8 @@ export async function accrueSellerEarnings(
       delay_days: delay.delayDays,
       delay_source: delay.source,
     });
-    summary.orders_accrued += sellerOrders.length;
+    summary.orders_accrued += claimedOrders.length;
+    summary.destination_orders += destOrders.length;
     summary.total_net = money(summary.total_net + Math.max(net, 0));
   }
   return summary;

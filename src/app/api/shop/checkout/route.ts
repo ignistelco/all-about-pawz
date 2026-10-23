@@ -9,6 +9,12 @@ import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
+import { buildDestinationChargeIntentPayload } from "@/lib/stripe-connect-payloads"
+import {
+  resolveSellerDestinationCharge,
+  stampDestinationChargeOnOrder,
+  type SellerDestinationCharge,
+} from "@/lib/sellers/connect"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
@@ -297,6 +303,7 @@ export async function POST(req: NextRequest) {
     //     with its actual cause while checkout still completes. If the
     //     split fails here, the webhook's paid backfill retries it.
     // ------------------------------------------------------------------
+    let attributedSellerId: string | null = null
     if (commerceOrder?.id) {
       try {
         const strictQ = (sql: string, params: unknown[]) =>
@@ -315,7 +322,9 @@ export async function POST(req: NextRequest) {
             productIds: orderItems.map((i) => i.productId),
             customerName,
           })
-          if (!attr.attributed && attr.reason === "mixed") {
+          if (attr.attributed) {
+            attributedSellerId = attr.sellerId
+          } else if (attr.reason === "mixed") {
             console.error(
               "[shop/checkout] order spans multiple sellers but could not be split (a line resolves to more than one seller); left unattributed:",
               commerceOrder.id,
@@ -378,6 +387,68 @@ export async function POST(req: NextRequest) {
     }
 
     // ------------------------------------------------------------------
+    // 3d. DESTINATION CHARGE (BL-1 — the decided money model, Sunny
+    //     2026-10-14): when the whole order belongs to ONE third-party
+    //     seller who has a charges-enabled Stripe Connect account, the
+    //     charge rides payment_intent_data as a destination charge —
+    //     the payload library's exact fragment (application fee +
+    //     transfer_data.destination + its metadata contract): Stripe
+    //     strips the application fee (the payments layer's referral
+    //     fee, resolved by lib/sellers/connect the accrual engine's own
+    //     way) and the net transfers to the seller's account at charge
+    //     time, locked by the account's payout-delay window.
+    //     Everything else — first-party/platform orders, split
+    //     multi-seller orders, sellers not yet connected, orders whose
+    //     fee doesn't resolve — keeps today's direct charge, and the
+    //     collect-then-transfer leg (accrual → wallet → payout
+    //     execution) carries the money instead. A buyer is never
+    //     blocked by a seller's onboarding state.
+    //     Failure-isolated: a resolution/stamp failure logs and the
+    //     checkout completes as a direct charge; the webhook's
+    //     destination-stamp backfill covers a stamp that didn't land.
+    // ------------------------------------------------------------------
+    let destinationCharge: SellerDestinationCharge | null = null
+    if (commerceOrder?.id && attributedSellerId && totalCents > 0) {
+      try {
+        const pgc = {
+          query: async (sql: string, params?: unknown[]) => ({
+            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
+          }),
+        }
+        destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
+          tenantId: TENANT_ID,
+          sellerId: attributedSellerId,
+          amountCents: totalCents,
+        })
+      } catch (e: any) {
+        console.error("[shop/checkout] destination charge resolution failed:", e?.message)
+        destinationCharge = null
+      }
+    }
+    const destIntent = destinationCharge
+      ? buildDestinationChargeIntentPayload({
+          amountCents: totalCents,
+          applicationFeeCents: destinationCharge.applicationFeeCents,
+          destinationAccountId: destinationCharge.destinationAccountId,
+          tenantId: TENANT_ID,
+          sellerId: destinationCharge.sellerId,
+          orderId: String(commerceOrder?.id || commerceOrderId),
+          description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
+        })
+      : null
+    const paymentIntentData = {
+      ...(destIntent
+        ? {
+            application_fee_amount: destIntent.application_fee_amount,
+            transfer_data: destIntent.transfer_data,
+            description: destIntent.description,
+            metadata: destIntent.metadata,
+          }
+        : {}),
+      ...(stripeCustomerId ? { setup_future_usage: "off_session" as const } : {}),
+    }
+
+    // ------------------------------------------------------------------
     // 4. Stripe Checkout Session — metadata.flow_type='shop' so the webhook
     //    recognizes it. metadata.commerce_order_id lets the webhook UPDATE
     //    the commerce_orders row (no duplicate insert). metadata.cart_items
@@ -394,11 +465,11 @@ export async function POST(req: NextRequest) {
       mode: "payment",
       line_items: lineItems,
       ...(stripeCustomerId
-        ? {
-            customer: stripeCustomerId,
-            payment_intent_data: { setup_future_usage: "off_session" },
-          }
+        ? { customer: stripeCustomerId }
         : { customer_email: email }),
+      ...(Object.keys(paymentIntentData).length > 0
+        ? { payment_intent_data: paymentIntentData }
+        : {}),
       ...(isPickup
         ? {}
         : {
@@ -430,6 +501,12 @@ export async function POST(req: NextRequest) {
         deliveryMethod: isPickup ? "pickup" : "ship",
         cart_items: JSON.stringify(orderItems),
         customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
+        ...(destinationCharge
+          ? {
+              seller_id: destinationCharge.sellerId,
+              destination_charge: "true",
+            }
+          : {}),
       },
       success_url: `${origin}/shop?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/shop?checkout=cancel`,
@@ -457,6 +534,31 @@ export async function POST(req: NextRequest) {
       await repo.update("commerce_orders", commerceOrder.id, {
         stripe_checkout_id: session.id,
       } as any)
+    }
+
+    // Record the destination charge on the order (BL-1): the stamp is
+    // the accrual engine's contract — a stamped order's net already
+    // moved at charge time, so accrual records it without creating a
+    // payout (no double payment). Failure-isolated: the webhook's
+    // destination-stamp backfill re-derives it from the PaymentIntent
+    // at paid time if this write didn't land.
+    if (commerceOrder?.id && destinationCharge) {
+      try {
+        const pgc = {
+          query: async (sql: string, params?: unknown[]) => ({
+            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
+          }),
+        }
+        await stampDestinationChargeOnOrder(pgc as any, {
+          tenantId: TENANT_ID,
+          orderId: String(commerceOrder.id),
+          sellerId: destinationCharge.sellerId,
+          stripeAccountId: destinationCharge.destinationAccountId,
+          applicationFeeCents: destinationCharge.applicationFeeCents,
+        })
+      } catch (e: any) {
+        console.error("[shop/checkout] destination charge stamp failed:", e?.message)
+      }
     }
 
     // Activity log (non-fatal)
