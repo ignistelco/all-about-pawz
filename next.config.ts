@@ -16,6 +16,14 @@ const nextConfig: NextConfig = {
   // deploy, and static generation is capped at 4 concurrent pages so
   // the remaining set can never fan out 29-wide again.
   staticPageGenerationTimeout: 60,
+  // The Pawzsly knowledge corpus (src/content/corpus/, generated from the
+  // published Supabase content stores) is read from disk at runtime by the
+  // knowledge search API and the Pawzsly chat grounding — trace it into
+  // those two server functions so the standalone output carries it.
+  outputFileTracingIncludes: {
+    "/api/knowledge/search": ["./src/content/corpus/**"],
+    "/api/pawzly/chat": ["./src/content/corpus/**"],
+  },
   experimental: {
     staticGenerationMaxConcurrency: 4,
     // 4GB box, no swap: the kernel OOM-killer has been shooting the dev
