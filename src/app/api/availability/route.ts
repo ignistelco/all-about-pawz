@@ -55,7 +55,35 @@ export async function GET(req: NextRequest) {
 
   if (!date) return NextResponse.json({ error: "date required" }, { status: 400 })
 
+  // Booking rules (§4.0 Booking Rules — these settings were stored but
+  // had NO consumer): the max horizon caps how far ahead slots are
+  // offered, and the turnaround buffer widens every occupied range so
+  // back-to-back appointments keep the station-reset gap the rule
+  // promises. Values come from the tenant settings store
+  // (cms_global_content via repo.getSettings); the fallbacks are the
+  // SystemSettings defaults from settings-types.ts.
+  let horizonDays = 90
+  let bufferMin = 15
+  try {
+    const s = await repo.getSettings()
+    const h = parseInt(String(s.booking_max_horizon_days ?? ""), 10)
+    if (Number.isFinite(h) && h > 0) horizonDays = h
+    const b = parseInt(String(s.booking_turnaround_buffer_minutes ?? ""), 10)
+    if (Number.isFinite(b) && b >= 0) bufferMin = b
+  } catch { /* settings unreadable — defaults apply */ }
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const horizonDate = new Date(today)
+  horizonDate.setDate(horizonDate.getDate() + horizonDays)
+
   const d = new Date(date + "T00:00:00")
+  if (d > horizonDate) {
+    return NextResponse.json({
+      date, closed: true, times: [],
+      reason: `Bookings open ${horizonDays} days ahead — this date is beyond the booking horizon`,
+    })
+  }
   const day = d.getDay()
   if (day === 1) return NextResponse.json({ date, closed: true, times: [], reason: "Closed Mondays" })
 
@@ -73,11 +101,12 @@ export async function GET(req: NextRequest) {
   } catch { /* ignore */ }
 
   // Build occupied time ranges (start_min, end_min) from existing bookings
-  // Each booking occupies its slot + a default 120min duration
+  // Each booking occupies its slot + a default 120min duration, widened
+  // by the turnaround buffer on both sides.
   const occupied: [number, number][] = existing.map((b) => {
     const start = parseTimeToMin(b.time || "9:00 AM")
     const dur = parseInt(b.durationMinutes || "120")
-    return [start, start + dur]
+    return [start - bufferMin, start + dur + bufferMin]
   })
 
   // Add blocked times
