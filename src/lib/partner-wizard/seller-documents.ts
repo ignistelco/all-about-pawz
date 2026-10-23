@@ -30,6 +30,10 @@ export const SELLER_DOCUMENT_KINDS = [
   "government-id",
   "resale-certificate",
   "business-registration",
+  // A2 · Insurance certificate — the seller's certificate of insurance,
+  // filed as an 'insurance_verification' task and decided at the admin
+  // verification desk like every other A2 check.
+  "insurance-certificate",
 ] as const;
 
 export type SellerDocumentKind = (typeof SELLER_DOCUMENT_KINDS)[number];

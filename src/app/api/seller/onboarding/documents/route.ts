@@ -39,6 +39,9 @@ const DOCUMENT_IDS = [
   "government-id",
   "resale-certificate",
   "business-registration",
+  // A2 · Insurance certificate — files under insurance_verification so
+  // the desk sees the insurance check as its own task type.
+  "insurance-certificate",
   // Step 9's Form W-9 (§1.3) — files under tax_verification and the
   // step-9 state row instead of the Step 4 business packet.
   "w9",
@@ -175,7 +178,11 @@ export async function POST(req: NextRequest) {
     // belongs to (Step 4's business packet, or Step 9's W-9).
     const isW9 = documentId === "w9";
     const stateStep = isW9 ? "step-9" : "step-4";
-    const taskType = isW9 ? "tax_verification" : "business_verification";
+    const taskType = isW9
+      ? "tax_verification"
+      : documentId === "insurance-certificate"
+        ? "insurance_verification"
+        : "business_verification";
     const stepNumber = isW9 ? 9 : 4;
     const out = await withPg(async (c) => {
       const task = await c.query(
