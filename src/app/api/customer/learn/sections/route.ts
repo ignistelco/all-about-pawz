@@ -1479,6 +1479,39 @@ export async function POST(req: NextRequest) {
       return noStore({ ok: true, already: false, listId });
     }
 
+    // ---- Files actions (§6.16.10.4 cloud import + §6.16.10.5 embed):
+    // add an external resource by URL. The row lands in the same
+    // lms.file_uploads store as device uploads, with storage_path =
+    // the URL itself; embeddable hosts (YouTube/Vimeo) are typed
+    // 'embed' so the page renders the player inline, everything else
+    // is a 'link' resource that opens at its source.
+    if (reqSection === "files") {
+      if (action !== "import_url") return noStore({ error: "unknown_action" }, 400);
+      const url = String(body.url || "").trim().slice(0, 2000);
+      if (!/^https:\/\/[^\s]+$/i.test(url)) return noStore({ error: "invalid_url" }, 400);
+      let host = "";
+      try {
+        host = new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        return noStore({ error: "invalid_url" }, 400);
+      }
+      const embeddable = ["youtube.com", "youtu.be", "vimeo.com", "player.vimeo.com"].includes(host);
+      const name =
+        String(body.name || "").trim().slice(0, 255) ||
+        url.split("/").filter(Boolean).pop()?.slice(0, 255) ||
+        url;
+      const inserted = await pgQuery<Record<string, any>>(
+        `INSERT INTO lms.file_uploads
+           (user_id, file_name, file_type, mime_type, file_size_bytes, storage_path)
+         VALUES ($1, $2, $3, NULL, 0, $4)
+         RETURNING id`,
+        [userId, name, embeddable ? "embed" : "link", url],
+      );
+      const id = inserted[0]?.id ? String(inserted[0].id) : null;
+      if (!id) return noStore({ error: "import_failed" }, 500);
+      return noStore({ ok: true, fileId: id, embeddable });
+    }
+
     // ---- Meet action (§6.16.13.4): set a reminder for a live
     // session in one of the learner's enrolled courses. Lands in
     // lms.learner_reminders — the same store the notifications
