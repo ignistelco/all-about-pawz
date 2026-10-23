@@ -1,47 +1,40 @@
 import { NextResponse } from "next/server";
-import { pgQueryStrict } from "@/lib/pg";
+import { creativeDestination, recordAdEvent } from "@/lib/ads/serve-core";
+import { VIEWER_COOKIE } from "@/lib/ads-server";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/ads/click/:creativeId — records the click in ad_analytics
- * (event_type 'click', clicks = 1) and bumps the creative's counter,
- * then 307-redirects to the creative's link_url (fallback "/shop").
- * Recording is best-effort; the redirect always happens.
+ * GET /api/ads/click/:creativeId — the tracked click-through for
+ * Ads v2. Records a 'click' row in the ad_events ledger (joined to
+ * the served impression by ?tid=<tracking_id> when the link carries
+ * one), bumps the campaign's daily click counter, then 307-redirects
+ * to the creative's click_url (fallback "/shop"). Recording is
+ * best-effort; the redirect always happens. Creative ids are the new
+ * subsystem's bigint ids, as issued by /api/ads/serve.
  */
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ creativeId: string }> },
 ) {
   const { creativeId } = await params;
+  const url = new URL(req.url);
   let destination = "/shop";
   try {
-    const rows = await pgQueryStrict<{
-      campaign_id: string;
-      link_url: string | null;
-    }>(
-      `SELECT campaign_id, COALESCE(link_url, destination_url) AS link_url
-         FROM public.ad_creatives WHERE id = $1 LIMIT 1`,
-      [creativeId],
-    );
-    const creative = rows[0];
+    const creative = await creativeDestination(creativeId);
     if (creative) {
-      if (creative.link_url) destination = creative.link_url;
-      pgQueryStrict(
-        `INSERT INTO public.ad_analytics
-           (campaign_id, creative_id, event_type, impressions, clicks, reach, spend, conversions)
-         VALUES ($1, $2, 'click', 0, 1, 0, 0, 0)`,
-        [creative.campaign_id, creativeId],
-      ).catch(() => undefined);
-      pgQueryStrict(
-        `UPDATE public.ad_creatives
-            SET clicks = clicks + 1,
-                ctr = CASE WHEN impressions > 0
-                           THEN (clicks + 1)::double precision / impressions
-                           ELSE ctr END
-          WHERE id = $1`,
-        [creativeId],
-      ).catch(() => undefined);
+      if (creative.click_url) destination = creative.click_url;
+      const cookieHeader = req.headers.get("cookie") ?? "";
+      const match = cookieHeader.match(
+        new RegExp(`(?:^|;\\s*)${VIEWER_COOKIE}=([^;]+)`),
+      );
+      await recordAdEvent({
+        event_type: "click",
+        tracking_id: url.searchParams.get("tid"),
+        campaign_id: creative.campaign_id,
+        creative_id: creativeId,
+        ad_uid: match?.[1] ? decodeURIComponent(match[1]) : null,
+      }).catch(() => false);
     }
   } catch {
     // fall through to the default destination
