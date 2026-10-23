@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
+import { AFFILIATE_COOKIE } from "@/lib/affiliate"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
@@ -406,6 +407,9 @@ export async function POST(req: NextRequest) {
           deliveryMethod: isPickup ? "pickup" : "ship",
           cart_items: JSON.stringify(orderItems),
           customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
+          // Affiliate attribution (BL-4): /r/[code] cookie → metadata;
+          // the webhook's conversion writer resolves it when paid.
+          affiliate_code: req.cookies.get(AFFILIATE_COOKIE)?.value || "",
           ...(giftCard
             ? {
                 gift_card_applied_cents: String(giftCardAppliedCents),
