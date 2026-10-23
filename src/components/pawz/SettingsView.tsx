@@ -482,6 +482,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onSelectLocation={onSelectLocation}
             />
           )}
+          {activeTab === 'security-posture' && (
+            <SecurityPostureScreen
+              onNavigateScreen={navigateToScreen}
+              selectedLocation={selectedLocation}
+              onSelectLocation={onSelectLocation}
+              systemSettings={systemSettings}
+              saveSettingsToDb={saveSettingsToDb}
+            />
+          )}
           {(activeTab === 'system-telemetry' || activeTab === 'system' || activeTab === 'health') && (
             <SystemHealthTelemetryScreen
               onNavigateScreen={navigateToScreen}
