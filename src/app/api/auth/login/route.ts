@@ -72,33 +72,38 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Validate the door — ONLY when a portal was sent (the repo's
-    //    contract sends none: the database alone decides).
+    //    contract sends none: the database alone decides). The gate may
+    //    admit through a non-primary grant; the session is then minted
+    //    AS that portal (the gate's re-primaried user), so the identity
+    //    the door admitted is the identity the cookie carries.
+    let effective = resolved;
     if (portal) {
       const validation = validatePortalAccess(portal, resolved);
       if (!validation.ok) {
         return NextResponse.json({ error: validation.error }, { status: 403 });
       }
+      effective = validation.user ?? resolved;
     }
 
     // 4. Issue the portal session cookie + destination. No portal → the
     //    repo's rule: route by the resolved salon record. Door flow → the
     //    door's destination, with the same-site ?redirect= override.
-    cookieStore.set(SESSION_COOKIE_NAME, signSession(resolved), sessionCookieOptions(requestHost(req)));
+    cookieStore.set(SESSION_COOKIE_NAME, signSession(effective), sessionCookieOptions(requestHost(req)));
 
     // 4b. Seller new-login security notice (comms layer): record this
     //     login's context and alert the seller if the IP/device changed
     //     from their previous login. Seller-scoped, failure-isolated
     //     inside recordSellerLogin, and strictly after the session is
     //     issued — it never alters session behavior.
-    if (resolved.scope === "seller") {
+    if (effective.scope === "seller") {
       await recordSellerLogin({
-        email: resolved.email,
+        email: effective.email,
         ipAddress: requestIp(req),
         userAgent: req.headers.get("user-agent"),
       });
     }
 
-    let redirectTo = autoDestination(resolved);
+    let redirectTo = autoDestination(effective);
     if (portal) {
       redirectTo = PORTALS[portal].destination;
     }
@@ -110,14 +115,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       user: {
-        id: resolved.authUserId,
-        name: resolved.name,
-        email: resolved.email,
-        role: resolved.role,
-        stationName: resolved.stationName,
-        avatarUrl: resolved.avatarUrl,
-        membershipRole: resolved.membershipRole,
-        scope: resolved.scope,
+        id: effective.authUserId,
+        name: effective.name,
+        email: effective.email,
+        role: effective.role,
+        stationName: effective.stationName,
+        avatarUrl: effective.avatarUrl,
+        membershipRole: effective.membershipRole,
+        scope: effective.scope,
       },
       redirectTo,
     });
