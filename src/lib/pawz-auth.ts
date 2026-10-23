@@ -350,7 +350,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           (authUser?.user_metadata as any)?.firstName ||
           primary.displayName ||
           email.split("@")[0];
-        return {
+        const grantsUser: ResolvedPortalUser = {
           authUserId,
           email,
           name,
@@ -363,6 +363,53 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           homeTenantId: primary.scope === "admin" ? undefined : (primary.tenantId ?? undefined),
           grants,
         };
+
+        // Promotion probe: a CUSTOMER-ONLY grant set must not freeze
+        // the identity. This branch otherwise short-circuits the legacy
+        // cascade forever, so provisioning written after the person's
+        // first grant — a portal_users assignment, a hire, a vet
+        // activation (the telemed join track starts as a customer
+        // account with an application) — stayed invisible: the person
+        // kept resolving as a plain customer and every work door denied
+        // them. When the cascade now resolves a work identity, adjoin
+        // it as a grant (the same write-back the zero-grant path
+        // performs) and let it primary. Probe failures fall back to the
+        // grant set untouched.
+        if (grants.every((g) => g.scope === "customer")) {
+          try {
+            const legacy = await resolvePortalUserLegacy(authUserId);
+            if (legacy && legacy.scope !== "customer") {
+              const newGrant: IdentityGrant = {
+                scope: legacy.scope,
+                role: legacy.role,
+                membershipRole: legacy.membershipRole,
+                tenantId: legacy.tenantId ?? legacy.homeTenantId ?? null,
+                displayName: legacy.displayName ?? undefined,
+                stationName: legacy.stationName ?? undefined,
+                source: "legacy_cascade",
+              };
+              try {
+                await (admin as any).from("identity_grants").insert({
+                  user_id: authUserId,
+                  scope: newGrant.scope,
+                  role: newGrant.role,
+                  membership_role: newGrant.membershipRole ?? null,
+                  tenant_id: newGrant.tenantId,
+                  display_name: newGrant.displayName ?? null,
+                  station_name: newGrant.stationName ?? null,
+                  status: "active",
+                  source: "legacy_cascade",
+                });
+              } catch {
+                // write-back is best-effort; the resolution stands
+              }
+              return { ...legacy, grants: [...grants, newGrant] };
+            }
+          } catch {
+            // probe is best-effort; the grant set stands
+          }
+        }
+        return grantsUser;
       }
     } catch {
       // grants read failed — fall through to the legacy cascade
