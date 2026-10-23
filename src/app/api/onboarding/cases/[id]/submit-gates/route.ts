@@ -86,7 +86,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // Completeness is judged against the case's own step plan — the same
     // questions the applicant was served (block conditions included), so a
     // question the applicant never saw can never be "missing".
-    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    const branch = kase.type === "veterinarian" ? await vetBranch(id) : null
     const questions = caseQuestions(kase, branch).filter((q) => !isLaterPhaseOrPlatform(q, kase.type))
     const applicable = questions.filter((q) => conditionMet(q, answers))
     const missing = applicable.filter((q) => q.required && !answers.has(q.id)).map((q) => q.id)

@@ -95,7 +95,7 @@ export async function vetBranch(caseId: string): Promise<{
       `select capability, jurisdiction, status, license_no, expires_at::text, data
          from public.capabilities where case_id = $1::uuid order by jurisdiction`,
       [caseId],
-    ).catch(() => [])
+    )
     return {
       vetPath: path.path,
       evaluated: Boolean(path.evaluated),
@@ -709,7 +709,7 @@ export async function authorizeCase(req: { headers: { get(n: string): string | n
   const token = applicantTokenFrom(req)
   if (token) {
     const hash = sha256(token)
-    const sec = await readSecrets(caseId).catch(() => null)
+    const sec = await readSecrets(caseId)
     if (sec?.applicant_token_hash && hashEq(sec.applicant_token_hash, hash)) {
       if (!sec.applicant_token_expires_at || new Date(sec.applicant_token_expires_at) > new Date()) return { ok: true as const, ...found, via: "token" as const }
       return { ok: false as const, status: 410, error: "This applicant link has expired. Start a new application to get a fresh link." }
@@ -847,7 +847,7 @@ export async function checkOtp(caseId: string, channel: "email" | "phone", code:
 }
 
 export async function verificationFlags(caseId: string): Promise<{ emailVerified: boolean; phoneVerified: boolean; phonePendingVendor: boolean }> {
-  const sec = await readSecrets(caseId).catch(() => null)
+  const sec = await readSecrets(caseId)
   return {
     emailVerified: Boolean(sec?.email_verified_at),
     phoneVerified: Boolean(sec?.phone_verified_at),
@@ -895,7 +895,7 @@ export async function findOpenCaseForUser(userId: string, type: string): Promise
       where user_id = $1::uuid and type = $2 and state = any($3)
       order by updated_at desc limit 1`,
     [userId, type, IN_FLIGHT_CASE_STATES],
-  ).catch(() => [] as { id: string; state: string }[])
+  )
   return rows[0] ?? null
 }
 
@@ -960,7 +960,7 @@ export async function sendApplicationResumeEmail(caseId: string, email: string):
  *  exactly one link is ever live. Returns the plaintext token once. */
 export async function rotateApplicantToken(caseId: string): Promise<{ token: string; expiresAt: string } | null> {
   const issued = newApplicantToken()
-  const stored = await storeApplicantToken(caseId, issued.hash, issued.expiresAt).catch(() => false)
+  const stored = await storeApplicantToken(caseId, issued.hash, issued.expiresAt)
   if (!stored) return null
   await pgQuery(
     `update public.onboarding_cases
@@ -982,7 +982,7 @@ export async function ensureAuthUser(caseId: string, kase: CaseRow, password: st
   const admin = getSupabaseAdmin()
   if (!admin || !kase.email) return { userId: null, created: false, error: "Auth is not configured." }
   if (kase.userId) return { userId: kase.userId, created: false }
-  const existing = await findAuthUserByEmail(admin, kase.email).catch(() => null)
+  const existing = await findAuthUserByEmail(admin, kase.email)
   if (existing?.id) return { userId: String(existing.id), created: false }
   const { data, error } = await admin.auth.admin.createUser({
     email: kase.email,

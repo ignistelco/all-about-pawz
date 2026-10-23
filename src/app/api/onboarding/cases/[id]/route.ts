@@ -19,17 +19,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const { kase, gates } = auth
     const answered = new Set<string>()
     for (const g of gates) for (const k of Object.keys(g.data?.answers ?? {})) answered.add(k)
-    const flags = await verificationFlags(id).catch(() => ({ emailVerified: false, phoneVerified: false, phonePendingVendor: false }))
+    const flags = await verificationFlags(id)
     // Vet branch (E4 getVetPath + capabilities rows): which of the vet
     // path's blocks this case follows. The plan below already reflects it —
     // the fields are returned so the UI can explain the branch in plain
     // language. NEEDS_INFO detail (reviewer message + flagged questions)
     // returns the applicant to the exact outstanding questions.
-    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    const branch = kase.type === "veterinarian" ? await vetBranch(id) : null
     // NEEDS_INFO is computed BEFORE the steps: a question the reviewer
     // flagged is exempt from the session-fact filter — a flagged name or
     // email must stay visible and repairable even on a bound case.
-    const needsInfo = await needsInfoDetail(id, kase, gates).catch(() => null)
+    const needsInfo = await needsInfoDetail(id, kase, gates)
     const steps = caseSteps(kase, branch, answered, {
       exemptIds: new Set(needsInfo?.flaggedQuestions ?? []),
     })

@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
           // in-flight application's live status (additive — null when
           // the person has no open application; on approval the earned
           // context replaces it via membershipRole above).
-          application: await inFlightApplicationForUser(user.authUserId).catch(() => null),
+          application: await inFlightApplicationForUser(user.authUserId),
         },
       });
     }
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
               membershipRole: resolved.membershipRole,
               scope: resolved.scope,
               grants: (resolved.grants ?? []).map((g) => ({ scope: g.scope, role: g.role })),
-              application: await inFlightApplicationForUser(resolved.authUserId).catch(() => null),
+              application: await inFlightApplicationForUser(resolved.authUserId),
             },
           });
         }

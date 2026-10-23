@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       accountVerified = linked.verified
     }
     const flags = await verificationFlags(id)
-    const fresh = await authorizeCase(req, id).catch(() => null)
+    const fresh = await authorizeCase(req, id)
     return NextResponse.json({
       ok: true,
       channel,

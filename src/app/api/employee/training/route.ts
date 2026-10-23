@@ -103,14 +103,14 @@ export async function GET(req: NextRequest) {
               ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END,
                        e.enrolled_at DESC`,
             [learnerId],
-          ).catch(() => [])
+          )
         : Promise.resolve([] as Record<string, any>[]),
       pgQuery<Record<string, any>>(
         `SELECT id, title, code, slug, description, course_type, difficulty_level,
                 total_estimated_hours, cover_image_url, category
            FROM lms.courses WHERE is_published
           ORDER BY sort_order, title`,
-      ).catch(() => []),
+      ),
     ]);
 
     const enrollments = enrollmentRows.map((e) => ({
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
     const courseRows = await pgQuery<{ id: string; title: string }>(
       `SELECT id, title FROM lms.courses WHERE id = $1::uuid LIMIT 1`,
       [courseId],
-    ).catch(() => []);
+    );
     const course = courseRows[0];
     if (!course) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 });

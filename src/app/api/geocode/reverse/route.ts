@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   const cached = await withPg((c) =>
     c.query(`SELECT zip FROM geo_zip_cache WHERE cell_key = $1 AND expires_at > now()`, [key]),
-  ).catch(() => null)
+  )
   if (cached?.rows[0]) return NextResponse.json({ zip: cached.rows[0].zip })
 
   try {
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
            ON CONFLICT (cell_key) DO UPDATE SET zip = EXCLUDED.zip, expires_at = EXCLUDED.expires_at`,
           [key, zip],
         ),
-      ).catch(() => null)
+      )
       return NextResponse.json({ zip })
     }
   } catch {

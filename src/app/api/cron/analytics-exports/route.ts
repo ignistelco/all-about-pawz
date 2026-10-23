@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
             AND definition->>'schedule' IS NOT NULL
             AND definition->>'schedule' <> ''`,
         [tenantId],
-      ).catch(() => ({ rows: [] as any[] }));
+      );
       const ran: Record<string, unknown>[] = [];
       const skipped: Record<string, unknown>[] = [];
       for (const d of defs.rows as any[]) {
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
         const last = await c.query(
           `SELECT max(created_at) AS last_run FROM public.analytics_export_runs WHERE definition_id = $1::uuid`,
           [d.id],
-        ).catch(() => ({ rows: [] as any[] }));
+        );
         const lastRun = last.rows[0]?.last_run ? new Date(last.rows[0].last_run).getTime() : null;
         if (lastRun !== null && Date.now() - lastRun < dueMs) {
           skipped.push({ name: d.name, schedule, reason: "not due" });
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
       perTenant.push({ tenant: tenantId, ran, skipped });
     }
     return perTenant;
-  }).catch(() => null);
+  });
 
   if (!summary) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
   return NextResponse.json({ ok: true, tenants: summary });

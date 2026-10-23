@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: "Missing checkout session." }, { status: 400 })
     }
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
-    const session = await stripe.checkout.sessions.retrieve(sessionId).catch(() => null)
+    const session = await stripe.checkout.sessions.retrieve(sessionId)
     if (!session || session.metadata?.type !== "gift_card") {
       return NextResponse.json({ ok: false, error: "That checkout isn't a gift card purchase." }, { status: 400 })
     }

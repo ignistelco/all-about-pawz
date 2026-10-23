@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
             WHERE id = $2::uuid AND learner_user_id = $3
             RETURNING escalation_id`,
           [resolution, queueId, userId],
-        ).catch(() => [] as { escalation_id: string | null }[]);
+        );
         const escalationId = rows[0]?.escalation_id;
         if (escalationId) {
           await pgQuery(
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
                 SET status = 'resolved', updated_at = now()
               WHERE id = $1::uuid`,
             [String(escalationId)],
-          ).catch(() => []);
+          );
         }
       }
       await commandDay(tenant, userId, dayId, {

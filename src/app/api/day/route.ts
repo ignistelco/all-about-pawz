@@ -149,7 +149,7 @@ async function writeAssignmentSubmission(
     `SELECT id, tenant_id, due_date, late_submission_allowed
        FROM lms.assignments WHERE id = $1::uuid LIMIT 1`,
     [assignmentId],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   const a = rows[0];
   if (!a) return;
   const existing = await pgQuery<Record<string, any>>(
@@ -157,7 +157,7 @@ async function writeAssignmentSubmission(
       WHERE assignment_id = $1::uuid AND learner_user_id = $2
       ORDER BY created_at DESC LIMIT 1`,
     [assignmentId, userId],
-  ).catch(() => [] as Record<string, any>[]);
+  );
   const current = existing[0];
   const status = String(current?.status || "");
 
@@ -169,7 +169,7 @@ async function writeAssignmentSubmission(
             text_content, file_urls, is_late, status)
          VALUES ($1, $2::uuid, $3, $4::uuid, NULL, $5, false, 'draft')`,
         [String(a.tenant_id), assignmentId, userId, course.enrollmentId, []],
-      ).catch(() => []);
+      );
     }
     return;
   }
@@ -189,7 +189,7 @@ async function writeAssignmentSubmission(
               is_late = $3, updated_at = now()
         WHERE id = $4::uuid`,
       [status === "returned" ? "resubmitted" : "submitted", opts.text || null, isLate, String(current.id)],
-    ).catch(() => []);
+    );
   } else {
     await pgQuery(
       `INSERT INTO lms.artifact_submissions
@@ -197,7 +197,7 @@ async function writeAssignmentSubmission(
           text_content, file_urls, submitted_at, is_late, status)
        VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, now(), $7, 'submitted')`,
       [String(a.tenant_id), assignmentId, userId, course.enrollmentId, opts.text || null, [], isLate],
-    ).catch(() => []);
+    );
   }
 }
 
@@ -356,7 +356,7 @@ export async function POST(request: NextRequest) {
            (tenant_id, day_id, learner_user_id, course_id, reason, status, context, escalation_id)
          VALUES ($1, $2::uuid, $3, $4::uuid, $5, 'OPEN', $6::jsonb, $7::uuid)`,
         [tenant, dayId, userId, course.uuid, reason, JSON.stringify(context), escalationId],
-      ).catch(() => []);
+      );
       await commandDay(tenant, userId, dayId, { state: "HUMAN_HANDOFF" }, "HAND_RAISED", {
         reason,
         boundedAttemptCount: recent.length,
@@ -452,7 +452,7 @@ LESSON: ${JSON.stringify(lesson)}`;
           `SELECT count(*)::int AS n FROM lms.quiz_attempts
             WHERE quiz_id = $1::uuid AND learner_user_id = $2`,
           [item.quizId, userId],
-        ).catch(() => [] as { n: number }[]);
+        );
         const inserted = await pgQuery<{ id: string }>(
           `INSERT INTO lms.quiz_attempts
              (tenant_id, quiz_id, learner_user_id, enrollment_id, attempt_number,
@@ -480,7 +480,7 @@ LESSON: ${JSON.stringify(lesson)}`;
               misconception: grade.misconception,
             }),
           ],
-        ).catch(() => [] as { id: string }[]);
+        );
         quizAttemptId = inserted[0]?.id ? String(inserted[0].id) : null;
       }
       if (workKind === "ASSIGNMENT" && item?.assignmentId) {
@@ -494,7 +494,7 @@ LESSON: ${JSON.stringify(lesson)}`;
             `UPDATE lms.artifact_submissions SET text_content = $1, updated_at = now()
               WHERE assignment_id = $2::uuid AND learner_user_id = $3 AND status = 'draft'`,
             [response, item.assignmentId, userId],
-          ).catch(() => []);
+          );
         }
       }
 
@@ -511,7 +511,7 @@ LESSON: ${JSON.stringify(lesson)}`;
           grade.misconception, grade.feedback, grade.evidenceSummary,
           workKind, workKey, quizAttemptId,
         ],
-      ).catch(() => []);
+      );
 
       await appendProfessorMessage(userId, tenant, course, "learner", response);
       await appendProfessorMessage(userId, tenant, course, "professor", grade.feedback);
@@ -557,7 +557,7 @@ LESSON: ${JSON.stringify(lesson)}`;
              (tenant_id, day_id, learner_user_id, course_id, reason, status, context, escalation_id)
            VALUES ($1, $2::uuid, $3, $4::uuid, 'Repeated difficulty', 'OPEN', $5::jsonb, $6::uuid)`,
           [tenant, dayId, userId, course.uuid, JSON.stringify(context), escalationId],
-        ).catch(() => []);
+        );
       }
     } else if (body.command === "CLOSE_DAY") {
       await commandDay(tenant, userId, dayId, {

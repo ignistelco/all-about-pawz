@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     })
     if (!ticket) throw new Error("ticket filing unavailable")
 
-    const sent = await notifyTicketReceived(ticket).catch(() => false)
+    const sent = await notifyTicketReceived(ticket)
     return NextResponse.json(
       { ok: true, ticketId: ticket.id, ticketRef: ticket.ticketRef, confirmation: sent ? "sent" : "failed" },
       { status: 201 },

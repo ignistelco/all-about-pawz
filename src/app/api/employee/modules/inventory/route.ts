@@ -256,7 +256,7 @@ export async function POST(req: NextRequest) {
             sku.id,
             wh.id,
           ])
-          .catch(() => null);
+;
         await client.query("COMMIT");
         return NextResponse.json({
           ok: true,

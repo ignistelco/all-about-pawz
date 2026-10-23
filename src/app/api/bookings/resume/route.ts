@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
         rows = r.rows
       }
       return rows[0] || null
-    }).catch(() => null)
+    })
 
     if (!booking) {
       return NextResponse.json({ error: "No pending booking found to resume." }, { status: 404 })
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     //    Best-effort: any failure falls back to customer_email.
     const bookingEmail = String(booking.email || "").trim().toLowerCase()
     const stripeCustomerId = bookingEmail
-      ? await ensureStripeCustomerForEmail(bookingEmail, { name: booking.ownerName || null }).catch(() => null)
+      ? await ensureStripeCustomerForEmail(bookingEmail, { name: booking.ownerName || null })
       : null
     // The resumed payment is the BOOKING's tenant's money: a franchise
     // tenant's booking deposit settles to the tenant's own Stripe

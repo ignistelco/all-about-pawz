@@ -44,17 +44,17 @@ function memberTierPrices(item: any) {
 export async function GET() {
   try {
     const [breedRows, items, taxRatePercent, settings, session, plans, perksRate] = await Promise.all([
-      repo.list("dog_breeds").catch(() => []),
+      repo.list("dog_breeds"),
       listBookableServiceItems(),
       getTaxRatePercent(),
-      repo.getSettings().catch(() => ({} as Record<string, string>)),
-      sessionForSiteFlow().catch(() => ({ user: null }) as any),
-      listBathClubPlans().catch(() => []),
-      redemptionRate().catch(() => ({ pointsPerDollar: 100, pointsPerCent: 1 })),
+      repo.getSettings(),
+      sessionForSiteFlow(),
+      listBathClubPlans(),
+      redemptionRate(),
     ])
 
     const email = session?.user?.email ? String(session.user.email).toLowerCase() : ""
-    const isMember = email ? await isBathClubMember(email).catch(() => false) : false
+    const isMember = email ? await isBathClubMember(email) : false
 
     // The deposit the flow offers is the TENANT'S booking rule (Settings
     // → Booking Rules) — flat amount when one is set, otherwise a percent

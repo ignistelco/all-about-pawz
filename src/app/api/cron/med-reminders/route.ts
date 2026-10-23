@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   try {
     const summary = await withPg(async (client) => {
       const due = await listDueReminders(client)
-      const twilio = await getTwilioConfig(client, MASTER_TENANT()).catch(() => null)
+      const twilio = await getTwilioConfig(client, MASTER_TENANT())
       let emailed = 0
       let texted = 0
       let skipped = 0
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
           }
         }
         if (r.ownerPhone && twilio) {
-          const sms = await sendSms(twilio, r.ownerPhone, text).catch(() => null)
+          const sms = await sendSms(twilio, r.ownerPhone, text)
           if (sms?.ok) {
             texted += 1
             delivered = true

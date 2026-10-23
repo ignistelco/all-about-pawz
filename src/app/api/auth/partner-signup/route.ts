@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     // 1. The account — find-or-create the ONE identity. A first-time
     //    authenticator becomes a customer (the Google door's own rule);
     //    no email is sent by this step (admin.createUser sends nothing).
-    let authUser = await findAuthUserByEmail(admin, email).catch(() => null)
+    let authUser = await findAuthUserByEmail(admin, email)
     if (!authUser) {
       const { data: created, error: createError } = await admin.auth.admin.createUser({
         email,
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
       })
       if (createError || !created?.user) {
         // Race: the account may have been created between lookup and create.
-        authUser = await findAuthUserByEmail(admin, email).catch(() => null)
+        authUser = await findAuthUserByEmail(admin, email)
         if (!authUser) {
           console.error("[partner-signup] createUser failed:", createError?.message)
           return NextResponse.json({ error: "Could not create your account. Please try again." }, { status: 502 })

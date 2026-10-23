@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     // 3. The cart — re-priced from the live catalog. Client prices are
     //    display hints; these numbers are the truth. ACTIVE Bath Club
     //    members price at the member ladder.
-    const member = await isBathClubMember(email).catch(() => false)
+    const member = await isBathClubMember(email)
     const { cart, unknownIds } = await priceCart(
       items.map((i: any) => ({ id: String(i.id), qty: Number(i.qty) || 1 })),
       weight,
@@ -168,7 +168,7 @@ export async function POST(req: NextRequest) {
       // discount zeroing it out when it was in the cart, or as a free line
       // when it wasn't (validatePromo already returned 0 in that case).
       if (appliedPromo.promoType === "free_addon" && appliedPromo.discountCents === 0) {
-        const items = await listBookableServiceItems().catch(() => [] as any[])
+        const items = await listBookableServiceItems()
         const addonName = String(appliedPromo.value || "").trim().toLowerCase()
         const named = (items as any[]).find(
           (i) => String(i.name).trim().toLowerCase() === addonName,
@@ -199,9 +199,9 @@ export async function POST(req: NextRequest) {
     let pointsPerDollar = 100
     if (wantsPoints) {
       const { redemptionRate } = await import("@/lib/perks")
-      const rate = await redemptionRate().catch(() => ({ pointsPerDollar: 100 }))
+      const rate = await redemptionRate()
       pointsPerDollar = rate.pointsPerDollar
-      const balance = await perksBalance(String(user.authUserId)).catch(() => 0)
+      const balance = await perksBalance(String(user.authUserId))
       if (balance < Math.floor(requestedPoints)) {
         return NextResponse.json(
           { error: `You have ${balance} Perks points — that's not enough for ${Math.floor(requestedPoints)}.`, code: "POINTS" },
@@ -234,7 +234,7 @@ export async function POST(req: NextRequest) {
 
     // 5. The customer record — exists (the sign-up step created it); make
     //    sure the userId back-link is current so the portal finds them.
-    const customers = (await repo.list("customers").catch(() => [])) as any[]
+    const customers = (await repo.list("customers")) as any[]
     let customer = customers.find((c) => String(c.email || "").toLowerCase() === email)
     if (!customer) {
       customer = await repo.create("customers", {
@@ -252,7 +252,7 @@ export async function POST(req: NextRequest) {
     const sizeTier = sizeTierFromWeight(weight)
     let dog: any = null
     if (dogId) {
-      const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+      const dogs = (await repo.list("dogs")) as any[]
       dog = dogs.find((d) => d.id === dogId && d.customerId === customer?.id) || null
     }
     const dogData = {
@@ -323,7 +323,7 @@ export async function POST(req: NextRequest) {
         subtotalCents: subtotalAfterPromo,
         sourceId: String(booking.id),
         note: `booking ${booking.id}`,
-      }).catch(() => null)
+      })
       if (redeem?.ok) {
         pointsRedeemed = redeem.pointsRedeemed
         pointsDiscountCents = redeem.discountCents
@@ -441,7 +441,7 @@ export async function POST(req: NextRequest) {
           firstName: customer.firstName,
           lastName: customer.lastName,
           stripeCustomerId: customer.stripeCustomerId || null,
-        }).catch(() => null)
+        })
       : null
     const paymentIntentData: Record<string, unknown> = {
       ...(stripeCustomerId ? { setup_future_usage: "off_session" } : {}),

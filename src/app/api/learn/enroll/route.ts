@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
               city = $6, state = $7, "postalCode" = $8
         WHERE "userId" = $1`,
       [user.authUserId, firstName, lastName, phone, address, city, state, postalCode],
-    ).catch(() => null)
+    )
     void updated
 
     // Learner profile preferred name (best-effort, mirrors the portal).
