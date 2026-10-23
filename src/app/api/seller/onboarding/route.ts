@@ -12,6 +12,11 @@ import {
   LEGACY_STEP_ALIASES,
   SELLER_ONBOARDING_STEPS,
 } from "@/lib/sellers/onboarding-steps";
+import {
+  taxIdValidationSummary,
+  validateTaxId,
+  type TaxIdValidation,
+} from "@/lib/sellers/tax-id";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +41,10 @@ export const dynamic = "force-dynamic";
 //    seller_onboarding_state.data — the application table's columns
 //    (business_name/contact/email/phone/partner_type/status/notes)
 //    cannot carry them, verified against the live schema.
-//  - Tax (step-9): sellers.tax_id_last4 stamped (last four ONLY — full
-//    numbers are stripped client-side and scrubbed again here), plus a
-//    'tax_verification' task when documents are filed.
+//  - Tax (step-9): sellers.tax_id_last4 stamped (last four ONLY — the
+//    full number is structurally validated in the scan above via
+//    lib/sellers/tax-id.ts, recorded as gate evidence, and never
+//    stored), plus a 'tax_verification' task when documents are filed.
 //  - Bank details (step-3): a seller_payment_methods row from the last
 //    four digits only.
 // NOTE: there is no seller_verification_requests table in the live
@@ -132,15 +138,31 @@ export async function POST(req: NextRequest) {
       body.data && typeof body.data === "object" && !Array.isArray(body.data)
         ? (body.data as Record<string, unknown>)
         : {};
-    // Defense in depth: the client strips full tax/bank identifiers to
-    // last-four before sending, but nothing full-length is ever STORED —
-    // scrub here too so a non-browser caller can't land a full number in
-    // the step record, a verification task, or the application.
+    // Defense in depth: nothing full-length is ever STORED — the scan
+    // below reduces identifiers to last-four before the write. The tax
+    // ID additionally runs through structural validation
+    // (lib/sellers/tax-id.ts) while the full number is still in hand:
+    // a malformed TIN is rejected outright rather than filed as if it
+    // were a real tax identity, and a passing check is recorded on the
+    // step record (and the verification task) as gate evidence.
     const data: Record<string, unknown> = {};
+    let taxIdError: string | null = null;
+    let taxValidation: TaxIdValidation | null = null;
     for (const [key, value] of Object.entries(rawData)) {
       const lower = key.toLowerCase();
       if (typeof value === "string" && (lower.includes("taxid") || lower === "tax_id")) {
-        data.tax_id_last4 = value.replace(/\D/g, "").slice(-4);
+        const digits = value.replace(/\D/g, "");
+        data.tax_id_last4 = digits.slice(-4);
+        if (digits.length === 9) {
+          taxValidation = validateTaxId(digits);
+          if (!taxValidation.valid) {
+            taxIdError = `That tax ID doesn't pass the IRS structural checks: ${taxValidation.errors.join("; ")}. Nothing was saved — correct the number and save again.`;
+          } else {
+            data.tax_id_validation = taxValidation;
+          }
+        } else if (digits.length > 0 && digits.length !== 4) {
+          taxIdError = `A tax ID is 9 digits — or just its last four, to confirm the one on file. This filing carried ${digits.length} digits. Nothing was saved.`;
+        }
       } else if (typeof value === "string" && lower.includes("accountnumber")) {
         data.account_last4 = value.replace(/\D/g, "").slice(-4);
       } else if (typeof value === "string" && lower.includes("routing")) {
@@ -148,6 +170,9 @@ export async function POST(req: NextRequest) {
       } else {
         data[key] = value;
       }
+    }
+    if (taxIdError) {
+      return NextResponse.json({ error: taxIdError }, { status: 400 });
     }
     if (!step) {
       return NextResponse.json({ error: "step is required" }, { status: 400 });
@@ -173,12 +198,23 @@ export async function POST(req: NextRequest) {
 
     const out = await withPg(async (c) => {
       const existing = await c.query(
-        `SELECT id FROM public.seller_onboarding_state
+        `SELECT id, data FROM public.seller_onboarding_state
           WHERE tenant_id = $1 AND seller_id = $2::uuid AND step = $3
           LIMIT 1`,
         [tenant, sellerId, step],
       );
       if (existing.rows[0]) {
+        // A re-save that didn't re-file the full tax number must not
+        // wipe the structural-check record an earlier filing earned.
+        const prev = (existing.rows[0] as { data?: unknown }).data;
+        if (
+          !("tax_id_validation" in data) &&
+          prev &&
+          typeof prev === "object" &&
+          (prev as Record<string, unknown>).tax_id_validation
+        ) {
+          data.tax_id_validation = (prev as Record<string, unknown>).tax_id_validation;
+        }
         await c.query(
           `UPDATE public.seller_onboarding_state
               SET status = $1, data = $2::jsonb, updated_at = now()
@@ -332,6 +368,9 @@ export async function POST(req: NextRequest) {
               [
                 `Tax verification filed from seller onboarding Step 9.`,
                 taxChanged ? `Tax ID changed — new last four on file: ${last4}.` : null,
+                taxValidation
+                  ? taxIdValidationSummary(taxValidation)
+                  : "Tax ID structure check: not run — this filing carried only the last four digits.",
                 documents.length > 0 ? `Documents: ${taxDocSummary}` : "Documents: none attached",
               ]
                 .filter(Boolean)

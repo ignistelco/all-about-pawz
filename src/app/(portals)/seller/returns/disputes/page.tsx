@@ -5,8 +5,12 @@
 // the form appends an evidence link to the case's evidence_urls and
 // records the seller's note via PATCH /api/seller/returns
 // (kind:"dispute"); a case waiting on the seller moves to
-// 'evidence_submitted'. seller_disputes carries no amount column — the
-// table shows the dispute type instead of a fabricated figure.
+// 'evidence_submitted'. The response is then FORWARDED to the Stripe
+// dispute itself when the case's order carries one (the API resolves
+// order → payment intent → charge → dispute and submits the evidence);
+// the outcome is recorded on the case as a 'stripe_submission' entry
+// and reported back here. seller_disputes carries no amount column —
+// the table shows the dispute type instead of a fabricated figure.
 
 import { useState } from "react"
 import { Loader2, ShieldAlert } from "lucide-react"
@@ -37,7 +41,12 @@ export default function DisputesPage() {
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.error || "Your response didn't go through — please try again.")
-      setNotice("Response recorded — your evidence is on the case.")
+      const fwd = d.stripe_forward as { status?: string; detail?: string } | undefined
+      setNotice(
+        fwd?.detail
+          ? `Response recorded. ${fwd.detail}`
+          : "Response recorded — your evidence is on the case.",
+      )
       setOpenId(null)
       setEvidenceUrl("")
       setNotes("")
@@ -55,7 +64,7 @@ export default function DisputesPage() {
     <div>
       <SellerPageHeader
         title="Disputes"
-        description="Chargebacks and payment disputes filed against your orders. Respond with evidence so the platform can defend the charge."
+        description="Chargebacks and payment disputes filed against your orders. Respond with evidence: for a Stripe chargeback it is submitted to Stripe itself; for a platform-side case it is kept on the case record."
       />
       {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
       {loading ? (
@@ -94,6 +103,18 @@ export default function DisputesPage() {
                     {evidence.length > 0 && (
                       <ul className="mt-2 space-y-1 text-sm">
                         {evidence.map((e: any, j: number) => {
+                          if (e?.type === "stripe_submission") {
+                            return (
+                              <li key={j} className="text-muted-foreground">
+                                {e.status === "submitted"
+                                  ? `Evidence submitted to Stripe${e.stripe_dispute_id ? ` (dispute ${String(e.stripe_dispute_id)})` : ""}`
+                                  : e.status === "failed"
+                                    ? "Forwarding to Stripe failed — the platform team has the case"
+                                    : "No Stripe chargeback on this order — evidence held on the case"}
+                                {e.at ? ` · ${formatDate(e.at)}` : ""}
+                              </li>
+                            )
+                          }
                           const url = typeof e === "string" ? e : e?.url
                           return url ? (
                             <li key={j}>

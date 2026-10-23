@@ -224,6 +224,18 @@ export async function POST(req: NextRequest) {
         if (String(method.status || "active") !== "active") {
           return { error: "An inactive payment method can't be the default.", status: 409 } as const;
         }
+        // The default is the PAYOUT destination, and the only payout
+        // rail is a bank transfer (Connect — census G.4/G.6/G.8): a
+        // card or PayPal record can be on file, but it can never
+        // receive a payout, so it can never be the default. Refuse
+        // here rather than letting the surface name a destination
+        // payouts can't reach.
+        if (!/bank|ach/i.test(String(method.method_type || ""))) {
+          return {
+            error: "Only a bank account can be the default payout method — payouts are sent by bank transfer. A card or PayPal record stays on file, but it can't receive payouts.",
+            status: 409,
+          } as const;
+        }
         await c.query(
           `UPDATE public.seller_payment_methods SET is_default = false, updated_at = now()
             WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true`,

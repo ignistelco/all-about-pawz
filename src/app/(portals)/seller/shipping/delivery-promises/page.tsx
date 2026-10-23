@@ -5,6 +5,14 @@ import { Loader2, CalendarCheck } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { useShippingData, field } from "../_components/useShippingData"
 
+const REGION_LABELS: Record<string, string> = {
+  us: "United States",
+  ca: "Canada",
+  uk: "United Kingdom",
+  eu: "European Union",
+  au: "Australia",
+}
+
 // Delivery promise settings: the handling-time and transit-time defaults
 // shown to customers at checkout, saved via the shipping API to
 // seller_delivery_promises.
@@ -13,6 +21,7 @@ export default function DeliveryPromisesPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [handlingDays, setHandlingDays] = useState("2")
   const [transitDays, setTransitDays] = useState("5")
+  const [region, setRegion] = useState("")
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -26,6 +35,7 @@ export default function DeliveryPromisesPage() {
         body: JSON.stringify({
           kind: "promise",
           name: "Default delivery promise",
+          region: region || undefined,
           metadata: { handling_days: Number(handlingDays), transit_days: Number(transitDays) },
         }),
       })
@@ -106,6 +116,36 @@ export default function DeliveryPromisesPage() {
             />
           </label>
         </div>
+        <label className="mt-4 block">
+          <span className="mb-1 block text-sm font-medium">Market (region)</span>
+          <select
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="">All regions — no specific market</option>
+            {(data?.markets || []).map((m) => (
+              <option key={m} value={m}>
+                {REGION_LABELS[m] || m}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {(data?.markets || []).length > 0 ? (
+              <>
+                Promises are scoped to the markets you selected at onboarding (Step 7:
+                Global markets) — {(data?.markets || []).map((m) => REGION_LABELS[m] || m).join(", ")}.
+                Change them under Account → Markets &amp; favorites.
+              </>
+            ) : (
+              <>
+                You haven&apos;t selected any markets yet (onboarding Step 7), so promises
+                aren&apos;t scoped by region. Pick your markets under Account → Markets &amp;
+                favorites to scope them.
+              </>
+            )}
+          </span>
+        </label>
         <button
           onClick={save}
           disabled={saving}

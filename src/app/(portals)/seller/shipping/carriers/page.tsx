@@ -35,13 +35,13 @@ export default function CarriersPage() {
       })
       const d = await r.json()
       if (d.error) throw new Error(d.error)
-      setNotice("Carrier account connected.")
+      setNotice("Carrier account recorded.")
       setAdding(false)
       setCarrier("")
       setAccountRef("")
       reload()
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Failed to connect carrier")
+      setNotice(e instanceof Error ? e.message : "Failed to record carrier account")
     } finally {
       setSaving(false)
     }
@@ -76,11 +76,11 @@ export default function CarriersPage() {
         { method: "DELETE" },
       )
       const d = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(d.error || "Disconnect failed — please try again.")
-      setNotice("Carrier account disconnected.")
+      if (!r.ok) throw new Error(d.error || "Remove failed — please try again.")
+      setNotice("Carrier account removed.")
       reload()
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Disconnect failed — please try again.")
+      setNotice(e instanceof Error ? e.message : "Remove failed — please try again.")
     } finally {
       setBusyId(null)
     }
@@ -90,7 +90,7 @@ export default function CarriersPage() {
     <div>
       <SellerPageHeader
         title="Carrier accounts"
-        description="Carriers connected to buy labels and sync tracking."
+        description="Your own carrier accounts, on record. Recording one keeps the carrier and your account reference with your shipping setup — the portal does not sign in to your carrier account, and labels are bought through the platform's label service when you ship, not against these accounts."
       />
       {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
 
@@ -99,7 +99,7 @@ export default function CarriersPage() {
           onClick={() => setAdding(true)}
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          <Plus className="h-4 w-4" /> Connect a carrier
+          <Plus className="h-4 w-4" /> Record a carrier account
         </button>
       </div>
 
@@ -112,8 +112,8 @@ export default function CarriersPage() {
       ) : data.carriers.length === 0 ? (
         <SellerEmptyState
           icon={Building2}
-          title="No carrier accounts connected"
-          description="Connect a carrier to buy shipping labels at your negotiated rates and sync tracking automatically."
+          title="No carrier accounts on record"
+          description="Record a carrier account to keep your carrier and account reference with your shipping setup. It is a record, not a connection: labels are purchased through the platform's label service at ship time, and tracking syncs from the labels you buy."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -141,7 +141,7 @@ export default function CarriersPage() {
                   disabled={busyId !== null}
                   className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
                 >
-                  Disconnect
+                  Remove
                 </button>
               </div>
             </div>
@@ -153,7 +153,7 @@ export default function CarriersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-card p-6 shadow-lg">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Connect a carrier account</h2>
+              <h2 className="text-lg font-semibold">Record a carrier account</h2>
               <button onClick={() => setAdding(false)} aria-label="Close">
                 <X className="h-5 w-5 text-muted-foreground" />
               </button>

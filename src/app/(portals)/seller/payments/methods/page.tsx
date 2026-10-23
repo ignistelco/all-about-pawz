@@ -43,14 +43,14 @@ const SECTIONS = [
     match: ["card", "credit_card", "debit", "debit_card", "credit"],
     icon: CreditCard,
     name: "Card",
-    desc: "Receive payouts to a debit or credit card on file. Useful for quick access to funds and as a backup payout method.",
+    desc: "A card on file for charges the platform makes to you. Payouts are never sent to a card — payouts go to your bank account.",
   },
   {
     id: "paypal",
     match: ["paypal"],
     icon: WalletIcon,
     name: "PayPal",
-    desc: "Receive payouts to your linked PayPal account for fast, flexible access to your earnings.",
+    desc: "PayPal payouts aren't available on this marketplace. A PayPal record can be kept on file, but it receives nothing — payouts go to your bank account.",
   },
 ]
 
@@ -115,7 +115,14 @@ export default function MethodsPage() {
     }
   }
 
-  const MethodRow = ({ m }: { m: Record<string, unknown> }) => (
+  // Only a bank record can be the payout destination — the default
+  // badge and the Set-as-default action render for bank rows only
+  // (the payments API enforces the same rule server-side). Card and
+  // PayPal rows are records on file; they never present as payout
+  // methods (census G.6/G.8).
+  const MethodRow = ({ m }: { m: Record<string, unknown> }) => {
+    const isBank = /bank|ach/.test(methodKind(m))
+    return (
     <div className="flex items-center justify-between px-6 py-4">
       <div>
         <p className="font-medium capitalize">
@@ -125,11 +132,11 @@ export default function MethodsPage() {
         </p>
         <p className="text-sm text-muted-foreground">Added {fmtDate(m.created_at)}</p>
       </div>
-      {m.is_default ? (
+      {isBank && m.is_default ? (
         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
           <BadgeCheck className="h-3.5 w-3.5" /> Default
         </span>
-      ) : String(m.status || "active") === "active" ? (
+      ) : isBank && String(m.status || "active") === "active" ? (
         <button
           type="button"
           onClick={() => setDefault(m)}
@@ -139,9 +146,12 @@ export default function MethodsPage() {
           {busyId === String(m.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           Set as default
         </button>
+      ) : !isBank ? (
+        <span className="text-xs text-muted-foreground">On file — not a payout destination</span>
       ) : null}
     </div>
-  )
+    )
+  }
 
   const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
 
