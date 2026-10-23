@@ -1,7 +1,7 @@
 // ============================================================================
 // Admin customer flags — 1.9 Behavioral, 1.10 Operational, 1.11 Marketing.
-// Pure computation over existing tables. Every query is defensive
-// (missing table/column -> false/empty, never throws).
+// Pure computation over existing tables. Failed reads throw — flags are
+// never computed over a fabricated empty result.
 // Tables read: crm_customers, crm_appointments, crm_customer_pets,
 //   crm_pet_vaccinations, crm_documents, crm_unsigned_documents.
 // Money figures delegate to customer-metrics.ts (commerce_payments +
@@ -9,16 +9,14 @@
 // 0 rows and acct_ar_invoices has no balance_due column, so the old
 // direct queries here silently zeroed every money flag.
 // ============================================================================
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPgStrict, TENANT_ID } from "@/lib/crm/enterprise";
 import { getLifetimeValue, getOutstandingBalance } from "./customer-metrics";
 
 async function q<T = any>(sql: string, params: unknown[]): Promise<T[]> {
-  try {
-    const rows = await withPg((client) => client.query(sql, params).then((r) => r.rows as T[]));
-    return rows ?? [];
-  } catch {
-    return [];
-  }
+  // No fail-soft: a failed read throws (withPgStrict) so callers surface an
+  // error instead of computing flags/metrics over a fabricated empty set.
+  const rows = await withPgStrict((client) => client.query(sql, params).then((r) => r.rows as T[]));
+  return rows ?? [];
 }
 
 const num = (v: unknown) => (v == null ? 0 : Number(v) || 0);

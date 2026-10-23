@@ -1,9 +1,10 @@
 // Server-only data layer for the Document Center (/docs — the Help Center).
 //
 // Reads the doc_* tables (see doc-center-schema.sql) via the Supabase
-// service-role REST API, tenant-scoped. Every helper degrades to an
-// empty array when the tables don't exist yet or the fetch fails —
-// callers render honest empty states, never fake content.
+// service-role REST API, tenant-scoped. Failed reads THROW — an empty
+// array means only that the read succeeded and found no rows. The
+// site-chain readers below fall back tenant -> master per read and throw
+// only when every tenant in the chain failed.
 
 import { ADMIN_TENANT_ID } from "@/lib/admin-api";
 import { MASTER_TENANT_ID, resolveSiteTenant } from "@/lib/site-tenant";
@@ -88,24 +89,20 @@ async function sbList(
   extra: Record<string, string> = {},
 ): Promise<any[]> {
   if (!SB_KEY) return [];
-  try {
-    const p = new URLSearchParams({
-      select: "*",
-      tenant_id: `eq.${tenantId}`,
-      order: "sort.asc",
-      limit: "2000",
-      ...extra,
-    });
-    const res = await fetch(`${SB_URL}/rest/v1/${table}?${p.toString()}`, {
-      cache: "no-store",
-      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
-    });
-    if (!res.ok) return [];
-    const rows = await res.json().catch(() => []);
-    return Array.isArray(rows) ? rows : [];
-  } catch {
-    return [];
-  }
+  const p = new URLSearchParams({
+    select: "*",
+    tenant_id: `eq.${tenantId}`,
+    order: "sort.asc",
+    limit: "2000",
+    ...extra,
+  });
+  const res = await fetch(`${SB_URL}/rest/v1/${table}?${p.toString()}`, {
+    cache: "no-store",
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
+  });
+  if (!res.ok) throw new Error(`docs-center: ${table} read failed (${res.status})`);
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
 }
 
 export async function listDomains(tenantId: string): Promise<DocDomain[]> {
@@ -181,44 +178,56 @@ export async function docsTenantChain(): Promise<string[]> {
   return t.isMaster ? [t.id] : [t.id, MASTER_TENANT_ID];
 }
 
-export async function listDomainsForSite(): Promise<DocDomain[]> {
+/** Walk the tenant chain for a list read: the first non-empty result wins.
+ *  A tenant whose read FAILS falls through to the next tenant (the master
+ *  fallback); the failure surfaces only when every tenant in the chain
+ *  failed — it is never rendered as a fabricated empty list. */
+async function firstNonEmpty<T>(read: (tenantId: string) => Promise<T[]>): Promise<T[]> {
+  let lastErr: unknown = null;
+  let anySuccess = false;
   for (const id of await docsTenantChain()) {
-    const rows = await listDomains(id);
-    if (rows.length) return rows;
+    try {
+      const rows = await read(id);
+      anySuccess = true;
+      if (rows.length) return rows;
+    } catch (e) {
+      lastErr = e;
+    }
   }
+  if (!anySuccess && lastErr) throw lastErr;
   return [];
+}
+
+export async function listDomainsForSite(): Promise<DocDomain[]> {
+  return firstNonEmpty((id) => listDomains(id));
 }
 
 export async function listAudiencesForSite(): Promise<DocAudience[]> {
-  for (const id of await docsTenantChain()) {
-    const rows = await listAudiences(id);
-    if (rows.length) return rows;
-  }
-  return [];
+  return firstNonEmpty((id) => listAudiences(id));
 }
 
 export async function listSectionsForSite(domainSlug?: string): Promise<DocSection[]> {
-  for (const id of await docsTenantChain()) {
-    const rows = await listSections(id, domainSlug);
-    if (rows.length) return rows;
-  }
-  return [];
+  return firstNonEmpty((id) => listSections(id, domainSlug));
 }
 
 export async function listArticlesForSite(
   opts: { domain?: string; publishedOnly?: boolean } = {},
 ): Promise<DocArticle[]> {
-  for (const id of await docsTenantChain()) {
-    const rows = await listArticles(id, opts);
-    if (rows.length) return rows;
-  }
-  return [];
+  return firstNonEmpty((id) => listArticles(id, opts));
 }
 
 export async function getArticleBySlugForSite(slug: string): Promise<DocArticle | null> {
+  let lastErr: unknown = null;
+  let anySuccess = false;
   for (const id of await docsTenantChain()) {
-    const article = await getArticleBySlug(id, slug);
-    if (article) return article;
+    try {
+      const article = await getArticleBySlug(id, slug);
+      anySuccess = true;
+      if (article) return article;
+    } catch (e) {
+      lastErr = e;
+    }
   }
+  if (!anySuccess && lastErr) throw lastErr;
   return null;
 }

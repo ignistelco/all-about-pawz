@@ -131,7 +131,7 @@ export async function reconcilePastDueBookingDeposits(tenantId: string): Promise
         const rows = await pgQuery<WizardBooking>(
           `SELECT id, status, date FROM public.bookings WHERE id = $1 LIMIT 1`,
           [wizardId],
-        ).catch(() => [] as WizardBooking[]);
+        );
         booking = rows[0] ?? null;
       }
 
@@ -163,7 +163,7 @@ export async function reconcilePastDueBookingDeposits(tenantId: string): Promise
       // tenant's fee rule's event. Run it exactly as the admin
       // transition does (idempotent; applies this deposit if it fits).
       if (appt && (crmStatus === "no_show" || (liveCrm && !deadBooking))) {
-        if (!rules) rules = await getBookingRules(tenantId).catch(() => null);
+        if (!rules) rules = await getBookingRules(tenantId);
         if (rules && rules.noShowFee > 0) {
           await applyBookingFee({
             tenantId,

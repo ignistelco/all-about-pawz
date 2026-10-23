@@ -213,18 +213,16 @@ export async function listSavedCards(tenant: string, crmCustomerId: string | nul
   if (!stripe || !crmCustomerId) return []
   const resolved = await resolveStripeCustomer(tenant, crmCustomerId)
   if (!resolved.stripeCustomerId) return []
-  try {
-    const list = await stripe.paymentMethods.list({ customer: resolved.stripeCustomerId, type: "card" })
-    return list.data.map((pm) => ({
-      id: pm.id,
-      brand: pm.card?.brand || "card",
-      last4: pm.card?.last4 || "????",
-      expMonth: pm.card?.exp_month || 0,
-      expYear: pm.card?.exp_year || 0,
-    }))
-  } catch {
-    return []
-  }
+  // A failed Stripe read throws: an empty list here would read as "this
+  // customer has no card on file" and misdirect the charge path.
+  const list = await stripe.paymentMethods.list({ customer: resolved.stripeCustomerId, type: "card" })
+  return list.data.map((pm) => ({
+    id: pm.id,
+    brand: pm.card?.brand || "card",
+    last4: pm.card?.last4 || "????",
+    expMonth: pm.card?.exp_month || 0,
+    expYear: pm.card?.exp_year || 0,
+  }))
 }
 
 /** Everything the tender UI needs to gate each card path honestly. */

@@ -117,7 +117,7 @@ export function centsToDollars(cents: number): string {
 }
 
 export async function listBookableServiceItems(): Promise<ServiceItemRow[]> {
-  const rows = (await repo.list("serviceItems").catch(() => [])) as ServiceItemRow[]
+  const rows = (await repo.list("serviceItems")) as ServiceItemRow[]
   return (rows || [])
     .filter((r) => r && r.id && r.name && r.visible !== false)
     .map((r) => ({ ...r, isPackage: !!r.isPackage }))
