@@ -1,60 +1,69 @@
 import { NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
-import { MASTER_TENANT_ID } from "@/lib/site-tenant";
 import { getCurrentUser } from "@/lib/auth/server";
-import { ensureDeveloperContext } from "@/lib/devportal-server";
 import {
-  ensureAdAccount,
-  orgIdForUser,
-  unbilledByCampaign,
-  type AdAccount,
-} from "@/lib/ads-server";
+  activateAdvertiser,
+  getAdvertiserForUser,
+} from "@/lib/ads/advertiser";
 
 export const dynamic = "force-dynamic";
 
 /**
- * /api/ads/account — the ad account itself (AB1). ad_accounts was
- * referenced in zero source files and no account read/write API
- * existed; identity keyed off the developer-portal organization alone.
+ * /api/ads/account — the Ads v2 advertiser account (K1 / AB1-AB3).
  *
- * GET: the org + its ad account (provisioned on first read, so the
- *      account surface always has the real row) + a billing summary
- *      (default payment method on file, unbilled balance).
- * PATCH { name }: rename the ad account.
+ * K1: the ad_advertisers row IS the "Account Upgrade to Business".
+ *   GET   — the signed-in user's advertiser (or { advertiser: null });
+ *           never provisions. Campaign counts ride along for the
+ *           account surface.
+ *   POST  — activate: get-or-create the row, one per user,
+ *           idempotent. This is the moment a marketplace user becomes
+ *           an advertiser; onboarding then collects business profile
+ *           details on top of the row (a profile experience, not an
+ *           eligibility gate).
+ *   PATCH — { display_name }: rename the business.
+ *
+ * (This route previously served the org-keyed ad_accounts model; the
+ * account portal pages that read that shape are named remainders in
+ * supabase/ads-v2/INVENTORY-MAP.md.)
  */
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
-    const ctx = await ensureDeveloperContext(user);
-    const account = await ensureAdAccount(
-      ctx.organizationId,
-      ctx.tenantId ?? MASTER_TENANT_ID,
-      ctx.organizationName,
+    const advertiser = await getAdvertiserForUser(user.id);
+    if (!advertiser) return NextResponse.json({ advertiser: null });
+    const counts = await pgQueryStrict<{ status: string; n: number }>(
+      `SELECT status, count(*)::int AS n FROM public.ad_campaigns
+        WHERE advertiser_id = $1 GROUP BY status`,
+      [advertiser.id],
     );
-    const [methods, campaigns] = await Promise.all([
-      pgQueryStrict<{ n: number; has_default: boolean }>(
-        `SELECT count(*)::int AS n,
-                COALESCE(bool_or(is_default), false) AS has_default
-           FROM public.ad_payment_methods
-          WHERE account_id = $1 AND status = 'active'`,
-        [account.id],
-      ),
-      unbilledByCampaign(ctx.organizationId),
-    ]);
     return NextResponse.json({
-      account,
-      organization: { id: ctx.organizationId, name: ctx.organizationName },
-      billing: {
-        payment_methods: methods[0]?.n ?? 0,
-        has_default_method: methods[0]?.has_default ?? false,
-        unbilled: campaigns.reduce((sum, c) => sum + c.unbilled, 0),
-        campaigns_active: campaigns.filter((c) => c.status === "active").length,
-        campaigns_total: campaigns.length,
-      },
+      advertiser,
+      campaigns: Object.fromEntries(counts.map((c) => [c.status, c.n])),
     });
   } catch {
     return NextResponse.json({ error: "account_unavailable" }, { status: 503 });
+  }
+}
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  } catch {
+    body = {};
+  }
+  try {
+    const before = await getAdvertiserForUser(user.id);
+    const advertiser = await activateAdvertiser(
+      user,
+      body.display_name != null ? String(body.display_name) : null,
+    );
+    return NextResponse.json({ advertiser, created: !before });
+  } catch {
+    return NextResponse.json({ error: "activation_unavailable" }, { status: 503 });
   }
 }
 
@@ -63,23 +72,25 @@ export async function PATCH(req: Request) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = (await req.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
-  const name = String(body.name ?? "").trim();
-  if (!name) return NextResponse.json({ error: "name_required" }, { status: 400 });
+  const displayName = String(body.display_name ?? body.name ?? "").trim();
+  if (!displayName) {
+    return NextResponse.json({ error: "display_name_required" }, { status: 400 });
+  }
   try {
-    const organizationId = await orgIdForUser(user.id);
-    if (!organizationId) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const rows = await pgQueryStrict<AdAccount>(
-      `UPDATE public.ad_accounts SET name = $2, updated_at = now()
-        WHERE organization_id = $1
-        RETURNING id, organization_id, tenant_id, name, status, verified, tier, stripe_customer_id`,
-      [organizationId, name],
+    const rows = await pgQueryStrict(
+      `UPDATE public.ad_advertisers
+          SET display_name = $2, updated_at = now()
+        WHERE user_id = $1
+        RETURNING id::text AS id, user_id, display_name, is_system, status,
+                  created_at, updated_at`,
+      [user.id, displayName],
     );
     if (!rows[0]) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    return NextResponse.json({ account: rows[0] });
+    return NextResponse.json({ advertiser: rows[0] });
   } catch {
     return NextResponse.json({ error: "account_update_unavailable" }, { status: 503 });
   }
