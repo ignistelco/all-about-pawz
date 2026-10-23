@@ -9,11 +9,14 @@ import { cn } from '@/lib/utils';
 // Refunds & Disputes — §7.6 as a scoped surface INSIDE the employee
 // portal (Sunny, 2026-10-14). For assigned staff answering customers
 // about money already in motion: refund state, dispute state — from
-// GET /api/employee/modules/refunds-disputes. Read-only: issuing a
-// refund runs the platform's processor path with its approval flow on
-// the admin side; this surface reports state truthfully and takes no
-// money action. The API enforces the assignment; a person without it
-// gets the plain not-part-of-your-role state (the API 403s).
+// GET /api/employee/modules/refunds-disputes. Staff at write level
+// issue refunds here (manual or store credit, under the platform's
+// approval policy: at/above the threshold the refund waits for an
+// approver and no money moves); staff at full level approve or reject
+// the waiting ones, the rejection carrying its reason. A refund to the
+// original card still runs the register/admin Stripe path. The API
+// enforces the assignment; a person without it gets the plain
+// not-part-of-your-role state (the API 403s).
 // ============================================================================
 
 interface RefundRow {
@@ -47,6 +50,12 @@ interface Summary {
   refunds_open: number;
   refunds_completed_total: number;
   disputes_open: number;
+}
+
+interface CustomerOpt {
+  id: string;
+  name: string | null;
+  email: string | null;
 }
 
 const TZ = 'America/Chicago';
@@ -100,6 +109,21 @@ export default function EmployeeRefundsDisputesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notAssigned, setNotAssigned] = useState(false);
   const [q, setQ] = useState('');
+  const [accessLevel, setAccessLevel] = useState<string>('read');
+  const [customers, setCustomers] = useState<CustomerOpt[]>([]);
+  const [issueAmount, setIssueAmount] = useState('');
+  const [issueMethod, setIssueMethod] = useState<'manual' | 'store_credit'>('manual');
+  const [issueCustomer, setIssueCustomer] = useState('');
+  const [issueReason, setIssueReason] = useState('');
+  const [issueReference, setIssueReference] = useState('');
+  const [issuing, setIssuing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const canWrite = accessLevel === 'write' || accessLevel === 'full';
+  const canApprove = accessLevel === 'full';
 
   const load = useCallback(
     async (search: string) => {
@@ -121,6 +145,8 @@ export default function EmployeeRefundsDisputesPage() {
         setRefunds(Array.isArray(j.refunds) ? j.refunds : []);
         setDisputes(Array.isArray(j.disputes) ? j.disputes : []);
         if (j.summary) setSummary(j.summary);
+        if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
+        if (Array.isArray(j.customers)) setCustomers(j.customers);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load refunds & disputes');
       } finally {
@@ -129,6 +155,83 @@ export default function EmployeeRefundsDisputesPage() {
     },
     [userId],
   );
+
+  const issue = async () => {
+    if (!userId) return;
+    const amount = parseFloat(issueAmount);
+    if (!(amount > 0)) {
+      setActError('Enter a refund amount greater than $0.');
+      return;
+    }
+    if (issueMethod === 'store_credit' && !issueCustomer) {
+      setActError('Pick the customer the store credit goes to.');
+      return;
+    }
+    setIssuing(true);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/employee/modules/refunds-disputes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          amount,
+          method: issueMethod,
+          customer_id: issueCustomer || undefined,
+          reason: issueReason.trim() || undefined,
+          reference: issueReference.trim() || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to issue the refund');
+      setNotice(
+        j.requiresApproval
+          ? `Refund ${j.refundNumber} recorded — it is at/above the approval threshold, so it waits for a full-access approver. No money has moved.`
+          : `Refund ${j.refundNumber} completed.`,
+      );
+      setIssueAmount('');
+      setIssueReason('');
+      setIssueReference('');
+      await load(q);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : 'Failed to issue the refund');
+    } finally {
+      setIssuing(false);
+    }
+  };
+
+  const act = async (r: RefundRow, action: 'approve' | 'reject') => {
+    if (!userId) return;
+    if (action === 'reject' && !rejectReason.trim()) {
+      setActError('A reason is required to reject a refund.');
+      return;
+    }
+    setActingId(r.id);
+    setActError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/employee/modules/refunds-disputes/${r.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          action,
+          reason: action === 'reject' ? rejectReason.trim() : undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Failed to ${action} the refund`);
+      setNotice(`Refund ${r.refund_number} ${j.status}.`);
+      setRejectingId(null);
+      setRejectReason('');
+      await load(q);
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : `Failed to ${action} the refund`);
+    } finally {
+      setActingId(null);
+    }
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -156,6 +259,58 @@ export default function EmployeeRefundsDisputesPage() {
           <SummaryCard label="Refunds in progress" value={String(summary.refunds_open)} />
           <SummaryCard label="Refunded to date" value={money(summary.refunds_completed_total)} />
           <SummaryCard label="Disputes open" value={String(summary.disputes_open)} />
+        </div>
+      )}
+
+      {canWrite && !notAssigned && (
+        <div className="bg-card border border-border rounded-xl shadow-card p-4 space-y-3">
+          <p className="text-[13px] font-semibold text-foreground">Issue a refund</p>
+          <div className="flex items-end gap-3 flex-wrap">
+            <label className="block w-32">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Amount</span>
+              <input value={issueAmount} onChange={(e) => setIssueAmount(e.target.value)} inputMode="decimal" placeholder="0.00" className={inputCls} />
+            </label>
+            <label className="block w-44">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Payout</span>
+              <select value={issueMethod} onChange={(e) => setIssueMethod(e.target.value as 'manual' | 'store_credit')} className={inputCls}>
+                <option value="manual">Manual (cash / ledger)</option>
+                <option value="store_credit">Store credit</option>
+              </select>
+            </label>
+            <label className="block min-w-[200px] flex-1 max-w-xs">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                Customer{issueMethod === 'store_credit' ? ' (required)' : ''}
+              </span>
+              <select value={issueCustomer} onChange={(e) => setIssueCustomer(e.target.value)} className={inputCls}>
+                <option value="">No customer</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name || c.email || 'Customer'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block min-w-[180px] flex-1 max-w-xs">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Reason</span>
+              <input value={issueReason} onChange={(e) => setIssueReason(e.target.value)} placeholder="Why is the money going back?" className={inputCls} />
+            </label>
+            <label className="block w-44">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Reference</span>
+              <input value={issueReference} onChange={(e) => setIssueReference(e.target.value)} placeholder="Invoice # / note" className={inputCls} />
+            </label>
+            <button
+              onClick={issue}
+              disabled={issuing}
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-2"
+            >
+              {issuing && <Loader2 className="size-4 animate-spin" />} Issue refund
+            </button>
+          </div>
+          <p className="text-[12px] text-muted-foreground">
+            At or above the approval threshold (set in Admin → Finance policies) the refund is recorded for approval and no money moves until a full-access approver acts.
+          </p>
+          {notice && <p className="text-[13px] text-success">{notice}</p>}
+          {actError && <p className="text-[13px] text-destructive">{actError}</p>}
         </div>
       )}
 
@@ -205,29 +360,79 @@ export default function EmployeeRefundsDisputesPage() {
               <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
                 <div className="divide-y divide-border">
                   {refunds.map((r) => (
-                    <div key={r.id} className="px-4 py-3 flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
-                          {r.refund_number}
-                          <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', refundCls(r.status))}>
-                            {REFUND_LABEL[r.status] || r.status}
-                          </span>
-                          {r.requires_approval && r.status !== 'completed' && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-warning/10 text-warning border-warning/20">
-                              Awaiting approval
+                    <div key={r.id} className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                            {r.refund_number}
+                            <span className={cn('text-[10px] font-semibold px-1.5 py-0.5 rounded border', refundCls(r.status))}>
+                              {REFUND_LABEL[r.status] || r.status}
                             </span>
-                          )}
-                        </p>
-                        <p className="text-[12px] text-muted-foreground truncate">
-                          {r.customer_email || 'Customer'}
-                          {r.reason ? ` · ${r.reason}` : ''}
-                          {r.refund_method ? ` · via ${r.refund_method.replace(/_/g, ' ')}` : ''}
-                          {r.as_store_credit ? ' · as store credit' : ''}
-                          {` · ${fmtDay(r.created_at)}`}
-                          {r.processed_at ? ` · processed ${fmtDay(r.processed_at)}` : ''}
-                        </p>
+                            {r.requires_approval && r.status !== 'completed' && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-warning/10 text-warning border-warning/20">
+                                Awaiting approval
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[12px] text-muted-foreground truncate">
+                            {r.customer_email || 'Customer'}
+                            {r.reason ? ` · ${r.reason}` : ''}
+                            {r.refund_method ? ` · via ${r.refund_method.replace(/_/g, ' ')}` : ''}
+                            {r.as_store_credit ? ' · as store credit' : ''}
+                            {` · ${fmtDay(r.created_at)}`}
+                            {r.processed_at ? ` · processed ${fmtDay(r.processed_at)}` : ''}
+                          </p>
+                        </div>
+                        <p className="text-[13px] font-semibold text-foreground shrink-0">{money(r.amount)}</p>
                       </div>
-                      <p className="text-[13px] font-semibold text-foreground shrink-0">{money(r.amount)}</p>
+                      {canApprove && !['completed', 'rejected', 'void', 'cancelled', 'failed'].includes(r.status) && (
+                        <div className="mt-2.5 space-y-2">
+                          {rejectingId === r.id ? (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <input
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                                placeholder="Reason for rejecting (required — the customer can be told)"
+                                className="flex-1 min-w-[240px] rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] text-foreground"
+                              />
+                              <button
+                                onClick={() => act(r, 'reject')}
+                                disabled={actingId === r.id}
+                                className="px-3 py-1.5 rounded-lg bg-destructive text-destructive-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {actingId === r.id ? 'Working…' : 'Confirm rejection'}
+                              </button>
+                              <button
+                                onClick={() => setRejectingId(null)}
+                                disabled={actingId === r.id}
+                                className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => act(r, 'approve')}
+                                disabled={actingId === r.id}
+                                className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {actingId === r.id ? 'Working…' : 'Approve — release the money'}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setRejectingId(r.id);
+                                  setRejectReason('');
+                                }}
+                                disabled={actingId === r.id}
+                                className="px-3 py-1.5 rounded-lg bg-card text-muted-foreground border border-border text-[12px] font-semibold cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
