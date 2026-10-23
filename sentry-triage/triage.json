@@ -1,0 +1,61 @@
+{
+  "generatedAt": "2026-10-23T15:18:38.171Z",
+  "org": "all-about-pawz-llc",
+  "project": "allaboutpawz",
+  "projectId": "4512306100109312",
+  "counts": {
+    "unresolved": 2,
+    "verificationArtifacts": 2,
+    "real": 0
+  },
+  "issues": [
+    {
+      "id": "7808975284",
+      "shortId": "ALLABOUTPAWZ-2",
+      "title": "Error: AAPAWZ Sentry setup verification 2026-10-23",
+      "culprit": "?(sentry-test)",
+      "level": "error",
+      "status": "unresolved",
+      "count": 1,
+      "userCount": 0,
+      "firstSeen": "2026-10-23T15:12:55.329000Z",
+      "lastSeen": "2026-10-23T15:12:55.329000Z",
+      "permalink": "https://all-about-pawz-llc.sentry.io/issues/7808975284/",
+      "platform": "node",
+      "verificationArtifact": true,
+      "topFrames": [
+        "/home/hatch/workspace/wt-sentry/sentry-test.mjs:3",
+        "node:internal/modules/esm/module_job:561 in ModuleJob.run",
+        "node:internal/modules/esm/loader:647",
+        "node:internal/modules/run_main:101 in asyncRunEntryPointWithESMLoader"
+      ]
+    },
+    {
+      "id": "7808975114",
+      "shortId": "ALLABOUTPAWZ-1",
+      "title": "TypeError: Sentry.captureException is not a function",
+      "culprit": "?(sentry-test)",
+      "level": "fatal",
+      "status": "unresolved",
+      "count": 1,
+      "userCount": 0,
+      "firstSeen": "2026-10-23T15:12:47.925000Z",
+      "lastSeen": "2026-10-23T15:12:47.925000Z",
+      "permalink": "https://all-about-pawz-llc.sentry.io/issues/7808975114/",
+      "platform": "node",
+      "verificationArtifact": true,
+      "topFrames": [
+        "/home/hatch/workspace/wt-sentry/sentry-test.mjs:3",
+        "node:internal/modules/esm/module_job:561 in ModuleJob.run",
+        "node:internal/modules/esm/loader:647",
+        "node:internal/modules/run_main:101 in asyncRunEntryPointWithESMLoader"
+      ]
+    }
+  ],
+  "performance": {
+    "period": "24h",
+    "transactions": [],
+    "error": null
+  },
+  "notes": []
+}
