@@ -494,8 +494,11 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     // The door opens the classroom CANVAS (owner's ruling 2026-10-22):
     // enrolled → your course inside the canvas; not enrolled → the
     // published catalog presented inside the canvas to start learning.
+    // The canvas is mounted at the portal's own Learn home
+    // (/customer/learn) — the door stays inside the portal's chrome
+    // rather than navigating out to the standalone /learn/classroom.
     category: 'Learning Center',
-    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/learn/classroom' }],
+    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
   },
   {
     items: [{ label: 'Support', icon: LifeBuoy, href: '/customer/support' }],
