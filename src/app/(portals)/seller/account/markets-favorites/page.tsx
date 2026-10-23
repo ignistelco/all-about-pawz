@@ -8,9 +8,11 @@
 // to the same rows, same steps, same keys the wizard writes:
 //   step-7: { regions }
 //   step-5: { placements, primary_categories, tagline }
-// There is no markets table and no featured-placement consumer yet —
-// the page says so; what it fixes is that the choices are now visible
-// and editable after onboarding, in the one store that exists.
+// There is no markets table; the consumers are keyed on this state:
+// Step 7's regions scope the seller's delivery promises (Shipping →
+// Delivery promises, enforced in /api/seller/shipping), and Step 5's
+// preferences are the record the Success Hub → Customer Favorites
+// featured-placement surface reads and writes.
 
 import { useEffect, useState } from "react"
 import { CheckCircle2, Globe2, Star } from "lucide-react"
