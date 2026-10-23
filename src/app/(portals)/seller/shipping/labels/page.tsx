@@ -17,6 +17,22 @@ type BuyResult =
   | { id: string; ok: true; carrier: string; trackingNumber: string; service: string; rateCents: number; labelUrl: string }
   | { id: string; ok: false; error: string; message: string }
 
+// The track leg: a purchased label's public tracking page at its
+// carrier, built from the carrier + tracking number on the record
+// (seller_shipping_labels carries no tracking_url column). Carriers
+// the platform doesn't know render the number plainly rather than
+// guessing a destination.
+function carrierTrackingUrl(carrier: string, tracking: string): string | null {
+  const n = encodeURIComponent(String(tracking || "").trim())
+  if (!n) return null
+  const c = String(carrier || "").toLowerCase()
+  if (c.includes("ups")) return `https://www.ups.com/track?tracknum=${n}`
+  if (c.includes("fedex") || c.includes("fed ex")) return `https://www.fedex.com/fedextrack/?trknbr=${n}`
+  if (c.includes("usps") || c.includes("postal")) return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`
+  if (c.includes("dhl")) return `https://www.dhl.com/us-en/home/tracking.html?tracking-id=${n}`
+  return null
+}
+
 export default function LabelsPage() {
   const { data, loading, error, reload } = useShippingData()
   const [unshipped, setUnshipped] = useState<OrderRow[] | null>(null)
@@ -210,7 +226,19 @@ export default function LabelsPage() {
                   </td>
                   <td className="px-4 py-3">#{field(l, "order_id", "orderId").slice(0, 8)}</td>
                   <td className="px-4 py-3">{field(l, "carrier", "carrier_name")}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{field(l, "tracking_number", "trackingNumber")}</td>
+                  <td className="px-4 py-3 font-mono text-xs">
+                    {(() => {
+                      const tn = field(l, "tracking_number", "trackingNumber")
+                      const url = voided ? null : carrierTrackingUrl(field(l, "carrier", "carrier_name"), tn)
+                      return url ? (
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="underline" title="Track at the carrier">
+                          {tn}
+                        </a>
+                      ) : (
+                        tn
+                      )
+                    })()}
+                  </td>
                   <td className="px-4 py-3 capitalize">{voided ? "Voided" : "Active"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(l.created_at)}</td>
                   <td className="px-4 py-3">
