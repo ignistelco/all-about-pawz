@@ -1,45 +1,19 @@
 "use client";
 
-import Link from "next/link";
+import { PageHeader } from "@/components/ads/ui";
+import { ProgrammaticView } from "@/components/ads/programmatic-view";
 
-export default function Page() {
+// Programmatic SSP & Exchange (AC5) + Ad Marketplace (U17) — partners,
+// deals, and listings over the real exchange tables.
+export default function ExchangePage() {
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Exchange</h1>
-        <p className="mt-1 text-sm text-neutral-500">Programmatic exchange connections.</p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Link
-            href="/ads/exchange/open-auction"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Open Auction</h3>
-            <p className="mt-1 text-xs text-neutral-500">Open auction inventory</p>
-          </Link>
-          <Link
-            href="/ads/exchange/pmp"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">PMP</h3>
-            <p className="mt-1 text-xs text-neutral-500">Private marketplace deals</p>
-          </Link>
-          <Link
-            href="/ads/exchange/programmatic-guaranteed"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Programmatic Guaranteed</h3>
-            <p className="mt-1 text-xs text-neutral-500">Guaranteed delivery deals</p>
-          </Link>
-          <Link
-            href="/ads/exchange/partners"
-            className="rounded-xl border border-neutral-100 bg-white p-5 transition-colors hover:border-neutral-200 hover:bg-neutral-50"
-          >
-            <h3 className="text-sm font-semibold text-neutral-900">Partners</h3>
-            <p className="mt-1 text-xs text-neutral-500">Connected DSPs and SSPs</p>
-          </Link>
-
-      </div>
+      <PageHeader
+        title="Exchange & Marketplace"
+        description="Registered exchange partners, your programmatic deals, and the inventory listed on the marketplace."
+        breadcrumbs={[{ label: "Ad Center", href: "/ads" }, { label: "Exchange" }]}
+      />
+      <ProgrammaticView />
     </div>
   );
 }

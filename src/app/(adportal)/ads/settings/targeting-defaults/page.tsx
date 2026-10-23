@@ -1,17 +1,22 @@
 "use client";
 
-import Link from "next/link";
+import { PageHeader } from "@/components/ads/ui";
+import { AccountSettingsForm } from "@/components/ads/settings-form";
 
-export default function Page() {
+// Default Targeting Controls (Z2).
+export default function TargetingDefaultsPage() {
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Targeting Defaults</h1>
-          <p className="mt-1 text-sm text-neutral-500">Set account-level targeting defaults that pre-fill in the campaign builder.</p>
-        </div>
-      </div>
-
+      <PageHeader
+        title="Targeting Defaults"
+        description="Default targeting for new audiences and campaigns on this ad account."
+        breadcrumbs={[
+          { label: "Ad Center", href: "/ads" },
+          { label: "Settings", href: "/ads/settings" },
+          { label: "Targeting Defaults" },
+        ]}
+      />
+      <AccountSettingsForm kind="targeting_defaults" />
     </div>
   );
 }

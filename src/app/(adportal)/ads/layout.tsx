@@ -119,6 +119,36 @@ const navTree = [
       { label: "Agency Team", href: "/ads/agency/team", icon: "users-cog" },
     ],
   },
+  {
+    label: "Campaigns",
+    icon: "campaigns",
+    children: [
+      { label: "All Campaigns", href: "/ads/campaigns", icon: "campaigns" },
+      { label: "Create Campaign", href: "/ads/campaigns/create", icon: "plus-circle", primary: true },
+      { label: "Pre-Release", href: "/ads/campaigns/drafts", icon: "file-text" },
+      { label: "Launch Templates", href: "/ads/campaigns/templates", icon: "layout" },
+      { label: "Ad Groups", href: "/ads/campaigns/groups", icon: "layers" },
+      { label: "Sponsors", href: "/ads/sponsors", icon: "users" },
+      { label: "Exchange & Marketplace", href: "/ads/exchange", icon: "chart" },
+      { label: "Smart Links", href: "/ads/tools/smart-links", icon: "link" },
+    ],
+  },
+  {
+    label: "Account & Billing",
+    icon: "credit-card",
+    children: [
+      { label: "Account", href: "/ads/account", icon: "settings" },
+      { label: "Team Members", href: "/ads/account/team", icon: "users" },
+      { label: "Account Tier", href: "/ads/account/tiers", icon: "chart" },
+      { label: "Verification", href: "/ads/account/verification", icon: "shield" },
+      { label: "Billing Overview", href: "/ads/billing", icon: "credit-card" },
+      { label: "Invoices", href: "/ads/billing/invoices", icon: "file-text" },
+      { label: "Transactions", href: "/ads/billing/transactions", icon: "report" },
+      { label: "Payment Methods", href: "/ads/billing/payment-methods", icon: "credit-card" },
+      { label: "Rebates", href: "/ads/billing/rebates", icon: "zap" },
+      { label: "Settings", href: "/ads/settings", icon: "settings" },
+    ],
+  },
 ];
 
 /** Routes where the contextual Right Rail should be visible */

@@ -137,6 +137,53 @@ export async function GET(req: Request) {
       if (eligible.length >= 3) break;
     }
 
+    // Split testing (Y4) — a campaign with ad_campaign_splits rows
+    // assigns each viewer one variant deterministically: a hash of the
+    // viewer key + campaign walks the variant weights, and only that
+    // variant's creative serves for the campaign. Impressions still
+    // record per creative below, which is how the test is measured.
+    const splitCampaignIds = [...new Set(eligible.map((r) => r.campaign_id))];
+    if (splitCampaignIds.length) {
+      const splitRows = await pgQueryStrict<{
+        campaign_id: string;
+        creative_id: string;
+        weight: number;
+      }>(
+        `SELECT campaign_id, creative_id, weight
+           FROM public.ad_campaign_splits
+          WHERE campaign_id = ANY($1)
+          ORDER BY variant`,
+        [splitCampaignIds],
+      ).catch(() => [] as Array<{ campaign_id: string; creative_id: string; weight: number }>);
+      if (splitRows.length) {
+        const byCampaign = new Map<string, typeof splitRows>();
+        for (const s of splitRows) {
+          const arr = byCampaign.get(s.campaign_id) ?? [];
+          arr.push(s);
+          byCampaign.set(s.campaign_id, arr);
+        }
+        for (let i = eligible.length - 1; i >= 0; i--) {
+          const variants = byCampaign.get(eligible[i].campaign_id);
+          if (!variants) continue;
+          const total = variants.reduce((a, v) => a + Number(v.weight || 0), 0);
+          if (total <= 0) continue;
+          let h = 0;
+          const seed = `${viewerKey}:${eligible[i].campaign_id}`;
+          for (let j = 0; j < seed.length; j++) h = (h * 31 + seed.charCodeAt(j)) >>> 0;
+          let pick = h % total;
+          let chosen = variants[variants.length - 1].creative_id;
+          for (const v of variants) {
+            pick -= Number(v.weight || 0);
+            if (pick < 0) {
+              chosen = v.creative_id;
+              break;
+            }
+          }
+          if (eligible[i].creative_id !== chosen) eligible.splice(i, 1);
+        }
+      }
+    }
+
     // Pricing — database-driven rate card (public.ad_rate_card): CPM in
     // cents per placement key, 'default' row as fallback. The impression's
     // cost accrues to the analytics row's spend and the campaign's spent

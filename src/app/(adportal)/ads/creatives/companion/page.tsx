@@ -1,17 +1,23 @@
 "use client";
 
-import Link from "next/link";
+import { PageHeader } from "@/components/ads/ui";
+import { CompanionManager } from "@/components/ads/companion-manager";
 
-export default function Page() {
+// Audio-Visual Companion Sync (Z7) — companion images, sync markers,
+// fallback coverage, and account companion behavior.
+export default function CompanionPage() {
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Companion</h1>
-          <p className="mt-1 text-sm text-neutral-500">Manage companion creative assets.</p>
-        </div>
-      </div>
-
+      <PageHeader
+        title="Companion Sync"
+        description="The visuals that accompany your audio ads — companion images, sync markers, and fallback behavior."
+        breadcrumbs={[
+          { label: "Ad Center", href: "/ads" },
+          { label: "Creatives", href: "/ads/creatives" },
+          { label: "Companion Sync" },
+        ]}
+      />
+      <CompanionManager />
     </div>
   );
 }

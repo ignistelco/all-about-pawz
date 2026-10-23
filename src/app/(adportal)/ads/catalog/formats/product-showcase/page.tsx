@@ -1,17 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import Link from "next/link";
-
+// Format detail lives on the formats index, which reports honestly
+// which shapes serve can run today.
 export default function Page() {
-  return (
-    <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Catalog — Product-Showcase</h1>
-          <p className="mt-1 text-sm text-neutral-500">Configure product-showcase format catalog ads.</p>
-        </div>
-      </div>
-
-    </div>
-  );
+  redirect("/ads/catalog/formats");
 }

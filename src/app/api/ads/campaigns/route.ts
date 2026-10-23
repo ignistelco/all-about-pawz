@@ -107,11 +107,12 @@ export async function POST(req: Request) {
       `INSERT INTO public.ad_campaigns
          (organization_id, tenant_id, name, objective, delivery_goal, status, daily_budget, lifetime_budget,
           special_category, special_category_declaration, special_category_declared_at,
-          start_date, end_date, delivery_type, cbo, split_test, brand_suitability)
+          start_date, end_date, delivery_type, cbo, split_test, brand_suitability,
+          budget_strategy, budget_tier_id, delivery_schedule)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
                CASE WHEN $9 IS NULL THEN NULL ELSE 'declared' END,
                CASE WHEN $9 IS NULL THEN NULL ELSE now() END,
-               $10, $11, $12, $13, $14, $15)
+               $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
        RETURNING id`,
       [
         ctx.organizationId,
@@ -129,6 +130,9 @@ export async function POST(req: Request) {
         body.cbo === true,
         body.split_test === true,
         body.brand_suitability != null ? String(body.brand_suitability) : null,
+        body.budget_strategy != null ? String(body.budget_strategy) : null,
+        body.budget_tier_id != null ? String(body.budget_tier_id) : null,
+        body.delivery_schedule != null ? JSON.stringify(body.delivery_schedule) : null,
       ],
     );
     const campaignId = campaignRows[0].id;

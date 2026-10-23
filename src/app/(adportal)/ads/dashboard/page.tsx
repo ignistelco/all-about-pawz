@@ -70,6 +70,10 @@ export default function DashboardPage() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [audienceCount, setAudienceCount] = useState(0);
   const [visibleCols, setVisibleCols] = useState(ALL_COLUMNS.map((c) => c.key));
+  // O2/O5 widget data — billing position, roster size, unread activity.
+  const [unbilled, setUnbilled] = useState<number | null>(null);
+  const [teamCount, setTeamCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +88,27 @@ export default function DashboardPage() {
         setAudienceCount((d.audiences ?? []).length);
       }
     } catch { /* count stays 0 */ }
+    try {
+      const res = await fetch("/api/ads/billing/transactions");
+      if (res.ok) {
+        const d = await res.json();
+        setUnbilled(d.totals?.unbilled ?? 0);
+      }
+    } catch { /* widget stays hidden */ }
+    try {
+      const [teamRes, notifRes] = await Promise.all([
+        fetch("/api/ads/team"),
+        fetch("/api/ads/notifications"),
+      ]);
+      if (teamRes.ok) {
+        const d = await teamRes.json();
+        setTeamCount((d.members ?? []).filter((m: { status: string }) => m.status !== "removed").length);
+      }
+      if (notifRes.ok) {
+        const d = await notifRes.json();
+        setUnreadCount(d.unread ?? 0);
+      }
+    } catch { /* widgets render zeros */ }
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -151,6 +176,31 @@ export default function DashboardPage() {
 
       {/* ─── Dashboard Sections Tabs ─── */}
       <TabBar tabs={SECTIONS} active={section} onChange={setSection} />
+
+      {/* ─── Widgets: O2 spend snapshot · O3 release pipeline · O5 roster activity ─── */}
+      <div className="mb-6 grid gap-4 md:grid-cols-3">
+        <Link href="/ads/billing" className="rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-300">
+          <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Spend snapshot</p>
+          <p className="mt-2 text-2xl font-bold text-neutral-900">{money(totals?.spend ?? 0)}</p>
+          <p className="mt-1 text-xs text-neutral-500">
+            lifetime spend{unbilled != null ? ` · ${money(unbilled)} unbilled` : ""} — open billing
+          </p>
+        </Link>
+        <Link href="/ads/campaigns/drafts" className="rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-300">
+          <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Release pipeline</p>
+          <p className="mt-2 text-2xl font-bold text-neutral-900">
+            {campaigns.filter((c) => c.status === "draft").length}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500">campaigns in pre-release — open the pipeline</p>
+        </Link>
+        <Link href="/ads/account/team" className="rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-300">
+          <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Roster activity</p>
+          <p className="mt-2 text-2xl font-bold text-neutral-900">{teamCount}</p>
+          <p className="mt-1 text-xs text-neutral-500">
+            people on the roster · {unreadCount} unread notifications — open the roster
+          </p>
+        </Link>
+      </div>
 
       {/* ═══ Campaigns Section ═══ */}
       {section === 0 && (

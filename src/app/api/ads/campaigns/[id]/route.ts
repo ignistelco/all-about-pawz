@@ -131,6 +131,18 @@ export async function PATCH(
       set("delivery_type", body.delivery_type === null ? null : String(body.delivery_type));
     if (body.cbo !== undefined) set("cbo", body.cbo === true);
     if (body.split_test !== undefined) set("split_test", body.split_test === true);
+    // Budget strategy (Y6) + tier + delivery schedule: the columns
+    // existed and the create wizard collected a strategy, but neither
+    // POST nor PATCH ever wrote them.
+    if (body.budget_strategy !== undefined)
+      set("budget_strategy", body.budget_strategy === null ? null : String(body.budget_strategy));
+    if (body.budget_tier_id !== undefined)
+      set("budget_tier_id", body.budget_tier_id === null ? null : String(body.budget_tier_id));
+    if (body.delivery_schedule !== undefined)
+      set(
+        "delivery_schedule",
+        body.delivery_schedule === null ? null : JSON.stringify(body.delivery_schedule),
+      );
     if (body.brand_suitability !== undefined)
       set("brand_suitability", body.brand_suitability === null ? null : String(body.brand_suitability));
     if (body.special_category !== undefined) {
