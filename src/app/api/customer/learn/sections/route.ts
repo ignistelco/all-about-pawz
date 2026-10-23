@@ -1054,6 +1054,34 @@ export async function GET(req: NextRequest) {
           ),
         ]);
         const usage = usageRows[0];
+        // §6.16.10.2.4 — recent activity on this surface: the newest
+        // file events (uploads + web imports) and share links the
+        // learner created, newest first.
+        const shareRows = await pgQuery<Record<string, any>>(
+          `SELECT resource_type, resource_id, created_at FROM lms.shared_links
+            WHERE created_by = $1 ORDER BY created_at DESC LIMIT 25`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
+        // §6.16.10.1.5 — which of my files carry a live share link.
+        const sharedFileIds = new Set(
+          shareRows
+            .filter((r) => str(r.resource_type) === "file" && r.resource_id)
+            .map((r) => String(r.resource_id)),
+        );
+        const fileActivity = fileRows.slice(0, 8).map((r) => ({
+          kind: r.file_type === "link" || r.file_type === "embed" ? "Added from web" : "Uploaded",
+          label: str(r.file_name) ?? "File",
+          at: iso(r.created_at),
+        }));
+        const shareActivity = shareRows.map((r) => ({
+          kind: "Shared",
+          label: `${str(r.resource_type) ?? "resource"} link created`,
+          at: iso(r.created_at),
+        }));
+        const recentActivity = [...fileActivity, ...shareActivity]
+          .filter((a) => a.at)
+          .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+          .slice(0, 6);
         return noStore({
           section,
           files: fileRows.map((r) => ({
@@ -1068,8 +1096,10 @@ export async function GET(req: NextRequest) {
             sizeBytes: r.file_size_bytes == null ? null : num(r.file_size_bytes),
             fileType: str(r.file_type),
             accessLevel: null,
+            shared: sharedFileIds.has(String(r.id)),
             createdAt: iso(r.created_at),
           })),
+          recentActivity,
           uploadsEnabled: hasPath,
           storage: usage
             ? {

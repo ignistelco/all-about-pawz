@@ -40,6 +40,7 @@ interface FileRow {
   mimeType: string | null;
   sizeBytes: number | null;
   fileType: string | null;
+  shared?: boolean;
   createdAt: string | null;
 }
 
@@ -47,6 +48,7 @@ interface FilesPayload {
   files: FileRow[];
   storage: { totalFiles: number; totalSizeBytes: number; storageLimitBytes: number | null } | null;
   uploadsEnabled: boolean;
+  recentActivity?: { kind: string; label: string; at: string | null }[];
 }
 
 const formatSize = (bytes: number | null): string => {
@@ -312,6 +314,24 @@ export default function LearnFilesPage() {
             </div>
           )}
 
+          {/* Recent activity (§6.16.10.2.4) */}
+          {(data?.recentActivity ?? []).length > 0 && (
+            <div className="rounded-xl border bg-card p-4 shadow-sm">
+              <p className="text-[13px] font-semibold text-foreground">Recent activity</p>
+              <ul className="mt-2 space-y-1.5">
+                {(data?.recentActivity ?? []).map((a, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px]">
+                    <span className="text-foreground">
+                      <span className="font-medium">{a.kind}</span>
+                      <span className="text-muted-foreground"> · {a.label}</span>
+                    </span>
+                    <span className="text-[11.5px] text-muted-foreground">{prettyDate(a.at) ?? ''}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Filter tabs / categories (§6.16.10.1.1 / 10.2.3) */}
           {files.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="File categories">
@@ -382,6 +402,11 @@ export default function LearnFilesPage() {
                             <span className="truncate text-[13.5px] font-medium text-foreground">
                               {f.fileName}
                             </span>
+                            {f.shared && (
+                              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                Shared by you
+                              </span>
+                            )}
                           </span>
                         </td>
                         <td className="px-4 py-3">
