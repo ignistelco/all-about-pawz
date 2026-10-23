@@ -13,7 +13,7 @@
 --
 -- Everything else from the sprawl is RETAINED, because it backs a
 -- tree surface classified (b) workflow or (c) admin/compliance in
--- supabase/ads-v2/ADS-TREE-NODE-MAP.md. Retained, with their nodes:
+-- docs/ads-tree-node-map.md. Retained, with their nodes:
 --   * ad_accounts, ad_payment_methods, ad_transactions — AB8/AB9:
 --     the existing payments/billing system. (ad_accounts is superseded
 --     as identity by ad_advertisers; it is retained until the billing
