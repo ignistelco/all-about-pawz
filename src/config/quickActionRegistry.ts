@@ -320,6 +320,13 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'period_end', label: 'Period End', type: 'date', required: true },
     { name: 'pay_date', label: 'Pay Date', type: 'date' },
   ] },
+  { id: 'payroll-add-employee', domain: 'accounting', subCategory: 'Payroll', label: 'Add Employee to Payroll', icon: 'UserPlus', actionType: 'mutation', mutationKey: 'accounting:actions', requiresPayload: true, payloadFields: [
+    { name: 'employee_name', label: 'Employee Name', type: 'text', required: true, placeholder: 'Jamie Rivera' },
+    { name: 'pay_type', label: 'Pay Type', type: 'select', options: ['hourly', 'salary', 'commission'], defaultValue: 'hourly' },
+    { name: 'hourly_rate', label: 'Hourly Rate (USD)', type: 'number', placeholder: '18.00' },
+    { name: 'salary_amount', label: 'Salary Amount (USD)', type: 'number', placeholder: '42000' },
+    { name: 'commission_rate', label: 'Commission Rate (%)', type: 'number', placeholder: '10' },
+  ] },
   { id: 'accts-edit-timesheet', domain: 'accounting', subCategory: 'Payroll', label: 'Edit Timesheet', icon: 'Clock', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'timesheet_id', label: 'Timesheet ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
     { name: 'hours_regular', label: 'Regular Hours', type: 'number', placeholder: '8.0' },
@@ -366,6 +373,10 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   { id: 'accts-print-receipt', domain: 'accounting', subCategory: 'Payments', label: 'Print Receipt', icon: 'Printer', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'payment_id', label: 'Payment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
+  { id: 'accts-batch-export', domain: 'accounting', subCategory: 'Payments', label: 'Batch Export Payments (CSV)', icon: 'Download', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
+    { name: 'from_date', label: 'From Date', type: 'date' },
+    { name: 'to_date', label: 'To Date', type: 'date' },
+  ] },
   { id: 'accts-edit-invoice', domain: 'accounting', subCategory: 'Invoices', label: 'Edit Invoice', icon: 'Pencil', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'invoice_id', label: 'Invoice ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
     { name: 'due_date', label: 'Due Date', type: 'date' },
@@ -376,6 +387,9 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'invoice_id', label: 'Invoice ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
   { id: 'accts-delete-invoice', domain: 'accounting', subCategory: 'Invoices', label: 'Delete Invoice (Void)', icon: 'Trash2', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
+    { name: 'invoice_id', label: 'Invoice ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+  ] },
+  { id: 'invoice-send', domain: 'accounting', subCategory: 'Invoices', label: 'Send / Resend Invoice', icon: 'Send', actionType: 'mutation', mutationKey: 'accounting:actions', requiresPayload: true, payloadFields: [
     { name: 'invoice_id', label: 'Invoice ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
   { id: 'accts-transfer-deposit', domain: 'accounting', subCategory: 'Deposits', label: 'Transfer Deposit', icon: 'ArrowRightLeft', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
@@ -391,6 +405,14 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   ] },
   { id: 'accts-receipt-deposit', domain: 'accounting', subCategory: 'Deposits', label: 'Deposit Receipt', icon: 'Receipt', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'deposit_id', label: 'Deposit ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+  ] },
+  { id: 'accts-refund-deposit', domain: 'accounting', subCategory: 'Deposits', label: 'Refund Deposit', icon: 'RotateCcw', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
+    { name: 'deposit_id', label: 'Deposit ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+  ] },
+  { id: 'accts-export-deposits', domain: 'accounting', subCategory: 'Deposits', label: 'Export Deposits', icon: 'Download', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
+    { name: 'from', label: 'From Date', type: 'date' },
+    { name: 'to', label: 'To Date', type: 'date' },
+    { name: 'status', label: 'Status', type: 'text', placeholder: 'held' },
   ] },
   { id: 'accts-approve-refund', domain: 'accounting', subCategory: 'Refunds', label: 'Approve Refund', icon: 'Check', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'payment_id', label: 'Payment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
