@@ -1,3 +1,9 @@
+-- SUPERSEDED (coordinator audit 2026-10-23): this design was never the
+-- live one. The live public.api_keys table carries the developer-portal
+-- shape (organization_id, user_id, name, prefix, last_four, scopes,
+-- last_used, expires_at, revoked) and src/lib/api-keys.ts reads exactly
+-- that shape. Do NOT apply this file; it is kept as history only.
+--
 -- RECORD ONLY — schema is applied directly in Supabase on approval
 -- (Sunny ruling 2026-10-14); this file is the bookkeeping copy.
 --

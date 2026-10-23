@@ -1,4 +1,10 @@
 -- Sync Jobs Table
+-- SUPERSEDED (coordinator audit 2026-10-23): the live public.sync_jobs
+-- table carries the scheduler shape (job_type, payload, idempotency_key,
+-- scheduled_for, started_at, finished_at, result) defined by 20261090,
+-- and src/lib/sync/jobs.ts writes exactly that shape. This file's
+-- catalog-queue design was never the live one. Do NOT apply; history only.
+--
 -- Queue for Supabase → Stripe → Algolia sync operations
 -- Created: 2026-10-12
 
