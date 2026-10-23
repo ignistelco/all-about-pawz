@@ -568,11 +568,15 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
   //                                 profile commission rate + accrued
   //                                 commission (crm_commission_entries)
   //   /api/analytics/events       → booking-wizard event telemetry
-  // Metrics with no live source (per-stylist billings/ratings, LTV
-  // projections) render as honest "No data yet" states — never as
-  // invented numbers. Rates are null when their 30-day denominator is
-  // 0, and render "No data yet" then too. Each fetch fails
-  // independently; a failed slice leaves its panels in the no-data state.
+  // Metrics with no live source (per-stylist billings/ratings) render
+  // as honest "No data yet" states — never as invented numbers. Rates
+  // are null when their 30-day denominator is 0, and render "No data
+  // yet" then too. Each fetch fails independently; a failed slice
+  // leaves its panels in the no-data state.
+  // The §4.3 PROJECTIONS panel is REMOVED (BL-8, honest-removal horn):
+  // no forecasting model exists anywhere in the estate, so the screen
+  // no longer carries a panel implying one. If a real projection model
+  // is ever built, the panel returns with it — not before.
   // -----------------------------------------------------------------------
   const [range, setRange] = useState(30);
   const [rev, setRev] = useState<{ mtdRevenue: number; mtdPayments: number; avgTicket: number } | null>(null);
@@ -993,7 +997,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
             </div>
           </div>
 
-          {/* SECTION D: CLIENT RETENTION & PROJECTIONS LEDGER (5 COLS) */}
+          {/* SECTION D: CLIENT RETENTION LEDGER (5 COLS) */}
           <div className="lg:col-span-5 bg-card flex flex-col">
             <div className="px-4 py-2 border-b border-border bg-muted/40 flex items-center justify-between">
               <span className="font-semibold tabular-nums text-[13px] uppercase text-foreground">SEC:D // RETENTION, LTV &amp; PRODUCT ATTACHMENT</span>
@@ -1016,19 +1020,6 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                       Acquisition channel isn&apos;t tracked per customer yet, so no channel split is
                       shown rather than estimated.
                     </div>
-                  </div>
-                </div>
-
-                {/* PROJECTION MODEL CARD — no forecasting source exists */}
-                <div className="border border-border p-3 bg-card">
-                  <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
-                    <span className="uppercase text-foreground">6-MONTH FORWARD LTV PROJECTION</span>
-                    <span className="text-muted-foreground text-[9px]">NO MODEL CONNECTED</span>
-                  </div>
-                  <div className="text-xl font-semibold text-muted-foreground mb-1">No data yet</div>
-                  <div className="text-[11px] text-muted-foreground leading-tight">
-                    No projection model is connected to this panel — a forecast appears here only when a
-                    real forecasting source exists.
                   </div>
                 </div>
 
