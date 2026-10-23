@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Package, Search, Plus, Loader2, X, FileSpreadsheet, Trash2 } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import { SellerLoadError } from "@/components/pawz/seller/SellerData"
 import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
 
 type Listing = {
@@ -46,14 +47,25 @@ export default function CatalogListingsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkNotice, setBulkNotice] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const load = () =>
-    fetch("/api/seller/products", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.error) setListings(Array.isArray(d.products) ? d.products : [])
+  const load = () => {
+    setLoadError(null)
+    return fetch("/api/seller/products", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Listings failed to load (${r.status})`)
+        return r.json()
       })
-      .catch(() => {})
+      .then((d) => {
+        if (d.error) throw new Error(d.error)
+        setListings(Array.isArray(d.products) ? d.products : [])
+      })
+      .catch((e) => {
+        // A failed read is an error state, never the "No listings yet"
+        // empty state. (Census fix, 2026-10-23.)
+        setLoadError(e instanceof Error ? e.message : "Listings failed to load")
+      })
+  }
 
   useEffect(() => {
     load().finally(() => setLoading(false))
@@ -186,6 +198,22 @@ export default function CatalogListingsPage() {
       {loading ? (
         <div className="flex justify-center py-16">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      ) : loadError ? (
+        <div className="space-y-3">
+          <SellerLoadError error={loadError} />
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true)
+                void load().finally(() => setLoading(false))
+              }}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Try again
+            </button>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <SellerEmptyState
