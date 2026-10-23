@@ -69,6 +69,12 @@ export default function ListingDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
+    fetch("/api/seller/taxonomy", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.nodes)) setCategories(d.nodes)
+      })
+      .catch(() => {})
   }, [id])
 
   const reloadMedia = async () => {

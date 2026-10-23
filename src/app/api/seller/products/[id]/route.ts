@@ -5,6 +5,7 @@ import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
 import { validateTaxonomyNodeIds } from "@/lib/sellers/taxonomy"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
 
 export const dynamic = "force-dynamic"
 
@@ -157,6 +158,40 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         }
       }
 
+      // Shop category (taxonomy): the item's metadata.taxonomy_node_ids
+      // is the predicate the /shop category grids scope by — a listing
+      // with no node renders on the seller's shop page but in NO shop
+      // category. The form picks from the published tree
+      // (/api/seller/taxonomy); ids are validated against that same
+      // tree here, so a listing can only be filed under a category the
+      // shop actually renders. An empty array clears the filing.
+      if (body.taxonomy_node_ids !== undefined) {
+        if (!Array.isArray(body.taxonomy_node_ids)) {
+          return { error: "taxonomy_node_ids must be an array of category ids", status: 400 }
+        }
+        const wanted = body.taxonomy_node_ids.filter(
+          (x: unknown): x is string => typeof x === "string" && x.length > 0,
+        )
+        if (wanted.length > 0) {
+          const valid = await c.query(
+            `SELECT id::text AS id FROM public.taxonomy_nodes
+              WHERE tenant_id = $1 AND status = 'published' AND id = ANY($2::uuid[])`,
+            [tenant, wanted],
+          )
+          const validIds = new Set((valid.rows as { id: string }[]).map((r) => r.id))
+          const bad = wanted.filter((w: string) => !validIds.has(w))
+          if (bad.length > 0) {
+            return {
+              error: "That category is not a published shop category — pick from the category list.",
+              status: 400,
+            }
+          }
+          meta.taxonomy_node_ids = wanted
+        } else {
+          delete meta.taxonomy_node_ids
+        }
+      }
+
       if (body.description !== undefined) meta.description = body.description
       if (body.brand !== undefined) {
         // Brand gate (same rule as listing creation): moving a listing
@@ -262,6 +297,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ((out as any).error) return NextResponse.json(out, { status: (out as any).status || 500 })
+    // The edit is public the moment it lands: bust the shop faces so
+    // the new price / retire / category shows on the public store and
+    // this seller's shop page on the platform's freshness contract,
+    // not on the daily ISR TTL.
+    bustPublicShopFaces()
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json({ error: "Failed to update product" }, { status: 500 })
@@ -320,6 +360,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ((out as any).error) return NextResponse.json(out, { status: (out as any).status || 500 })
+    bustPublicShopFaces()
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })

@@ -4,6 +4,8 @@ import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } fro
 import { computeReplenishmentRecommendations } from "@/lib/sellers/replenishment";
 import type { SellerQueryFn } from "@/lib/sellers/attribution";
 import { notifySeller } from "@/lib/sellers/notify";
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
+import { mirrorStockToPublic } from "@/lib/sellers/stock-bridge";
 
 export const dynamic = "force-dynamic";
 
@@ -349,6 +351,13 @@ export async function POST(req: NextRequest) {
       if ("notFound" in out) {
         return NextResponse.json({ error: "Listing not found" }, { status: 404 });
       }
+      // The stock write is a public fact: mirror it to the variant
+      // flag every public stock read derives from, and bust the shop
+      // faces so the change renders on the freshness contract.
+      await withPg(async (c) => {
+        await mirrorStockToPublic(c, tenant, listingId, Math.trunc(available));
+      });
+      bustPublicShopFaces();
       return NextResponse.json(
         { ok: true, created: out.created, inventory_id: out.inventoryId, delta: out.delta },
         { status: out.created ? 201 : 200 },
@@ -399,7 +408,7 @@ export async function POST(req: NextRequest) {
           ],
         );
       }
-      return { updated: true as const, delta };
+      return { updated: true as const, delta, listingId: (row.listing_id as string) || null };
     });
 
     if (!out) {
@@ -408,6 +417,12 @@ export async function POST(req: NextRequest) {
     if ("notFound" in out) {
       return NextResponse.json({ error: "Inventory row not found" }, { status: 404 });
     }
+    if (out.listingId) {
+      await withPg(async (c) => {
+        await mirrorStockToPublic(c, tenant, out.listingId as string, Math.trunc(available));
+      });
+    }
+    bustPublicShopFaces();
     return NextResponse.json({ ok: true, delta: out.delta });
   } catch (e) {
     return NextResponse.json(

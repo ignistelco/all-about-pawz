@@ -6,6 +6,7 @@ import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 import { provisionSellerGrants, linkSellerPortalUser } from "@/lib/sellers/provisioning"
 import { notifySeller } from "@/lib/sellers/notify"
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust"
 import { sendEmail } from "@/lib/email"
 import { SITE_URL } from "@/lib/site-url"
 
@@ -444,6 +445,9 @@ export async function POST(req: NextRequest) {
       return { ok: true, application: { id: app.id, status: "rejected" } }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    // The decision changes the public store (a seller appears or
+    // disappears): bust the shop faces so it renders at once.
+    if ("ok" in result) bustPublicShopFaces()
     return NextResponse.json(result, { status: "error" in result ? result.status || 400 : 200 })
   }
 
@@ -505,6 +509,9 @@ export async function POST(req: NextRequest) {
       return { ok: true, seller: rows[0], terminated: true, reason }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    // The decision changes the public store (a seller appears or
+    // disappears): bust the shop faces so it renders at once.
+    if ("ok" in result) bustPublicShopFaces()
     return NextResponse.json(result, { status: "error" in result ? result.status || 400 : 200 })
   }
 
@@ -574,6 +581,41 @@ export async function POST(req: NextRequest) {
       beforeState: { status: before[0].status },
       afterState: { status: nextStatus },
     })
+    // The decision must reach the seller in-portal, not just the
+    // audit log: suspension hides the seller's shop and products from
+    // every public face (the catalog readers gate on this status), and
+    // the seller learns why from their notifications + governance
+    // surface — the same notice contract termination already keeps.
+    if (nextStatus === "suspended") {
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: id,
+          event: "governance",
+          type: "seller_suspended",
+          title: "Your seller account has been suspended",
+          body: "Your seller account on All About Pawz has been suspended. Your shop page and products are hidden from the public store while the suspension is in effect. Review the platform policies in your governance surface; if you believe this was made in error, you can appeal there.",
+          link: "/seller/governance",
+        },
+        c,
+      )
+    }
+    // Reinstatement (approve from suspended): the seller's shop and
+    // products return to the public store — say so in-portal too.
+    if (nextStatus === "approved" && before[0].status === "suspended") {
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: id,
+          event: "governance",
+          type: "seller_reinstated",
+          title: "Your seller account has been reinstated",
+          body: "Your suspension has been lifted and your seller account is approved again. Your shop page and products are visible in the public store.",
+          link: "/seller/dashboard",
+        },
+        c,
+      )
+    }
     // An approval decides the seller's open application too — the two
     // records never disagree about the outcome.
     if (nextStatus === "approved" && before[0].email) {
@@ -622,5 +664,6 @@ export async function POST(req: NextRequest) {
     delete (result as any).approved_email
     delete (result as any).approved_business
   }
+  if (!("error" in result)) bustPublicShopFaces()
   return NextResponse.json(result, { status: "error" in result ? 400 : 200 })
 }

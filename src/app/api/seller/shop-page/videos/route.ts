@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import { createMuxDirectUpload, muxConfig } from "@/lib/mux"
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -92,6 +93,8 @@ export async function DELETE(req: NextRequest) {
       )
       return r.rowCount ?? 0
     })
+    // A removed video leaves the seller's PUBLIC shop page at once.
+    if ((out ?? 0) > 0) bustPublicShopFaces()
     return NextResponse.json({ ok: true, removed: out ?? 0 })
   } catch (e) {
     return NextResponse.json(

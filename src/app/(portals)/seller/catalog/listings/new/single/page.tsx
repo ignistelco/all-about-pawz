@@ -7,6 +7,8 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import CategoryPicker from "@/components/pawz/seller/CategoryPicker"
 
+type TaxonomyNode = { id: string; name: string; path: string | null; depth: number }
+
 export default function SingleListingPage() {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -19,7 +21,11 @@ export default function SingleListingPage() {
     brand: "",
     sku: "",
   })
-
+  // Shop category: the listing is filed under a published taxonomy
+  // node (metadata.taxonomy_node_ids) — the predicate the /shop
+  // category grids scope by. Without a category the product renders
+  // on the seller's own shop page but in NO shop category, so the
+  // field is required here.
   // Prefill from Match Catalog (?name=&brand=) when the seller picked an
   // existing platform product to base their listing on.
   useEffect(() => {
@@ -47,7 +53,7 @@ export default function SingleListingPage() {
         body: JSON.stringify({
           ...form,
           price_cents: Math.round(parseFloat(form.price || "0") * 100),
-          taxonomy_node_ids: [categoryId],
+          taxonomy_node_ids: categoryId ? [categoryId] : [],
         }),
       })
       const d = await res.json()
