@@ -112,12 +112,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const [qty, setQty] = useState(1)
   const [option, setOption] = useState<string | null>(null)
   const [activeThumb, setActiveThumb] = useState(0)
-  const [following, setFollowing] = useState(false)
-  const [composerOpen, setComposerOpen] = useState(false)
-  const [commentText, setCommentText] = useState("")
-  const [commentStatus, setCommentStatus] = useState("")
-  const communityRef = useRef<HTMLElement | null>(null)
-
   const shippingAccordRef = useRef<HTMLDetailsElement | null>(null)
 
   const emptySubscribe = () => () => {}
@@ -182,11 +176,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
     toast(saved ? "Removed from favourites" : "Saved to favourites")
   }
 
-  const handleFollow = () => {
-    setFollowing((f) => !f)
-    toast(following ? `Unfollowed ${record.sellerName}` : `Following ${record.sellerName}`)
-  }
-
   const handleViewShop = () => {
     // The shop door ROUTES — never a scroll, never a preview (owner
     // directive 2026-10-20). sellerHref resolves from real attribution
@@ -199,26 +188,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
       return
     }
     toast("This seller's shop isn't public yet")
-  }
-
-  const toggleComposer = () => {
-    setComposerOpen((open) => {
-      if (!open) {
-        setTimeout(() => document.getElementById("conversationText")?.focus(), 60)
-      }
-      return !open
-    })
-  }
-
-  const handleSubmitComment = () => {
-    const value = commentText.trim()
-    // No product-comment/Q&A service is connected yet — the honest status
-    // line from the spec's own JS (never a fake "posted" state).
-    setCommentStatus(
-      value
-        ? "Your message is ready for the connected seller/community service. It has not been published in this preview."
-        : "Write a question or comment first.",
-    )
   }
 
   const openShippingAccordion = () => {
@@ -316,9 +285,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
             <button type="button" onClick={handleSave}>
               {saved ? "♥ Saved to favourites" : "♡ Save to favourites"}
             </button>
-            <button type="button" onClick={() => scrollTo(communityRef.current)}>
-              ＋ Join the conversation
-            </button>
           </div>
 
           <div className="seller" id="seller">
@@ -330,9 +296,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
                 View seller shop ↗
               </button>
             </div>
-            <button type="button" onClick={handleFollow}>
-              {following ? "✓ Following" : "＋ Follow shop"}
-            </button>
           </div>
 
           {/* REAL variants only — the whole block is omitted when the
@@ -464,13 +427,15 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
                 <div className="tag">{pick.tag}</div>
                 <h3>{pick.h}</h3>
                 <p>{pick.p}</p>
-                <button
-                  type="button"
-                  className="picklink"
-                  onClick={() => scrollTo(document.getElementById("related"))}
-                >
-                  {pick.a}
-                </button>
+                {record.related.length > 0 && (
+                  <button
+                    type="button"
+                    className="picklink"
+                    onClick={() => scrollTo(document.getElementById("related"))}
+                  >
+                    {pick.a}
+                  </button>
+                )}
               </div>
             </article>
           ))}
@@ -492,44 +457,11 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
         </div>
       </section>
 
-      {/* QUESTIONS & CONVERSATION — the question & comment box */}
-      <section className="section" id="community" ref={communityRef}>
-        <div className="sectionhead">
-          <div>
-            <div className="eyebrow">Product conversation</div>
-            <h2>Questions &amp; conversation</h2>
-          </div>
-          <p>Ask the seller a question or share a useful tip about this product.</p>
-        </div>
-        <div className="conversation-line">
-          <span>Have a question about this product?</span>
-          <button
-            className="conversation-plus"
-            type="button"
-            aria-label="Start a conversation"
-            aria-expanded={composerOpen}
-            onClick={toggleComposer}
-          >
-            {composerOpen ? "−" : "＋"}
-          </button>
-        </div>
-        {composerOpen && (
-          <div className="conversation-composer" id="conversationComposer">
-            <textarea
-              id="conversationText"
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              maxLength={500}
-              placeholder="Write your question or comment…"
-              aria-label="Write your question or comment"
-            />
-            <div className="composer-actions">
-              <p id="commentStatus" aria-live="polite">{commentStatus}</p>
-              <button type="button" onClick={handleSubmitComment}>Submit</button>
-            </div>
-          </div>
-        )}
-      </section>
+      {/* No QUESTIONS & CONVERSATION composer: no product Q&A service
+          exists to publish to, so the box that accepted a message and
+          published nothing was removed (defect census Class D). A
+          shopper reaches the seller through the shop's Contact seller
+          form, which files a real Support Desk ticket. */}
 
       {/* YOU MAY ALSO LIKE — real related products */}
       {record.related.length > 0 && (
