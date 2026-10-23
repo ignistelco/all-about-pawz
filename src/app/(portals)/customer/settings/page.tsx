@@ -32,7 +32,7 @@ interface Comms {
 }
 
 export default function CustomerSettingsPage() {
-  const [profile, setProfile] = useState({ name: '', email: '', phone: '' });
+  const [profile, setProfile] = useState({ name: '', email: '', phone: '', dateOfBirth: '', preferredLanguage: '' });
   const [notifications, setNotifications] = useState<Comms>({
     transactionalEmail: true,
     transactionalSms: false,
@@ -61,11 +61,17 @@ export default function CustomerSettingsPage() {
         ]);
         const acct = await acctRes.json().catch(() => ({}));
         if (!acctRes.ok) throw new Error(acct.error || 'Could not load your account');
-        const a = acct.account;
+        // Identity fields live on acct.profile (crm_customers);
+        // acct.account is the commerce record and has none of them —
+        // reading it left this form permanently blank (census fix
+        // 2026-10-23).
+        const a = acct.profile;
         setProfile({
           name: [a.firstName, a.lastName].filter(Boolean).join(' ').trim(),
           email: a.email || '',
           phone: a.phone || '',
+          dateOfBirth: a.dateOfBirth || '',
+          preferredLanguage: a.preferredLanguage || '',
         });
         setEmailOnFile(a.email || '');
         const prefs = await prefRes.json().catch(() => ({}));
@@ -89,7 +95,13 @@ export default function CustomerSettingsPage() {
       const res = await fetch('/api/customer/account', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ firstName, lastName, phone: profile.phone }),
+        body: JSON.stringify({
+          firstName,
+          lastName,
+          phone: profile.phone,
+          dateOfBirth: profile.dateOfBirth || undefined,
+          preferredLanguage: profile.preferredLanguage || undefined,
+        }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not save your profile');
@@ -200,6 +212,24 @@ export default function CustomerSettingsPage() {
               value={profile.phone}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
               placeholder="(901) 555-0100"
+            />
+          </div>
+          <div>
+            <Label htmlFor="dateOfBirth">Date of birth</Label>
+            <Input
+              id="dateOfBirth"
+              type="date"
+              value={profile.dateOfBirth}
+              onChange={(e) => setProfile({ ...profile, dateOfBirth: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label htmlFor="preferredLanguage">Preferred language</Label>
+            <Input
+              id="preferredLanguage"
+              value={profile.preferredLanguage}
+              onChange={(e) => setProfile({ ...profile, preferredLanguage: e.target.value })}
+              placeholder="English"
             />
           </div>
           <div className="flex items-center gap-3">

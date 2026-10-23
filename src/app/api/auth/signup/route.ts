@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
 import { sendEmail } from "@/lib/email"
 import { signupConfirmationHtml } from "@/lib/email/templates/accounts"
+import { enrollCustomer } from "@/lib/auth/enroll-customer"
 
 /**
  * POST /api/auth/signup
@@ -109,6 +110,28 @@ export async function POST(request: NextRequest) {
 
   // The confirmation email — awaited, recorded in email_messages by
   // sendEmail itself. A failed send never un-creates the account.
+  // The customer record half of registration (census fix 2026-10-23):
+  // creating ONLY the auth user left every email registrant stranded —
+  // /api/customer/account and /api/customer/preferences resolve the
+  // person through crm_customers, which nothing on this path ever
+  // wrote, so the new customer's Profile / Settings / Communication
+  // Preferences all answered 404 "No customer profile found".
+  // enrollCustomer is the single identity entry point (Google sign-in,
+  // booking, and checkout already run it): find-or-create the CRM
+  // person record + portal account, link the salon record when one
+  // exists under the same email. Idempotent. A failure here never
+  // un-creates the login (same posture as the confirmation email) —
+  // it is logged, and the login-time heal in /api/auth/login retries
+  // it on the customer's next sign-in.
+  const enrolled = await enrollCustomer({ email, source: "signup" }).catch(
+    (e: any) => ({ ok: false, error: e?.message || "enroll threw" }) as const,
+  )
+  if (!enrolled.ok) {
+    console.error(
+      `[POST /api/auth/signup] enrollCustomer failed for ${email} — ${(enrolled as any).error || "unknown"}`,
+    )
+  }
+
   const firstName = name ? name.split(/\s+/)[0] : undefined
   const sent = await sendEmail({
     to: email,

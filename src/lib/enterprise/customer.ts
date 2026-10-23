@@ -25,6 +25,8 @@ export type CrmCustomer = {
   companyName: string | null
   lifecycleStage: string | null
   preferredContactMethod: string | null
+  dateOfBirth: string | null
+  preferredLanguage: string | null
 }
 
 export type CustomerAccount = {
@@ -72,7 +74,8 @@ export async function getCustomerByEmail(email: string): Promise<CrmCustomer | n
   return (await withPg(async (client) => {
     const { rows } = await client.query(
       `SELECT id, tenant_id, email, first_name, last_name, phone, mobile_phone,
-              company_name, lifecycle_stage, preferred_contact_method
+              company_name, lifecycle_stage, preferred_contact_method,
+              date_of_birth, preferred_language
        FROM public.crm_customers
        WHERE lower(email) = lower($1) LIMIT 1`,
       [email],
@@ -90,6 +93,13 @@ export async function getCustomerByEmail(email: string): Promise<CrmCustomer | n
       companyName: r.company_name,
       lifecycleStage: r.lifecycle_stage,
       preferredContactMethod: r.preferred_contact_method,
+      dateOfBirth:
+        r.date_of_birth instanceof Date
+          ? r.date_of_birth.toISOString().slice(0, 10)
+          : r.date_of_birth
+            ? String(r.date_of_birth).slice(0, 10)
+            : null,
+      preferredLanguage: r.preferred_language,
     }
   })) ?? null
 }
@@ -157,7 +167,15 @@ export async function ensureCustomerAccount(customerId: string): Promise<Custome
 
 export async function updateCustomerProfile(
   customerId: string,
-  patch: { firstName?: string; lastName?: string; phone?: string; mobilePhone?: string; email?: string },
+  patch: {
+    firstName?: string
+    lastName?: string
+    phone?: string
+    mobilePhone?: string
+    email?: string
+    dateOfBirth?: string
+    preferredLanguage?: string
+  },
 ): Promise<void> {
   await withPg(async (client) => {
     await client.query(
@@ -166,7 +184,9 @@ export async function updateCustomerProfile(
          last_name = COALESCE($3, last_name),
          phone = COALESCE($4, phone),
          mobile_phone = COALESCE($5, mobile_phone),
-         email = COALESCE($6, email)
+         email = COALESCE($6, email),
+         date_of_birth = COALESCE($7::date, date_of_birth),
+         preferred_language = COALESCE($8, preferred_language)
        WHERE id = $1`,
       [
         customerId,
@@ -175,6 +195,8 @@ export async function updateCustomerProfile(
         patch.phone ?? null,
         patch.mobilePhone ?? null,
         patch.email ? patch.email.toLowerCase() : null,
+        patch.dateOfBirth ?? null,
+        patch.preferredLanguage ?? null,
       ],
     )
   })

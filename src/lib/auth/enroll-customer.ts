@@ -27,7 +27,7 @@ import { resolveTenantId } from "@/lib/tenant-id";
 //   - Admin walk-in creation (POST /api/customers with an admin session)
 // ---------------------------------------------------------------------------
 
-export type EnrollSource = "purchase" | "booking" | "walkin"
+export type EnrollSource = "purchase" | "booking" | "walkin" | "signup"
 
 export type EnrollResult = {
   ok: boolean

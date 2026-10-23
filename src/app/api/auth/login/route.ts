@@ -15,6 +15,8 @@ import {
 import { createServerSupabase } from "@/lib/auth/server";
 import { recordSellerLogin } from "@/lib/sellers/login-security";
 import { requestIp } from "@/lib/sellers/audit";
+import { enrollCustomer } from "@/lib/auth/enroll-customer";
+import { getCustomerByEmail } from "@/lib/enterprise/customer";
 
 // ============================================================================
 // POST /api/auth/login
@@ -101,6 +103,29 @@ export async function POST(req: NextRequest) {
         ipAddress: requestIp(req),
         userAgent: req.headers.get("user-agent"),
       });
+    }
+
+    // 4c. Customer-record heal (census fix 2026-10-23): email sign-ups
+    //     created before registration learned to enroll — and any whose
+    //     enrollment failed — hold a login with NO crm_customers row,
+    //     so their Profile / Settings / Preferences APIs 404. When a
+    //     customer-scope sign-in has no CRM person record, run the
+    //     single identity entry point now (find-or-create, idempotent;
+    //     the Google door already enrolls at sign-in the same way).
+    //     One indexed lookup when the record exists; a failure is
+    //     logged and never blocks the sign-in.
+    if (effective.scope === "customer") {
+      const crm = await getCustomerByEmail(email).catch(() => null);
+      if (!crm) {
+        const healed = await enrollCustomer({ email, source: "signup" }).catch(
+          (e: any) => ({ ok: false, error: e?.message || "enroll threw" }) as const,
+        );
+        if (!healed.ok) {
+          console.error(
+            `[POST /api/auth/login] customer-record heal failed for ${email} — ${(healed as any).error || "unknown"}`,
+          );
+        }
+      }
     }
 
     let redirectTo = autoDestination(effective);
