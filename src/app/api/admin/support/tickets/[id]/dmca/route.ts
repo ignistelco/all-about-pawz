@@ -46,9 +46,9 @@ const WORKFLOW = [
 ]
 
 async function actorFor(req: NextRequest): Promise<RegulatedActor> {
-  const staff = await resolveActingStaff().catch(() => null)
+  const staff = await resolveActingStaff()
   return {
-    userId: await getActorIdFromRequest(req).catch(() => null),
+    userId: await getActorIdFromRequest(req),
     staffId: staff?.staffId ?? null,
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || null,
     userAgent: req.headers.get("user-agent"),

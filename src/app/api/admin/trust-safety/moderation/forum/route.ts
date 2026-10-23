@@ -74,7 +74,7 @@ export async function PATCH(req: NextRequest) {
   const kind = String(body.kind || "");
   const id = String(body.id || "");
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

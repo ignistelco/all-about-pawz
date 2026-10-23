@@ -187,7 +187,7 @@ export async function POST(
   // and the fulfillment event log.
   const previousLabel = existingOrderLabel(order);
   const now = new Date().toISOString();
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   await withPg(async (client) => {

@@ -94,7 +94,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "id (uuid) and a valid action (dismiss|actioned|reopen) required" }, { status: 400 });
   }
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

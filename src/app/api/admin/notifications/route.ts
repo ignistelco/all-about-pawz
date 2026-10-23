@@ -230,7 +230,7 @@ export async function PATCH(req: NextRequest) {
     )
   }
 
-  const actor = await getCurrentUser().catch(() => null)
+  const actor = await getCurrentUser()
 
   try {
     const payload = await withPg(async (client) => {

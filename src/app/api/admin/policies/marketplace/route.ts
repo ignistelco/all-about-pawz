@@ -169,13 +169,12 @@ export async function GET(req: NextRequest) {
       )
     ).rows
 
-    let enforcement: any[] = []
-    try { enforcement = (await c.query(
+    const enforcement = (await c.query(
       `SELECT e.*, p.title AS policy_title, s.display_name AS seller_display_name
          FROM public.seller_policy_enforcement e
          JOIN public.seller_policies p ON p.id = e.policy_id AND p.tenant_id = e.tenant_id
          LEFT JOIN public.sellers s ON s.id = e.seller_id
-        WHERE e.tenant_id = $1 ORDER BY e.created_at DESC LIMIT 200`, [tenant])).rows } catch { enforcement = [] }
+        WHERE e.tenant_id = $1 ORDER BY e.created_at DESC LIMIT 200`, [tenant])).rows
     const sellers = (await c.query(
       `SELECT id, display_name, status FROM public.sellers WHERE tenant_id = $1 ORDER BY display_name LIMIT 200`, [tenant])).rows
     let policy: Record<string, unknown> | null = null
@@ -213,7 +212,7 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const ipAddress = requestIp(req)
   const action = typeof b.action === "string" ? b.action : ""
 

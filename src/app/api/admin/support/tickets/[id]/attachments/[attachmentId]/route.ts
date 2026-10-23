@@ -38,7 +38,7 @@ export async function GET(
   const gate = await requireModuleApi("support", "read")
   if (gate) return gate
   const { id, attachmentId } = await ctx.params
-  const staff = await resolveActingStaff().catch(() => null)
+  const staff = await resolveActingStaff()
   try {
     const out = await withPg(async (c) => {
       const tenant = resolveTenantId(req)
@@ -71,7 +71,7 @@ export async function POST(
   if (payload?.action !== "rescan") {
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 })
   }
-  const staff = await resolveActingStaff().catch(() => null)
+  const staff = await resolveActingStaff()
   try {
     const out = await withPg(async (c) => {
       const tenant = resolveTenantId(req)

@@ -66,7 +66,7 @@ export async function POST(
     return NextResponse.json({ error: "priority must be critical|high|medium|low" }, { status: 400 });
   }
   const note = body?.note ? String(body.note).trim().slice(0, 4000) : null;
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   const outcome = await withPg(async (client) => {
@@ -79,7 +79,7 @@ export async function POST(
         WHERE tenant_id = $1 AND order_id = $2 AND status IN ('open', 'in_progress')
         ORDER BY created_at DESC LIMIT 1`,
       [tenant, id]
-    ).catch(() => ({ rows: [] as any[] }));
+    );
     if (dup.rows[0]) {
       return {
         error: `This order is already escalated — investigation ${dup.rows[0].id} is '${dup.rows[0].status}' in the Trust & Safety queue`,
@@ -100,7 +100,7 @@ export async function POST(
                            WHERE oi.order_id::text = $2 AND ci.metadata->>'seller_id' = s.id::text))
         LIMIT 1`,
       [tenant, id]
-    ).catch(() => ({ rows: [] as any[] }));
+    );
     const seller = sellerRes.rows[0] || null;
 
     // 1) The investigation (born 'open' in the T&S queue). order_id is a

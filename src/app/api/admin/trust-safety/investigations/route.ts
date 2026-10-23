@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "priority must be critical|high|medium|low" }, { status: 400 });
   }
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {
@@ -151,7 +151,7 @@ export async function PATCH(req: NextRequest) {
   }
   if (!sets.length) return NextResponse.json({ error: "nothing to update" }, { status: 400 });
   sets.push("updated_at = now()");
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   const changedFields = ["status", "findings", "priority", "notes"].filter(
     (k) => (body as Record<string, unknown>)[k] !== undefined

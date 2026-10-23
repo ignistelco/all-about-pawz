@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "orderId is required for this action" }, { status: 400 })
     }
 
-    const existing = await repo.get("commerce_orders", orderId).catch(() => null)
+    const existing = await repo.get("commerce_orders", orderId)
     if (!existing) {
       return NextResponse.json({ error: `Order ${orderId} not found.` }, { status: 404 })
     }

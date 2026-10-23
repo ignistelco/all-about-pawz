@@ -51,7 +51,7 @@ export async function GET(req: Request) {
     const tenantId = resolveTenantId(req)
     const payments = await withPg((client) =>
       getAdminPaymentsOverview(client, tenantId),
-    ).catch(() => null)
+    )
     if (!payments) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
     if (action === "record") {
       const result = await withPg((client) =>
         recordSessionCharge(client, tenantId, actorAuthUserId, req, sessionId),
-      ).catch(() => null)
+      )
       if (!result) {
         return NextResponse.json(
           { ok: false, error: "db_unavailable" },
@@ -170,7 +170,7 @@ export async function POST(req: Request) {
               : null,
         },
       ),
-    ).catch(() => null)
+    )
     if (!result) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

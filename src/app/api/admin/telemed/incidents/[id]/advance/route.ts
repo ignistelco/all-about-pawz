@@ -29,7 +29,7 @@ export async function POST(
   const denied = await requireModuleApi("telemed", "write")
   if (denied) return denied
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const { id } = await params
   let body: any = {}
   try {
@@ -49,7 +49,7 @@ export async function POST(
     : null
   const result = await withPg(async (client) => {
     return advanceIncident(client, tenant, actorId, req, id, action, resolutionNotes)
-  }).catch(() => null)
+  })
   if (!result) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

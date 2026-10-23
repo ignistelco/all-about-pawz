@@ -36,8 +36,8 @@ export async function POST(
     return await withPg(async (c) => {
       const ticket = await getTicketById(c as any, tenantId, id)
       if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
-      const userId = await getActorIdFromRequest(req).catch(() => null)
-      const staff = userId ? await resolveActingStaff().catch(() => null) : null
+      const userId = await getActorIdFromRequest(req)
+      const staff = userId ? await resolveActingStaff() : null
       const actor: SupportActionActor = {
         userId,
         staffId: staff?.staffId ?? null,

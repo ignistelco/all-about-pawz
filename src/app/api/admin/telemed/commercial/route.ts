@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     )
     const partner = await getTenantPartnerLiability(client, tenant)
     return { perAudience, partner }
-  }).catch(() => null)
+  })
   if (!out) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

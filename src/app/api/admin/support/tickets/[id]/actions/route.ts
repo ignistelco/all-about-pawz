@@ -22,8 +22,8 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 async function actorFor(req: NextRequest, tenantId: string): Promise<SupportActionActor> {
-  const userId = await getActorIdFromRequest(req).catch(() => null)
-  const staff = userId ? await resolveActingStaff().catch(() => null) : null
+  const userId = await getActorIdFromRequest(req)
+  const staff = userId ? await resolveActingStaff() : null
   return {
     userId,
     staffId: staff?.staffId ?? null,

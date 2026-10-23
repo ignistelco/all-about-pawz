@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
         `SELECT DISTINCT jurisdiction FROM public.acct_tax_rules
           WHERE tenant_id = $1 AND is_active = true ORDER BY jurisdiction`,
         [tenant]
-      ).catch(() => ({ rows: [] as Array<{ jurisdiction: string }> }));
+      );
       return { filings, collected, jurisdictions: jurisdictions.map((r) => r.jurisdiction) };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
   if (filedAt && badDate(filedAt)) {
     return NextResponse.json({ error: "filed_at must be a YYYY-MM-DD date" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   try {
     const out = await withPg(async (c) => {
@@ -192,7 +192,7 @@ export async function PATCH(req: NextRequest) {
   if (b.filed_at && badDate(b.filed_at)) {
     return NextResponse.json({ error: "filed_at must be a YYYY-MM-DD date" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
   try {
     const out = await withPg(async (c) => {

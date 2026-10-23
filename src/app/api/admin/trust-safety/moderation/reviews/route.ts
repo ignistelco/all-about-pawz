@@ -92,7 +92,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "id and a valid action (approve|reject|hide) required" }, { status: 400 });
   }
   const tenant = resolveTenantId(req);
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

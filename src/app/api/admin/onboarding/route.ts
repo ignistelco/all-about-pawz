@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     // contract has no bulk gates read).
     const out: Record<string, unknown>[] = [];
     for (const c of cases) {
-      const withGates = await getCaseWithGates(c.id).catch(() => null);
+      const withGates = await getCaseWithGates(c.id);
       const gates = withGates?.gates ?? [];
       const d = displayCase(c, gates);
       const required = gates.filter((g) => g.status !== "not_applicable");

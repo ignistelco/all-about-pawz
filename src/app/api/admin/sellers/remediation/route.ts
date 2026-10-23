@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "a violation-triggered plan needs violation_id" }, { status: 400 });
   }
 
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {
@@ -193,7 +193,7 @@ export async function PATCH(req: NextRequest) {
   if (action && !["complete", "expire", "cancel", "update"].includes(action)) {
     return NextResponse.json({ error: "action must be complete, expire, cancel, or update" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "label and url are required" }, { status: 400 });
     }
     const tenant = resolveTenantId(req);
-    const actorId = await getActorIdFromRequest(req).catch(() => null);
+    const actorId = await getActorIdFromRequest(req);
     const rows = await pgQuery<QuickLinkRow>(
       `INSERT INTO public.platform_quick_links
          (id, tenant_id, label, url, icon, sort_order, opens_new_tab, is_active, created_by, created_at, updated_at)

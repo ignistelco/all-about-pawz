@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   const description = String(b.description || "").trim() || null
   const suspend = b.suspend === true
   if (!sellerId) return NextResponse.json({ error: "seller_id required" }, { status: 400 })
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   const ipAddress = requestIp(req)
 
   const out = await withPg(async (c) => {

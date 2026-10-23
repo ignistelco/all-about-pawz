@@ -112,14 +112,14 @@ export async function ensureAuthUser(
 ): Promise<{ userId: string; invited: boolean; existed: boolean }> {
   const admin = getSupabaseAdmin();
   if (!admin) throw new Error("Supabase admin client not configured — cannot ensure an auth user");
-  const existing = await findAuthUserByEmail(admin, email).catch(() => null);
+  const existing = await findAuthUserByEmail(admin, email);
   if (existing?.id) return { userId: String(existing.id), invited: false, existed: true };
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
     data: { full_name: displayName || email.split("@")[0] },
   });
   if (error) {
     // Race: the user may have been created between lookup and invite.
-    const retry = await findAuthUserByEmail(admin, email).catch(() => null);
+    const retry = await findAuthUserByEmail(admin, email);
     if (retry?.id) return { userId: String(retry.id), invited: false, existed: true };
     throw new Error(`Auth invite failed: ${error.message}`);
   }
@@ -410,7 +410,7 @@ export async function provisionActivation(
            VALUES (gen_random_uuid(),$1::uuid,$2::uuid,$3,$4,$5,$6,$7,'owner',false,true)
            RETURNING id::text AS id`,
           [tenantId, auth.userId, displayName, first, last, email, c.applicant_phone],
-        ).catch(() => null);
+        );
         own.crm_staff_id = staff?.rows?.[0]?.id || null;
         if (!own.crm_staff_id) notes.push("crm_staff owner row not created (insert refused) — module gates resolve the owner via portal_users.is_owner meanwhile");
       }
@@ -513,7 +513,7 @@ export async function provisionActivation(
             d.specialty ? [String(d.specialty)] : null,
             srcApp,
           ],
-        ).catch(() => null);
+        );
         rosterId = ins?.rows?.[0]?.id || null;
         own.veterinarians_roster = rosterId ? "created" : "failed";
         if (!rosterId) notes.push("clinical.veterinarians roster insert refused — cabinet/profile (resolveTelemedVet) will not resolve this vet until a roster row with user_id exists");
@@ -533,7 +533,7 @@ export async function provisionActivation(
              VALUES ($1::uuid,$2::uuid,$3,$4,'ACTIVE',$5::date,now())
              ON CONFLICT DO NOTHING`,
             [rosterId, masterTenant, String(cap.jurisdiction), cap.license_no || g6.license_number || "—", cap.expires_at],
-          ).catch(() => null);
+          );
           licCount += ins?.rowCount || 0;
         }
         own.veterinarian_licenses_created = licCount;
@@ -546,7 +546,7 @@ export async function provisionActivation(
         const upd = await client.query(
           `UPDATE clinical.vet_partner_applications SET status='approved' WHERE id=$1::uuid AND status <> 'draft'`,
           [srcApp],
-        ).catch(() => null);
+        );
         own.legacy_vet_application_stamped = (upd?.rowCount || 0) > 0;
       } else {
         notes.push("telemed linkage: no source vet_partner_applications id on the case — linkage rides the roster row (user_id) + vet_profiles (portal_user_id) instead");
@@ -589,7 +589,7 @@ export async function provisionActivation(
         const upd = await client.query(
           `UPDATE clinical.pharmacy_partner_applications SET status='approved' WHERE id=$1::uuid`,
           [srcApp],
-        ).catch(() => null);
+        );
         own.legacy_pharmacy_application_stamped = (upd?.rowCount || 0) > 0;
       }
     }
@@ -613,7 +613,7 @@ export async function provisionActivation(
              VALUES (gen_random_uuid(),$1::uuid,$2::uuid,$3,$4,$5,$6,$7,'groomer',true,true)
              RETURNING id::text AS id`,
             [masterTenant, auth.userId, displayName, first, last, email, c.applicant_phone],
-          ).catch(() => null);
+          );
           own.crm_staff_id = ins?.rows?.[0]?.id || null;
           own.crm_staff = own.crm_staff_id ? "created" : "failed";
         }
@@ -626,7 +626,7 @@ export async function provisionActivation(
              VALUES ($1::uuid,$2::uuid,$3,'all')
              ON CONFLICT DO NOTHING`,
             [masterTenant, portalUserId, code],
-          ).catch(() => ({ rowCount: 0 }));
+          );
           grants += (ins as AnyRow).rowCount || 0;
         }
       }
@@ -639,7 +639,7 @@ export async function provisionActivation(
              VALUES ($1::uuid,$2::uuid,$3,true)
              ON CONFLICT DO NOTHING`,
             [masterTenant, portalUserId, key],
-          ).catch(() => ({ rowCount: 0 }));
+          );
           actions += (ins as AnyRow).rowCount || 0;
         }
       }
@@ -651,7 +651,7 @@ export async function provisionActivation(
       const sellerRows = await client.query(
         `SELECT id::text AS id, business_name FROM public.sellers WHERE lower(email) = lower($1) LIMIT 1`,
         [email],
-      ).catch(() => ({ rows: [] as AnyRow[] }));
+      );
       const seller = sellerRows.rows[0];
       if (seller) {
         const grants = await provisionSellerGrants(client as PgClientLike, {
@@ -669,7 +669,7 @@ export async function provisionActivation(
         const appRows = await client.query(
           `SELECT id::text AS id FROM public.seller_partner_applications WHERE tenant_id=$1::uuid AND lower(email)=lower($2) ORDER BY created_at DESC LIMIT 1`,
           [masterTenant, email],
-        ).catch(() => ({ rows: [] as AnyRow[] }));
+        );
         own.seller_linkage = appRows.rows[0]
           ? "seller_partner_applications row matched by email (no sellers row yet — the admin sellers approval flow creates it; engine portal_users seller row is in place)"
           : "no sellers / seller_partner_applications row matched by email — portal_users seller row created; seller record linkage pending the sellers flow";
@@ -700,13 +700,13 @@ export async function setPortalAssignmentActive(caseUserId: string | null, email
     return pgQueryStrict(
       `UPDATE public.portal_users SET is_active=$2, updated_at=now() WHERE user_id=$1::uuid`,
       [caseUserId, active],
-    ).then(() => 1).catch(() => 0);
+    ).then(() => 1);
   }
   if (email) {
     const rows = await pgQuery<AnyRow>(
       `UPDATE public.portal_users SET is_active=$2, updated_at=now() WHERE lower(email)=lower($1) RETURNING id`,
       [email, active],
-    ).catch(() => [] as AnyRow[]);
+    );
     return rows.length;
   }
   return 0;

@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
   if (!Number.isInteger(taxYear) || taxYear < 2000 || taxYear > 2100) {
     return NextResponse.json({ error: "tax_year must be a year" }, { status: 400 });
   }
-  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const actorId = await getActorIdFromRequest(req);
   const ipAddress = requestIp(req);
 
   try {

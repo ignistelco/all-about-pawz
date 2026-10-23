@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
 
     const updatedKeys: string[] = [];
 
-    const actor = await getCurrentUser().catch(() => null);
+    const actor = await getCurrentUser();
 
     const groupFor = (key: string) => {
       if (["phone", "email", "addressLine1", "addressLine2", "address", "city", "state", "postalCode"].includes(key)) return "contact";

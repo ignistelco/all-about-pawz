@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   const waitlistState = req.nextUrl.searchParams.get("state") || undefined
   const out = await withPg((client) =>
     readSignupGateDesk(client, tenant, waitlistState),
-  ).catch(() => null)
+  )
   if (!out) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

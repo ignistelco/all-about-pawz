@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
       listAdminIncidents(client, tenant),
     ])
     return { flags, incidents }
-  }).catch(() => null)
+  })
   if (!out) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("telemed", "write")
   if (denied) return denied
   const tenant = resolveTenantId(req)
-  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const actorId = await getActorIdFromRequest(req)
   let body: any = {}
   try {
     body = await req.json()
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
       severity: severityRaw,
       notes,
     })
-  }).catch(() => null)
+  })
   if (!result) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   }

@@ -67,7 +67,7 @@ export async function GET(req: Request) {
         vetId: vetId || undefined,
         year,
       }),
-    ).catch(() => null)
+    )
     if (!tax) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },
@@ -127,7 +127,7 @@ export async function POST(req: Request) {
           documentUrl: typeof body?.documentUrl === "string" ? body.documentUrl : null,
           status: typeof body?.status === "string" ? body.status : null,
         }),
-      ).catch(() => null)
+      )
       if (!result) {
         return NextResponse.json(
           { ok: false, error: "db_unavailable" },
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
         documentUrl:
           typeof body?.documentUrl === "string" ? body.documentUrl : undefined,
       }),
-    ).catch(() => null)
+    )
     if (!result) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

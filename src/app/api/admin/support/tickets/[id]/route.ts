@@ -75,7 +75,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const d = await c.query(
         `SELECT * FROM public.dmca_details WHERE ticket_id = $1::uuid`,
         [ticket.id],
-      ).catch(() => ({ rows: [] as any[] }))
+      )
       dmca = d.rows[0] ?? null
     }
 
@@ -86,16 +86,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     // §18: reading a CONFIDENTIAL ticket on the desk is itself a
     // compliance event — the access lands in the ticket's own trail.
     if ((raw as any)?.visibility_level === "confidential") {
-      const staff = await resolveActingStaff().catch(() => null)
+      const staff = await resolveActingStaff()
       await noteConfidentialAccess(c, tenant, ticket.id, staff?.staffId ?? null, staff?.name ?? null).catch(() => {})
     }
-    const slaLoaded = raw ? await loadSlaEvaluation(c, tenant, raw).catch(() => null) : null
+    const slaLoaded = raw ? await loadSlaEvaluation(c, tenant, raw) : null
     let teamName: string | null = null
     if (raw?.assigned_team_id) {
       const t = await c.query(
         `SELECT name FROM public.support_teams WHERE id = $1::uuid LIMIT 1`,
         [raw.assigned_team_id],
-      ).catch(() => ({ rows: [] as any[] }))
+      )
       teamName = t.rows[0]?.name ?? null
     }
     const draftsRes = await c.query(
@@ -104,7 +104,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         WHERE tenant_id = $1 AND ticket_id = $2::uuid
         ORDER BY created_at ASC`,
       [tenant, ticket.id],
-    ).catch(() => ({ rows: [] as any[] }))
+    )
     const escalationEvents = events.filter((e) =>
       ["sla_warning", "sla_breached", "escalated", "escalated_to_master"].includes(e.type))
     const engineTicket = {

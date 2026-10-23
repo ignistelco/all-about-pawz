@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const existing = await repo.get("commerce_orders", orderId).catch(() => null)
+    const existing = await repo.get("commerce_orders", orderId)
     if (!existing) {
       return NextResponse.json(
         { success: false, error: `Order ${orderId} not found.` },
