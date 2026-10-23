@@ -6,11 +6,18 @@
 // seller_metric_facts, kept below); the campaign leg lists the
 // seller's sem/sponsored campaigns from the campaigns store and,
 // when the capability is granted, offers creation preset to sem.
+// The destinations leg (§15.5, recovered by the 2026-10-23 branch
+// audit from ship/seller-h ab0c1ed2): each campaign's ad destinations
+// are stored records over seller_ad_destinations (applied live
+// 2026-10-23) that the seller can export as CSV. There is no
+// third-party ads-platform integration — no fake sync, no invented
+// impressions or spend.
 
 import Link from "next/link"
 import { FactsView } from "../../analytics/_components/FactsView"
 import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
 import { CampaignCreateForm, CampaignTable, type CampaignsData } from "../_components/AdvertisingShared"
+import AdDestinations from "../_components/AdDestinations"
 
 type ShellData = { capabilities: { can_advertise: boolean } | null }
 
@@ -78,6 +85,10 @@ export default function SemPage() {
     >
       <CapabilityNote />
       <SemCampaigns />
+      <section className="space-y-3">
+        <h3 className="font-semibold">Ad destinations</h3>
+        <AdDestinations />
+      </section>
     </FactsView>
   )
 }
