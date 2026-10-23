@@ -129,7 +129,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
         <div className="my-4 border-t border-neutral-200" />
 
         <div>
-          <Link href="/faq" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">All FAQs</Link>
+          <Link href="/help" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">All FAQs</Link>
           <Link href="/book/appointment" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">Book appointment</Link>
           <Link href="/docs/help/contact/contact-us" onClick={onClose} className="block py-2.5 text-[16px] text-neutral-900 underline-offset-4 decoration-[#F05A24] decoration-2 hover:underline">Contact us</Link>
         </div>
@@ -206,7 +206,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">FAQs &amp; Legal</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">Answers to the questions pet parents ask most, plus the policies that keep every pup safe.</p>
               </div>
-              <Link href="/faq" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
+              <Link href="/help" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                 All FAQs
               </Link>
             </div>
@@ -215,13 +215,13 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
               {/* FAQ + help cards */}
               <div className="flex flex-col gap-4">
                 <article className="flex flex-col border border-neutral-200 bg-white">
-                  <Link href="/faq" onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
+                  <Link href="/help" onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
                     <HelpCircle className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                   </Link>
                   <div className="px-4 py-4">
                     <h3 className="text-[16px] font-semibold leading-snug text-neutral-900">Frequently Asked Questions</h3>
                     <p className="mt-1 text-[14px] leading-relaxed text-neutral-700">Appointments, vaccinations, matted coats, and everything else pet parents ask before their first visit.</p>
-                    <Link href="/faq" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
+                    <Link href="/help" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F05A24] decoration-2 underline-offset-4">
                       Open the FAQ
                     </Link>
                   </div>

@@ -107,9 +107,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Dog Supplies", href: "/shop/dog" },
       { label: "Cat Supplies", href: "/shop/cat" },
       { label: "Products", href: "/shop" },
-      { label: "Collections", href: "/shop/collections", children: [
-        { label: "Pets in the Classroom", href: "/shop/collections/pets-in-the-classroom" },
-      ]},
+      { label: "Collections", href: "/shop/collections" },
       { label: "View Bag", href: "/shop/bag" },
     ],
   },

@@ -189,12 +189,16 @@ const nextConfig: NextConfig = {
       // the master Terms of Use and published it to the doc store; the
       // redirect permanently shadowed it. The salon Terms of Service row
       // keeps its own URL.)
-      // Pet Education Center moved into Pawzsly U (census §A1–A3): the
-      // footer links were already retargeted; typed/bookmarked URLs for
-      // the retired trio land on the living surfaces too.
-      { source: "/pet-education", destination: "/pawzsly-u", permanent: true },
-      { source: "/pet-education/articles", destination: "/pawzsly-u", permanent: true },
-      { source: "/pet-education/care-sheets", destination: "/learn", permanent: true },
+      // (Removed 2026-10-23, front-doors fix: the retired-trio rules that
+      // stood here — /pet-education → /pawzsly-u, /pet-education/articles
+      // → /pawzsly-u, /pet-education/care-sheets → /learn — predated the
+      // 2026-10-21 directive above and silently reversed it: the article
+      // library's own home page never rendered, chaining instead to
+      // /learn. Under the governing directive /pet-education IS the
+      // article home and its page renders; the two legacy subpaths land
+      // on that home in one hop.)
+      { source: "/pet-education/articles", destination: "/pet-education", permanent: true },
+      { source: "/pet-education/care-sheets", destination: "/pet-education", permanent: true },
     ];
   },
   images: {

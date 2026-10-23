@@ -121,7 +121,7 @@ export function SiteFooter() {
               <Link href="/docs/legal/everyone/returns-and-refunds-policy" className={linkCls}>Returns</Link>
               <Link href="/docs/legal/everyone/shipping-and-delivery-policy" className={linkCls}>Shipping Info</Link>
               <Link href="/account" className={linkCls}>Order Lookup</Link>
-              <Link href="/faq" className={linkCls}>Recalls</Link>
+              <Link href="/docs/legal/everyone/product-recall-policy" className={linkCls}>Recalls</Link>
               <Link href="/docs/help/contact/contact-us" className={linkCls}>Store Locator</Link>
               <Expandable label="Help" href="/docs" subItems={[
                 { label: "Contact Us", href: "/docs/help/contact/contact-us" },
