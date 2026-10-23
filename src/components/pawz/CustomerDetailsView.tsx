@@ -1344,9 +1344,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   // Sends through POST /api/admin/crm/customers/[id]/communications.
-  // Email is a real Resend send (and lands in the history log); SMS has no
-  // provider configured yet, so the API refuses it and we surface that
-  // instead of pretending the message went out.
+  // Email is a real Resend send and SMS a real Twilio send (BL-10,
+  // lib/messaging/sms); both land in the history log. When a channel
+  // isn't configured the API refuses and we surface that instead of
+  // pretending the message went out.
   const handleSendMessageSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!messageText.trim() || messageSending) return;
@@ -1523,8 +1524,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
   };
 
-  // The actions API sends the branded reminder EMAIL (no SMS provider
-  // exists) and reports honestly whether it went out.
+  // The actions API sends the branded reminder EMAIL and reports
+  // honestly whether it went out.
   const handleSendApptReminder = async (appt: any) => {
     try {
       const j = await postApptAction('apt_send_reminder', { appointment_id: appt.id });
@@ -4434,7 +4435,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
               {messageChannel === 'SMS' && (
                 <p className="text-[12px] text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
-                  SMS sending isn&apos;t available from this view yet — no SMS provider is configured. Please use Email.
+                  Texts send through the platform&apos;s Twilio provider and are recorded in this customer&apos;s history with their delivery status.
                 </p>
               )}
 

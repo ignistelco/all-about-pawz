@@ -1587,13 +1587,13 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
   };
 
   // Real send via POST /api/admin/crm/customers/[id]/communications.
-  // Email goes out through the Resend pipeline (sendEmail) and lands in the
-  // customer's communication history; the API answers 503 with the real
-  // reason when email isn't configured. SMS has no provider anywhere in the
-  // codebase, so that channel is disabled honestly below instead of fake-sent.
+  // Email goes out through the Resend pipeline (sendEmail); SMS through
+  // the platform's Twilio provider (BL-10, lib/messaging/sms). Both land
+  // in the customer's communication history; the API answers with the
+  // real reason when a channel isn't configured.
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!message.trim() || sending || channel === 'SMS') return;
+    if (!message.trim() || sending) return;
     setSending(true);
     setSendError(null);
     try {
@@ -1601,7 +1601,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          channel: 'email',
+          channel: channel.toLowerCase(),
           body: message,
           crm_id: customer.crmCustomerId || undefined,
         }),
@@ -1611,7 +1611,9 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
         setSendError(j.error || 'Message could not be sent.');
         return;
       }
-      onSuccess(`Email sent to ${customer.name} (${customer.email}).`);
+      onSuccess(channel === 'SMS'
+        ? `Text sent to ${customer.name} (${customer.phone}).`
+        : `Email sent to ${customer.name} (${customer.email}).`);
     } catch {
       setSendError('Message could not be sent. Check your connection and try again.');
     } finally {
@@ -1680,7 +1682,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
               <p className="text-[12px] text-muted-foreground leading-relaxed">
                 {channel === 'Email'
                   ? 'Sent by email to the address on file, and recorded in this customer\'s communication history.'
-                  : 'Text messages can\'t be sent yet — no SMS provider is configured. Please use Email.'}
+                  : 'Sent by text to the number on file, and recorded in this customer\'s communication history.'}
               </p>
             </div>
           </div>
@@ -1718,7 +1720,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
               </div>
               {channel === 'SMS' && (
                 <p className="mt-3 max-w-md text-[12px] text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
-                  SMS sending isn&apos;t available from this view yet — no SMS provider is configured. Please use Email.
+                  Texts send through the platform&apos;s Twilio provider; if it isn&apos;t configured, the send refuses with the reason instead of pretending.
                 </p>
               )}
             </div>
@@ -1775,10 +1777,10 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
           <button
             type="button"
             onClick={handleSendMessage}
-            disabled={sending || channel === 'SMS' || !message.trim()}
+            disabled={sending || !message.trim()}
             className="px-6 py-2 text-[13px] font-semibold text-white bg-primary hover:bg-primary/90 active:bg-primary rounded-lg shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {sending ? 'Sending…' : channel === 'SMS' ? 'Send Message (SMS unavailable)' : 'Send Message'}
+            {sending ? 'Sending…' : 'Send Message'}
           </button>
         </footer>
       </section>

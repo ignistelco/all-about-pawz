@@ -1505,10 +1505,10 @@ const SendMessageModalContent: React.FC<{
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  // Email is the only connected channel — it sends for real through
-  // POST /api/admin/crm/actions (crm_send_message → Resend) and lands in
-  // the customer's message history. SMS has NO provider in this platform:
-  // the tab stays visible (designed surface) but is gated honestly.
+  // Both channels send for real through POST /api/admin/crm/actions
+  // (crm_send_message → Resend for email, Twilio via lib/messaging/sms
+  // for text, BL-10) and land in the customer's message history. When a
+  // channel isn't configured the API refuses and we surface its reason.
   const [channel, setChannel] = useState<'sms' | 'email'>('email');
   const [template, setTemplate] = useState('ready-pickup');
   const [isSending, setIsSending] = useState(false);
@@ -1529,10 +1529,6 @@ const SendMessageModalContent: React.FC<{
   };
 
   const handleSend = async () => {
-    if (channel === 'sms') {
-      setErrorText("Text messaging isn't connected yet — no SMS provider is configured. Switch to Email to send for real.");
-      return;
-    }
     const customerId = appointment.customerId;
     if (!customerId) {
       setErrorText("This appointment isn't linked to a customer record, so there's no one to send to.");
@@ -1552,7 +1548,7 @@ const SendMessageModalContent: React.FC<{
           action: 'crm_send_message',
           payload: {
             customer_id: customerId,
-            channel: 'email',
+            channel,
             subject: `Message about ${appointment.petName}'s visit`,
             body: messageText,
           },
@@ -1564,7 +1560,9 @@ const SendMessageModalContent: React.FC<{
         setIsSending(false);
         return;
       }
-      onShowToast(`Email sent to ${appointment.customerName || 'customer'}${appointment.customerEmail ? ` (${appointment.customerEmail})` : ''}`);
+      onShowToast(channel === 'sms'
+        ? `Text sent to ${appointment.customerName || 'customer'}${appointment.customerPhone ? ` (${appointment.customerPhone})` : ''}`
+        : `Email sent to ${appointment.customerName || 'customer'}${appointment.customerEmail ? ` (${appointment.customerEmail})` : ''}`);
       onClose();
     } catch (e: any) {
       setErrorText(e?.message || 'The message could not be sent — nothing was delivered.');
@@ -1653,15 +1651,10 @@ const SendMessageModalContent: React.FC<{
             className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
           />
           <div className="flex justify-between text-[11px] text-muted-foreground/70 mt-1">
-            <span>{channel === 'email' ? `Sends to ${appointment.customerEmail || 'the email on the customer record'}` : 'Text messaging is not connected yet'}</span>
+            <span>{channel === 'email' ? `Sends to ${appointment.customerEmail || 'the email on the customer record'}` : `Texts ${appointment.customerPhone || 'the phone on the customer record'}`}</span>
             <span>{messageText.length} characters</span>
           </div>
         </div>
-        {channel === 'sms' && (
-          <div className="p-3 rounded-xl bg-warning/10 border border-warning/30 text-warning text-[12px] font-medium">
-            Text messaging isn&apos;t connected yet — this platform has no SMS provider. Switch to Email above to send for real; the email is delivered and logged on the customer&apos;s record.
-          </div>
-        )}
         {errorText && (
           <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
             {errorText}
