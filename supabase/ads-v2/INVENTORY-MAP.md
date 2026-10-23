@@ -81,12 +81,19 @@ Three disconnected ad systems exist in the codebase right now:
 
 ## 2. Old table → new design map (the 32 live `ad_*` tables)
 
-New subsystem tables (13, per spec §§2–15 + 2 named adaptations):
+New subsystem tables (18, per spec §§2–15 + named adaptations +
+the 2026-10-23 steering refinements):
 `ad_advertisers`, `ad_tiers`, `ad_placements`, `ad_campaigns`,
 `ad_campaign_placements`, `ad_campaign_categories`, `ad_campaign_targeting`,
-`ad_creatives`, `ad_rate_cards`, `ad_rate_card_items`, `ad_campaign_rates`
+`ad_campaign_groups` (steering: Campaign → Ad Groups → Creatives),
+`ad_creatives`, `ad_creative_assets` (steering: Z7),
+`ad_experiments` + `ad_experiment_variants` (steering: Y4),
+`ad_rate_cards`, `ad_rate_card_items`, `ad_campaign_rates`
 (adaptation A4), `ad_campaign_daily`, `ad_frequency`, `ad_events`.
-Plus `ad_campaigns.category_match_mode` (spec §8).
+Plus `ad_campaigns.category_match_mode` (spec §8),
+`ad_campaigns.special_category` (Y3 declaration, reviewed in W9), and
+the P3 lifecycle status set on `ad_campaigns.status`:
+draft → scheduled → preflight → approved → active (→ paused/ended).
 
 | Old table | Disposition |
 |---|---|
@@ -95,15 +102,20 @@ Plus `ad_campaigns.category_match_mode` (spec §8).
 | `ad_placements` (uuid, key/name/surface) | **COLLIDES** → `ad_legacy_placements`; new table seeded from it (8 keys, §4 below) |
 | `ad_campaign_placements` (uuid) | **COLLIDES** → `ad_legacy_campaign_placements`; new spec table |
 | `ad_rate_card` (placement_key → cpm) | Pricing migrated into `ad_rate_card_items` by 20261165 (INSERT…SELECT at apply time); table itself retired later |
-| `ad_accounts` (org-keyed) | Replaced by `ad_advertisers` (user-keyed). Retired later |
-| `ad_analytics` | Replaced by `ad_events` + `ad_campaign_daily`. Retired later |
-| `ad_frequency_caps` | Replaced by tier caps + `ad_frequency`. Retired later |
-| `ad_groups` | Gone by design (targeting → `ad_campaign_targeting`, placements → `ad_campaign_placements`, categories → `ad_campaign_categories`). Retired later |
-| `ad_campaign_splits` | Gone (no split-testing in the serving contract). Retired later |
-| `ad_audiences`, `ad_account_settings`, `ad_account_roles`, `ad_account_tiers`, `ad_account_verifications`, `ad_budget_tiers`, `ad_campaign_templates`, `ad_team_members` | No counterpart in the spec design. Retired later |
-| `ad_automations`, `ad_catalog_feeds`, `ad_exchange_partners`, `ad_inventory_forecasts`, `ad_marketplace_listings`, `ad_programmatic_deals`, `ad_rebates`, `ad_smart_links`, `ad_sponsor_campaigns` | Auction/programmatic/optimizer surfaces the spec's contract (§26) explicitly forbids in v1. Retired later |
-| `ad_leads`, `ad_markers`, `ad_notifications` | Portal-surface data, not serving. Untouched by 20261165; their APIs keep reading them until the retirement decision |
-| `ad_payment_methods`, `ad_transactions` | Old billing (Stripe charge writer) reads these + legacy campaigns. Billing is **outside** the serving contract; spend accrues in `ad_campaign_daily` for the future billing writer. Retired later, with the billing surfaces named as remainders |
+| `ad_accounts` (org-keyed) | Identity replaced by `ad_advertisers` (user-keyed). **Retained** for now: the existing billing surfaces (AB8/AB9) still read it; retires on a separate order once they are repointed |
+| `ad_analytics` | Replaced by `ad_events` + `ad_campaign_daily`. **Dropped** by the retirement script |
+| `ad_frequency_caps` | Replaced by tier caps + `ad_frequency`. **Dropped** by the retirement script |
+| `ad_groups` | Replaced by `ad_campaign_groups` (creative organization) + campaign-level placements/categories/targeting. **Dropped** by the retirement script |
+| `ad_campaign_splits` | Replaced by `ad_experiments` + `ad_experiment_variants` (steering). **Dropped** by the retirement script |
+| `ad_exchange_partners`, `ad_programmatic_deals` | The forbidden system itself (spec §26; tree AC5/U17 are NOT PART OF THIS ENGINE). **Dropped** by the retirement script |
+| `ad_account_tiers` | **Retained** — AB7 business account tier, an existing system and a SEPARATE concept from `ad_tiers` delivery tiers (never merged) |
+| `ad_budget_tiers` | **Retained** — Y10 commercial recommendation data |
+| `ad_rebates` | **Retained** — Y11 rebate offers (admin/compliance) |
+| `ad_account_verifications` | **Retained** — AB4 business verification records |
+| `ad_team_members` | **Retained** — AB5/AB6 current stand-in. No generic business-membership system exists in the codebase yet (organizations is the nearest platform object); the node map names it as a dependency. No ad-specific RBAC is invented |
+| `ad_audiences`, `ad_account_settings`, `ad_account_roles`, `ad_campaign_templates`, `ad_automations`, `ad_catalog_feeds`, `ad_inventory_forecasts`, `ad_marketplace_listings`, `ad_smart_links`, `ad_sponsor_campaigns` | **Retained** — portal/workflow surfaces (Z1, 2.6/2.7, W5, W6/W7, AC1/AC2, Y9/U19, W8, U18). Their repointing onto the new APIs is follow-up work, named in the final report |
+| `ad_leads`, `ad_markers`, `ad_notifications` | **Retained** — the lead subsystem (AA3/AA4) and AC4 notifications. Not part of the serving schema. Caveat: `ad_leads.campaign_id`/`creative_id` are uuid references to the legacy tables; the v2 repoint of those references is a named follow-up (the FK constraint drops with the legacy tables; the lead rows remain) |
+| `ad_payment_methods`, `ad_transactions` | **Retained** — AB8/AB9 existing payments/billing. The engine's charge reference is `ad_campaign_daily` spend; billing itself is outside the serving contract |
 
 Non-`ad_*` tables: `seller_ad_campaigns`, `seller_advertising_enrollments`,
 `seller_capabilities` — untouched by the schema; the seller door's
@@ -200,9 +212,11 @@ CPM is 0).
    seeds tiers + placements, migrates the rate card.
    `supabase/ads-v2/house-port.sql` — recreates the house
    advertiser/campaign/creative from the legacy rows (run after
-   20261165). `supabase/ads-v2/retire-old-ad-tables.sql` — drops the
-   superseded tables (**run only on coordinator/Sunny order**, after
-   the port is proven).
+   20261165). `supabase/ads-v2/retire-old-ad-tables.sql` — drops ONLY
+   the tables the subsystem replaces outright plus the forbidden
+   auction/programmatic pair (**run only on coordinator/Sunny order**,
+   after the port is proven; everything backing a (b)/(c) tree surface
+   is retained — see the map table above).
 3. Serving: `src/lib/ads/serve-core.ts` + rewritten
    `POST /api/ads/serve` (GET kept as a thin adapter for AdSlot),
    `POST /api/ads/events`, click route rewritten onto `ad_events`.

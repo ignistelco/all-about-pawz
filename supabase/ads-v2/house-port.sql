@@ -64,11 +64,21 @@ SELECT a.id,
    AND NOT EXISTS (
          SELECT 1 FROM public.ad_campaigns c WHERE c.advertiser_id = a.id);
 
--- 3. Creative(s): copy the legacy house creative(s) when present.
+-- 3. The campaign's default ad group (creatives live under groups).
+INSERT INTO public.ad_campaign_groups (campaign_id, name, status)
+SELECT c.id, 'Group 1', 'active'
+  FROM public.ad_campaigns c
+  JOIN public.ad_advertisers a ON a.id = c.advertiser_id AND a.is_system
+ WHERE NOT EXISTS (
+         SELECT 1 FROM public.ad_campaign_groups g WHERE g.campaign_id = c.id);
+
+-- 4. Creative(s): copy the legacy house creative(s) when present.
 INSERT INTO public.ad_creatives
-    (campaign_id, name, status, asset_url, click_url,
+    (campaign_id, group_id, name, status, asset_url, click_url,
      headline, body, cta, width, height)
 SELECT c.id,
+       (SELECT g.id FROM public.ad_campaign_groups g
+         WHERE g.campaign_id = c.id ORDER BY g.id ASC LIMIT 1),
        COALESCE(NULLIF(lcr.headline, ''), 'House creative'),
        'active',
        COALESCE(lcr.image_url, lcr.companion_image, ''),
@@ -84,16 +94,19 @@ SELECT c.id,
 
 -- Fallback creative if the legacy campaign had none.
 INSERT INTO public.ad_creatives
-    (campaign_id, name, status, asset_url, click_url,
+    (campaign_id, group_id, name, status, asset_url, click_url,
      headline, body, cta, width, height)
-SELECT c.id, 'House creative', 'active', '', '/shop',
+SELECT c.id,
+       (SELECT g.id FROM public.ad_campaign_groups g
+         WHERE g.campaign_id = c.id ORDER BY g.id ASC LIMIT 1),
+       'House creative', 'active', '', '/shop',
        'House — Creator & Affiliate Program', NULL, 'Learn more', 1200, 628
   FROM public.ad_campaigns c
   JOIN public.ad_advertisers a ON a.id = c.advertiser_id AND a.is_system
  WHERE NOT EXISTS (
          SELECT 1 FROM public.ad_creatives x WHERE x.campaign_id = c.id);
 
--- 4. Placements: the legacy campaign's placements that survived into
+-- 5. Placements: the legacy campaign's placements that survived into
 --    the new inventory (shop_grid_top is gone by ruling); if the
 --    legacy set is empty, attach every active placement.
 INSERT INTO public.ad_campaign_placements (campaign_id, placement_id)
@@ -117,7 +130,7 @@ SELECT c.id, p.id
           WHERE x.campaign_id = c.id)
 ON CONFLICT DO NOTHING;
 
--- 5. Zero-CPM snapshots for every attached placement (house serves
+-- 6. Zero-CPM snapshots for every attached placement (house serves
 --    from snapshots like everyone else; it is simply priced at 0).
 INSERT INTO public.ad_campaign_rates
     (campaign_id, placement_id, cpm_cents, rate_card_item_id)

@@ -20,8 +20,11 @@
 --     are renamed with them so the new tables can take the canonical
 --     auto-names). Every other old ad_* table is left in place until
 --     the retirement script runs.
---   * Creates the 14 subsystem tables (spec sections 2-15 + the
---     per-placement rate snapshot table, adaptation A4).
+--   * Creates the 18 subsystem tables (spec sections 2-15 + the
+--     per-placement rate snapshot table, adaptation A4, + steering
+--     refinements 2026-10-23: ad_campaign_groups organizing creatives,
+--     ad_experiments/ad_experiment_variants for Y4 split testing,
+--     ad_creative_assets for Z7 companion sync).
 --   * Seeds ad_tiers (Platinum/Gold/Silver/House) and ad_placements
 --     (from the legacy rows, EXCLUDING shop_grid_top — Sunny's ruling:
 --     no ad above content; that row is retired, not carried).
@@ -184,6 +187,11 @@ CREATE TABLE public.ad_campaigns (
 
     status                    VARCHAR(20) NOT NULL DEFAULT 'draft',
 
+    -- Y3 special ad category declaration (free-text category name or
+    -- NULL for none); the declaration is reviewed at preflight ->
+    -- approved in the admin operations console (W9).
+    special_category          TEXT,
+
     category_match_mode       VARCHAR(20) NOT NULL DEFAULT 'exact',
 
     starts_at                 TIMESTAMPTZ NOT NULL,
@@ -200,7 +208,10 @@ CREATE TABLE public.ad_campaigns (
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT ad_campaigns_status_chk
-        CHECK (status IN ('draft','active','paused','completed')),
+        -- P3 lifecycle: draft -> scheduled -> preflight -> approved
+        -- -> active, with paused / ended as the terminal branches.
+        CHECK (status IN ('draft','scheduled','preflight','approved',
+                          'active','paused','ended')),
     CONSTRAINT ad_campaigns_match_mode_chk
         CHECK (category_match_mode IN ('exact','descendants')),
     CHECK (ends_at > starts_at),
@@ -255,7 +266,25 @@ CREATE TABLE public.ad_campaign_targeting (
 ALTER TABLE public.ad_campaign_targeting ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- 8. Creatives (spec section 9 + A3). A campaign can have several; the
+-- 8. Campaign groups (steering refinement). Campaign -> Ad Groups ->
+--    Creatives: groups organize creatives inside a campaign.
+--    Placements, categories and targeting stay at CAMPAIGN level;
+--    groups carry no serving dimensions of their own.
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.ad_campaign_groups (
+    id           BIGSERIAL PRIMARY KEY,
+    campaign_id  BIGINT NOT NULL
+        REFERENCES public.ad_campaigns(id) ON DELETE CASCADE,
+    name         VARCHAR(200) NOT NULL,
+    status       VARCHAR(20) NOT NULL DEFAULT 'active',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ad_campaign_groups_status_chk
+        CHECK (status IN ('active','paused','archived'))
+);
+ALTER TABLE public.ad_campaign_groups ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- 9. Creatives (spec section 9 + A3). A campaign can have several; the
 --    server rotates them. Counters live in ad_events/ad_campaign_daily,
 --    never denormalized onto the creative.
 -- ---------------------------------------------------------------------------
@@ -264,6 +293,9 @@ CREATE TABLE public.ad_creatives (
 
     campaign_id  BIGINT NOT NULL
         REFERENCES public.ad_campaigns(id) ON DELETE CASCADE,
+
+    group_id     BIGINT NOT NULL
+        REFERENCES public.ad_campaign_groups(id) ON DELETE CASCADE,
 
     name         VARCHAR(200) NOT NULL,
     status       VARCHAR(20) NOT NULL DEFAULT 'active',
@@ -288,7 +320,58 @@ CREATE TABLE public.ad_creatives (
 ALTER TABLE public.ad_creatives ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- 9. Rate cards (spec section 10) + the pricing migration.
+-- 10. Split testing (Y4, steering refinement): experiments + variants,
+--     NOT a splits table. A variant row carries a creative and a
+--     weight; serve assigns each viewer one variant deterministically
+--     (hash of the ad identity + experiment), as the old system did.
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.ad_experiments (
+    id           BIGSERIAL PRIMARY KEY,
+    campaign_id  BIGINT NOT NULL
+        REFERENCES public.ad_campaigns(id) ON DELETE CASCADE,
+    name         VARCHAR(200) NOT NULL,
+    status       VARCHAR(20) NOT NULL DEFAULT 'active',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ad_experiments_status_chk
+        CHECK (status IN ('active','paused','completed'))
+);
+ALTER TABLE public.ad_experiments ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.ad_experiment_variants (
+    id            BIGSERIAL PRIMARY KEY,
+    experiment_id BIGINT NOT NULL
+        REFERENCES public.ad_experiments(id) ON DELETE CASCADE,
+    creative_id   BIGINT NOT NULL
+        REFERENCES public.ad_creatives(id) ON DELETE CASCADE,
+    weight        INTEGER NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (weight > 0),
+    UNIQUE (experiment_id, creative_id)
+);
+ALTER TABLE public.ad_experiment_variants ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- 11. Creative assets (Z7, steering refinement): audio-visual
+--     companion sync lives here as asset rows under a creative —
+--     never as columns forced onto campaigns. meta carries the sync
+--     payload (offset/duration) for companion assets.
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.ad_creative_assets (
+    id          BIGSERIAL PRIMARY KEY,
+    creative_id BIGINT NOT NULL
+        REFERENCES public.ad_creatives(id) ON DELETE CASCADE,
+    kind        VARCHAR(30) NOT NULL,
+    asset_url   TEXT NOT NULL,
+    meta        JSONB,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ad_creative_assets_kind_chk
+        CHECK (kind IN ('audio','video','companion_image','captions','logo'))
+);
+ALTER TABLE public.ad_creative_assets ENABLE ROW LEVEL SECURITY;
+
+
+-- ---------------------------------------------------------------------------
+-- 12. Rate cards (spec section 10) + the pricing migration.
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.ad_rate_cards (
     id          SMALLSERIAL PRIMARY KEY,
@@ -342,7 +425,7 @@ SELECT rc.id, t.id, p.id,
 ON CONFLICT (rate_card_id, tier_id, placement_id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
--- 10. Launch rate snapshots (adaptation A4). Written by
+-- 13. Launch rate snapshots (adaptation A4). Written by
 --     POST /api/ads/campaigns/:id/launch from the active rate card;
 --     serve prices ONLY from here, so later rate-card edits never
 --     re-price a running campaign (spec section 11).
@@ -362,7 +445,7 @@ CREATE TABLE public.ad_campaign_rates (
 ALTER TABLE public.ad_campaign_rates ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- 11. Daily delivery counter (spec section 12 + A5). Hot table: this is
+-- 14. Daily delivery counter (spec section 12 + A5). Hot table: this is
 --     what keeps rotation and budget checks cheap. spend_millicents is
 --     exact (one impression adds exactly cpm_cents milli-cents);
 --     spend_cents is the spec's integer-cent view of it.
@@ -384,7 +467,7 @@ CREATE TABLE public.ad_campaign_daily (
 ALTER TABLE public.ad_campaign_daily ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- 12. Frequency control (spec section 13). Keys on the anonymous ad_uid
+-- 15. Frequency control (spec section 13). Keys on the anonymous ad_uid
 --     only — the system never needs the person's identity.
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.ad_frequency (
@@ -399,7 +482,7 @@ CREATE TABLE public.ad_frequency (
 ALTER TABLE public.ad_frequency ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- 13. Delivery event ledger (spec section 15 + A8). Append-only,
+-- 16. Delivery event ledger (spec section 15 + A8). Append-only,
 --     partitioned monthly. MVP writes impression + click; the other
 --     event types are admitted by the check for later use.
 -- ---------------------------------------------------------------------------
@@ -436,7 +519,7 @@ CREATE TABLE public.ad_events_2026_12 PARTITION OF public.ad_events
 CREATE TABLE public.ad_events_default PARTITION OF public.ad_events DEFAULT;
 
 -- ---------------------------------------------------------------------------
--- 14. Indexes (spec section 20).
+-- 17. Indexes (spec section 20).
 -- ---------------------------------------------------------------------------
 CREATE INDEX idx_ads2_campaign_active
     ON public.ad_campaigns (status, starts_at, ends_at, tier_id);
@@ -458,6 +541,14 @@ CREATE INDEX idx_ads2_events_time
     ON public.ad_events (event_time);
 CREATE INDEX idx_ads2_events_tracking
     ON public.ad_events (tracking_id) WHERE tracking_id IS NOT NULL;
+CREATE INDEX idx_ads2_groups_campaign
+    ON public.ad_campaign_groups (campaign_id, status);
+CREATE INDEX idx_ads2_experiments_campaign
+    ON public.ad_experiments (campaign_id, status);
+CREATE INDEX idx_ads2_variants_experiment
+    ON public.ad_experiment_variants (experiment_id);
+CREATE INDEX idx_ads2_assets_creative
+    ON public.ad_creative_assets (creative_id, kind);
 -- Serve walks taxonomy ancestors from the request node.
 CREATE INDEX idx_ads2_taxonomy_parent
     ON public.taxonomy_nodes (parent_id);
