@@ -7,7 +7,7 @@ import {
   Plus, Minus, X, DollarSign, Receipt, Lock, Tag, Percent, Wallet,
   Gift, Check, Pause, Trash2, CreditCard, Barcode, Clock, WifiOff,
   RotateCcw, Printer, MessageSquare, StickyNote, Link2, Copy, Mail, Loader2, FileText,
-  AlertTriangle,
+  AlertTriangle, Star, Camera, Eye, ShieldCheck, Monitor, KeyRound, LogOut, Settings as SettingsIcon,
 } from 'lucide-react';
 import StripeCardForm from '@/components/pawz/StripeCardForm';
 
@@ -16,6 +16,9 @@ type CatalogItem = {
   itemType: 'product' | 'service' | 'subscription';
   price: number; compareAtPrice: number | null; stock: number | null;
   categoryName?: string;
+  isSalonFavorite?: boolean;
+  ageRestricted?: boolean;
+  minAge?: number | null;
 };
 
 type Category = { id: string | null; name: string; itemCount: number };
@@ -36,6 +39,10 @@ type CartLine = {
   // Booking lines carry the booking's final total (tax already inside the
   // booking price) — excluded from the register's own tax computation.
   taxExempt?: boolean;
+  // Age-restricted lines (catalog metadata) gate completion behind the
+  // age-verification attestation.
+  ageRestricted?: boolean;
+  minAge?: number | null;
 };
 
 type PosCustomer = {
@@ -116,13 +123,47 @@ export default function PosPage() {
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponMsg, setCouponMsg] = useState('');
   // Header/session: signed-in cashier (from the POS payload) + register pick.
-  const [cashier, setCashier] = useState<{ name: string | null; email: string | null } | null>(null);
+  const [cashier, setCashier] = useState<{ name: string | null; email: string | null; staffId?: string | null; isManager?: boolean } | null>(null);
   const [selectedRegisterId, setSelectedRegisterId] = useState<string | null>(null);
   // Transaction log / shift report modal.
   const [showLog, setShowLog] = useState(false);
   const [logSales, setLogSales] = useState<any[] | null>(null);
   const [sessionReport, setSessionReport] = useState<any | null>(null);
   const [logBusy, setLogBusy] = useState(false);
+  // ---- §3.8 register completion state ----
+  // Favorites: salon favorites (catalog flag) + this register's pinned
+  // items (persisted in the tenant settings store, key pos_favorites).
+  const [showFavorites, setShowFavorites] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  // Keypad target line (drawer Qty/Price modes act on it).
+  const [selectedLineKey, setSelectedLineKey] = useState<string | null>(null);
+  // Manager override (approver identity from verify_manager_pin).
+  const [managerOverride, setManagerOverride] = useState<{ managerId: string; managerName: string } | null>(null);
+  // Register lock (re-admission via the cashier's own PIN).
+  const [locked, setLocked] = useState(false);
+  const [lockPin, setLockPin] = useState('');
+  const [lockMsg, setLockMsg] = useState('');
+  const [lockBusy, setLockBusy] = useState(false);
+  // Modals replacing prompt()/alert() chains.
+  const [refundTarget, setRefundTarget] = useState<{ saleId: string; total: number; label: string } | null>(null);
+  const [voidTarget, setVoidTarget] = useState<{ saleId: string; saleNumber: string; total: number } | null>(null);
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [previewSaleId, setPreviewSaleId] = useState<string | null>(null);
+  // Age verification attestation for the current cart.
+  const [ageAttestation, setAgeAttestation] = useState<{ dateOfBirth: string; forKeys: string } | null>(null);
+  const [showAgeModal, setShowAgeModal] = useState(false);
+  // Offline store-and-forward queue (cash/check/gift-card tenders only —
+  // card charges always need the network and never enter this queue).
+  type QueuedSale = { idempotencyKey: string; queuedAt: string; total: number; payload: Record<string, unknown> };
+  const [offlineQueue, setOfflineQueue] = useState<QueuedSale[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+  // SMS receipt.
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [smsMsg, setSmsMsg] = useState('');
+  // Camera barcode scanning (BarcodeDetector where the browser has it).
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState('');
 
   // Recent items (localStorage) — items added to cart, most recent first.
   useEffect(() => {
@@ -138,6 +179,79 @@ export default function PosPage() {
       return next;
     });
   };
+
+  // Favorites pins — persisted server-side in the tenant settings store
+  // (cms_global_content key pos_favorites, a JSON array of catalog ids),
+  // so the register's pins survive browsers and shifts.
+  useEffect(() => {
+    fetch('/api/admin/settings', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (!s?.pos_favorites) return;
+        try {
+          const arr = JSON.parse(String(s.pos_favorites));
+          if (Array.isArray(arr)) setPinnedIds(arr.map(String));
+        } catch { /* malformed stored value — start empty */ }
+      })
+      .catch(() => {});
+  }, []);
+  const togglePin = (id: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      fetch('/api/admin/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pos_favorites: JSON.stringify(next) }),
+      }).catch(() => {});
+      return next;
+    });
+  };
+  const isFavorite = (item: CatalogItem) => !!item.isSalonFavorite || pinnedIds.includes(item.id);
+
+  // Offline queue — load + drain. Store-and-forward: a queued payload
+  // is resent byte-identical (same idempotency key), so a sale that
+  // actually landed before the connection dropped is deduped by the
+  // server, never doubled.
+  const QUEUE_KEY = 'pos-offline-queue';
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      if (raw) setOfflineQueue(JSON.parse(raw));
+    } catch {}
+  }, []);
+  const persistQueue = (q: QueuedSale[]) => {
+    setOfflineQueue(q);
+    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch {}
+  };
+  const syncQueue = useCallback(async () => {
+    if (syncBusy) return;
+    let q: QueuedSale[] = [];
+    try { q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch {}
+    if (q.length === 0) return;
+    setSyncBusy(true);
+    let sent = 0;
+    const remaining: QueuedSale[] = [];
+    for (const item of q) {
+      try {
+        const res = await fetch('/api/admin/pos', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item.payload),
+        });
+        if (res.ok) { sent++; } else { remaining.push(item); }
+      } catch { remaining.push(item); }
+    }
+    persistQueue(remaining);
+    setSyncMsg(sent > 0
+      ? `Synced ${sent} queued sale${sent === 1 ? '' : 's'}${remaining.length ? ` — ${remaining.length} still queued (server refused or unreachable)` : ''}.`
+      : 'Sync failed — queue unchanged.');
+    setSyncBusy(false);
+    if (sent > 0) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncBusy]);
+  useEffect(() => {
+    const onOnline = () => { syncQueue(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [syncQueue]);
 
   // Online/offline indicator — honest: no store-and-forward, sales need connection.
   useEffect(() => {
@@ -234,6 +348,8 @@ export default function PosPage() {
   const filtered = catalog.filter((c) => {
     // Audit 3.8: recent items view
     if (showRecent && !recentIds.includes(c.id)) return false;
+    // Favorites view: the salon's flagged favorites + this register's pins.
+    if (showFavorites && !isFavorite(c)) return false;
     if (activeCategory && activeCategory !== 'All Items' && c.categoryName !== activeCategory) return false;
     if (search) {
       const q = search.toLowerCase();
@@ -258,6 +374,7 @@ export default function PosPage() {
         subscriptionPlanId: item.itemType === 'subscription' ? item.id : undefined,
         description: item.name, quantity: 1, unitPrice: item.price, discountAmount: 0, itemType: item.itemType,
         stock: item.itemType === 'product' ? item.stock : null,
+        ageRestricted: !!item.ageRestricted, minAge: item.minAge ?? null,
       }];
     });
     setSearch('');
@@ -445,38 +562,70 @@ export default function PosPage() {
   const completeSale = async (payments: any[]) => {
     if (!activeSession || busy) return;
     setBusy(true); setError(null);
-    try {
-      // Generate a client-side idempotency key — blocks double-submission.
-      const idempotencyKey = crypto.randomUUID();
-      const res = await fetch('/api/admin/pos', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'complete_sale',
-          idempotencyKey,
-          registerSessionId: activeSession.id,
-          lines: cart.map((l) => ({
-            catalogItemId: l.catalogItemId, serviceId: l.serviceId,
-            subscriptionPlanId: l.subscriptionPlanId, description: l.description,
-            quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount,
-            itemType: l.itemType,
-          })),
-          discountTotal: lineDiscountTotal, couponCode: appliedCoupon?.code || null, taxTotal, payments,
-          customerId: attachedCustomer?.id || null,
-          appointmentId: bookingAttached && attachedBooking ? attachedBooking.id : null,
-          depositAmount: depositApplied,
-          notes: orderNotes,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || 'Sale failed'); setBusy(false); return; }
-      setLastSale(data.sale);
+    // The payload is built ONCE — the idempotency key is generated with
+    // it, so if the network drops, the exact same bytes go into the
+    // offline queue and are resent on reconnect; the server dedupes a
+    // sale that landed during the drop instead of doubling it.
+    // Offline queueing is for cash/check/gift-card tenders only — card
+    // charges can never be authorized offline and never enter it.
+    const payload = {
+      action: 'complete_sale',
+      idempotencyKey: crypto.randomUUID(),
+      registerSessionId: activeSession.id,
+      lines: cart.map((l) => ({
+        catalogItemId: l.catalogItemId, serviceId: l.serviceId,
+        subscriptionPlanId: l.subscriptionPlanId, description: l.description,
+        quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount,
+        itemType: l.itemType,
+      })),
+      discountTotal: lineDiscountTotal, couponCode: appliedCoupon?.code || null, taxTotal, payments,
+      customerId: attachedCustomer?.id || null,
+      appointmentId: bookingAttached && attachedBooking ? attachedBooking.id : null,
+      depositAmount: depositApplied,
+      notes: orderNotes,
+      ageVerification: ageAttestation
+        ? { dateOfBirth: ageAttestation.dateOfBirth, verifiedByStaffId: cashier?.staffId || null }
+        : null,
+    };
+    const clearAfterSale = () => {
       setCart([]); setOrderNotes(''); setOrderTip('0.00');
       setAppliedCoupon(null); setCouponCode(''); setCouponMsg('');
       setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
       setCustomerQuery(''); setCustomerEmail('');
+      setAgeAttestation(null); setSelectedLineKey(null);
       if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
       setShowPayment(false); load();
-    } catch { setError('Sale failed'); } finally { setBusy(false); }
+    };
+    const queueOffline = () => {
+      const queueable = (payments as any[]).every((p) => {
+        const m = paymentMethods.find((x) => x.id === p.paymentMethodId);
+        return m && ['cash', 'check', 'gift_card'].includes(m.methodType);
+      });
+      if (!queueable) {
+        setError('Connection lost and this sale includes a card tender — card sales cannot be queued offline. Keep the cart and retry when the connection returns.');
+        return;
+      }
+      const item: QueuedSale = {
+        idempotencyKey: payload.idempotencyKey, queuedAt: new Date().toISOString(),
+        total: grandTotal, payload: payload as unknown as Record<string, unknown>,
+      };
+      let q: QueuedSale[] = [];
+      try { q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch {}
+      persistQueue([...q, item]);
+      setSyncMsg(`Offline — sale queued ($${grandTotal.toFixed(2)}). It will sync automatically when the connection returns.`);
+      clearAfterSale();
+    };
+    try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) { queueOffline(); return; }
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Sale failed'); setBusy(false); return; }
+      setLastSale(data.sale);
+      clearAfterSale();
+    } catch { queueOffline(); } finally { setBusy(false); }
   };
 
   // Card payments (keyed / link / card on file) complete server-side through
@@ -494,21 +643,83 @@ export default function PosPage() {
 
   // P0-8: Close register — was server-only, drawer couldn't be closed from UI.
   // FIX (audit 3.8): API expects { sessionId, countedCash }, not
-  // { registerSessionId, closingCash }.
-  const closeRegister = async () => {
+  // { registerSessionId, closingCash }. The counted-cash entry is the
+  // Close Register MODAL (expected vs counted vs variance shown) — the
+  // prompt() it replaced gave the cashier none of that.
+  const closeRegister = () => { if (activeSession && !busy) setShowCloseModal(true); };
+  const doCloseRegister = async (countedCash: number) => {
     if (!activeSession || busy) return;
-    const closingCash = prompt('Enter closing cash count:', String(activeSession.expectedCash ?? ''));
-    if (closingCash === null) return;
     setBusy(true); setError(null);
     try {
       const res = await fetch('/api/admin/pos', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'close_register', sessionId: activeSession.id, countedCash: Number(closingCash) }),
+        body: JSON.stringify({ action: 'close_register', sessionId: activeSession.id, countedCash }),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Close failed'); return; }
+      setShowCloseModal(false);
       load();
     } catch { setError('Close failed'); } finally { setBusy(false); }
+  };
+
+  // Void a completed sale (session still open) — the void engine on the
+  // server unwinds tenders/drawer/gift cards/GL. Distinct from refund.
+  const doVoidSale = async (reason: string) => {
+    if (!voidTarget || busy) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'void_sale', saleId: voidTarget.saleId, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Void failed'); return; }
+      setSyncMsg(`Sale ${voidTarget.saleNumber} voided — tenders, drawer and ledger reversed.`);
+      setVoidTarget(null);
+      if (lastSale?.saleId === voidTarget.saleId) setLastSale(null);
+      load();
+      if (showLog) openLog();
+    } catch { setError('Void failed'); } finally { setBusy(false); }
+  };
+
+  // SMS receipt — real leg via the tenant's Twilio config (the success
+  // surface's SMS button was permanently disabled claiming no provider;
+  // the route now answers honestly either way).
+  const sendSmsReceipt = async (phone: string) => {
+    if (!lastSale?.saleId || smsBusy) return;
+    setSmsBusy(true); setSmsMsg('');
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send_sms_receipt', saleId: lastSale.saleId, phone }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setSmsMsg(data.error || 'SMS failed'); return; }
+      setSmsMsg('Receipt texted.');
+    } catch { setSmsMsg('SMS failed — connection error'); } finally { setSmsBusy(false); }
+  };
+
+  // Register lock — re-admission verifies the cashier's OWN register PIN
+  // (access credential; grants no approval power).
+  const unlockRegister = async () => {
+    if (lockBusy || lockPin.length < 4) return;
+    setLockBusy(true); setLockMsg('');
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_pin', pin: lockPin }),
+      });
+      const data = await res.json();
+      if (data.ok) { setLocked(false); setLockPin(''); }
+      else setLockMsg(data.verdict === 'no_pin' ? 'No PIN is set on your staff profile — set one from the register-open screen.' : 'That PIN did not match.');
+    } catch { setLockMsg('Unlock failed — connection error'); } finally { setLockBusy(false); }
+  };
+
+  // Customer-facing display — a second screen bound to this register
+  // over a BroadcastChannel; the register broadcasts cart snapshots.
+  const openDisplay = () => {
+    if (!activeRegister) return;
+    window.open(`/admin/pos/display?register=${encodeURIComponent(activeRegister.id)}`, 'pos-display', 'width=900,height=640');
   };
 
   // P0-8: Cash movement (in/out) — was server-only.
@@ -579,28 +790,35 @@ export default function PosPage() {
   };
 
   // Audit 3.8: Refund/Return — wired to the existing `refund` API action.
-  const processSaleRefund = async () => {
-    if (!lastSale?.saleId || refundBusy) return;
-    const amountStr = prompt(`Refund amount (sale total $${Number(lastSale.total).toFixed(2)}):`, String(Number(lastSale.total).toFixed(2)));
-    if (amountStr === null) return;
-    const reason = prompt('Refund reason:', 'Customer return') || 'Customer return';
+  // The amount/method/reason/notes entry is the Refund Reason MODAL
+  // (refundTarget state) — the prompt() chain it replaced collected no
+  // method and showed its result in an alert().
+  const doRefund = async (input: { amount: number; method: string; reason: string; notes: string }) => {
+    if (!refundTarget || refundBusy) return;
     setRefundBusy(true); setError(null);
     try {
       const res = await fetch('/api/admin/pos', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'refund',
-          originalSaleId: lastSale.saleId,
-          amount: Number(amountStr),
-          refundMethod: 'cash',
-          reason,
+          originalSaleId: refundTarget.saleId,
+          amount: input.amount,
+          refundMethod: input.method,
+          reason: input.notes ? `${input.reason} — ${input.notes}` : input.reason,
         }),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Refund failed'); return; }
-      alert(`Refund ${data.refund.refundNumber} processed: $${Number(amountStr).toFixed(2)}`);
-      setLastSale(null); load();
+      setSyncMsg(`Refund ${data.refund.refundNumber} processed: $${input.amount.toFixed(2)} (${input.reason}).`);
+      setRefundTarget(null);
+      if (lastSale?.saleId === refundTarget.saleId) setLastSale(null);
+      load();
+      if (showLog) openLog();
     } catch { setError('Refund failed'); } finally { setRefundBusy(false); }
+  };
+  const processSaleRefund = () => {
+    if (!lastSale?.saleId || refundBusy) return;
+    setRefundTarget({ saleId: lastSale.saleId, total: Number(lastSale.total) || 0, label: lastSale.saleNumber || 'Sale' });
   };
 
   if (loading) return <div className="p-6 text-muted-foreground">Loading POS…</div>;
@@ -674,8 +892,80 @@ export default function PosPage() {
     );
   }
 
+  // Customer-display broadcast: every cart/total change and every
+  // completed sale goes to the display window bound to this register.
+  useEffect(() => {
+    if (!activeRegister || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+    const ch = new BroadcastChannel('pos-display');
+    if (lastSale) {
+      ch.postMessage({
+        type: 'complete', registerId: activeRegister.id,
+        saleNumber: lastSale.saleNumber, total: Number(lastSale.total) || 0,
+        changeDue: Number(lastSale.changeDue) || 0,
+      });
+    } else {
+      ch.postMessage({
+        type: 'cart', registerId: activeRegister.id,
+        registerName: activeRegister.name,
+        lines: cart.map((l) => ({ description: l.description, quantity: l.quantity, lineTotal: l.quantity * l.unitPrice - l.discountAmount })),
+        total: grandTotal,
+      });
+    }
+    return () => ch.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, grandTotal, lastSale, activeRegister?.id]);
+
+  // Age gate helpers — the cart's strictest requirement wins.
+  const restrictedLines = cart.filter((l) => l.ageRestricted);
+  const requiredMinAge = restrictedLines.reduce((m, l) => Math.max(m, l.minAge || 21), 0);
+  const attestationCoversCart = !!ageAttestation && ageAttestation.forKeys === restrictedLines.map((l) => l.key).sort().join(',');
+  const servicesSubtotal = cart.filter((l) => l.itemType === 'service').reduce((s, l) => s + l.quantity * l.unitPrice - l.discountAmount, 0);
+  const productsSubtotal = cart.filter((l) => l.itemType === 'product').reduce((s, l) => s + l.quantity * l.unitPrice - l.discountAmount, 0);
+
+  // Camera barcode scan — BarcodeDetector (Chromium) reads a code from
+  // the device camera and lands it in search; an exact SKU match rings
+  // straight into the cart. Browsers without the API get the honest
+  // message (the wedge/scanner-gun path in the search box still works).
+  const scanWithCamera = async () => {
+    setScanMsg('');
+    const BD = (window as any).BarcodeDetector;
+    if (!BD || !navigator.mediaDevices?.getUserMedia) {
+      setScanMsg('Camera barcode scanning is not supported in this browser — use a scanner gun or type the SKU.');
+      return;
+    }
+    setScanning(true);
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const video = document.getElementById('pos-scan-video') as HTMLVideoElement | null;
+      if (video) { video.srcObject = stream; await video.play(); }
+      const detector = new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
+      const deadline = Date.now() + 20000;
+      let code: string | null = null;
+      while (!code && Date.now() < deadline) {
+        const found = await detector.detect(video as any).catch(() => []);
+        if (found && found[0]?.rawValue) code = String(found[0].rawValue);
+        if (!code) await new Promise((r) => setTimeout(r, 250));
+      }
+      if (code) {
+        setSearch(code);
+        const hit = catalog.find((i) => i.sku.toLowerCase() === code!.toLowerCase());
+        if (hit) addToCart(hit);
+        setScanMsg(hit ? `Scanned ${code} — ${hit.name} added.` : `Scanned ${code} — no exact SKU match; search results filtered.`);
+      } else {
+        setScanMsg('No barcode read — try again or type the SKU.');
+      }
+    } catch {
+      setScanMsg('Camera unavailable — permission denied or no camera on this device.');
+    } finally {
+      stream?.getTracks().forEach((t) => t.stop());
+      setScanning(false);
+    }
+  };
+
   return (
-    <div className="flex h-full bg-background overflow-hidden">
+    <div className="flex flex-col h-full bg-background overflow-hidden">
+     <div className="flex flex-1 overflow-hidden">
       {/* =========================================== */}
       {/* LEFT: Catalog & Inputs (65% width) */}
       {/* =========================================== */}
@@ -698,6 +988,10 @@ export default function PosPage() {
               className="p-2.5 rounded-lg border border-border hover:bg-muted cursor-pointer" title="Barcode scanner (keyboard wedge) — focuses search">
               <Barcode className="size-4 text-muted-foreground" />
             </button>
+            <button onClick={scanWithCamera}
+              className="p-2.5 rounded-lg border border-border hover:bg-muted cursor-pointer" title="Scan barcode with camera">
+              <Camera className="size-4 text-muted-foreground" />
+            </button>
             <button onClick={load} className="p-2.5 rounded-lg border border-border hover:bg-muted cursor-pointer" title="Refresh">
               <RefreshCw className="size-4 text-muted-foreground" />
             </button>
@@ -713,9 +1007,22 @@ export default function PosPage() {
           </div>
         </div>
 
+        {scanning && (
+          <div className="px-3 py-2 border-b border-border bg-muted/40">
+            <video id="pos-scan-video" className="w-full max-h-44 rounded-lg bg-black" muted playsInline />
+            <p className="text-[11px] text-muted-foreground mt-1">Point the camera at a barcode…</p>
+          </div>
+        )}
+        {scanMsg && <p className="px-3 py-1.5 text-[11px] text-muted-foreground border-b border-border">{scanMsg}</p>}
+
         {/* Category navigation */}
         <div className="px-3 py-2 border-b border-border overflow-x-auto custom-scrollbar">
           <div className="flex items-center gap-1">
+            <button onClick={() => setShowFavorites(!showFavorites)}
+              className={cn('px-3 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1',
+                showFavorites ? 'bg-ink text-white' : 'bg-muted/50 text-muted-foreground hover:bg-muted')}>
+              <Star className={cn('size-3', showFavorites && 'fill-current')} /> Favorites
+            </button>
             {categories.map((cat) => (
               <button
                 key={cat.name} onClick={() => setActiveCategory(cat.name === 'All Items' ? null : cat.name)}
@@ -742,13 +1049,22 @@ export default function PosPage() {
               {sorted.map((item) => (
                 <button
                   key={item.id} onClick={() => addToCart(item)}
-                  className="flex flex-col items-start p-3 bg-card border border-border rounded-lg hover:border-ink hover:shadow-sm transition-all text-left cursor-pointer"
+                  className="relative flex flex-col items-start p-3 bg-card border border-border rounded-lg hover:border-ink hover:shadow-sm transition-all text-left cursor-pointer"
                 >
+                  <span
+                    role="button" aria-label={isFavorite(item) ? 'Unpin favorite' : 'Pin favorite'}
+                    onClick={(e) => { e.stopPropagation(); togglePin(item.id); }}
+                    className="absolute top-1.5 right-1.5 p-1 cursor-pointer"
+                    title={item.isSalonFavorite ? 'Salon favorite (flagged in catalog) — click to pin/unpin for this register' : 'Pin to this register’s favorites'}
+                  >
+                    <Star className={cn('size-3.5', isFavorite(item) ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground/50')} />
+                  </span>
                   <div className="flex items-center gap-1 mb-1">
                     {item.itemType === 'product' && <Package className="size-3.5 text-muted-foreground" />}
                     {item.itemType === 'service' && <Scissors className="size-3.5 text-muted-foreground" />}
                     {item.itemType === 'subscription' && <Repeat className="size-3.5 text-muted-foreground" />}
                     <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">{item.itemType}</span>
+                    {item.ageRestricted && <span className="text-[9px] font-bold uppercase tracking-wider text-destructive">{item.minAge || 21}+</span>}
                   </div>
                   <span className="text-[13px] font-medium leading-tight line-clamp-2">{item.name}</span>
                   <div className="flex items-center justify-between w-full mt-2">
@@ -788,8 +1104,8 @@ export default function PosPage() {
           </div>
           {/* Register + cashier identity */}
           <p className="text-[10px] text-muted-foreground mb-1">
-            {activeRegister?.name || 'Register'}
-            {cashier ? <> · Cashier: {cashier.name || cashier.email}</> : null}
+            Terminal {activeRegister?.registerNumber || ''} · {activeRegister?.name || 'Register'}
+            {cashier ? <> · Cashier: {cashier.name || cashier.email}{cashier.isManager ? ' (manager)' : ''}</> : null}
           </p>
           {/* Audit 3.8: shift timer */}
           {activeSession && shiftElapsed && (
@@ -797,7 +1113,7 @@ export default function PosPage() {
           )}
           {!isOnline && (
             <p className="text-[11px] text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-2 py-1.5 mb-2">
-              Offline — cart is saved locally. Sales cannot complete until reconnected (no offline queue).
+              Offline — cash, check and gift-card sales queue on this device and sync automatically on reconnect. Card sales need the connection.
             </p>
           )}
           {/* P0-8: Register session controls — close, cash in/out */}
@@ -814,6 +1130,26 @@ export default function PosPage() {
               <button onClick={closeRegister} disabled={busy}
                 className="flex-1 py-1.5 border border-destructive/50 text-destructive rounded-lg text-[11px] font-medium hover:bg-destructive/10 cursor-pointer disabled:opacity-50">
                 Close Register
+              </button>
+            </div>
+          )}
+          {/* Register menu — lock, customer display, settings, sign out */}
+          {activeSession && (
+            <div className="flex gap-1.5 mb-2">
+              <button onClick={() => { setLocked(true); setLockMsg(''); setLockPin(''); }}
+                className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer flex items-center justify-center gap-1">
+                <Lock className="size-3" /> Lock
+              </button>
+              <button onClick={openDisplay}
+                className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer flex items-center justify-center gap-1">
+                <Monitor className="size-3" /> Display
+              </button>
+              <a href="/admin/settings" className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer flex items-center justify-center gap-1">
+                <SettingsIcon className="size-3" /> Settings
+              </a>
+              <button onClick={async () => { await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {}); window.location.href = '/login'; }}
+                className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer flex items-center justify-center gap-1">
+                <LogOut className="size-3" /> Sign out
               </button>
             </div>
           )}
@@ -906,9 +1242,13 @@ export default function PosPage() {
           ) : (
             <div className="divide-y divide-border">
               {cart.map((line) => (
-                <div key={line.key} className="p-2.5 space-y-1.5">
+                <div key={line.key} onClick={() => setSelectedLineKey(line.key)}
+                  className={cn('p-2.5 space-y-1.5 cursor-pointer', selectedLineKey === line.key && 'bg-primary/5 ring-1 ring-inset ring-primary/30')}
+                  title="Select line — the payment keypad's Qty / Price modes act on the selected line">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[12px] font-medium flex-1">{line.description}</span>
+                    <span className="text-[12px] font-medium flex-1">{line.description}
+                      {line.ageRestricted && <span className="ml-1.5 text-[9px] font-bold uppercase tracking-wider text-destructive">{line.minAge || 21}+ ID</span>}
+                    </span>
                     <button onClick={() => removeLine(line.key)} className="text-muted-foreground hover:text-destructive cursor-pointer">
                       <X className="size-3.5" />
                     </button>
@@ -958,6 +1298,10 @@ export default function PosPage() {
           <div className="border-t border-border p-3 space-y-2.5">
             <div className="space-y-0.5 text-[12px]">
               <div className="flex justify-between text-muted-foreground"><span>Subtotal</span><span>${subtotal.toFixed(2)}</span></div>
+              {/* §3.8: services and products are distinct total lines —
+                  the salon sells both and the ticket must say so. */}
+              {servicesSubtotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Services</span><span>${servicesSubtotal.toFixed(2)}</span></div>}
+              {productsSubtotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Products</span><span>${productsSubtotal.toFixed(2)}</span></div>}
               {lineDiscountTotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Discounts</span><span>−${lineDiscountTotal.toFixed(2)}</span></div>}
               {couponDiscount > 0 && <div className="flex justify-between text-muted-foreground"><span>Coupon {appliedCoupon?.code}</span><span>−${couponDiscount.toFixed(2)}</span></div>}
               {/* SA-83: coupon entry */}
@@ -1007,11 +1351,21 @@ export default function PosPage() {
                 <Pause className="size-3" /> Hold
               </button>
             </div>
-            <button onClick={() => setShowPayment(true)} disabled={!isOnline}
-              title={!isOnline ? 'Reconnect to complete sales' : undefined}
+            <button onClick={() => {
+                // Age gate first: an age-restricted cart cannot reach
+                // payment until the ID check is attested for THIS cart.
+                if (restrictedLines.length > 0 && !attestationCoversCart) { setShowAgeModal(true); return; }
+                setShowPayment(true);
+              }}
               className="w-full py-3 bg-ink text-white rounded-lg text-[14px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2">
-              <Wallet className="size-4" /> Charge ${amountDue.toFixed(2)}
+              <Wallet className="size-4" /> Charge ${amountDue.toFixed(2)}{!isOnline ? ' (offline — will queue)' : ''}
             </button>
+            {restrictedLines.length > 0 && (
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <ShieldCheck className="size-3.5" />
+                {attestationCoversCart ? 'Age verified for this ticket — attestation will be recorded on the sale.' : `This ticket has an age-restricted item (${requiredMinAge}+) — ID check required before payment.`}
+              </p>
+            )}
           </div>
         )}
 
@@ -1025,6 +1379,29 @@ export default function PosPage() {
             </div>
           </div>
         )}
+      </div>
+     </div>
+
+      {/* Status bar — cart count, sync state, quick actions */}
+      <div className="border-t border-border bg-card px-3 py-1.5 flex items-center gap-3 text-[11px]">
+        <span className="font-medium">{cart.length} item{cart.length === 1 ? '' : 's'} in ticket</span>
+        <span className={cn('flex items-center gap-1 font-medium', isOnline ? 'text-success' : 'text-destructive')}>
+          <span className={cn('size-1.5 rounded-full', isOnline ? 'bg-success' : 'bg-destructive')} />
+          {isOnline ? 'Online' : 'Offline'}
+        </span>
+        {offlineQueue.length > 0 && (
+          <button onClick={syncQueue} disabled={syncBusy || !isOnline}
+            className="px-2 py-0.5 border border-border rounded-full font-medium hover:bg-muted cursor-pointer disabled:opacity-50">
+            {syncBusy ? 'Syncing…' : `${offlineQueue.length} queued — Sync now`}
+          </button>
+        )}
+        {syncMsg && <span className="text-muted-foreground truncate">{syncMsg}</span>}
+        <span className="ml-auto flex items-center gap-1.5">
+          <button onClick={holdCart} disabled={cart.length === 0} className="px-2 py-1 border border-border rounded-lg font-medium hover:bg-muted cursor-pointer disabled:opacity-50 flex items-center gap-1"><Pause className="size-3" /> Hold</button>
+          <button onClick={() => { setLocked(true); setLockMsg(''); setLockPin(''); }} className="px-2 py-1 border border-border rounded-lg font-medium hover:bg-muted cursor-pointer flex items-center gap-1"><Lock className="size-3" /> Lock</button>
+          <button onClick={openLog} className="px-2 py-1 border border-border rounded-lg font-medium hover:bg-muted cursor-pointer flex items-center gap-1"><Receipt className="size-3" /> Log</button>
+          <button onClick={openDisplay} className="px-2 py-1 border border-border rounded-lg font-medium hover:bg-muted cursor-pointer flex items-center gap-1"><Monitor className="size-3" /> Display</button>
+        </span>
       </div>
 
       {/* Payment drawer */}
@@ -1052,6 +1429,14 @@ export default function PosPage() {
             notes: orderNotes,
           } : null}
           onCardSaleCompleted={handleCardSaleCompleted}
+          cartLines={cart}
+          selectedLineKey={selectedLineKey}
+          onSelectLine={setSelectedLineKey}
+          onApplyLineQty={(key, qty) => setCart((prev) => prev.map((l) => (l.key === key ? { ...l, quantity: qty } : l)))}
+          onApplyLinePrice={(key, price) => setCart((prev) => prev.map((l) => (l.key === key ? { ...l, unitPrice: price } : l)))}
+          managerOverride={managerOverride}
+          onManagerOverride={setManagerOverride}
+          cashierIsManager={!!cashier?.isManager}
         />
       )}
 
@@ -1072,10 +1457,18 @@ export default function PosPage() {
                 className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
                 <Printer className="size-3.5" /> { /* Reprint: the receipt print view — prints on this device's printer via the print dialog */ } Reprint
               </button>
-              {/* Audit 3.8: SMS receipt — no SMS provider configured, honest disabled state */}
-              <button disabled title="SMS receipts not configured — no SMS provider connected"
-                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold opacity-40 cursor-not-allowed flex items-center justify-center gap-1.5">
-                <MessageSquare className="size-3.5" /> SMS
+              <button onClick={() => lastSale.saleId && setPreviewSaleId(lastSale.saleId)}
+                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
+                <Eye className="size-3.5" /> Preview
+              </button>
+            </div>
+            {/* SMS receipt — real leg via the tenant's Twilio config;
+                the route answers honestly when SMS is unconfigured. */}
+            <SmsReceiptRow busy={smsBusy} msg={smsMsg} onSend={sendSmsReceipt} />
+            <div className="flex gap-2">
+              <button onClick={() => lastSale.saleId && setVoidTarget({ saleId: lastSale.saleId, saleNumber: lastSale.saleNumber || lastSale.receiptNumber || 'Sale', total: Number(lastSale.total) || 0 })}
+                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
+                <X className="size-3.5" /> Void Sale
               </button>
             </div>
             <div className="flex gap-2">
@@ -1117,14 +1510,86 @@ export default function PosPage() {
           registerName={activeRegister?.name || 'Register'}
           receiptPdfUrl={receiptPdfUrl}
           onRefund={(s) => {
-            // Hand the sale to the same success/refund surface a fresh
-            // sale uses — Reprint opens the receipt print view (device
-            // printer) and Refund / Return calls the refund API.
-            setShowLog(false);
-            setLastSale({ saleId: s.id, total: s.total, receiptNumber: s.receiptNumber || s.saleNumber });
+            // Refund opens the Refund Reason Modal for THIS sale (the
+            // log no longer round-trips through the success surface).
+            setRefundTarget({ saleId: s.id, total: Number(s.total) || 0, label: s.saleNumber || 'Sale' });
           }}
+          onVoid={(s) => setVoidTarget({ saleId: s.id, saleNumber: s.saleNumber || 'Sale', total: Number(s.total) || 0 })}
           onClose={() => setShowLog(false)}
         />
+      )}
+
+      {/* Refund Reason Modal — amount / method / reason / notes */}
+      {refundTarget && (
+        <RefundModal target={refundTarget} busy={refundBusy} onClose={() => setRefundTarget(null)} onSubmit={doRefund} />
+      )}
+
+      {/* Void Sale Modal — reason required; the server refuses when the
+          session is closed and says to use Refund instead */}
+      {voidTarget && (
+        <VoidModal target={voidTarget} busy={busy} onClose={() => setVoidTarget(null)} onSubmit={doVoidSale} />
+      )}
+
+      {/* Close Register Modal — counted cash vs expected, variance live */}
+      {showCloseModal && activeSession && (
+        <CloseRegisterModal expected={activeSession.expectedCash} busy={busy}
+          onClose={() => setShowCloseModal(false)} onSubmit={doCloseRegister} />
+      )}
+
+      {/* Age Verification Modal — DOB from the customer's ID; the
+          attestation is stored on the sale */}
+      {showAgeModal && (
+        <AgeVerificationModal minAge={requiredMinAge}
+          onClose={() => setShowAgeModal(false)}
+          onVerified={(dob) => {
+            setAgeAttestation({ dateOfBirth: dob, forKeys: restrictedLines.map((l) => l.key).sort().join(',') });
+            setShowAgeModal(false);
+            setShowPayment(true);
+          }} />
+      )}
+
+      {/* Receipt Preview Modal — the print view itself, framed */}
+      {previewSaleId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
+          <div className="w-full max-w-md bg-card rounded-2xl border border-border shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <h3 className="text-[14px] font-semibold flex items-center gap-2"><Eye className="size-4" /> Receipt Preview</h3>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => window.open(receiptPrintUrl(previewSaleId), '_blank')}
+                  className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer flex items-center gap-1">
+                  <Printer className="size-3.5" /> Print
+                </button>
+                <button onClick={() => setPreviewSaleId(null)} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
+              </div>
+            </div>
+            <iframe title="Receipt preview" src={receiptPrintUrl(previewSaleId)} className="w-full h-[480px] bg-white" />
+          </div>
+        </div>
+      )}
+
+      {/* Register Lock overlay — PIN re-admission for the same cashier */}
+      {locked && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-foreground/95 p-4">
+          <div className="w-full max-w-xs bg-card rounded-2xl border border-border shadow-2xl p-6 space-y-4 text-center">
+            <Lock className="size-10 mx-auto text-muted-foreground" />
+            <div>
+              <h3 className="text-[16px] font-semibold">Register Locked</h3>
+              <p className="text-[12px] text-muted-foreground mt-0.5">
+                {activeRegister?.name || 'Register'}{cashier ? ` · ${cashier.name || cashier.email}` : ''} — enter your register PIN to continue.
+              </p>
+            </div>
+            <input type="password" inputMode="numeric" autoFocus value={lockPin}
+              onChange={(e) => setLockPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+              onKeyDown={(e) => { if (e.key === 'Enter') unlockRegister(); }}
+              placeholder="PIN"
+              className="w-full border border-border rounded-lg px-3 py-2.5 text-center text-[16px] tracking-[0.4em] focus:outline-none focus:border-ink" />
+            {lockMsg && <p className="text-[12px] text-destructive">{lockMsg}</p>}
+            <button onClick={unlockRegister} disabled={lockBusy || lockPin.length < 4}
+              className="w-full py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5">
+              <KeyRound className="size-4" /> {lockBusy ? 'Checking…' : 'Unlock'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Quick Add Item modal — cashier creates a new item on the fly */}
@@ -1202,25 +1667,266 @@ function CashMoveModal({ onClose, onSubmit, busy }: {
   );
 }
 
+// ---- SMS receipt row (success surface) ----
+function SmsReceiptRow({ busy, msg, onSend }: {
+  busy: boolean; msg: string; onSend: (phone: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState('');
+  if (!open) {
+    return (
+      <div>
+        <button onClick={() => setOpen(true)}
+          className="w-full py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
+          <MessageSquare className="size-3.5" /> SMS Receipt
+        </button>
+        {msg && <p className="text-[12px] text-muted-foreground mt-1.5">{msg}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-2">
+        <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus
+          placeholder="Customer mobile number"
+          className="flex-1 border border-border rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:border-ink" />
+        <button onClick={() => phone.trim() && onSend(phone.trim())} disabled={busy || !phone.trim()}
+          className="px-3 py-2 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+          {busy ? 'Sending…' : 'Send'}
+        </button>
+        <button onClick={() => setOpen(false)} className="px-2 py-2 border border-border rounded-lg text-[12px] hover:bg-muted cursor-pointer">Cancel</button>
+      </div>
+      {msg && <p className="text-[12px] text-muted-foreground">{msg}</p>}
+    </div>
+  );
+}
+
+// ---- Refund Reason Modal ----
+function RefundModal({ target, busy, onClose, onSubmit }: {
+  target: { saleId: string; total: number; label: string };
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (input: { amount: number; method: string; reason: string; notes: string }) => void;
+}) {
+  const [amount, setAmount] = useState(String(target.total.toFixed(2)));
+  const [method, setMethod] = useState('cash');
+  const [reason, setReason] = useState('Customer return');
+  const [notes, setNotes] = useState('');
+  const REASONS = ['Customer return', 'Wrong item / service', 'Quality issue', 'Duplicate charge', 'Price correction', 'Other'];
+  const METHODS = [
+    { v: 'cash', l: 'Cash' }, { v: 'card', l: 'Back to card' }, { v: 'check', l: 'Check' },
+    { v: 'gift_card', l: 'Gift card' }, { v: 'store_credit', l: 'Store credit' },
+  ];
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
+      <div className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold">Refund — {target.label}</h3>
+          <button onClick={onClose} className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Amount (sale total ${target.total.toFixed(2)})</label>
+          <div className="relative">
+            <DollarSign className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+            <input type="number" step="0.01" min="0" max={target.total} value={amount} onChange={(e) => setAmount(e.target.value)}
+              className="w-full border border-border rounded-lg pl-8 pr-3 py-2 text-[14px] focus:outline-none focus:border-ink" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Refund method</label>
+          <div className="flex flex-wrap gap-1.5">
+            {METHODS.map((m) => (
+              <button key={m.v} onClick={() => setMethod(m.v)}
+                className={cn('px-2.5 py-1.5 rounded-full text-[12px] font-medium border cursor-pointer',
+                  method === m.v ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                {m.l}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Reason</label>
+          <select value={reason} onChange={(e) => setReason(e.target.value)}
+            className="w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-card focus:outline-none focus:border-ink">
+            {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Notes (optional)</label>
+          <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything the record should carry…"
+            className="w-full border border-border rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:border-ink" />
+        </div>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
+          <button onClick={() => Number(amount) > 0 && onSubmit({ amount: Number(amount), method, reason, notes: notes.trim() })}
+            disabled={busy || !(Number(amount) > 0)}
+            className="flex-1 py-2.5 bg-destructive text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            {busy ? 'Processing…' : 'Process Refund'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Void Sale Modal ----
+function VoidModal({ target, busy, onClose, onSubmit }: {
+  target: { saleId: string; saleNumber: string; total: number };
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState('Wrong ticket');
+  const REASONS = ['Wrong ticket', 'Duplicate ring-up', 'Customer walked out', 'Rang up in error', 'Other'];
+  const [other, setOther] = useState('');
+  const finalReason = reason === 'Other' ? other.trim() : reason;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
+      <div className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold">Void Sale {target.saleNumber}</h3>
+          <button onClick={onClose} className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
+        </div>
+        <p className="text-[12px] text-muted-foreground">
+          Voiding cancels the ${target.total.toFixed(2)} sale outright: tenders reverse, drawer cash and gift-card
+          balances are restored, and the ledger entry is mirrored back. A void is only possible while this
+          register session is open — after close, use Refund.
+        </p>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Reason (required)</label>
+          <select value={reason} onChange={(e) => setReason(e.target.value)}
+            className="w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-card focus:outline-none focus:border-ink">
+            {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </div>
+        {reason === 'Other' && (
+          <input type="text" value={other} onChange={(e) => setOther(e.target.value)} autoFocus placeholder="State the reason…"
+            className="w-full border border-border rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:border-ink" />
+        )}
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Keep Sale</button>
+          <button onClick={() => finalReason && onSubmit(finalReason)} disabled={busy || !finalReason}
+            className="flex-1 py-2.5 bg-destructive text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            {busy ? 'Voiding…' : 'Void Sale'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Close Register Modal ----
+function CloseRegisterModal({ expected, busy, onClose, onSubmit }: {
+  expected: number; busy: boolean;
+  onClose: () => void; onSubmit: (countedCash: number) => void;
+}) {
+  const [counted, setCounted] = useState(String(expected.toFixed(2)));
+  const variance = (Number(counted) || 0) - expected;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
+      <div className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold">Close Register</h3>
+          <button onClick={onClose} className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
+        </div>
+        <div className="space-y-1 text-[13px]">
+          <div className="flex justify-between"><span className="text-muted-foreground">Expected in drawer</span><span className="font-semibold">${expected.toFixed(2)}</span></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">Variance</span>
+            <span className={cn('font-semibold', variance === 0 ? 'text-success' : 'text-destructive')}>{variance >= 0 ? '+' : '−'}${Math.abs(variance).toFixed(2)}</span></div>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Counted cash</label>
+          <div className="relative">
+            <DollarSign className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+            <input type="number" step="0.01" min="0" value={counted} onChange={(e) => setCounted(e.target.value)} autoFocus
+              className="w-full border border-border rounded-lg pl-8 pr-3 py-2 text-[14px] focus:outline-none focus:border-ink" />
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-1">The count, the expected amount and the variance are recorded on the session's Z report.</p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
+          <button onClick={() => onSubmit(Number(counted) || 0)} disabled={busy}
+            className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            {busy ? 'Closing…' : 'Close Register'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Age Verification Modal ----
+function AgeVerificationModal({ minAge, onClose, onVerified }: {
+  minAge: number; onClose: () => void; onVerified: (dateOfBirth: string) => void;
+}) {
+  const [dob, setDob] = useState('');
+  const [checked, setChecked] = useState(false);
+  const [error, setError] = useState('');
+  const verify = () => {
+    if (!dob) { setError('Enter the date of birth shown on the ID.'); return; }
+    if (!checked) { setError('Confirm you physically checked the ID.'); return; }
+    const birth = new Date(`${dob}T00:00:00`);
+    if (Number.isNaN(birth.getTime())) { setError('That date does not parse — check the ID again.'); return; }
+    const now = new Date();
+    let age = now.getFullYear() - birth.getFullYear();
+    const m = now.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
+    if (age < minAge) { setError(`Date of birth gives age ${age} — under the ${minAge}+ minimum. This item cannot be sold to this customer.`); return; }
+    onVerified(dob);
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
+      <div className="w-full max-w-sm bg-card rounded-2xl border border-border shadow-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold flex items-center gap-2"><ShieldCheck className="size-5" /> Age Verification</h3>
+          <button onClick={onClose} className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
+        </div>
+        <p className="text-[12px] text-muted-foreground">
+          This ticket contains an age-restricted item ({minAge}+). Check the customer's photo ID and enter
+          the date of birth printed on it — the attestation is recorded on the sale.
+        </p>
+        <div>
+          <label className="block text-[11px] font-medium mb-1">Date of birth (from ID)</label>
+          <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} autoFocus
+            className="w-full border border-border rounded-lg px-3 py-2 text-[14px] focus:outline-none focus:border-ink" />
+        </div>
+        <label className="flex items-start gap-2 text-[12px] cursor-pointer">
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="mt-0.5" />
+          I physically checked the customer's photo ID.
+        </label>
+        {error && <p className="text-[12px] text-destructive">{error}</p>}
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel Sale Step</button>
+          <button onClick={verify} className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 cursor-pointer">Verify & Continue</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---- Transaction Log / Shift Report modal ----
 // Today's sales across registers (real commerce_sales rows with their
 // tenders + receipt links) and this session's shift report: float,
 // cash movements, expected cash, session sales and refunds — the
 // end-of-day picture before the drawer is counted.
-function RegisterLogModal({ busy, sales, report, registerName, receiptPdfUrl, onRefund, onClose }: {
+function RegisterLogModal({ busy, sales, report, registerName, receiptPdfUrl, onRefund, onVoid, onClose }: {
   busy: boolean;
   sales: any[] | null;
   report: any | null;
   registerName: string;
   receiptPdfUrl: (saleId: string) => string;
   onRefund: (sale: any) => void;
+  onVoid: (sale: any) => void;
   onClose: () => void;
 }) {
+  const [voidsOnly, setVoidsOnly] = useState(false);
   const fmtTime = (iso: string) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
   };
   const sess = report?.session;
+  const shownSales = (sales || []).filter((s: any) =>
+    !voidsOnly || s.status === 'voided' || s.source === 'pos_refund');
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/90 p-4">
       <div className="w-full max-w-2xl bg-card rounded-2xl border border-border shadow-2xl flex flex-col max-h-[90vh]">
@@ -1263,25 +1969,37 @@ function RegisterLogModal({ busy, sales, report, registerName, receiptPdfUrl, on
 
               {/* Today's transaction log */}
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">Today&apos;s transactions</p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Today&apos;s transactions</p>
+                  <button onClick={() => setVoidsOnly(!voidsOnly)}
+                    className={cn('px-2 py-1 rounded-full text-[11px] font-medium border cursor-pointer',
+                      voidsOnly ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                    Voids &amp; Refunds
+                  </button>
+                </div>
                 {sales === null ? (
                   <p className="text-[12px] text-muted-foreground">Could not load today&apos;s sales.</p>
-                ) : sales.length === 0 ? (
-                  <p className="text-[12px] text-muted-foreground">No sales yet today.</p>
+                ) : shownSales.length === 0 ? (
+                  <p className="text-[12px] text-muted-foreground">{voidsOnly ? 'No voids or refunds today.' : 'No sales yet today.'}</p>
                 ) : (
                   <div className="border border-border rounded-lg divide-y divide-border">
-                    {sales.map((s: any) => (
+                    {shownSales.map((s: any) => (
                       <div key={s.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]">
                         <span className="font-medium">{s.saleNumber}</span>
                         <span className="text-muted-foreground">{fmtTime(s.saleAt)}</span>
                         <span className="text-muted-foreground flex-1 truncate">{s.source === 'pos_refund' ? 'Refund reversal' : (s.tenders || '—')}</span>
+                        {s.status && s.status !== 'completed' && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-destructive">{s.status}</span>
+                        )}
                         <span className="font-semibold">${Number(s.total).toFixed(2)}</span>
-                        {s.source === 'pos' && (
+                        {s.source === 'pos' && s.status !== 'voided' && (
                           <>
                             <button onClick={() => window.open(receiptPdfUrl(s.id), '_blank')}
                               className="text-[11px] underline text-muted-foreground hover:text-foreground cursor-pointer">Receipt</button>
                             <button onClick={() => onRefund(s)}
                               className="text-[11px] underline text-destructive hover:text-foreground cursor-pointer">Refund</button>
+                            <button onClick={() => onVoid(s)}
+                              className="text-[11px] underline text-muted-foreground hover:text-foreground cursor-pointer">Void</button>
                           </>
                         )}
                       </div>
@@ -1304,6 +2022,7 @@ function RegisterLogModal({ busy, sales, report, registerName, receiptPdfUrl, on
 // as the manual "Card" tender (method_type 'other') in the selector below.
 function PaymentDrawer({
   total, subtotal, taxTotal, discountTotal, depositApplied, initialTip, paymentMethods, onComplete, onClose, busy, error, saleContext, onCardSaleCompleted,
+  cartLines, selectedLineKey, onSelectLine, onApplyLineQty, onApplyLinePrice, managerOverride, onManagerOverride, cashierIsManager,
 }: {
   total: number; subtotal: number; taxTotal: number; discountTotal: number; depositApplied?: number; initialTip?: string;
   paymentMethods: PaymentMethod[];
@@ -1315,6 +2034,15 @@ function PaymentDrawer({
     discountTotal: number; couponCode?: string | null; taxTotal: number; depositAmount: number; notes: string;
   } | null;
   onCardSaleCompleted: (sale: any) => void;
+  // Keypad modes (Amount / Qty / Price) act on the ticket's lines.
+  cartLines: CartLine[];
+  selectedLineKey: string | null;
+  onSelectLine: (key: string | null) => void;
+  onApplyLineQty: (key: string, qty: number) => void;
+  onApplyLinePrice: (key: string, price: number) => void;
+  managerOverride: { managerId: string; managerName: string } | null;
+  onManagerOverride: (ov: { managerId: string; managerName: string } | null) => void;
+  cashierIsManager: boolean;
 }) {
   const [selectedMethod, setSelectedMethod] = useState<string>('');
   const [amount, setAmount] = useState(total.toFixed(2));
@@ -1324,6 +2052,16 @@ function PaymentDrawer({
   const [giftCardBalance, setGiftCardBalance] = useState<number | null>(null);
   const [checkRef, setCheckRef] = useState('');
   const [showKeypad, setShowKeypad] = useState(false);
+  const [giftCardMsg, setGiftCardMsg] = useState('');
+  // Keypad modes: Amount edits the tender; Qty / Price edit the
+  // SELECTED ticket line. Price is a controlled field — a non-manager
+  // cashier needs a manager-PIN override, recorded on the audit log.
+  const [keypadMode, setKeypadMode] = useState<'amount' | 'qty' | 'price'>('amount');
+  const [modeBuffer, setModeBuffer] = useState('');
+  const [modeMsg, setModeMsg] = useState('');
+  const [overridePin, setOverridePin] = useState('');
+  const [overrideBusy, setOverrideBusy] = useState(false);
+  const selectedLine = cartLines.find((l) => l.key === selectedLineKey) || null;
 
   // ---- Stripe card paths ----
   const [cardOptions, setCardOptions] = useState<any | null>(null);
@@ -1503,15 +2241,84 @@ function PaymentDrawer({
     finally { setCardBusy(false); }
   };
 
-  // Numeric keypad input for the amount field (audit 3.8).
+  // Numeric keypad (audit 3.8) with Amount / Qty / Price modes.
+  // Amount feeds the tender field; Qty and Price feed a buffer applied
+  // to the selected line. Price application by a non-manager requires
+  // the manager override (verified against the manager credential class,
+  // never the register access PIN) and is written to the audit log.
   const keypadPress = (key: string) => {
-    setAmount((prev) => {
-      if (key === 'C') return '0.00';
-      if (key === '⌫') return prev.length > 1 ? prev.slice(0, -1) : '0';
+    if (keypadMode === 'amount') {
+      setAmount((prev) => {
+        if (key === 'C') return '0.00';
+        if (key === '⌫') return prev.length > 1 ? prev.slice(0, -1) : '0';
+        if (key === '.' && prev.includes('.')) return prev;
+        const next = prev === '0.00' || prev === '0' ? key : prev + key;
+        return next.replace(/^0+(?=\d)/, '');
+      });
+      return;
+    }
+    setModeBuffer((prev) => {
+      if (key === 'C') return '';
+      if (key === '⌫') return prev.slice(0, -1);
+      if (keypadMode === 'qty' && key === '.') return prev;
       if (key === '.' && prev.includes('.')) return prev;
-      const next = prev === '0.00' || prev === '0' ? key : prev + key;
-      return next.replace(/^0+(?=\d)/, '');
+      return (prev + key).slice(0, 10);
     });
+  };
+
+  const applyModeBuffer = async () => {
+    if (!selectedLine) { setModeMsg('Select a ticket line first — tap a line in the ticket.'); return; }
+    const value = Number(modeBuffer);
+    if (modeBuffer === '' || Number.isNaN(value)) { setModeMsg('Enter a value on the keypad first.'); return; }
+    if (keypadMode === 'qty') {
+      if (!Number.isInteger(value) || value < 1) { setModeMsg('Quantity must be a whole number of 1 or more (remove the line to void it).'); return; }
+      onApplyLineQty(selectedLine.key, value);
+      setModeMsg(`Quantity set — ${selectedLine.description} × ${value}.`);
+      setModeBuffer('');
+      return;
+    }
+    if (keypadMode === 'price') {
+      if (value < 0) { setModeMsg('Price cannot be negative.'); return; }
+      if (!cashierIsManager && !managerOverride) {
+        setModeMsg('Price changes need a manager override — enter a manager PIN below.');
+        return;
+      }
+      const approver = cashierIsManager
+        ? { managerId: 'self', managerName: 'Manager (signed-in cashier)' }
+        : managerOverride!;
+      onApplyLinePrice(selectedLine.key, Math.round(value * 100) / 100);
+      fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'record_override', kind: 'price_override',
+          managerId: approver.managerId === 'self' ? null : approver.managerId,
+          managerName: approver.managerName,
+          description: selectedLine.description,
+          oldPrice: selectedLine.unitPrice, newPrice: Math.round(value * 100) / 100,
+        }),
+      }).catch(() => {});
+      setModeMsg(`Price set — ${selectedLine.description} now $${value.toFixed(2)} (approved by ${approver.managerName}).`);
+      setModeBuffer('');
+    }
+  };
+
+  const verifyOverridePin = async () => {
+    if (overrideBusy || overridePin.length < 4) return;
+    setOverrideBusy(true); setModeMsg('');
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_manager_pin', pin: overridePin }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        onManagerOverride({ managerId: data.managerId, managerName: data.managerName });
+        setOverridePin('');
+        setModeMsg(`Override approved by ${data.managerName} — set the price and press Apply.`);
+      } else {
+        setModeMsg(data.error || 'That PIN is not a manager PIN.');
+      }
+    } catch { setModeMsg('Override check failed — connection error.'); } finally { setOverrideBusy(false); }
   };
 
   useEffect(() => {
@@ -1527,6 +2334,7 @@ function PaymentDrawer({
   const changeDue = Math.max(0, Number(amount) - remaining);
 
   const checkGiftCard = async () => {
+    setGiftCardMsg('');
     const res = await fetch('/api/admin/pos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'query_gift_card', cardNumber: giftCardNumber }),
@@ -1535,17 +2343,17 @@ function PaymentDrawer({
     if (res.ok) {
       if (data.card.status !== 'active' && data.card.status !== 'partially_redeemed') {
         setGiftCardBalance(null);
-        alert(`Gift card is ${data.card.status} and cannot be redeemed`);
-      } else setGiftCardBalance(data.card.balance);
+        setGiftCardMsg(`Gift card is ${data.card.status} and cannot be redeemed.`);
+      } else { setGiftCardBalance(data.card.balance); setGiftCardMsg(`Balance: $${Number(data.card.balance).toFixed(2)}`); }
     }
-    else { setGiftCardBalance(null); alert(data.error || 'Gift card not found'); }
+    else { setGiftCardBalance(null); setGiftCardMsg(data.error || 'Gift card not found.'); }
   };
 
   const addPayment = () => {
     const amt = Number(amount);
     if (!selectedMethod || amt <= 0) return;
     if (isGiftCard && giftCardBalance != null && amt > giftCardBalance) {
-      alert(`Gift card balance is only $${giftCardBalance.toFixed(2)}`);
+      setGiftCardMsg(`Gift card balance is only $${giftCardBalance.toFixed(2)} — tender at most that much from this card.`);
       return;
     }
     setPayments([...payments, {
@@ -1761,7 +2569,7 @@ function PaymentDrawer({
                 </div>
                 <button onClick={checkGiftCard} className="px-3 py-2 border border-border rounded-lg text-[12px] font-medium hover:bg-muted cursor-pointer">Check</button>
               </div>
-              {giftCardBalance != null && <p className="text-[11px] text-success">Balance: ${giftCardBalance.toFixed(2)}</p>}
+              {giftCardMsg && <p className="text-[11px] text-muted-foreground">{giftCardMsg}</p>}
             </div>
           )}
 
@@ -1781,23 +2589,78 @@ function PaymentDrawer({
                 <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
                   className="w-full border border-border rounded-lg pl-8 pr-2 py-2 text-[14px] focus:outline-none focus:border-ink" />
               </div>
-              {/* Audit 3.8: numeric keypad */}
+              {/* Audit 3.8: numeric keypad with Amount / Qty / Price modes */}
               <button onClick={() => setShowKeypad(!showKeypad)}
                 className="mt-1.5 text-[11px] text-muted-foreground underline hover:text-foreground cursor-pointer">
                 {showKeypad ? 'Hide keypad' : 'Show keypad'}
               </button>
               {showKeypad && (
-                <div className="grid grid-cols-3 gap-1.5 mt-2">
-                  {['1','2','3','4','5','6','7','8','9','.','0','⌫'].map((k) => (
-                    <button key={k} onClick={() => keypadPress(k)}
-                      className="py-2.5 rounded-lg border border-border text-[15px] font-semibold hover:bg-muted active:bg-muted cursor-pointer">
-                      {k}
+                <div className="mt-2 space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([['amount', 'Amount'], ['qty', 'Qty'], ['price', 'Price']] as const).map(([m, label]) => (
+                      <button key={m} onClick={() => { setKeypadMode(m); setModeBuffer(''); setModeMsg(''); }}
+                        className={cn('py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer',
+                          keypadMode === m ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {keypadMode !== 'amount' && (
+                    <div className="space-y-1.5">
+                      <select value={selectedLineKey || ''} onChange={(e) => onSelectLine(e.target.value || null)}
+                        className="w-full border border-border rounded-lg px-2 py-1.5 text-[12px] bg-card focus:outline-none focus:border-ink">
+                        <option value="">Select a ticket line…</option>
+                        {cartLines.map((l) => (
+                          <option key={l.key} value={l.key}>{l.description} — ×{l.quantity} @ ${l.unitPrice.toFixed(2)}</option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <span className="flex-1 border border-border rounded-lg px-2 py-1.5 text-[13px] font-semibold bg-muted/40 min-h-[30px]">
+                          {modeBuffer || (selectedLine
+                            ? (keypadMode === 'qty' ? String(selectedLine.quantity) : selectedLine.unitPrice.toFixed(2))
+                            : '—')}
+                        </span>
+                        <button onClick={applyModeBuffer}
+                          className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
+                          Apply {keypadMode === 'qty' ? 'Qty' : 'Price'}
+                        </button>
+                      </div>
+                      {keypadMode === 'price' && !cashierIsManager && !managerOverride && (
+                        <div className="flex items-center gap-2">
+                          <div className="relative flex-1">
+                            <KeyRound className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                            <input type="password" inputMode="numeric" value={overridePin}
+                              onChange={(e) => setOverridePin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                              placeholder="Manager PIN for price override"
+                              className="w-full border border-border rounded-lg pl-7 pr-2 py-1.5 text-[12px] tracking-widest focus:outline-none focus:border-ink" />
+                          </div>
+                          <button onClick={verifyOverridePin} disabled={overrideBusy || overridePin.length < 4}
+                            className="px-3 py-1.5 border border-border rounded-lg text-[12px] font-semibold hover:bg-muted disabled:opacity-50 cursor-pointer">
+                            {overrideBusy ? 'Checking…' : 'Approve'}
+                          </button>
+                        </div>
+                      )}
+                      {keypadMode === 'price' && managerOverride && (
+                        <p className="text-[11px] text-success flex items-center gap-1">
+                          <ShieldCheck className="size-3.5" /> Override active — approved by {managerOverride.managerName}.
+                          <button onClick={() => onManagerOverride(null)} className="underline text-muted-foreground hover:text-foreground cursor-pointer">Clear</button>
+                        </p>
+                      )}
+                      {modeMsg && <p className="text-[11px] text-muted-foreground">{modeMsg}</p>}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {['1','2','3','4','5','6','7','8','9','.','0','⌫'].map((k) => (
+                      <button key={k} onClick={() => keypadPress(k)}
+                        className="py-2.5 rounded-lg border border-border text-[15px] font-semibold hover:bg-muted active:bg-muted cursor-pointer">
+                        {k}
+                      </button>
+                    ))}
+                    <button onClick={() => keypadPress('C')}
+                      className="col-span-3 py-1.5 rounded-lg border border-destructive/40 text-destructive text-[12px] font-semibold hover:bg-destructive/10 cursor-pointer">
+                      Clear
                     </button>
-                  ))}
-                  <button onClick={() => keypadPress('C')}
-                    className="col-span-3 py-1.5 rounded-lg border border-destructive/40 text-destructive text-[12px] font-semibold hover:bg-destructive/10 cursor-pointer">
-                    Clear
-                  </button>
+                  </div>
                 </div>
               )}
             </div>
