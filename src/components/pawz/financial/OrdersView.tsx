@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   ShoppingBag, 
   Search, 
@@ -32,8 +32,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'unfulfilled' | 'ready' | 'pickup' | 'shipped' | 'delivered' | 'returns'>('unfulfilled');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedOrders, setSelectedOrders] = useState<string[]>(['ORD-2025-1048', 'ORD-2025-1044', 'ORD-2025-1042']);
+  const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
   const [mtdRevenue, setMtdRevenue] = useState<number | null>(null);
+  // Real queue counts + oversight facets from GET /api/admin/orders
+  // (§2.1.1 — the tiles/tabs previously rendered hardcoded numbers),
+  // and the returns action count from GET /api/admin/returns facets.
+  const [counts, setCounts] = useState<{ all: number; unfulfilled: number; ready: number; pickup: number; shipped: number; delivered: number } | null>(null);
+  const [facets, setFacets] = useState<{ sla_breach: number; late: number; stuck: number } | null>(null);
+  const [returnsActionCount, setReturnsActionCount] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Create Order modal (§2.1.4) — posts to the real POST /api/admin/orders.
+  const [showCreate, setShowCreate] = useState(false);
+  const [createForm, setCreateForm] = useState<{ email: string; notes: string; lines: { name: string; quantity: number; unit_price: number }[] }>({
+    email: '', notes: '', lines: [{ name: '', quantity: 1, unit_price: 0 }],
+  });
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // MTD revenue from the dashboard KPIs API (real data, no hardcode)
   useEffect(() => {
@@ -47,9 +61,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   }, []);
 
   // ---- LIVE DATA ----
-  // Real orders come from GET /api/admin/orders (the `orders` table written by
-  // the Stripe shop checkout + booking deposit flow). When the fetch returns
-  // no rows the table shows an honest empty state — no demo orders.
+  // Real orders come from GET /api/admin/orders (commerce_orders, written
+  // by the Stripe shop checkout + booking deposit flow). When the fetch
+  // returns no rows the table shows an honest empty state — no demo orders.
   type OrderRow = {
     id: string;
     time: string;
@@ -65,65 +79,138 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     weight: string;
     urgency: string;
     due: string;
+    slaState: 'breach' | 'late' | 'due_soon' | 'on_track' | null;
     status: 'UNFULFILLED' | 'READY' | 'LOCAL_PICKUP' | 'SHIPPED' | 'DELIVERED';
   };
   const [realOrders, setRealOrders] = useState<OrderRow[]>([]);
   const [realOrdersLoading, setRealOrdersLoading] = useState(true);
 
-  useEffect(() => {
-    fetch('/api/admin/orders')
-      .then((r) => (r.ok ? r.json() : { orders: [] }))
-      .then((d) => {
-        const rows: OrderRow[] = (d.orders || []).map((o: any) => {
-          // Map the live order row to the display shape the table already expects.
-          const createdIso = o.createdAt || null;
-          let dateText = '—';
-          let time = '—';
-          if (createdIso) {
-            const dt = new Date(createdIso);
-            if (!isNaN(dt.getTime())) {
-              dateText = dt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-              const minsAgo = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
-              if (minsAgo < 60) time = `${minsAgo}m ago`;
-              else if (minsAgo < 1440) time = `${Math.floor(minsAgo / 60)}h ago`;
-              else time = `${Math.floor(minsAgo / 1440)}d ago`;
-            }
+  // Money on commerce_orders is TEXT in the "$25.27" format.
+  const parseMoney = (v: unknown): number => {
+    if (typeof v === 'number') return v;
+    const n = Number(String(v ?? '').replace(/[^0-9.\-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const loadOrders = useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/orders');
+      const d = r.ok ? await r.json() : { orders: [] };
+      if (d.counts) setCounts(d.counts);
+      if (d.facets) setFacets({ sla_breach: d.facets.sla_breach || 0, late: d.facets.late || 0, stuck: d.facets.stuck || 0 });
+      const rows: OrderRow[] = (d.orders || []).map((o: any) => {
+        const createdIso = o.createdAt || null;
+        let dateText = '—';
+        let time = '—';
+        if (createdIso) {
+          const dt = new Date(createdIso);
+          if (!isNaN(dt.getTime())) {
+            dateText = dt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+            const minsAgo = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+            if (minsAgo < 60) time = `${minsAgo}m ago`;
+            else if (minsAgo < 1440) time = `${Math.floor(minsAgo / 60)}h ago`;
+            else time = `${Math.floor(minsAgo / 1440)}d ago`;
           }
-          const itemsText = (o.items || []).map((it: any) => `${it.quantity}× ${it.name}`).join(', ') || (o.itemCount ? `${o.itemCount} item${o.itemCount > 1 ? 's' : ''}` : '—');
-          const methodType = (o.deliveryMethod || '').toLowerCase().includes('pickup') ? 'pickup' : (o.deliveryMethod || '').toLowerCase().includes('ship') ? 'shipping' : 'pickup';
-          const payment = (o.paymentStatus || '').toUpperCase() === 'PAID' ? 'PAID (ONLINE)' : (o.paymentStatus || 'UNPAID').toUpperCase();
-          const total = Number(o.subtotal || o.itemsTotal || 0) || 0;
-          // Status mapping: live `orders.status` is e.g. PAYMENT_PENDING / PAID / CANCELLED.
-          // Display uses: UNFULFILLED | READY | LOCAL_PICKUP | SHIPPED | DELIVERED.
-          let status: OrderRow['status'] = 'UNFULFILLED';
-          const fs = String(o.fulfillmentStatus || '').toUpperCase();
-          if (fs === 'DELIVERED') status = 'DELIVERED';
-          else if (fs === 'SHIPPED' || fs.includes('SHIP')) status = 'SHIPPED';
-          else if (methodType === 'pickup' && String(o.status || '').toUpperCase() === 'PAID') status = 'READY';
-          else if (methodType === 'pickup') status = 'LOCAL_PICKUP';
-          return {
-            id: o.id || '—',
-            time,
-            dateText,
-            customer: o.customerName || o.email || 'Guest',
-            pets: '—',
-            items: itemsText,
-            bins: '—',
-            total,
-            payment,
-            method: o.deliveryMethod || (methodType === 'pickup' ? 'In-Salon Counter' : 'USPS'),
-            methodType,
-            weight: '—',
-            urgency: String(o.status || '').toUpperCase(),
-            due: '—',
-            status,
-          } as unknown as OrderRow;
-        });
-        setRealOrders(rows);
-      })
-      .catch(() => setRealOrders([]))
-      .finally(() => setRealOrdersLoading(false));
+        }
+        const itemsText = (o.items || []).map((it: any) => `${it.quantity}× ${it.name}`).join(', ') || (o.itemCount ? `${o.itemCount} item${o.itemCount > 1 ? 's' : ''}` : '—');
+        const binsText = [...new Set((o.items || []).map((it: any) => it.warehouses).filter(Boolean))].join(', ') || '—';
+        const methodRaw = String(o.fulfillmentMethod || '');
+        const methodType: 'pickup' | 'shipping' = methodRaw.toLowerCase().includes('ship') ? 'shipping' : 'pickup';
+        const payment = (o.paymentStatus || '').toUpperCase() === 'PAID' ? 'PAID (ONLINE)' : (o.paymentStatus || 'UNPAID').toUpperCase();
+        const total = parseMoney(o.totalAmount ?? o.subtotal);
+        const petNames = (o.pets || []).map((p: any) => p.name).filter(Boolean).join(', ');
+        // SLA (§2.1.2b): state + due stamp computed by the orders API
+        // from the standing 48h fulfillment convention.
+        const slaState = (o.slaState ?? null) as OrderRow['slaState'];
+        let due = '—';
+        if (o.slaDueAt) {
+          const dueDt = new Date(o.slaDueAt);
+          if (!isNaN(dueDt.getTime())) {
+            const hrs = Math.round((dueDt.getTime() - Date.now()) / 3600000);
+            due = hrs < 0
+              ? `Overdue ${Math.abs(hrs)}h`
+              : `Due ${dueDt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+          }
+        }
+        // Display bucket comes from the API (displayStatus) so the tab
+        // counts and the rows can never disagree.
+        const status = (['UNFULFILLED', 'READY', 'LOCAL_PICKUP', 'SHIPPED', 'DELIVERED'].includes(o.displayStatus) ? o.displayStatus : 'UNFULFILLED') as OrderRow['status'];
+        return {
+          id: o.id || '—',
+          time,
+          dateText,
+          customer: o.customerName || o.email || 'Guest',
+          pets: petNames || '—',
+          items: itemsText,
+          bins: binsText,
+          total,
+          payment,
+          method: methodRaw === 'local_pickup' ? 'Local Pickup' : methodRaw === 'ship' ? 'Shipping' : methodRaw ? methodRaw.replace(/_/g, ' ') : (methodType === 'pickup' ? 'In-Salon Counter' : 'Shipping'),
+          methodType,
+          weight: '—',
+          urgency: String(o.status || '').toUpperCase(),
+          due,
+          slaState,
+          status,
+        } as OrderRow;
+      });
+      setRealOrders(rows);
+    } catch {
+      setRealOrders([]);
+    } finally {
+      setRealOrdersLoading(false);
+    }
   }, []);
+
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
+
+  // Returns action count for the Returns tile/tab (returns API facets).
+  useEffect(() => {
+    fetch('/api/admin/returns')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const n = j?.facets?.action_required ?? j?.facets?.all;
+        if (typeof n === 'number') setReturnsActionCount(n);
+      })
+      .catch(() => {});
+  }, []);
+
+  const submitCreateOrder = async () => {
+    const lines = createForm.lines.filter((l) => l.name.trim() && l.quantity > 0);
+    if (!createForm.email.trim()) { setCreateError('Customer email is required.'); return; }
+    if (!lines.length) { setCreateError('Add at least one line item with a name and quantity.'); return; }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const res = await fetch('/api/admin/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_email: createForm.email.trim(), notes: createForm.notes, line_items: lines }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setCreateError(j.error || 'The order could not be created.'); return; }
+      setShowCreate(false);
+      setCreateForm({ email: '', notes: '', lines: [{ name: '', quantity: 1, unit_price: 0 }] });
+      setNotice(`Order created${j.orderId ? ` (${String(j.orderId).slice(0, 8)}…)` : ''} — it is in the queue as unpaid / unfulfilled.`);
+      void loadOrders();
+    } catch {
+      setCreateError('The order could not be created — network error.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handoverOrder = async (orderId: string) => {
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/handoff`, { method: 'POST' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setNotice(j.error || `Handoff failed for order ${orderId}.`); return; }
+      setNotice(`Order ${orderId.slice(0, 8)}… handed off — marked delivered.`);
+      void loadOrders();
+    } catch {
+      setNotice(`Handoff failed for order ${orderId} — network error.`);
+    }
+  };
 
   const orders: OrderRow[] = realOrders;
   const handleToggleSelect = (id: string) => {
@@ -178,8 +265,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button 
-            onClick={() => alert('Batch exporting order ledger...')}
+          <button
+            onClick={() => {
+              // §2.1.5 / §2.8.2 — the real CSV export endpoint; it takes
+              // the current view id and applies the same predicate the
+              // tab filters by.
+              const qs = activeTab !== 'all' && activeTab !== 'returns' ? `?status=${activeTab}` : '';
+              window.open(`/api/admin/orders/export${qs}`, '_blank');
+            }}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
@@ -205,8 +298,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <Printer className="w-3.5 h-3.5" />
             <span>Batch Slips</span>
           </button>
-          <button 
-            onClick={() => alert('Opening Create Retail Order modal...')}
+          <button
+            onClick={() => { setCreateError(null); setShowCreate(true); }}
             className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -214,6 +307,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </button>
         </div>
       </div>
+
+      {notice && (
+        <div className="border border-border bg-muted/40 px-4 py-2.5 text-[13px] font-medium text-foreground flex items-center justify-between">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} className="text-muted-foreground hover:text-foreground cursor-pointer" aria-label="Dismiss">✕</button>
+        </div>
+      )}
 
       {/* KPI 6-Tile Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -225,8 +325,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>Unfulfilled</span>
             <span className="w-2 h-2 bg-black animate-pulse"></span>
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">18</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">+3 Rush queue</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{counts ? counts.unfulfilled : '—'}</p>
+          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">{facets && facets.sla_breach > 0 ? `${facets.sla_breach} past SLA` : 'Within SLA window'}</p>
         </div>
 
         <div 
@@ -237,7 +337,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>Ready to Ship</span>
             <Truck className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">12</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{counts ? counts.ready : '—'}</p>
           <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">Packed &amp; Staged</p>
         </div>
 
@@ -249,8 +349,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>Local Pickup</span>
             <Store className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">6</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">2 Curbside arrived</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{counts ? counts.pickup : '—'}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">Awaiting collection</p>
         </div>
 
         <div 
@@ -258,11 +358,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           className="border border-border p-4 bg-card flex flex-col justify-between cursor-pointer hover:bg-accent/50"
         >
           <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Shipped Today</span>
+            <span>Shipped</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">34</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">Dispatched</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{counts ? counts.shipped : '—'}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">{facets && facets.late > 0 ? `${facets.late} late in transit` : 'Dispatched'}</p>
         </div>
 
         <div 
@@ -273,7 +373,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>Returns / Issues</span>
             <AlertTriangle className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">2</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{returnsActionCount ?? '—'}</p>
           <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">RMA Action Req</p>
         </div>
 
@@ -294,13 +394,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         {/* Navigation Tabs */}
         <div className="flex items-center overflow-x-auto border-b border-border">
           {[
-            { id: 'all', label: 'All Orders', count: 72 },
-            { id: 'unfulfilled', label: 'Unfulfilled', count: 18 },
-            { id: 'ready', label: 'Ready to Ship', count: 12 },
-            { id: 'pickup', label: 'Local Pickup', count: 6 },
-            { id: 'shipped', label: 'Shipped', count: 32 },
-            { id: 'delivered', label: 'Delivered', count: 140 },
-            { id: 'returns', label: 'Returns / Refunds', count: 2 },
+            { id: 'all', label: 'All Orders', count: counts?.all },
+            { id: 'unfulfilled', label: 'Unfulfilled', count: counts?.unfulfilled },
+            { id: 'ready', label: 'Ready to Ship', count: counts?.ready },
+            { id: 'pickup', label: 'Local Pickup', count: counts?.pickup },
+            { id: 'shipped', label: 'Shipped', count: counts?.shipped },
+            { id: 'delivered', label: 'Delivered', count: counts?.delivered },
+            { id: 'returns', label: 'Returns / Refunds', count: returnsActionCount ?? undefined },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -317,7 +417,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   : 'bg-card text-foreground hover:bg-accent/50'
               }`}
             >
-              {tab.label} ({tab.count})
+              {tab.label} ({tab.count ?? '—'})
             </button>
           ))}
         </div>
@@ -383,12 +483,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button 
-              onClick={() => alert(`Printing pick list for ${selectedOrders.length} orders...`)}
-              disabled={selectedOrders.length === 0}
-              className="px-2.5 py-1 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[10px] disabled:opacity-40 cursor-pointer"
+            <button
+              onClick={() => window.open('/api/admin/orders/pick-list', '_blank')}
+              className="px-2.5 py-1 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[10px] cursor-pointer"
             >
-              Print Pick Lists ({selectedOrders.length})
+              Print Pick List
             </button>
             <button 
               onClick={() => onNavigateSection?.('shipping')}
@@ -443,7 +542,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         {ord.id}
                       </button>
                       <div className="flex items-center gap-1 mt-0.5">
-                        <span className="px-1 py-0.2 bg-primary text-primary-foreground text-[9px] font-semibold uppercase">{ord.urgency}</span>
+                        {ord.slaState ? (
+                          <span className={`px-1 py-0.2 text-[9px] font-semibold uppercase ${
+                            ord.slaState === 'breach' ? 'bg-red-600 text-white'
+                            : ord.slaState === 'late' ? 'bg-amber-500 text-white'
+                            : ord.slaState === 'due_soon' ? 'bg-amber-200 text-amber-900'
+                            : 'bg-muted text-muted-foreground'
+                          }`}>
+                            {ord.slaState === 'breach' ? 'SLA Breach' : ord.slaState === 'late' ? 'Late' : ord.slaState === 'due_soon' ? 'Due Soon' : 'On Track'}
+                          </span>
+                        ) : (
+                          <span className="px-1 py-0.2 bg-primary text-primary-foreground text-[9px] font-semibold uppercase">{ord.urgency}</span>
+                        )}
                         <span className="text-[10px] text-muted-foreground font-semibold">{ord.due}</span>
                       </div>
                     </td>
@@ -480,10 +590,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </td>
                     <td className="py-3 px-3 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <button 
+                        <button
                           onClick={() => {
                             if (ord.methodType === 'pickup') {
-                              alert(`Handing off pickup order ${ord.id}`);
+                              void handoverOrder(ord.id);
                             } else {
                               onNavigateSection?.('shipping');
                             }
@@ -522,6 +632,106 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Create Order (§2.1.4) — manual retail order via POST
+          /api/admin/orders (customer find-or-create by email, order +
+          line items written to commerce_orders / commerce_order_items). */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !creating && setShowCreate(false)}>
+          <div className="w-full max-w-lg bg-card border border-border p-6 shadow-xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold uppercase tracking-tight">Create Retail Order</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">The order enters the queue as unpaid / unfulfilled. Payment is taken through the normal checkout or POS flow.</p>
+
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Customer email</label>
+            <input
+              type="email"
+              value={createForm.email}
+              onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
+              placeholder="customer@example.com"
+              className="mt-1 w-full h-9 px-3 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+            />
+
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Line items</label>
+            <div className="mt-1 space-y-2">
+              {createForm.lines.map((line, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={line.name}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, name: e.target.value } : l)) }))}
+                    placeholder="Item name"
+                    className="flex-1 h-9 px-3 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={line.quantity}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, quantity: Math.max(0, Number(e.target.value) || 0) } : l)) }))}
+                    className="w-16 h-9 px-2 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+                    aria-label="Quantity"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={line.unit_price}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, unit_price: Math.max(0, Number(e.target.value) || 0) } : l)) }))}
+                    className="w-24 h-9 px-2 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+                    aria-label="Unit price"
+                  />
+                  {createForm.lines.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((f) => ({ ...f, lines: f.lines.filter((_, j) => j !== i) }))}
+                      className="text-muted-foreground hover:text-foreground cursor-pointer px-1"
+                      aria-label="Remove line"
+                    >✕</button>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setCreateForm((f) => ({ ...f, lines: [...f.lines, { name: '', quantity: 1, unit_price: 0 }] }))}
+                className="text-[12px] font-semibold uppercase text-foreground underline cursor-pointer"
+              >
+                + Add line
+              </button>
+            </div>
+
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Notes</label>
+            <textarea
+              rows={2}
+              value={createForm.notes}
+              onChange={(e) => setCreateForm((f) => ({ ...f, notes: e.target.value }))}
+              className="mt-1 w-full p-2 text-[13px] bg-card border border-border text-foreground focus:outline-none resize-none"
+            />
+
+            <div className="mt-3 flex items-center justify-between text-[13px]">
+              <span className="text-muted-foreground uppercase text-[11px] font-semibold">Subtotal</span>
+              <span className="font-semibold">${createForm.lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0).toFixed(2)}</span>
+            </div>
+
+            {createError && <p className="mt-3 text-[13px] font-medium text-red-600">{createError}</p>}
+
+            <div className="mt-5 flex gap-2">
+              <button
+                onClick={() => setShowCreate(false)}
+                disabled={creating}
+                className="flex-1 h-9 border border-border bg-card hover:bg-accent/50 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void submitCreateOrder()}
+                disabled={creating}
+                className="flex-1 h-9 bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                {creating ? 'Creating…' : 'Create Order'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -11,10 +11,12 @@ import {
   Clock,
   ShieldCheck,
   Send,
-  AlertCircle
+  AlertCircle,
+  PackagePlus,
+  ClipboardList
 } from 'lucide-react';
 import { DawgNavSection } from '@/lib/types';
-import { useResendFulfillmentAlert } from '@/hooks/admin/useActions';
+import { useResendFulfillmentAlert, useRestockInventory, useCreatePurchaseOrder } from '@/hooks/admin/useActions';
 
 interface OrderDetailsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -25,6 +27,7 @@ type OrderItem = {
   id: string;
   product_name?: string; name?: string;
   sku?: string; sku_id?: string;
+  product_id?: string | null;
   quantity: number;
   unit_price?: number; price?: number;
   total?: number;
@@ -79,9 +82,16 @@ type TrackingInfo = {
   recordedStatus?: string | null;
 };
 
+// Order money is stored as TEXT in the "$25.27" format — parse it, don't
+// Number() it (Number("$25.27") is NaN and rendered totals as $0.00).
+const parseMoney = (v: any): number => {
+  const n = Number(String(v ?? '').replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+
 const money = (v: any) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? `$${n.toFixed(2)}` : '—';
+  if (v === null || v === undefined || v === '') return '—';
+  return `$${parseMoney(v).toFixed(2)}`;
 };
 
 const fmtDate = (iso: any) => {
@@ -114,6 +124,23 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
   const [caseMsg, setCaseMsg] = useState('');
 
   const resendAlert = useResendFulfillmentAlert();
+  // Restock (§2.1.3f) — per-line restock into the ERP movement ledger via
+  // the commerce restock action (server resolves the SKU from the line's
+  // catalog product_id and says so honestly when none exists).
+  const restockInventory = useRestockInventory();
+  const [showRestock, setShowRestock] = useState(false);
+  const [restockQtys, setRestockQtys] = useState<Record<string, number>>({});
+  const [restockMsg, setRestockMsg] = useState('');
+  // Create PO (§2.1.3b) — purchase order prefilled from this order's
+  // lines, posted to the commerce create_po action (PO + lines in one
+  // write); the PO's notes record the source order id as the linkage.
+  const createPo = useCreatePurchaseOrder();
+  const [showPo, setShowPo] = useState(false);
+  const [poVendors, setPoVendors] = useState<{ id: string; name: string }[]>([]);
+  const [poVendorId, setPoVendorId] = useState('');
+  const [poLines, setPoLines] = useState<{ key: string; name: string; skuId: string | null; skuCode: string | null; qty: number; unitCost: number }[]>([]);
+  const [poLoading, setPoLoading] = useState(false);
+  const [poError, setPoError] = useState('');
 
   // Read ?id= from URL if no prop
   useEffect(() => {
@@ -297,8 +324,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
 
   const orderNum = order.order_number || `#${String(order.id).slice(0, 8).toUpperCase()}`;
   const status = (order.fulfillment_status || order.status || 'pending').toUpperCase();
-  const total = Number(order.total_amount) || 0;
-  const subtotal = Number(order.subtotal) || total;
+  const total = parseMoney(order.total_amount);
+  const subtotal = parseMoney(order.subtotal) || total;
   const meta = order.metadata || {};
   const isPickup = String(order.fulfillment_method || '').toLowerCase().includes('pickup');
   const fsLower = String(order.fulfillment_status || 'pending').toLowerCase();
@@ -314,6 +341,77 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
       onSuccess: () => setMsg('Alert resent.'),
       onError: (e) => setMsg(e.message),
     });
+  };
+
+  const doRestockLine = (it: OrderItem) => {
+    if (!it.product_id) { setRestockMsg(`"${it.product_name || it.name || 'Item'}" has no catalog product on the line — it cannot be restocked from here.`); return; }
+    const qty = Math.max(0, Math.round(restockQtys[it.id] ?? Number(it.quantity) || 0));
+    if (!qty) { setRestockMsg('Enter a quantity to restock.'); return; }
+    restockInventory.mutate(
+      { sku_id: it.product_id, quantity: qty, reason: `order_${order.id}_restock` } as never,
+      {
+        onSuccess: () => setRestockMsg(`Restocked ${qty} × ${it.product_name || it.name || 'item'} — movement recorded in the inventory ledger.`),
+        onError: (e) => setRestockMsg(e.message),
+      },
+    );
+  };
+
+  const openCreatePo = async () => {
+    setShowPo(true);
+    setPoError('');
+    setPoLoading(true);
+    try {
+      const vr = await fetch('/api/admin/vendors?limit=200').then((x) => x.json()).catch(() => ({}));
+      const vendors = (Array.isArray(vr?.data) ? vr.data : []).map((v: any) => ({ id: v.id, name: v.name || v.code || v.id }));
+      setPoVendors(vendors);
+      if (vendors.length && !poVendorId) setPoVendorId(vendors[0].id);
+      // Prefill lines from the order; resolve each line's ERP SKU via the
+      // PO picker's search (by product name). Lines with no ERP SKU are
+      // shown unresolved and excluded — the PO lines store requires one.
+      const resolved = await Promise.all(items.map(async (it) => {
+        const name = it.product_name || it.name || 'Item';
+        let skuId: string | null = null;
+        let skuCode: string | null = null;
+        let unitCost = Number(it.unit_price ?? it.price) || 0;
+        try {
+          const sr = await fetch(`/api/admin/purchase-orders/skus?q=${encodeURIComponent(name)}`).then((x) => x.json()).catch(() => ({}));
+          const skus: any[] = Array.isArray(sr?.skus) ? sr.skus : [];
+          const match = skus.find((s) => String(s.product_name || '').toLowerCase() === name.toLowerCase()) || skus[0];
+          if (match) {
+            skuId = match.sku_id;
+            skuCode = match.sku_code;
+            if (match.standard_cost != null) unitCost = Number(match.standard_cost) || unitCost;
+          }
+        } catch { /* unresolved line */ }
+        return { key: it.id, name, skuId, skuCode, qty: Number(it.quantity) || 1, unitCost };
+      }));
+      setPoLines(resolved);
+    } finally {
+      setPoLoading(false);
+    }
+  };
+
+  const submitCreatePo = () => {
+    if (!poVendorId) { setPoError('Pick a vendor for the purchase order.'); return; }
+    const lines = poLines.filter((l) => l.skuId && l.qty > 0);
+    if (!lines.length) { setPoError('No line has a resolved SKU — a PO line needs an ERP SKU. Resolve or remove the unresolved lines.'); return; }
+    setPoError('');
+    createPo.mutate(
+      {
+        vendor_id: poVendorId,
+        line_items: lines.map((l) => ({ sku_id: l.skuId as string, quantity: l.qty, unit_cost: l.unitCost, description: l.name })),
+        // The order linkage: erp_purchase_orders carries no order FK, so
+        // the source order is recorded in the PO's notes (and audited).
+        notes: `Created from order ${order.id} (Orders → Create PO). Source order: ${order.id}`,
+      } as never,
+      {
+        onSuccess: (res: any) => {
+          setShowPo(false);
+          setMsg(`Purchase order ${res?.poNumber || ''} created from this order — ${res?.lineCount ?? lines.length} line(s), status pending approval.`);
+        },
+        onError: (e) => setPoError(e.message),
+      },
+    );
   };
 
   return (
@@ -425,7 +523,56 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
               <h2 className="font-semibold uppercase text-[13px] text-foreground">
                 Line Items ({items.length} Items)
               </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => { setRestockMsg(''); setShowRestock((s) => !s); }}
+                  className="px-2.5 py-1 border border-border bg-card hover:bg-accent/50 text-[11px] font-semibold uppercase flex items-center gap-1 cursor-pointer"
+                >
+                  <PackagePlus className="w-3.5 h-3.5" /> Restock Items
+                </button>
+                <button
+                  onClick={() => void openCreatePo()}
+                  className="px-2.5 py-1 border border-border bg-card hover:bg-accent/50 text-[11px] font-semibold uppercase flex items-center gap-1 cursor-pointer"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" /> Create PO
+                </button>
+              </div>
             </div>
+
+            {/* Restock panel (§2.1.3f) — one movement per line into
+                erp_inventory_movements via the commerce restock action. */}
+            {showRestock && (
+              <div className="border-b border-border p-3.5 space-y-2 bg-muted/20">
+                <p className="text-[11px] text-muted-foreground">Restock this order&rsquo;s lines back into stock (returns to shelf, replacements). Each restock records an inventory movement for the line&rsquo;s SKU.</p>
+                {items.map((it) => (
+                  <div key={it.id} className="flex items-center gap-2 text-[12px]">
+                    <span className="flex-1 truncate font-medium">{it.product_name || it.name || 'Item'}</span>
+                    {!it.product_id ? (
+                      <span className="text-muted-foreground">No catalog product on this line — cannot restock</span>
+                    ) : (
+                      <>
+                        <input
+                          type="number"
+                          min={0}
+                          value={restockQtys[it.id] ?? it.quantity}
+                          onChange={(e) => setRestockQtys((m) => ({ ...m, [it.id]: Number(e.target.value) || 0 }))}
+                          className="w-16 h-7 px-2 border border-border bg-card text-[12px] focus:outline-none"
+                          aria-label={`Restock quantity for ${it.product_name || it.name || 'item'}`}
+                        />
+                        <button
+                          onClick={() => doRestockLine(it)}
+                          disabled={restockInventory.isPending}
+                          className="px-2.5 py-1 bg-primary text-primary-foreground text-[11px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+                        >
+                          Restock
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+                {restockMsg && <p className="text-[12px] font-medium text-foreground">{restockMsg}</p>}
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               {items.length === 0 ? (
@@ -721,6 +868,89 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
           </div>
         </div>
       </div>
+
+      {/* Create PO (§2.1.3b) — prefilled from this order's lines; posts
+          to the commerce create_po action (PO + lines, vendor-validated,
+          status pending_approval). The source order id is recorded in
+          the PO notes as the order linkage. */}
+      {showPo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !createPo.isPending && setShowPo(false)}>
+          <div className="w-full max-w-lg bg-card border border-border p-6 shadow-xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold uppercase tracking-tight">Create Purchase Order</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">Replenish what this order sold. Lines are prefilled from the order; the PO is created as pending approval and records this order as its source.</p>
+
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Vendor</label>
+            <select
+              value={poVendorId}
+              onChange={(e) => setPoVendorId(e.target.value)}
+              className="mt-1 w-full h-9 px-2 text-[13px] bg-card border border-border text-foreground focus:outline-none"
+            >
+              {poVendors.length === 0 && <option value="">No vendors on file</option>}
+              {poVendors.map((v) => (
+                <option key={v.id} value={v.id}>{v.name}</option>
+              ))}
+            </select>
+
+            <label className="block mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Lines</label>
+            {poLoading ? (
+              <p className="mt-2 text-[13px] text-muted-foreground">Resolving SKUs…</p>
+            ) : (
+              <div className="mt-1 space-y-2">
+                {poLines.map((l, i) => (
+                  <div key={l.key} className="flex items-center gap-2 text-[12px]">
+                    <span className="flex-1 truncate">
+                      <span className="font-medium">{l.name}</span>
+                      <span className="block text-[10px] text-muted-foreground">{l.skuId ? `SKU ${l.skuCode || l.skuId.slice(0, 8)}` : 'No ERP SKU found — this line will be excluded'}</span>
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={l.qty}
+                      onChange={(e) => setPoLines((prev) => prev.map((x, j) => (j === i ? { ...x, qty: Math.max(0, Number(e.target.value) || 0) } : x)))}
+                      className="w-16 h-8 px-2 border border-border bg-card text-[12px] focus:outline-none"
+                      aria-label={`Quantity for ${l.name}`}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={l.unitCost}
+                      onChange={(e) => setPoLines((prev) => prev.map((x, j) => (j === i ? { ...x, unitCost: Math.max(0, Number(e.target.value) || 0) } : x)))}
+                      className="w-24 h-8 px-2 border border-border bg-card text-[12px] focus:outline-none"
+                      aria-label={`Unit cost for ${l.name}`}
+                    />
+                  </div>
+                ))}
+                {poLines.length === 0 && <p className="text-[13px] text-muted-foreground">This order has no lines to order.</p>}
+              </div>
+            )}
+
+            <div className="mt-3 flex items-center justify-between text-[13px]">
+              <span className="text-muted-foreground uppercase text-[11px] font-semibold">PO Total</span>
+              <span className="font-semibold">${poLines.filter((l) => l.skuId).reduce((s, l) => s + l.qty * l.unitCost, 0).toFixed(2)}</span>
+            </div>
+
+            {poError && <p className="mt-3 text-[13px] font-medium text-red-600">{poError}</p>}
+
+            <div className="mt-5 flex gap-2">
+              <button
+                onClick={() => setShowPo(false)}
+                disabled={createPo.isPending}
+                className="flex-1 h-9 border border-border bg-card hover:bg-accent/50 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitCreatePo}
+                disabled={createPo.isPending || poLoading}
+                className="flex-1 h-9 bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-semibold uppercase disabled:opacity-50 cursor-pointer"
+              >
+                {createPo.isPending ? 'Creating…' : 'Create PO'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
