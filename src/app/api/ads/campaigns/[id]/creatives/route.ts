@@ -89,7 +89,7 @@ export async function POST(
       `INSERT INTO public.ad_creatives
          (campaign_id, group_id, name, status, asset_url, click_url,
           headline, body, cta, width, height)
-       VALUES ($1, $2, $3, 'active', $4, $5, $6, $7, $8, $9, $10)
+       VALUES ($1, $2, $3, 'pending_review', $4, $5, $6, $7, $8, $9, $10)
        RETURNING id::text AS id, group_id::text AS group_id, name, status,
                  asset_url, click_url, headline, body, cta, width, height`,
       [

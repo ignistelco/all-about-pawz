@@ -91,7 +91,7 @@ export async function POST(
         `INSERT INTO public.ad_creatives
            (campaign_id, group_id, name, status, asset_url, click_url,
             headline, body, cta, width, height)
-         SELECT $1, $2, name, status, asset_url, click_url,
+         SELECT $1, $2, name, 'pending_review', asset_url, click_url,
                 headline, body, cta, width, height
            FROM public.ad_creatives
           WHERE campaign_id = $3 AND group_id = $4

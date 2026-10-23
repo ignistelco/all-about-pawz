@@ -60,6 +60,7 @@ export const SECTION_MODULE: Record<string, string> = {
   'social/platform-keys': 'social',
   'financial-settings': 'accounting',
   'stripe-connections': 'payments',
+  advertising: 'payments',
   pos: 'payments',
   subscriptions: 'payments',
   sellers: 'sellers',
