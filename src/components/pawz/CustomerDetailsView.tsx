@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
-import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, Eye, Printer, CheckCheck } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, RefreshCw, Eye, Printer, CheckCheck } from 'lucide-react';
 import Image from 'next/image';
 import { EditPetModal, ManageVaccinesModal, RescheduleModal, AddonServiceModal, AppointmentDetailsModal, ViewGroomingRecordModal, ViewPhotosModal, RecommendNextVisitModal, InvoiceModal, RefundModal, AuditLogModal, CampaignModal, OptInOutModal } from './customer/CustomerModals';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
@@ -1868,6 +1868,35 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
   };
 
+  // Add to Rebooking Campaign (1.19.3) — enrolls the customer in the
+  // tenant's rebooking automation: a crm_automation_enrollments row
+  // (status 'queued') against the workflow_type='rebooking' workflow,
+  // via the crm_enroll_rebooking_campaign action. Distinct from Add to
+  // Campaign (marketing → crm_campaign_members).
+  const enrollRebookingCampaign = async () => {
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to add them to the rebooking campaign.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'crm_enroll_rebooking_campaign', payload: { customer_id: crmId } }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.ok) {
+        showToast(j?.error || 'Enrollment could not be saved.');
+        return;
+      }
+      showToast(j.alreadyEnrolled
+        ? `${profile.name} is already enrolled in the rebooking campaign.`
+        : `${profile.name} added to the rebooking campaign.`);
+    } catch {
+      showToast('Enrollment could not be saved — network error.');
+    }
+  };
+
   const tabsList = [
     'Overview',
     `Pets (${profile.pets.length})`,
@@ -2960,6 +2989,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <BellRing className="w-4 h-4 text-primary" />
                   <span>Snooze Rebooking</span>
+                </button>
+
+                <button
+                  onClick={enrollRebookingCampaign}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-primary" />
+                  <span>Add to Rebooking Campaign</span>
                 </button>
 
                 <button
