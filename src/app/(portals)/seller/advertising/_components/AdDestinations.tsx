@@ -4,7 +4,11 @@
 // ads point to, stored as real rows (seller_ad_destinations) via
 // /api/seller/advertising/destinations, with a CSV export of the same
 // rows. There is no third-party ads-platform sync — the export is the
-// handoff artifact, and this component says so.
+// handoff artifact, and this component says so. The campaign picker
+// reads the seller door's campaigns, which are Ads v2 ad_campaigns
+// rows — creates therefore send campaign_v2_id (20261166); the list
+// below shows legacy destinations (from the old seller campaigns)
+// and v2 ones together, flagged by the API's `engine` field.
 
 import { useState } from "react"
 import { Download, Link2, Plus, Trash2 } from "lucide-react"
@@ -35,7 +39,7 @@ export default function AdDestinations() {
       const r = await fetch("/api/seller/advertising/destinations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaign_id: campaignId, destination_url: url.trim(), headline, description }),
+        body: JSON.stringify({ campaign_v2_id: campaignId, destination_url: url.trim(), headline, description }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`)
@@ -143,7 +147,7 @@ export default function AdDestinations() {
       ) : (
         <SellerTable
           columns={[
-            { key: "campaign_name", label: "Campaign", render: (r) => field(r, "campaign_name") },
+            { key: "campaign_name", label: "Campaign", render: (r) => `${field(r, "campaign_name")}${r.engine === "legacy" ? " (legacy campaign)" : ""}` },
             { key: "destination_url", label: "Destination", render: (r) => field(r, "destination_url") },
             { key: "headline", label: "Headline", render: (r) => field(r, "headline") || "—" },
             { key: "campaign_status", label: "Campaign status", render: (r) => field(r, "campaign_status") },
