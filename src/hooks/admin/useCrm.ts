@@ -42,11 +42,7 @@ export function useCustomers(limit = 200, search = "") {
       const qs = search
         ? `?search=${encodeURIComponent(search)}&limit=${limit}`
         : `?limit=${limit}`;
-      try {
-        return await api<CustomerListResponse>(`/api/admin/crm/customers${qs}`);
-      } catch {
-        return { customers: [], total: 0 };
-      }
+      return api<CustomerListResponse>(`/api/admin/crm/customers${qs}`);
     },
     staleTime: 30_000,
   });
@@ -57,14 +53,10 @@ export function useCustomer(id: string | null) {
     queryKey: ["admin", "crm", "customer", id],
     queryFn: async (): Promise<Customer | null> => {
       if (!id) return null;
-      try {
-        const res = await api<{ customer: Customer }>(
-          `/api/admin/crm/customers/${encodeURIComponent(id)}`,
-        );
-        return res.customer;
-      } catch {
-        return null;
-      }
+      const res = await api<{ customer: Customer }>(
+        `/api/admin/crm/customers/${encodeURIComponent(id)}`,
+      );
+      return res.customer;
     },
     enabled: !!id,
     staleTime: 30_000,
@@ -96,11 +88,7 @@ export function usePets(customerId?: string, search = "", limit = 200) {
       if (customerId) params.set("customerId", customerId);
       if (search) params.set("search", search);
       params.set("limit", String(limit));
-      try {
-        return await api<PetListResponse>(`/api/admin/crm/pets?${params}`);
-      } catch {
-        return { pets: [], total: 0 };
-      }
+      return api<PetListResponse>(`/api/admin/crm/pets?${params}`);
     },
     staleTime: 30_000,
   });
@@ -143,13 +131,9 @@ export function useAppointments(filters?: {
       if (f.from) params.set("from", f.from);
       if (f.to) params.set("to", f.to);
       params.set("limit", String(f.limit ?? 200));
-      try {
-        return await api<AppointmentListResponse>(
-          `/api/admin/crm/appointments?${params}`,
-        );
-      } catch {
-        return { appointments: [], total: 0 };
-      }
+      return api<AppointmentListResponse>(
+        `/api/admin/crm/appointments?${params}`,
+      );
     },
     staleTime: 15_000,
   });
@@ -195,13 +179,9 @@ export function useMessages(customerId: string | null, limit = 100) {
     queryKey: ["admin", "crm", "messages", customerId, limit],
     queryFn: async (): Promise<MessageListResponse> => {
       if (!customerId) return { messages: [], total: 0 };
-      try {
-        return await api<MessageListResponse>(
-          `/api/admin/crm/messages?customerId=${encodeURIComponent(customerId)}&limit=${limit}`,
-        );
-      } catch {
-        return { messages: [], total: 0 };
-      }
+      return api<MessageListResponse>(
+        `/api/admin/crm/messages?customerId=${encodeURIComponent(customerId)}&limit=${limit}`,
+      );
     },
     enabled: !!customerId,
     staleTime: 15_000,
@@ -232,13 +212,9 @@ export function useNotes(customerId: string | null, limit = 100) {
     queryKey: ["admin", "crm", "notes", customerId, limit],
     queryFn: async (): Promise<NoteListResponse> => {
       if (!customerId) return { notes: [], total: 0 };
-      try {
-        return await api<NoteListResponse>(
-          `/api/admin/crm/notes?customerId=${encodeURIComponent(customerId)}&limit=${limit}`,
-        );
-      } catch {
-        return { notes: [], total: 0 };
-      }
+      return api<NoteListResponse>(
+        `/api/admin/crm/notes?customerId=${encodeURIComponent(customerId)}&limit=${limit}`,
+      );
     },
     enabled: !!customerId,
     staleTime: 30_000,

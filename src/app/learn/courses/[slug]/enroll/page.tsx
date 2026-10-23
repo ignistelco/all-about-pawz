@@ -49,7 +49,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
       `SELECT "firstName", "lastName", phone, address, city, state, "postalCode"
          FROM public.customers WHERE "userId" = $1 LIMIT 1`,
       [user.authUserId],
-    ).catch(() => [])
+    )
     const c = rows[0]
     if (c) {
       initial = {

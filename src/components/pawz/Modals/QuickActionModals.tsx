@@ -49,14 +49,11 @@ async function searchCustomers(q: string): Promise<PickerCustomer[]> {
 }
 
 async function fetchCustomerPets(customerId: string): Promise<PickerPet[]> {
-  try {
-    const res = await fetch(`/api/admin/crm/pets?primary_customer_id=${customerId}&limit=100`);
-    const j = await res.json().catch(() => ({}));
-    const rows: any[] = j.data || j.pets || [];
-    return rows.map((r) => ({ id: String(r.id), name: r.name || 'Pet', breed: r.breed || '' }));
-  } catch {
-    return [];
-  }
+  const res = await fetch(`/api/admin/crm/pets?primary_customer_id=${customerId}&limit=100`);
+  if (!res.ok) throw new Error(`Pets request failed (${res.status})`);
+  const j = await res.json().catch(() => ({}));
+  const rows: any[] = j.data || j.pets || [];
+  return rows.map((r) => ({ id: String(r.id), name: r.name || 'Pet', breed: r.breed || '' }));
 }
 
 const CustomerPicker: React.FC<{
@@ -66,6 +63,7 @@ const CustomerPicker: React.FC<{
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PickerCustomer[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
 
   useEffect(() => {
     if (selected) return;
@@ -79,9 +77,15 @@ const CustomerPicker: React.FC<{
     const t = setTimeout(async () => {
       try {
         const found = await searchCustomers(q);
-        if (!cancelled) setResults(found);
+        if (!cancelled) {
+          setResults(found);
+          setSearchFailed(false);
+        }
       } catch {
-        if (!cancelled) setResults([]);
+        if (!cancelled) {
+          setResults([]);
+          setSearchFailed(true);
+        }
       } finally {
         if (!cancelled) setSearching(false);
       }
@@ -127,7 +131,9 @@ const CustomerPicker: React.FC<{
         <div className="absolute left-0 right-0 top-full mt-1 bg-card border border-border shadow-popover z-20 max-h-48 overflow-y-auto">
           {searching && <p className="px-2.5 py-2 text-[12px] text-muted-foreground">Searching…</p>}
           {!searching && results.length === 0 && (
-            <p className="px-2.5 py-2 text-[12px] text-muted-foreground">No customers match that search.</p>
+            <p className="px-2.5 py-2 text-[12px] text-muted-foreground">
+              {searchFailed ? 'Could not search customers — please try again.' : 'No customers match that search.'}
+            </p>
           )}
           {results.map((c) => (
             <button
@@ -286,7 +292,9 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
             setApptDuration((prev) => prev || mapped[0].durationMinutes);
           }
         }
-      } catch { /* picker shows its empty state */ }
+      } catch {
+        if (!cancelled) setApptError('Could not load services. Please close and reopen to try again.');
+      }
       try {
         const res = await fetch('/api/admin/crm/staff?limit=200');
         const j = await res.json().catch(() => ({}));
@@ -309,11 +317,16 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
       return;
     }
     let cancelled = false;
-    fetchCustomerPets(apptCustomer.id).then((pets) => {
-      if (cancelled) return;
-      setApptPets(pets);
-      setApptPetId(pets[0]?.id || '');
-    });
+    fetchCustomerPets(apptCustomer.id)
+      .then((pets) => {
+        if (cancelled) return;
+        setApptPets(pets);
+        setApptPetId(pets[0]?.id || '');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setApptError('Could not load this customer\'s pets. Please try again.');
+      });
     return () => {
       cancelled = true;
     };
@@ -326,11 +339,16 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
       return;
     }
     let cancelled = false;
-    fetchCustomerPets(intakeCustomer.id).then((pets) => {
-      if (cancelled) return;
-      setIntakePets(pets);
-      setIntakePetId('');
-    });
+    fetchCustomerPets(intakeCustomer.id)
+      .then((pets) => {
+        if (cancelled) return;
+        setIntakePets(pets);
+        setIntakePetId('');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setIntakeError('Could not load this customer\'s pets. Please try again.');
+      });
     return () => {
       cancelled = true;
     };

@@ -96,7 +96,7 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
     try {
       const [svcRes, catRes] = await Promise.all([
         fetch('/api/admin/crm/services?limit=500').then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
-        postAction('/api/admin/cms/actions', 'cms_services_catalog_view', {}).catch(() => null),
+        postAction('/api/admin/cms/actions', 'cms_services_catalog_view', {}),
       ]);
       const rows: any[] = svcRes.services || [];
       setServices(rows.map((s) => ({

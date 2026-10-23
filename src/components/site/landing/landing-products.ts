@@ -144,12 +144,8 @@ async function getLandingProductsFresh(): Promise<LandingProduct[]> {
       // (ALL About Pawz) today, each seller's own designation the moment
       // they onboard.
       const [soldByMap, mediaMap] = await Promise.all([
-        loadSoldByForItems(items.map((p) => p.id)).catch(
-          () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-        ),
-        loadMediaForItems(items.map((p) => p.id)).catch(
-          () => new Map<string, { url: string; alt: string | null }[]>(),
-        ),
+        loadSoldByForItems(items.map((p) => p.id)),
+        loadMediaForItems(items.map((p) => p.id)),
       ])
       return items.map((p) => {
         const soldBy = soldByMap.get(p.id) ?? soldByAttribution([])

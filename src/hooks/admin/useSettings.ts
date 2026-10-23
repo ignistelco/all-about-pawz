@@ -1,8 +1,7 @@
 // ============================================================================
 // Admin Settings hooks — TanStack Query wrappers for /api/admin/settings/*.
-// NOTE: All /api/admin/settings/* routes are built by Agent B (none exist
-// yet). Hooks target the agreed contract and degrade to null/empty states
-// until the routes land.
+// NOTE: Hooks target the agreed /api/admin/settings/* contract. A failed
+// read rejects through react-query's error state — never null/empty.
 // Types: @/lib/admin/settings
 // ============================================================================
 
@@ -32,13 +31,9 @@ export function useTenantSettings() {
   return useQuery({
     queryKey: ["admin", "settings", "tenant"],
     queryFn: async (): Promise<TenantSettings | null> => {
-      try {
-        const res =
-          await api<TenantSettingsResponse>("/api/admin/settings/tenant");
-        return res.settings;
-      } catch {
-        return null;
-      }
+      const res =
+        await api<TenantSettingsResponse>("/api/admin/settings/tenant");
+      return res.settings;
     },
     staleTime: 60_000,
   });
@@ -65,13 +60,9 @@ export function useAdminUsers(limit = 200) {
   return useQuery({
     queryKey: ["admin", "settings", "users", limit],
     queryFn: async (): Promise<AdminUserListResponse> => {
-      try {
-        return await api<AdminUserListResponse>(
-          `/api/admin/settings/users?limit=${limit}`,
-        );
-      } catch {
-        return { users: [], total: 0 };
-      }
+      return api<AdminUserListResponse>(
+        `/api/admin/settings/users?limit=${limit}`,
+      );
     },
     staleTime: 60_000,
   });
@@ -83,11 +74,7 @@ export function useRoles() {
   return useQuery({
     queryKey: ["admin", "settings", "roles"],
     queryFn: async (): Promise<RoleListResponse> => {
-      try {
-        return await api<RoleListResponse>("/api/admin/settings/roles");
-      } catch {
-        return { roles: [] };
-      }
+      return api<RoleListResponse>("/api/admin/settings/roles");
     },
     staleTime: 300_000,
   });

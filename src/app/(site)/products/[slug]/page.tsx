@@ -85,15 +85,13 @@ export default async function ProductPage({ params }: Params) {
 
   // REAL seller attribution (sold-by map; house shop when unassigned —
   // never a hardcoded seller string).
-  const soldByMap = await loadSoldByForItems([product.id]).catch(
-    () => new Map<string, ReturnType<typeof soldByAttribution>>(),
-  )
+  const soldByMap = await loadSoldByForItems([product.id])
   const soldBy = soldByMap.get(product.id) ?? soldByAttribution([])
   // The PDP seller door routes to a shop for EVERY product: the
   // attributed seller's storefront, or — for platform stock — the
   // house shop (soldByAttribution leaves the house line unlinked on
   // cards/grids by design; the PDP door is the deliberate exception).
-  const houseSlug = soldBy.href ? null : await loadHouseShopSlug().catch(() => null)
+  const houseSlug = soldBy.href ? null : await loadHouseShopSlug()
   const sellerHref = soldBy.href ?? (houseSlug ? `/seller/${houseSlug}` : null)
 
   // Breadcrumb chain — the loader's real taxonomy path (crumbs render Home

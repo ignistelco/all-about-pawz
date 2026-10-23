@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 export const revalidate = 3600
 
 export default async function GiftCardsPage() {
-  const designs = await listGiftCardDesigns(true).catch(() => [])
+  const designs = await listGiftCardDesigns(true)
   return (
     <div className="gc-page">
       <GiftCardExperience designs={designs} />
