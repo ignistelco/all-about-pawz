@@ -8,6 +8,7 @@ import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
 import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
 import PawzslyDrawer from "@/components/site/pawzsly-drawer";
+import ImpersonationBanner from "@/components/pawz/admin/ImpersonationBanner";
 import { Clarity } from "@/components/analytics/Clarity";
 import { SITE_URL } from "@/lib/site-url";
 import { localBusinessSchema, BUSINESS } from "@/lib/business";
@@ -247,6 +248,7 @@ export default function RootLayout({
         {/* PostHog (product analytics) — initialized client-side only after
             analytics consent; autocapture + $pageview + the shared track()
             fan-out all flow through it. */}
+        <ImpersonationBanner />
         <PostHogProvider>{children}</PostHogProvider>
         {/* The ONE AI drawer — the owner's reference design ("Hello from
             Pawzsly." / ASK PAWZSLY / BOOK CARE / START TRIAGE), ported
