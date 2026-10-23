@@ -41,6 +41,10 @@
       "schedule": "0 * * * *"
     },
     {
+      "path": "/api/cron/crm-automations",
+      "schedule": "0 * * * *"
+    },
+    {
       "path": "/api/cron/event-drain",
       "schedule": "* * * * *"
     },
