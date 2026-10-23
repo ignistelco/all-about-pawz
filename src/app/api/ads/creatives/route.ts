@@ -121,18 +121,19 @@ export async function POST(req: Request) {
 
     const rows = await pgQueryStrict<{ id: string }>(
       `INSERT INTO public.ad_creatives
-         (group_id, name, asset_url, click_url, headline, body, cta,
-          width, height, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_review')
+         (campaign_id, group_id, name, asset_url, click_url, headline,
+          body, cta, width, height, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending_review')
        RETURNING id::text AS id`,
       [
+        campaignId,
         groupId,
-        body.name != null ? String(body.name) : null,
+        body.name != null ? String(body.name) : "Creative",
         body.image_url != null
           ? String(body.image_url)
           : body.asset_url != null
             ? String(body.asset_url)
-            : null,
+            : "",
         String(body.link_url ?? body.click_url ?? "/shop"),
         body.headline != null ? String(body.headline) : null,
         body.body != null ? String(body.body) : null,
