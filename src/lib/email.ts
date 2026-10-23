@@ -177,8 +177,21 @@ export async function sendEmail(opts: {
    *  when this send's template key is mapped to a Resend template; the
    *  HTML path ignores them. */
   variables?: Record<string, string | number>
-}): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+  /** Send category (§6.17.1.4): 'marketing' sends are refused before
+   *  any provider call when the recipient sits in
+   *  public.marketing_suppressions. Everything else (receipts,
+   *  reminders, security, service mail) is transactional and is
+   *  never suppression-checked. */
+  category?: "transactional" | "marketing"
+}): Promise<{ ok: boolean; messageId?: string; error?: string; suppressed?: boolean }> {
   if (!opts.to) return { ok: false, error: "No recipient" }
+
+  if (opts.category === "marketing") {
+    const { isMarketingSuppressed } = await import("@/lib/marketing-suppression")
+    if (await isMarketingSuppressed(opts.to, "email")) {
+      return { ok: false, suppressed: true, error: "Recipient has opted out of marketing email." }
+    }
+  }
 
   const tid = opts.tenantId || TENANT_ID
 
@@ -841,6 +854,7 @@ export async function sendAbandonedBooking(b: {
   return sendEmail({
     customerId: b.customerId,
     to: b.email,
+    category: "marketing",
     template: "abandoned_booking",
     subject: `Finish your booking${b.dogName ? ` — ${b.dogName}'s appointment is saved` : " — your appointment is saved"}`,
     html: abandonedBookingHtml(data),
@@ -865,6 +879,7 @@ export async function sendAbandonedCart(b: {
   return sendEmail({
     customerId: b.customerId,
     to: b.email,
+    category: "marketing",
     template: "abandoned_cart",
     subject: "You left something in your bag — it's saved",
     html: abandonedCartHtml(data),
@@ -1035,6 +1050,7 @@ export async function sendWelcomeBack(opts: { to: string; firstName?: string | n
   return sendEmail({
     customerId: opts.customerId,
     to: opts.to,
+    category: "marketing",
     template: "welcome_back",
     subject: "Welcome back — your profile's ready when you are",
     html: welcomeBackHtml({ firstName }),
