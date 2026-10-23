@@ -500,6 +500,7 @@ export function MarketFooter({
           <div className="footcol">
             <h3>Partners</h3>
             <Link href="/partners">Partner Hub</Link>
+            <Link href="/go-live">Go Live</Link>
             <Link href="/become-a-seller">Become a Seller</Link>
             <Link href="/become-a-veterinary-partner">Become a Veterinary Partner</Link>
             <Link href="/become-a-grooming-partner">Become a Grooming Partner</Link>
