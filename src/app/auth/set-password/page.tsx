@@ -88,7 +88,7 @@ function SetPasswordContent() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center text-slate-800 antialiased bg-[#f8f9fc] px-4 py-10">
+    <div className="pawz-theme min-h-screen flex flex-col items-center justify-center antialiased bg-white px-4 py-10">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center text-center space-y-3 mb-8">
           <div className="w-14 h-14 rounded-2xl bg-[#17191c] flex items-center justify-center text-white shadow-lg shadow-black/10">
@@ -97,22 +97,22 @@ function SetPasswordContent() {
             </svg>
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-none">
+            <h1 className="text-2xl font-black text-foreground tracking-tight leading-none">
               All About <span className="text-[#f05a24]">Pawz</span>
             </h1>
-            <span className="inline-block mt-1.5 text-xs font-extrabold text-slate-500 tracking-widest uppercase">
+            <span className="inline-block mt-1.5 text-xs font-extrabold text-muted-foreground tracking-widest uppercase">
               One Account
             </span>
           </div>
         </div>
 
-        <div className="bg-white rounded-3xl p-8 shadow-[0_10px_35px_-4px_rgba(0,0,0,0.04)] border border-slate-100">
+        <div className="bg-white rounded-3xl p-8 shadow-[0_10px_35px_-4px_rgba(0,0,0,0.04)] border border-border">
           {checking ? (
-            <p className="text-center text-sm text-slate-500 py-6">Checking your sign-in link…</p>
+            <p className="text-center text-sm text-muted-foreground py-6">Checking your sign-in link…</p>
           ) : !hasSession ? (
             <div className="space-y-4 text-center">
-              <h2 className="text-xl font-bold text-slate-900">This link has expired</h2>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <h2 className="text-xl font-bold text-foreground">This link has expired</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 Sign-in links can only be used once and expire after an hour. Ask for a new
                 invitation or reset your password again from the sign-in page.
               </p>
@@ -130,19 +130,19 @@ function SetPasswordContent() {
                   <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
-              <h2 className="text-xl font-bold text-slate-900">Password saved</h2>
-              <p className="text-xs text-slate-500">Taking you to your portal…</p>
+              <h2 className="text-xl font-bold text-foreground">Password saved</h2>
+              <p className="text-xs text-muted-foreground">Taking you to your portal…</p>
             </div>
           ) : (
             <>
               <div className="text-center mb-6">
-                <h2 className="text-2xl font-bold text-slate-900 tracking-tight mb-1.5">
+                <h2 className="text-2xl font-bold text-foreground tracking-tight mb-1.5">
                   Set your password
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500">
+                <p className="text-xs sm:text-sm text-muted-foreground">
                   {accountEmail ? (
                     <>
-                      Signing in as <span className="font-semibold text-slate-700">{accountEmail}</span>.
+                      Signing in as <span className="font-semibold text-foreground">{accountEmail}</span>.
                       Choose a password to finish.
                     </>
                   ) : (
@@ -165,11 +165,11 @@ function SetPasswordContent() {
 
               <form className="space-y-4" onSubmit={handleSubmit}>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5" htmlFor="new-password">
+                  <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor="new-password">
                     New password
                   </label>
                   <div className="relative rounded-lg shadow-2xs">
-                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted-foreground">
                       <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path
                           d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
@@ -180,7 +180,7 @@ function SetPasswordContent() {
                       </svg>
                     </div>
                     <input
-                      className="block w-full rounded-lg border border-slate-200 pl-10 pr-10 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:border-gold-deep focus:ring-1 focus:ring-gold-deep focus:outline-none transition-colors"
+                      className="block w-full rounded-lg border border-input pl-10 pr-10 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-colors"
                       id="new-password"
                       name="new-password"
                       placeholder="At least 8 characters"
@@ -193,7 +193,7 @@ function SetPasswordContent() {
                     />
                     <button
                       aria-label="Toggle password visibility"
-                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer"
+                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-muted-foreground hover:text-foreground focus:outline-none cursor-pointer"
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                     >
@@ -216,11 +216,11 @@ function SetPasswordContent() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5" htmlFor="confirm-password">
+                  <label className="block text-xs font-semibold text-foreground mb-1.5" htmlFor="confirm-password">
                     Confirm password
                   </label>
                   <div className="relative rounded-lg shadow-2xs">
-                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted-foreground">
                       <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path
                           d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
@@ -231,7 +231,7 @@ function SetPasswordContent() {
                       </svg>
                     </div>
                     <input
-                      className="block w-full rounded-lg border border-slate-200 pl-10 pr-4 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:border-gold-deep focus:ring-1 focus:ring-gold-deep focus:outline-none transition-colors"
+                      className="block w-full rounded-lg border border-input pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-colors"
                       id="confirm-password"
                       name="confirm-password"
                       placeholder="Re-enter your password"
@@ -247,7 +247,7 @@ function SetPasswordContent() {
 
                 <div className="pt-1">
                   <button
-                    className="w-full bg-gold-deep hover:bg-ink active:bg-ink text-white font-semibold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition duration-150 shadow-2xs cursor-pointer disabled:opacity-60"
+                    className="w-full bg-primary text-white font-semibold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition duration-150 shadow-2xs cursor-pointer disabled:opacity-60"
                     type="submit"
                     disabled={submitting}
                   >
@@ -259,8 +259,8 @@ function SetPasswordContent() {
           )}
         </div>
 
-        <p className="mt-6 text-center text-[10px] text-slate-400">
-          © 2025 All About Pawz. All rights reserved.
+        <p className="mt-6 text-center text-[10px] text-muted-foreground">
+          © {new Date().getFullYear()} All About Pawz. All rights reserved.
         </p>
       </div>
     </div>

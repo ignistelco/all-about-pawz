@@ -60,7 +60,12 @@ const RED = "#E53935";
 /** Canonical brand orange (orange-600) — the drawer handle's color. */
 const ORANGE = "#ea580c";
 const STORE_KEY = "pawzsly:v1";
-const HIDDEN_PREFIXES = ["/admin", "/employee", "/seller", "/access-", "/learn", "/auth", "/products/"];
+const HIDDEN_PREFIXES = ["/access-", "/learn", "/auth", "/products/"];
+// Portal shells (admin / employee / seller): the floating side tab never
+// renders here — the shell's top bar carries the Pawzsly entry instead
+// (owner ruling 2026-10-15) — but the drawer itself DOES render, so the
+// top-bar entry opens the same ONE conversation in these shells too.
+const TAB_HIDDEN_PREFIXES = ["/admin", "/employee", "/seller"];
 
 interface Product {
   id: string;
@@ -1312,9 +1317,18 @@ export default function PawzslyChat() {
   const { activePet } = usePetProfile();
   const { drawerOpen: open, hydrated, messages, loading, context } = pawzsly;
 
-  // Any page can open the side card (home banner, PDP links, etc.).
+  // Any page can open the side card (home banner, PDP links, the portal
+  // shells' top-bar Pawzsly entry, etc.). A dispatcher may hand the drawer
+  // a context via the event detail — the shell that owns the surface picks
+  // the context its surface runs in (the admin OS passes Manage) — applied
+  // through the same context switch the drawer's own menu uses. A plain
+  // "pawzsly:open" with no detail just opens in the current context.
   useEffect(() => {
-    const openCard = () => setDrawerOpen(true);
+    const openCard = (e: Event) => {
+      const context = (e as CustomEvent).detail?.context;
+      if (isPawzslyContext(context)) switchPawzslyContext(context);
+      setDrawerOpen(true);
+    };
     window.addEventListener("pawzsly:open", openCard);
     return () => window.removeEventListener("pawzsly:open", openCard);
   }, []);
@@ -1328,6 +1342,11 @@ export default function PawzslyChat() {
   }, [open, hydrated]);
 
   const hidden = HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+  // Portal shells (admin / employee / seller): no floating tab — the
+  // shell's top bar carries the Pawzsly entry instead (owner ruling
+  // 2026-10-15) — but the drawer itself renders there, so the top-bar
+  // entry opens the same ONE conversation in those shells too.
+  const tabHidden = TAB_HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
 
   // The page makes room for the drawer — but not on surfaces where the
   // drawer itself is hidden (the PDP runs its own drawer shell).
@@ -1343,8 +1362,8 @@ export default function PawzslyChat() {
           edge. Brand orange, no gold/tan. id="pawzsly-tab" lets the aapawz
           landing + market surfaces hide the handle (their hamburger drawer
           replaces the tab there — owner ruling 2026-10-20); every other
-          page keeps it. */}
-      {!open && (
+          page keeps it. Portal shells never show it (tabHidden above). */}
+      {!open && !tabHidden && (
         <button
           type="button"
           id="pawzsly-tab"

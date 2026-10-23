@@ -46,15 +46,23 @@ export function AuthShell({ badge, title, subtitle, children }: AuthShellProps) 
         {/* RIGHT HALF: this door's authentication column. WHITE — owner
             directive 2026-10-22: "why are the login pages tan or brown."
             The old bg-card carried the retired salon cream (#f9f7f2). Skin
-            only — the auth logic inside is untouched. */}
+            only — the auth logic inside is untouched.
+            2026-10-20 redo: the column is scoped `.pawz-theme` — the
+            current portal design tokens (white card, ink foreground,
+            teal primary/ring, neutral muted + hairline borders). The
+            doors sit at the app root, where :root still resolves the
+            retired warm salon palette; without this scope the form
+            inputs, badge, divider and recovery modal rendered in that
+            cream. The black image panel + footer keep their explicit
+            black (a current brand surface). */}
         <section
           aria-label={`${title} sign in`}
-          className="bg-white flex flex-col items-center justify-center p-6 sm:p-12 lg:p-16 min-h-[500px]"
+          className="pawz-theme bg-white flex flex-col items-center justify-center p-6 sm:p-12 lg:p-16 min-h-[500px]"
         >
           <div className="w-full max-w-[360px] flex flex-col my-auto py-8">
             <div className="text-center mb-6">
               {badge && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-card text-warning/70 rounded-full text-[10px] font-semibold tracking-wider uppercase mb-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-secondary text-primary border border-border rounded-full text-[10px] font-semibold tracking-wider uppercase mb-2">
                   <ShieldCheck className="w-3.5 h-3.5" /> {badge}
                 </div>
               )}
