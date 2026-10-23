@@ -498,6 +498,9 @@ export async function matchLocalPractices(
             hours_summary
        FROM clinical.vet_referrals
       WHERE tenant_id = $1 AND is_active = true AND address_state = $2
+        AND COALESCE(TRIM(practice_name), '') <> ''
+        AND COALESCE(TRIM(website), '') <> ''
+        AND phone IS NOT NULL AND length(phone) >= 10
       ORDER BY is_emergency DESC, is_24hr DESC, practice_name ASC
       LIMIT 200`,
     [MASTER_TENANT(), patientState],

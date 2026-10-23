@@ -384,7 +384,19 @@ export async function searchDirectory(
     lng?: number | null
   },
 ): Promise<DirectoryPractice[]> {
-  const clauses = [`tenant_id = $1`, `is_active = true`]
+  // Yelp-model completeness (Sunny's directory ruling): a practice is
+  // LISTED only when the contact facts the store carries are present —
+  // name, website, and phone. (clinical.vet_referrals has no email
+  // column; the public partner directory applies the same predicate —
+  // see (site)/partners/directory.) Applied in SQL so inactive or
+  // incomplete rows never reach a listing surface.
+  const clauses = [
+    `tenant_id = $1`,
+    `is_active = true`,
+    `COALESCE(TRIM(practice_name), '') <> ''`,
+    `COALESCE(TRIM(website), '') <> ''`,
+    `phone IS NOT NULL AND length(phone) >= 10`,
+  ]
   const params: any[] = [MASTER_TENANT()]
   if (filters.q) {
     params.push(`%${filters.q}%`)

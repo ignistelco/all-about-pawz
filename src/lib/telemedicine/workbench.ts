@@ -336,6 +336,9 @@ const QUERIES: Record<string, QueryFn> = {
               is_emergency, is_24hr, is_active
          FROM clinical.vet_referrals
         WHERE tenant_id = $1 AND is_active = true
+          AND COALESCE(TRIM(practice_name), '') <> ''
+          AND COALESCE(TRIM(website), '') <> ''
+          AND phone IS NOT NULL AND length(phone) >= 10
         ORDER BY practice_name ASC LIMIT 100`,
       [T()],
     )
@@ -512,18 +515,19 @@ const QUERIES: Record<string, QueryFn> = {
     return shape(res.rows, ["created_at", "insurer_name", "claim_number", "amount_claimed_cents", "amount_approved_cents", "status"])
   },
   // §7.2 — the insurance-partner register (reference data; the admin
-  // desk maintains it). Fail-soft until migration 20261085 lands.
+  // desk maintains it). clinical.insurance_partners is live (verified
+  // 2026-10-23), so this surface reads like every other: a database
+  // error surfaces as an error, never a silent empty state. (The
+  // pre-20261085 fail-soft catch was removed by the ship census.)
   "claims:insurance_partners": async (client) => {
-    const res = await client
-      .query(
-        `SELECT id, name, status, contact_name, contact_email,
-                contact_phone, website, claims_portal_url
-           FROM clinical.insurance_partners
-          WHERE tenant_id = $1
-          ORDER BY (status = 'active') DESC, name ASC LIMIT 100`,
-        [T()],
-      )
-      .catch(() => ({ rows: [] as any[] }))
+    const res = await client.query(
+      `SELECT id, name, status, contact_name, contact_email,
+              contact_phone, website, claims_portal_url
+         FROM clinical.insurance_partners
+        WHERE tenant_id = $1
+        ORDER BY (status = 'active') DESC, name ASC LIMIT 100`,
+      [T()],
+    )
     return shape(res.rows, ["name", "status", "contact_name", "contact_email", "contact_phone", "website", "claims_portal_url"])
   },
 
