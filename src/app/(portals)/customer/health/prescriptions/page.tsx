@@ -101,6 +101,32 @@ export default function MyPrescriptionsPage() {
   const [error, setError] = useState<Record<string, string>>({});
   const [quotes, setQuotes] = useState<Record<string, Quote[]>>({});
   const [quotesLoading, setQuotesLoading] = useState<string | null>(null);
+  const [payingRx, setPayingRx] = useState<string | null>(null);
+
+  // §19.3 — pay a prescription fill through the one (shop) checkout
+  // as a unified line at the partner's published quote price.
+  async function payRx(rx: Rx, q: Quote) {
+    setPayingRx(rx.id);
+    setError((e) => ({ ...e, [rx.id]: '' }));
+    try {
+      const res = await fetch('/api/shop/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [],
+          deliveryMethod: 'ship',
+          address: '',
+          unifiedLines: [{ kind: 'prescription', id: rx.id, pharmacyProfileId: q.partnerId }],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || 'Checkout could not start.');
+      window.location.href = data.url;
+    } catch (e: any) {
+      setError((er) => ({ ...er, [rx.id]: e?.message || 'Checkout could not start.' }));
+      setPayingRx(null);
+    }
+  }
 
   // §19.2 (B7.5): opening a comparison loads the live quotes partner
   // pharmacies have published for this medication from the quote
@@ -301,6 +327,7 @@ export default function MyPrescriptionsPage() {
                               <th className="px-3 py-2 font-semibold">Price</th>
                               <th className="px-3 py-2 font-semibold">Delivery</th>
                               <th className="px-3 py-2 font-semibold">Quoted</th>
+                              <th className="px-3 py-2 font-semibold"><span className="sr-only">Pay</span></th>
                             </tr>
                           </thead>
                           <tbody>
@@ -325,6 +352,21 @@ export default function MyPrescriptionsPage() {
                                 </td>
                                 <td className="px-3 py-2 text-muted-foreground">
                                   {new Date(q.quotedAt).toLocaleDateString()}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {/* §19.3 — pay this quote through the
+                                      one checkout as a unified Rx line;
+                                      payment routes the Rx to this
+                                      pharmacy (webhook settlement). */}
+                                  <button
+                                    type="button"
+                                    disabled={payingRx === rx.id}
+                                    onClick={() => void payRx(rx, q)}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                                  >
+                                    <Truck className="size-3.5" />
+                                    {payingRx === rx.id ? 'Opening…' : 'Pay & send Rx'}
+                                  </button>
                                 </td>
                               </tr>
                             ))}

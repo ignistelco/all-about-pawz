@@ -6,6 +6,7 @@ import {
   Stethoscope,
   CalendarPlus,
   ClipboardList,
+  CreditCard,
   Download,
   Mail,
   Pill,
@@ -34,6 +35,7 @@ interface Consult {
   chiefComplaint: string | null;
   grossConsultFeeCents: number;
   currency: string;
+  chargeStatus: string | null;
   soapFinalizedAt: string | null;
   createdAt: string;
 }
@@ -80,6 +82,32 @@ export default function VetAppointmentsPage() {
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const [actState, setActState] = useState<Record<string, string>>({});
+  const [paying, setPaying] = useState<string | null>(null);
+  const [payState, setPayState] = useState<Record<string, string>>({});
+
+  // §19.3 — pay this consult through the one (shop) checkout as a
+  // unified line; the webhook records + succeeds the charge.
+  async function payConsult(c: Consult) {
+    setPaying(c.id);
+    setPayState((s) => ({ ...s, [c.id]: '' }));
+    try {
+      const res = await fetch('/api/shop/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [],
+          deliveryMethod: 'pickup',
+          unifiedLines: [{ kind: 'consult', id: c.id }],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || 'Checkout could not start.');
+      window.location.href = data.url;
+    } catch (e: any) {
+      setPayState((s) => ({ ...s, [c.id]: e?.message || 'Checkout could not start.' }));
+      setPaying(null);
+    }
+  }
 
   const TERMINAL = ['completed', 'in_progress', 'cancelled', 'no_show', 'failed'];
   const changeable = (c: Consult) => !TERMINAL.includes(c.status) && !c.soapFinalizedAt;
@@ -342,6 +370,30 @@ export default function VetAppointmentsPage() {
                     {actState[c.id] && (
                       <p className="text-[12px] text-muted-foreground">{actState[c.id]}</p>
                     )}
+                  </div>
+                )}
+
+                {/* §19.3 — pay this consult through the one checkout
+                    (unified line; the charge settles on payment). */}
+                {c.chargeStatus !== 'succeeded' && c.status !== 'cancelled' && c.grossConsultFeeCents > 0 && (
+                  <div className="px-5 py-3.5 border-t border-border space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={paying === c.id}
+                        onClick={() => void payConsult(c)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                      >
+                        <CreditCard className="size-3.5" />
+                        {paying === c.id ? 'Opening checkout…' : `Pay consult fee ${feeLabel(c.grossConsultFeeCents, c.currency)}`}
+                      </button>
+                      <span className="text-[11px] text-muted-foreground">
+                        {c.chargeStatus === 'pending'
+                          ? 'Charge recorded — payment not completed yet.'
+                          : 'Pay online through the secure checkout; you can add shop items to the same order from the bag.'}
+                      </span>
+                    </div>
+                    {payState[c.id] && <p className="text-[12px] text-destructive">{payState[c.id]}</p>}
                   </div>
                 )}
 

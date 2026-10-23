@@ -4,6 +4,7 @@ import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
+import { resolveUnifiedLines, type ResolvedUnifiedLine } from "@/lib/shop/unified-lines"
 import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
 import { validateGiftCardForCheckout, type GiftCardRow } from "@/lib/gift-cards"
 import type { PromoLine } from "@/lib/enterprise/promotions"
@@ -69,8 +70,12 @@ export async function POST(req: NextRequest) {
 
   const {
     items, deliveryMethod = "ship",
-    email, phone, notes,
+    phone, notes,
   } = body
+  // The contact email defaults to the signed-in account's — the
+  // session is the authority (§19.3's consult/Rx doors post no email);
+  // a body email (the bag island's) wins when present.
+  const email = typeof body?.email === "string" && body.email.trim() ? body.email : user.email
   // An offer code attached to the bag (Offers page APPLY or typed into
   // the bag) rides along here and is honored in section 2c — validated
   // against the coupon machinery, never trusted from the client.
@@ -87,8 +92,22 @@ export async function POST(req: NextRequest) {
     typeof body?.giftCardCode === "string" && body.giftCardCode.trim()
       ? body.giftCardCode.trim()
       : null
+  // §19.3 unified lines (B7.4): a consult and/or a prescription fill
+  // riding this same checkout (lib/shop/unified-lines resolves their
+  // prices server-side in section 2e). A checkout may carry unified
+  // lines with an empty bag.
+  const unifiedRequests: { kind: "consult" | "prescription"; id: string; pharmacyProfileId?: string }[] =
+    Array.isArray(body?.unifiedLines)
+      ? (body.unifiedLines as any[])
+          .filter((l) => l && (l.kind === "consult" || l.kind === "prescription") && typeof l.id === "string")
+          .map((l) => ({
+            kind: l.kind,
+            id: l.id,
+            pharmacyProfileId: typeof l.pharmacyProfileId === "string" ? l.pharmacyProfileId : undefined,
+          }))
+      : []
 
-  if (!Array.isArray(items) || items.length === 0) {
+  if ((!Array.isArray(items) || items.length === 0) && unifiedRequests.length === 0) {
     return NextResponse.json({ error: "Your bag is empty." }, { status: 400 })
   }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
@@ -118,9 +137,11 @@ export async function POST(req: NextRequest) {
     // ------------------------------------------------------------------
     // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
     const freeShipping = await hasFreeShipping(user.email).catch(() => false)
-    const resolved = await resolveShopLines(items, { freeShipping })
+    const resolved = items.length === 0
+      ? { ok: true as const, lines: [] as any[], subtotalCents: 0 }
+      : await resolveShopLines(items, { freeShipping })
     if (!resolved.ok) {
-      return NextResponse.json({ error: resolved.error }, { status: resolved.status })
+      return NextResponse.json({ error: (resolved as any).error }, { status: (resolved as any).status })
     }
     const subtotalCents = resolved.subtotalCents
 
@@ -251,6 +272,38 @@ export async function POST(req: NextRequest) {
     }
 
     // ------------------------------------------------------------------
+    // 2e. UNIFIED LINES (§19.3) — consult + prescription lines resolve
+    //     server-side (fee stamped on the consult record; the chosen
+    //     pharmacy's published quote for the Rx) and join the SAME
+    //     Stripe session + order. Offers/gift cards stay shop-scoped:
+    //     unified amounts add after them, undiscounted — a consult fee
+    //     is a fee, not merchandise. Settlement (charge record + Rx
+    //     routing) happens in the webhook from metadata.unified_lines.
+    // ------------------------------------------------------------------
+    let unifiedLines: ResolvedUnifiedLine[] = []
+    let unifiedCents = 0
+    if (unifiedRequests.length) {
+      const u = await resolveUnifiedLines(customer?.id || null, unifiedRequests)
+      if (!u.ok) {
+        return NextResponse.json({ error: u.error }, { status: u.status })
+      }
+      unifiedLines = u.lines
+      unifiedCents = u.totalCents
+      totalCents += unifiedCents
+      for (const line of unifiedLines) {
+        lineItems.push({
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: line.amountCents,
+            tax_behavior: "inclusive",
+            product_data: { name: line.name },
+          },
+        } as (typeof lineItems)[number])
+      }
+    }
+
+    // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
     //     fulfillment surface). status='pending', payment_status='unpaid',
     //     fulfillment_status='pending'. The webhook flips these to
@@ -295,6 +348,9 @@ export async function POST(req: NextRequest) {
                 debited: false,
               },
             }
+          : {}),
+        ...(unifiedLines.length
+          ? { unified_lines: unifiedLines, unified_cents: unifiedCents }
           : {}),
       },
     } as any)) as any
