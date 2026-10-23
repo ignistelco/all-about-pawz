@@ -28,8 +28,9 @@ const labelStyle: React.CSSProperties = {
 /**
  * The enrollment card (Jaizon 2026-10-21): after sign-in the person
  * lands back here and sets name, phone, address, and the chosen course.
- * Submit → POST /api/learn/enroll → redirect to the customer portal,
- * where the enrollment shows with the module they're on.
+ * Submit → POST /api/learn/enroll → redirect to the classroom canvas
+ * (/learn/classroom, the platform's Learn door per the owner's
+ * 2026-10-22 ruling), opening the just-enrolled course (Journey L11).
  */
 export function EnrollCard({
   courses,
@@ -65,7 +66,9 @@ export function EnrollCard({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.message || data?.error || "Enrollment failed")
-      router.push("/learn/classroom")
+      // Land in the classroom canvas, opening the course just enrolled
+      // in — the API returns its lms course id for exactly this.
+      router.push(data?.courseId ? `/learn/classroom?course=${encodeURIComponent(String(data.courseId))}` : "/learn/classroom")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Enrollment failed")
       setBusy(false)
@@ -145,8 +148,8 @@ export function EnrollCard({
             {busy ? "Enrolling…" : "Complete enrollment →"}
           </button>
           <p style={{ fontSize: 12, color: "#687068", marginTop: 10 }}>
-            You&apos;ll land in your customer portal, where your enrollment and current module
-            stay on your Learn home.
+            You&apos;ll land in your classroom, with this course open and your enrollment
+            on your record.
           </p>
         </div>
       </div>

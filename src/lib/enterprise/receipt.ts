@@ -25,6 +25,7 @@ export type ReceiptData = {
   receiptNumber: string
   date: string
   customerEmail?: string | null
+  customerPhone?: string | null
   customerName?: string | null
   lines: {
     description: string
@@ -289,7 +290,7 @@ export async function loadReceiptData(saleId: string, tenant: string): Promise<R
       SELECT s.id, s.sale_number, s.subtotal, s.discount_total, s.tax_total,
              s.total, s.paid_total, s.change_due, s.sale_at, s.metadata,
              c."firstName" AS customer_first, c."lastName" AS customer_last,
-             c.email AS customer_email
+             c.email AS customer_email, c.phone AS customer_phone
       FROM public.commerce_sales s
       LEFT JOIN public.customers c ON s.customer_id::text = c.id
       WHERE s.id = $1 AND s.tenant_id = $2
@@ -323,6 +324,7 @@ export async function loadReceiptData(saleId: string, tenant: string): Promise<R
       receiptNumber: recRows[0]?.receipt_number || `R-${sale.sale_number}`,
       date,
       customerEmail: sale.customer_email || null,
+      customerPhone: sale.customer_phone || null,
       customerName: sale.customer_first
         ? `${sale.customer_first} ${sale.customer_last || ""}`.trim()
         : null,

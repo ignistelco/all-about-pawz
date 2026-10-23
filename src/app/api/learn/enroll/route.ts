@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
       [user.authUserId, String(course.id)],
     )
     if (existingRows[0]) {
-      return NextResponse.json({ ok: true, enrollmentId: String(existingRows[0].id), alreadyEnrolled: true })
+      return NextResponse.json({ ok: true, enrollmentId: String(existingRows[0].id), courseId: String(course.id), alreadyEnrolled: true })
     }
 
     const modes = Array.isArray(course.delivery_modes) ? course.delivery_modes : []
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
       [String(course.tenant_id), user.authUserId, String(course.id), String(version.id), deliveryMode],
     )
 
-    return NextResponse.json({ ok: true, enrollmentId: String(inserted[0].id), alreadyEnrolled: false })
+    return NextResponse.json({ ok: true, enrollmentId: String(inserted[0].id), courseId: String(course.id), alreadyEnrolled: false })
   } catch (err) {
     console.error("[POST /api/learn/enroll]", err)
     return NextResponse.json(

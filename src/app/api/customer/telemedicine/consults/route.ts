@@ -111,6 +111,17 @@ export async function POST(req: NextRequest) {
     /^[0-9a-f-]{36}$/i.test(body.triageSessionId)
       ? body.triageSessionId
       : null
+  // Journey L20 handoff (optional): the public /book/vet intake this
+  // consult grows out of — the stepper filed it as a clinical.vet_leads
+  // row and its step-8 door carried the id through sign-in. The lead is
+  // claimed for this record only when its owner_email matches the
+  // caller's account email (the L8 identity stitch); an intake filed
+  // under a different email is never claimed by a session that cannot
+  // prove it is theirs.
+  const leadId =
+    typeof body?.leadId === "string" && /^[0-9a-f-]{36}$/i.test(body.leadId)
+      ? body.leadId
+      : null
   if (body?.consent !== true) {
     return NextResponse.json(
       { error: "Telemedicine consent is required to book a consult." },
@@ -131,6 +142,7 @@ export async function POST(req: NextRequest) {
   // the booking write, never able to break it).
   let assignedVetId: string | null = null
   let createdConsultId: string | null = null
+  let leadLinked = false
 
   const result = await withPg(async (client) => {
     // --- Pet: must be the customer's own (crm_pets direct, or a shop dog
@@ -219,6 +231,29 @@ export async function POST(req: NextRequest) {
         /* routing is an enhancement — the queue is the fallback */
       }
     }
+    // L20 link: claim the public intake for this consult when it is
+    // the caller's own (the lead's owner_email against the session
+    // email). The association rides the consult's audit row
+    // (details.vetLeadId below) — the trail every reader of this
+    // booking already trusts — and leadLinked reports what actually
+    // happened. A mismatch simply leaves the consult unlinked; the
+    // booking itself never depends on the claim.
+    if (leadId && user?.email) {
+      try {
+        const leadRows = await client.query(
+          `SELECT owner_email FROM clinical.vet_leads WHERE id = $1::uuid LIMIT 1`,
+          [leadId],
+        )
+        const ownerEmail = String(leadRows.rows[0]?.owner_email || "")
+          .trim()
+          .toLowerCase()
+        leadLinked =
+          ownerEmail !== "" &&
+          ownerEmail === String(user.email).trim().toLowerCase()
+      } catch {
+        leadLinked = false
+      }
+    }
     // HIPAA-standard audit trail: the creation is tagged with the new
     // consult's own id (fail-soft — telemedicine/audit.ts).
     await writeTelemedAudit(client, {
@@ -230,7 +265,12 @@ export async function POST(req: NextRequest) {
       patientRef: consult.petId,
       ipAddress: requestIp(req),
       userAgent: requestUserAgent(req),
-      details: { mode, vetId: consult.vetId, urgencyLevel },
+      details: {
+        mode,
+        vetId: consult.vetId,
+        urgencyLevel,
+        ...(leadLinked && leadId ? { vetLeadId: leadId } : {}),
+      },
     })
     // §2.1 handoff: link the originating triage session so its intake
     // rides this record to the vet. A link that doesn't land never
@@ -246,10 +286,10 @@ export async function POST(req: NextRequest) {
       )
       if (triageLinked) {
         const refreshed = await getMyConsult(client, identity, consult.id)
-        return { consult: refreshed ?? consult, triageLinked }
+        return { consult: refreshed ?? consult, triageLinked, leadLinked }
       }
     }
-    return { consult, triageLinked }
+    return { consult, triageLinked, leadLinked }
   })
 
   if (!result) {
@@ -282,7 +322,7 @@ export async function POST(req: NextRequest) {
     }
   }
   return NextResponse.json(
-    { consult: result.consult, triageLinked: result.triageLinked },
+    { consult: result.consult, triageLinked: result.triageLinked, leadLinked: result.leadLinked },
     { status: 201 },
   )
 }

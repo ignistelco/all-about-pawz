@@ -175,8 +175,8 @@ export async function getPosCatalog(tenantId?: string): Promise<{ items: PosCata
       LEFT JOIN public.commerce_prices cp
         ON cp.catalog_item_id = ci.id
         AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
-      LEFT JOIN (SELECT sku_id, SUM(on_hand) AS qty FROM public.erp_stock_levels WHERE ($2::uuid IS NULL OR warehouse_id = $2) GROUP BY sku_id) stock
-        ON stock.sku_id = ci.sku_id
+      LEFT JOIN LATERAL (SELECT SUM(on_hand) AS qty FROM public.erp_stock_levels
+                          WHERE sku_id = ci.sku_id AND ($2::uuid IS NULL OR warehouse_id = $2)) stock ON true
       LEFT JOIN public.commerce_categories cc ON cc.id::text = ci.metadata->>'category_id'
       WHERE ci.tenant_id = $1 AND ci.active = true AND ci.pos_enabled = true
       ORDER BY ci.name

@@ -42,9 +42,9 @@ async function handleGET(req: Request) {
          FROM public.commerce_catalog_items ci
          JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
          JOIN public.erp_product_variants ev ON ev.id = sku.variant_id
-         LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty
+         LEFT JOIN LATERAL (SELECT SUM(quantity) AS qty
                       FROM public.erp_inventory_movements
-                     GROUP BY sku_id) st ON st.sku_id = sku.id
+                     WHERE sku_id = sku.id) st ON true
         WHERE ci.tenant_id = $1
           AND ci.active = true
           AND ($2::timestamptz IS NULL OR (ci.created_at, ci.id) < ($2::timestamptz, $3::uuid))

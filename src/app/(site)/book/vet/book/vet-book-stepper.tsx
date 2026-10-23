@@ -15,7 +15,10 @@ import { useEffect, useState } from "react"
 // as a clinical.vet_leads row and runs the VCPR gate server-side off
 // clinical.state_vcpr_rules. Step 8 ("Book") renders the route the
 // gate decided: telemedicine (the §19 "Book a Dr" surface is the next
-// door), in_person (the state's rule bars a virtual VCPR — the
+// door — and the filed lead RIDES that door: its id and the gate's
+// state code ride the href, so the book form opens with this intake
+// attached and the consult it posts links back to the lead —
+// Journey L20), in_person (the state's rule bars a virtual VCPR — the
 // response carries the consult door's own refusal language, and the
 // lead routes to practices instead), or referral. The rail's
 // emergency button goes to the real emergency directory — the same
@@ -27,6 +30,10 @@ const BOOK_DOCTOR_HREF = "/customer/health/telemedicine/book"
 type IntakeOutcome = {
   route: "telemedicine" | "in_person" | "referral"
   vcprMessage: string | null
+  // The filed lead + the VCPR gate's state code: both ride the
+  // step-8 "Book a Dr" door into the §19 book form (Journey L20).
+  leadId: string | null
+  stateCode: string | null
 }
 
 const STEPS: [string, string][] = [
@@ -131,7 +138,7 @@ export function VetBookStepper() {
         window.alert(data?.error || "Could not submit right now. Please call (901) 722-1114.")
         return
       }
-      setOutcome({ route: data.route, vcprMessage: data.vcprMessage ?? null })
+      setOutcome({ route: data.route, vcprMessage: data.vcprMessage ?? null, leadId: data.id ?? null, stateCode: data.stateCode ?? null })
       setStep(8)
     } catch {
       window.alert("Could not submit right now. Please call (901) 722-1114.")
@@ -326,6 +333,14 @@ export function VetBookStepper() {
     // §19 "Book a Dr" door, and a state whose VCPR rule bars a virtual
     // start gets that rule's own language, not a telemedicine promise.
     const serviceLabel = SERVICES.find(([v]) => v === service)?.[1] ?? service
+    // The request rides the door (Journey L20): the filed lead's id and
+    // the gate's state code travel in the href — through the portal
+    // gate and sign-in (L4/L19 preserve the full URL) — so the §19
+    // book form opens with this intake attached instead of a blank
+    // form, and the consult it posts links back to this lead.
+    const bookDoctorHref = outcome?.leadId
+      ? `${BOOK_DOCTOR_HREF}?lead=${encodeURIComponent(outcome.leadId)}${outcome.stateCode ? `&state=${encodeURIComponent(outcome.stateCode)}` : ""}`
+      : BOOK_DOCTOR_HREF
     screen = (
       <>
         <div className="eyebrow">Booking</div>
@@ -349,7 +364,7 @@ export function VetBookStepper() {
             <p className="lead">A partner veterinarian will reach out using the contact details you gave. Your state allows a telemedicine consult to start virtually, so you can also book a doctor now — sign-in carries this request with you.</p>
             <div className="actions">
               <button type="button" className="ghost" onClick={() => window.location.reload()}>Start over</button>
-              <button type="button" className="btn" onClick={() => { window.location.href = BOOK_DOCTOR_HREF }}>Book a Dr →</button>
+              <button type="button" className="btn" onClick={() => { window.location.href = bookDoctorHref }}>Book a Dr →</button>
             </div>
           </>
         ) : (

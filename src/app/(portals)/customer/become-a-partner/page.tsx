@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import type { ElementType } from "react"
 import Link from "next/link"
 import {
-  ArrowRight, Building2, Factory, Pill, Scissors, Stethoscope, Store, Network,
+  ArrowRight, Building2, Factory, Megaphone, Pill, Scissors, Stethoscope, Store, Network,
 } from "lucide-react"
 import { APPLICANT_TYPES, type ApplicantType } from "@/components/onboarding/types"
 
@@ -16,6 +16,11 @@ import { APPLICANT_TYPES, type ApplicantType } from "@/components/onboarding/typ
 // they do from the public pages. An application already in flight
 // resumes from the account drawer's status row, or by choosing its path
 // here again — the door finds and resumes it, never duplicates it.
+//
+// The eighth door is the affiliate program (Journey L22): it is not a
+// typed onboarding path — the program runs its own application and
+// dashboard travel at /affiliate — so its door links there instead of
+// into the engine, and says so in its call to action.
 
 export const metadata: Metadata = {
   title: "Become a Partner | All About Pawz",
@@ -38,8 +43,8 @@ export default function BecomeAPartnerPage() {
       <div>
         <h1 className="font-bar text-2xl font-semibold tracking-tight text-foreground">Become a Partner</h1>
         <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
-          Work with All About Pawz — selling, grooming, pharmacy, veterinary care, manufacturing, or a
-          franchise. You&apos;re already signed in, so choosing a path starts its application right away:
+          Work with All About Pawz — selling, grooming, pharmacy, veterinary care, manufacturing, a
+          franchise, or promoting as an affiliate. You&apos;re already signed in, so choosing a path starts its application right away:
           one question at a time, and every answer saves as you go. Your account menu on the main
           site shows your application&apos;s status while it&apos;s in progress, and your partner tools
           appear in that same menu the moment you&apos;re approved.
@@ -69,6 +74,28 @@ export default function BecomeAPartnerPage() {
             </Link>
           )
         })}
+
+        {/* The affiliate door (Journey L22) — the program's own travel:
+            /affiliate carries its application, sign-in, and dashboard,
+            so this door links there rather than into the typed engine. */}
+        <Link
+          href="/affiliate"
+          className="group flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-card transition-colors hover:border-primary"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Megaphone className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-bar text-[15px] font-semibold text-foreground">Affiliate</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </span>
+            <span className="mt-1 block text-[13px] leading-relaxed text-muted-foreground">
+              Share pet products your audience loves, track clicks and commissions, and get paid for your impact.
+            </span>
+            <span className="mt-2.5 block text-[12px] font-semibold text-primary">See the affiliate program</span>
+          </span>
+        </Link>
       </div>
 
       <p className="max-w-2xl text-[13px] leading-relaxed text-muted-foreground">

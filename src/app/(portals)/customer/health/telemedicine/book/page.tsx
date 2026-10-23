@@ -63,6 +63,15 @@ function BookForm() {
   const triageParam = searchParams.get('triage');
   const triageSessionId =
     triageParam && /^[0-9a-f-]{36}$/i.test(triageParam) ? triageParam : null;
+  // Journey L20 handoff: arriving from the public /book/vet/book
+  // stepper carries the filed vet-lead id and the VCPR gate's state
+  // code — the public intake attaches to this consult the same way a
+  // triage session does above. Uuid-shaped / two-letter only.
+  const leadParam = searchParams.get('lead');
+  const leadId =
+    leadParam && /^[0-9a-f-]{36}$/i.test(leadParam) ? leadParam : null;
+  const leadStateParam = (searchParams.get('state') || '').toUpperCase();
+  const leadState = /^[A-Z]{2}$/.test(leadStateParam) ? leadStateParam : null;
   const [pets, setPets] = useState<TelemedPet[]>([]);
   const [shopOnlyPets, setShopOnlyPets] = useState<ShopOnlyPet[]>([]);
   const [hasCustomerRecord, setHasCustomerRecord] = useState(true);
@@ -72,7 +81,8 @@ function BookForm() {
 
   const [petValue, setPetValue] = useState('');
   const [vetId, setVetId] = useState('');
-  const [patientState, setPatientState] = useState('');
+  const [patientState, setPatientState] = useState(leadState ?? '');
+  const [leadIntake, setLeadIntake] = useState<{ petName: string | null; symptomsSummary: string | null } | null>(null);
   const [rule, setRule] = useState<VcprRule | null>(null);
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [urgency, setUrgency] = useState('ROUTINE');
@@ -97,7 +107,10 @@ function BookForm() {
         setShopOnlyPets(Array.isArray(p.shopOnlyPets) ? p.shopOnlyPets : []);
         setHasCustomerRecord(p.hasCustomerRecord !== false);
         if (typeof p.customerState === 'string' && p.customerState) {
-          setPatientState(p.customerState.toUpperCase().slice(0, 2));
+          // The state the traveler arrived with (L20 lead handoff)
+          // wins over the account's home state — it is the state for
+          // THIS consult; the account state only fills an empty pick.
+          setPatientState((prev) => prev || p.customerState.toUpperCase().slice(0, 2));
         }
         setVets(Array.isArray(v.vets) ? v.vets : []);
         if (typeof v.consultFeeCents === 'number') setConsultFeeCents(v.consultFeeCents);
@@ -116,6 +129,28 @@ function BookForm() {
       .then((d) => setRule(d.rule ?? null))
       .catch(() => setRule(null));
   }, [patientState]);
+
+  // L20: load the filed public intake (owner-matched server-side) and
+  // ride its workup into the complaint box — the traveler told this
+  // story on the public door; it stays editable here, and the consult
+  // POST below links the lead to the record it becomes.
+  useEffect(() => {
+    if (!leadId) return;
+    fetch(`/api/book/vet-intake/${leadId}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const intake = d?.intake;
+        if (!intake) return;
+        setLeadIntake({
+          petName: intake.petName ?? null,
+          symptomsSummary: intake.symptomsSummary ?? null,
+        });
+        if (intake.symptomsSummary) {
+          setChiefComplaint((prev) => prev || String(intake.symptomsSummary));
+        }
+      })
+      .catch(() => {});
+  }, [leadId]);
 
   const noPets = useMemo(
     () => !loading && pets.length === 0 && shopOnlyPets.length === 0,
@@ -144,6 +179,7 @@ function BookForm() {
           urgencyLevel: urgency,
           scheduledAt: scheduledAt || undefined,
           triageSessionId: triageSessionId || undefined,
+          leadId: leadId || undefined,
           consent: true,
         }),
       });
@@ -237,6 +273,15 @@ function BookForm() {
           From Pawzsly tele-triage: the symptoms you shared there will be attached to this
           consult, so the vet sees them at intake. Pawzsly collected them — the vet makes
           the clinical call.
+        </div>
+      )}
+
+      {leadIntake && (
+        <div className="border border-primary/30 bg-primary/5 rounded-xl p-4 text-[13px]">
+          From your Book Veterinary Care request: the intake you filed there
+          {leadIntake.petName ? <> for {leadIntake.petName}</> : ''} rides with this
+          consult — its workup is in the “What’s going on?” box below, ready to
+          review rather than retype.
         </div>
       )}
 

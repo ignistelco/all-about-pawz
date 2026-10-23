@@ -136,11 +136,11 @@ const LIST_SQL = `
     ON cp.catalog_item_id = ci.id
     AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
     AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-  LEFT JOIN (
-    SELECT sku_id, SUM(quantity) AS qty
+  LEFT JOIN LATERAL (
+    SELECT SUM(quantity) AS qty
     FROM public.erp_inventory_movements
-    GROUP BY sku_id
-  ) stock ON stock.sku_id = sku.id
+    WHERE sku_id = sku.id
+  ) stock ON true
   LEFT JOIN LATERAL (
     SELECT COALESCE(json_agg(json_build_object(
       'id', m.id, 'url', m.url, 'altText', m.alt_text,
@@ -568,7 +568,8 @@ function gridCoreSql(expandedScope: boolean): string {
 
 // Rows tail: paginate the deduped set FIRST, then pay the media lookup and
 // the review aggregates for the <=48 served rows only. The review aggregate
-// is pre-grouped once over the visible-review set and joined AFTER paging,
+// is filtered to the page's own product ids BEFORE it groups (never a
+// pre-group of the whole visible-review table) and joined after paging,
 // so it feeds one page of rows, not the whole aisle.
 function gridRowsTail(where: string, orderBy: string, perPage: number, offset: number): string {
   return `,
@@ -591,6 +592,7 @@ function gridRowsTail(where: string, orderBy: string, perPage: number, offset: n
       SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
         FROM product_reviews rr
        WHERE rr.visible = true
+         AND rr."productId" = ANY(SELECT id::text FROM page)
        GROUP BY rr."productId"
     ) review ON review.pid = page.id::text
    ORDER BY ${orderBy}`

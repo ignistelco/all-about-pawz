@@ -33,9 +33,9 @@ async function handleGET(
          FROM public.erp_product_variants ev
          JOIN public.erp_product_skus sku ON sku.variant_id = ev.id
          JOIN public.commerce_catalog_items ci ON ci.sku_id = sku.id
-         LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty
+         LEFT JOIN LATERAL (SELECT SUM(quantity) AS qty
                       FROM public.erp_inventory_movements
-                     GROUP BY sku_id) st ON st.sku_id = sku.id
+                     WHERE sku_id = sku.id) st ON true
         WHERE ev.id::text = $1
           AND ci.tenant_id = $2
         LIMIT 1`,

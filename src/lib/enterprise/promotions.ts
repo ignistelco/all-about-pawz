@@ -136,12 +136,11 @@ export async function listPromotions(): Promise<Promotion[]> {
         p.actions,
         COALESCE(c.cnt, 0) AS "couponCount"
       FROM public.commerce_promotions p
-      LEFT JOIN (
-        SELECT promotion_id, COUNT(*) AS cnt
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS cnt
         FROM public.commerce_coupons
-        WHERE promotion_id IS NOT NULL
-        GROUP BY promotion_id
-      ) c ON c.promotion_id = p.id
+        WHERE promotion_id = p.id
+      ) c ON true
       WHERE p.tenant_id = $1
       ORDER BY p.start_at DESC NULLS LAST, p.name ASC, p.code ASC
       `,
@@ -175,12 +174,11 @@ export async function getPromotion(id: string): Promise<Promotion | null> {
         p.actions,
         COALESCE(c.cnt, 0) AS "couponCount"
       FROM public.commerce_promotions p
-      LEFT JOIN (
-        SELECT promotion_id, COUNT(*) AS cnt
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS cnt
         FROM public.commerce_coupons
-        WHERE promotion_id IS NOT NULL
-        GROUP BY promotion_id
-      ) c ON c.promotion_id = p.id
+        WHERE promotion_id = p.id
+      ) c ON true
       WHERE p.id = $1 AND p.tenant_id = $2
       LIMIT 1
       `,

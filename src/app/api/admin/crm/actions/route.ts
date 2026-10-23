@@ -39,6 +39,11 @@ import {
   logTicketEvent,
 } from "@/lib/support/tickets";
 import { resolveActingStaff } from "@/lib/support/actor";
+import {
+  recordSmsMessage,
+  sendSmsStrict,
+  SmsNotConfiguredError,
+} from "@/lib/messaging/sms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -316,9 +321,10 @@ export async function POST(req: NextRequest) {
         // send_rebooking_link; ALSO accept "rebooking_link" (frontend registry
         // ID `cust-rebooking-link` prefix-strips `cust_` → `rebooking_link`).
         // REAL DELIVERY: email goes out through sendEmail (Resend, tenant
-        // key) and the crm_messages row records the honest outcome ('sent'
-        // or 'failed'). SMS has NO provider in this platform — it returns
-        // an honest 501 instead of queueing a message nothing delivers.
+        // key) and SMS through the platform's Twilio provider module
+        // (lib/messaging/sms, BL-10); either way the crm_messages row
+        // records the honest outcome ('sent' or 'failed', with the
+        // provider message id + delivery status for SMS).
         // SUPPORT CHAIN: a send_message row is written ON the customer's
         // support-ticket conversation via lib/support (the same helpers
         // the Support Desk and the profile Send Message modal use), so
@@ -333,23 +339,16 @@ export async function POST(req: NextRequest) {
         }
         const isRebooking = shortAction !== "send_message";
         const channel = isRebooking ? "email" : String(payload.channel || "email").toLowerCase();
-        if (channel === "sms") {
-          return NextResponse.json({ ok: false, error: "Text messaging isn't connected yet — no SMS provider is configured for this platform. Send by email instead." }, { status: 501 });
+        if (channel !== "email" && channel !== "sms") {
+          return NextResponse.json({ ok: false, error: `Unsupported channel "${channel}" — email and text are the connected channels` }, { status: 400 });
         }
-        if (channel !== "email") {
-          return NextResponse.json({ ok: false, error: `Unsupported channel "${channel}" — email is the connected channel` }, { status: 400 });
-        }
-        const custRows = await pgQuery<{ email: string | null; first_name: string | null; last_name: string | null; source_customer_id: string | null }>(
-          `SELECT email, first_name, last_name, source_customer_id::text
+        const custRows = await pgQuery<{ email: string | null; phone: string | null; mobile_phone: string | null; transactional_sms_opt_in: boolean | null; first_name: string | null; last_name: string | null; source_customer_id: string | null }>(
+          `SELECT email, phone, mobile_phone, transactional_sms_opt_in, first_name, last_name, source_customer_id::text
              FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
           [customerId, tenant],
         );
         if (custRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Customer not found" }, { status: 404 });
-        }
-        const email = custRows[0].email;
-        if (!email) {
-          return NextResponse.json({ ok: false, error: "Customer has no email on file — the message was not sent. Add an email to the profile first." }, { status: 400 });
         }
         const firstName = custRows[0].first_name || "there";
         const subject = String(payload.subject || (isRebooking ? "Book your next visit to All About Pawz" : "A message from All About Pawz"));
@@ -359,6 +358,137 @@ export async function POST(req: NextRequest) {
         );
         if (!msgBody) {
           return NextResponse.json({ ok: false, error: "Message body is required" }, { status: 400 });
+        }
+        // ── SMS leg (BL-10): a real Twilio send via lib/messaging/sms.
+        // The message row is written ON the customer's support-ticket
+        // conversation (same model as the email leg below) with
+        // provider 'twilio', the Twilio message id and the live
+        // delivery status; a failed send still records a 'failed' row.
+        if (channel === "sms") {
+          const phone = custRows[0].mobile_phone || custRows[0].phone;
+          if (!phone) {
+            return NextResponse.json({ ok: false, error: "Customer has no phone on file — the message was not sent. Add a phone number to the profile first." }, { status: 400 });
+          }
+          if (custRows[0].transactional_sms_opt_in === false) {
+            return NextResponse.json({ ok: false, error: "This customer has opted out of text messages." }, { status: 403 });
+          }
+          const smsSend = await withPg(async (c) => {
+            try {
+              const sent = await sendSmsStrict(c, tenant, phone, msgBody);
+              return { ok: true as const, sent };
+            } catch (e) {
+              return { ok: false as const, error: e as Error };
+            }
+          });
+          if (!smsSend) {
+            return NextResponse.json({ ok: false, error: "Database unavailable — the text was not sent." }, { status: 503 });
+          }
+          if (!smsSend.ok) {
+            await withPg(async (c) => {
+              await recordSmsMessage(c, {
+                tenantId: tenant,
+                customerId,
+                toAddress: phone,
+                subject,
+                body: msgBody,
+                status: "failed",
+                failureReason: smsSend.error.message,
+                createdBy: actorId && isUuid(actorId) ? actorId : null,
+                metadata: { source: "quick_action", action },
+              });
+            }).catch(() => null);
+            const status = smsSend.error instanceof SmsNotConfiguredError ? 503 : 502;
+            return NextResponse.json({ ok: false, error: smsSend.error.message, customerId, channel: "sms", status: "failed" }, { status });
+          }
+          const sent = smsSend.sent;
+          const actingStaff = await resolveActingStaff().catch(() => null);
+          let smsMessageId: string | null = null;
+          let smsThread: { ticketRef: string; messageId: string } | null = null;
+          let smsTicketId: string | null = null;
+          const appended = await withPg(async (c) => {
+            const name = [custRows[0].first_name, custRows[0].last_name].filter(Boolean).join(" ") || null;
+            const { ticket } = await getOrCreateCustomerTicket(
+              c, tenant,
+              { id: customerId, name, email: custRows[0].email },
+              subject,
+            );
+            const msg = await appendTicketMessage(c, tenant, ticket, {
+              customerId,
+              channel: "sms",
+              direction: "outbound",
+              status: "sent",
+              fromAddress: sent.from,
+              toAddress: phone,
+              subject,
+              body: msgBody,
+              createdBy: actingStaff?.staffId ?? null,
+              provider: "twilio",
+              providerMessageId: sent.sid,
+              deliveryStatus: sent.status,
+              metadata: { source: "quick_action", action },
+            });
+            return { ticketId: ticket.id, ticketRef: ticket.ticketRef, messageId: msg.id };
+          }).catch(() => null);
+          if (appended) {
+            smsMessageId = appended.messageId;
+            smsTicketId = appended.ticketId;
+            smsThread = { ticketRef: appended.ticketRef, messageId: appended.messageId };
+          }
+          if (!smsMessageId) {
+            smsMessageId = await withPg(async (c) =>
+              recordSmsMessage(c, {
+                tenantId: tenant,
+                customerId,
+                toAddress: phone,
+                fromAddress: sent.from,
+                subject,
+                body: msgBody,
+                status: "sent",
+                providerMessageId: sent.sid,
+                deliveryStatus: sent.status,
+                createdBy: actingStaff?.staffId ?? null,
+                metadata: { source: "quick_action", action },
+              }),
+            ).catch(() => null);
+          }
+          if (!smsMessageId) {
+            return NextResponse.json({ ok: false, error: "The text was sent but could not be recorded — check the customer's history before resending.", providerMessageId: sent.sid }, { status: 500 });
+          }
+          if (custRows[0].source_customer_id) {
+            await pgExec(
+              `INSERT INTO public.customer_notifications
+                 (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
+               VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
+                       'The salon replied to your message — read it in Support.',
+                       '/customer/support', $4, now())`,
+              [tenant, custRows[0].source_customer_id, subject, smsMessageId],
+            ).catch(() => {});
+          }
+          if (smsTicketId) {
+            const tid = smsTicketId;
+            await withPg(async (c) => {
+              await c.query(
+                `UPDATE public.support_tickets
+                    SET first_public_reply_at = COALESCE(first_public_reply_at, now()),
+                        status = CASE WHEN status = 'open' THEN 'pending' ELSE status END,
+                        updated_at = now()
+                  WHERE id = $1::uuid`,
+                [tid],
+              ).catch(() => {});
+              await logTicketEvent(c, tenant, tid, {
+                type: "reply",
+                actorStaffId: actingStaff?.staffId ?? null,
+                actorLabel: actingStaff?.name ?? null,
+                detail: { messageId: smsMessageId, source: "quick_action", channel: "sms" },
+              }).catch(() => {});
+            }).catch(() => null);
+          }
+          await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: smsMessageId, afterData: { customerId, channel: "sms", subject, texted: true }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, messageId: smsMessageId, customerId, channel: "sms", status: "sent", texted: true, providerMessageId: sent.sid, thread: smsThread });
+        }
+        const email = custRows[0].email;
+        if (!email) {
+          return NextResponse.json({ ok: false, error: "Customer has no email on file — the message was not sent. Add an email to the profile first." }, { status: 400 });
         }
         // The message row. For send_message it is written ON the
         // customer's support-ticket conversation through the shared

@@ -44,8 +44,8 @@ const ROLLUP_JOIN = `
         AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists
                                  WHERE tenant_id = c.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
         AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-      LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty FROM public.erp_inventory_movements
-                  GROUP BY sku_id) stk ON stk.sku_id = c.sku_id
+      LEFT JOIN LATERAL (SELECT SUM(quantity) AS qty FROM public.erp_inventory_movements
+                  WHERE sku_id = c.sku_id) stk ON true
      WHERE c.bundle_id = b.id AND c.tenant_id = b.tenant_id
   ) comp ON true
 `;
