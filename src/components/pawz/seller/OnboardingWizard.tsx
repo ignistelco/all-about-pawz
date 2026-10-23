@@ -135,14 +135,16 @@ export function serializeStepForm(form: HTMLFormElement): Record<string, unknown
     }
   }
   if (documents.length) data.documents = documents
-  // Strip full identifiers → last four only.
+  // Strip full BANK identifiers → last four only. The tax ID is the
+  // exception: it is sent in full so the API can run its structural
+  // validation on the whole number (lib/sellers/tax-id.ts) — the API
+  // stores only the last four, exactly as it does for every caller.
   for (const key of Object.keys(data)) {
     const lower = key.toLowerCase()
     const v = data[key]
     if (typeof v !== "string") continue
     if (lower.includes("taxid") || lower === "tax_id") {
-      data.tax_id_last4 = v.replace(/\D/g, "").slice(-4)
-      delete data[key]
+      continue
     } else if (lower.includes("accountnumber") || lower === "account_number") {
       data.account_last4 = v.replace(/\D/g, "").slice(-4)
       delete data[key]

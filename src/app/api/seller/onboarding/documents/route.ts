@@ -230,6 +230,36 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // The seller's own tax-document register (census G.10): a filed
+      // W-9 is a tax document ON the seller's account, not only a desk
+      // task — upsert the seller_tax_documents row the Payments → Tax
+      // documents surface reads, pointing at the stored file. One row
+      // per seller per tax year; a re-upload replaces the file.
+      if (isW9) {
+        const taxYear = new Date().getFullYear();
+        const existingDoc = await c.query(
+          `SELECT id FROM public.seller_tax_documents
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND doc_type = 'W-9' AND tax_year = $3
+            LIMIT 1`,
+          [tenant, sellerId, taxYear],
+        );
+        if (existingDoc.rows[0]) {
+          await c.query(
+            `UPDATE public.seller_tax_documents
+                SET document_url = $1, status = 'submitted'
+              WHERE id = $2::uuid`,
+            [storagePath, String((existingDoc.rows[0] as { id: string }).id)],
+          );
+        } else {
+          await c.query(
+            `INSERT INTO public.seller_tax_documents
+               (tenant_id, seller_id, doc_type, tax_year, document_url, status)
+             VALUES ($1, $2::uuid, 'W-9', $3, $4, 'submitted')`,
+            [tenant, sellerId, taxYear, storagePath],
+          );
+        }
+      }
+
       // The partner-wizard document record (Crew A pipeline contract):
       // partner_application_documents with application_kind 'seller' and
       // application_id = the seller_partner_applications id matched by

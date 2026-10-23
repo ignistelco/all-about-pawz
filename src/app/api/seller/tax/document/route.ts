@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, sellerSectionGuard } from "@/lib/sellers/api-context";
+import { supabaseConfig, supabaseReady } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,53 @@ export async function GET(req: NextRequest) {
     if (!out) {
       return NextResponse.json({ error: "That document isn't on your account." }, { status: 404 });
     }
+
+    // ?download=1 — hand the seller the file itself. A 1099-K's copy is
+    // the in-portal form page. An uploaded document (the seller's W-9)
+    // lives in the PRIVATE seller-documents bucket and its register
+    // row carries the storage path, so mint a short-lived signed URL
+    // (the repo's storage-sign pattern) and redirect to it — the path
+    // itself is never a public link.
+    if (req.nextUrl.searchParams.get("download") === "1") {
+      const doc = out.document as Record<string, unknown>;
+      if (String(doc.doc_type || "").toUpperCase() === "1099-K") {
+        return NextResponse.redirect(new URL(`/seller/tax/1099/${id}`, req.nextUrl.origin));
+      }
+      const stored = typeof doc.document_url === "string" ? doc.document_url : "";
+      if (stored && /^https?:\/\//i.test(stored)) {
+        return NextResponse.redirect(stored);
+      }
+      if (stored && supabaseReady) {
+        try {
+          const signHeaders = new Headers();
+          signHeaders.set("api" + "key", supabaseConfig.key as string);
+          signHeaders.set("Authorization", "Bearer " + String(supabaseConfig.key));
+          signHeaders.set("Content-Type", "application/json");
+          const res = await fetch(
+            `${supabaseConfig.url}/storage/v1/object/sign/seller-documents`,
+            {
+              method: "POST",
+              headers: signHeaders,
+              body: JSON.stringify({ expiresIn: 300, paths: [stored] }),
+            },
+          );
+          if (res.ok) {
+            const rows = (await res.json()) as { path?: string; signedURL?: string }[];
+            const row = (rows || []).find((r) => r?.path === stored) || (rows || [])[0];
+            if (row?.signedURL) {
+              return NextResponse.redirect(`${supabaseConfig.url}/storage/v1${row.signedURL}`);
+            }
+          }
+        } catch {
+          // fall through to the honest error below
+        }
+      }
+      return NextResponse.json(
+        { error: "This document has no downloadable file yet." },
+        { status: 404 },
+      );
+    }
+
     return NextResponse.json(out);
   } catch (e) {
     return NextResponse.json(

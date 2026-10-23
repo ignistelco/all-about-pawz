@@ -78,8 +78,11 @@ export default function TaxDocsPage() {
                   View form
                 </a>
               ) : d.document_url ? (
+                // Uploaded documents (the W-9) carry a private storage
+                // path, not a public link — the seller's copy is served
+                // by the tax document route, which signs it on request.
                 <a
-                  href={String(d.document_url)}
+                  href={`/api/seller/tax/document?id=${String(d.id)}&download=1`}
                   target="_blank"
                   rel="noreferrer"
                   className="font-medium text-primary hover:underline"
