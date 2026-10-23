@@ -58,6 +58,7 @@ export interface SystemSettings {
   // 6. Social Integrations & Directories (OrgSocialDirectoriesScreen)
   social_instagram_handle: string;
   social_facebook_page: string;
+  social_tiktok_handle: string;
   social_yelp_url: string;
   social_google_business_id: string;
 
@@ -123,6 +124,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
 
   social_instagram_handle: "allaboutpawz",
   social_facebook_page: "allaboutpawzfb",
+  social_tiktok_handle: "",
   social_yelp_url: "https://yelp.com/biz/all-about-pawz",
   social_google_business_id: "gmb_9823472",
 

@@ -129,6 +129,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'business-profile', label: 'Business Profile', icon: Building2 },
       { id: 'org-multiloc', label: 'Locations & Branches', icon: Building2 },
       { id: 'org-brand', label: 'Brand & Identity', icon: Tag },
+      { id: 'org-social', label: 'Social & Directories', icon: Globe },
     ],
   },
   {
@@ -382,6 +383,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onSelectLocation={onSelectLocation}
             />
           )}
+          {activeTab === 'org-social' && (
+            <OrgSocialDirectoriesScreen
+              onNavigateScreen={navigateToScreen}
+              selectedLocation={selectedLocation}
+              onSelectLocation={onSelectLocation}
+              systemSettings={systemSettings}
+              saveSettingsToDb={saveSettingsToDb}
+            />
+          )}
           {activeTab === 'org-brand' && (
             <OrgBrandIdentityScreen
               onNavigateScreen={navigateToScreen}
@@ -480,6 +490,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onNavigateScreen={navigateToScreen}
               selectedLocation={selectedLocation}
               onSelectLocation={onSelectLocation}
+            />
+          )}
+          {activeTab === 'security-posture' && (
+            <SecurityPostureScreen
+              onNavigateScreen={navigateToScreen}
+              selectedLocation={selectedLocation}
+              onSelectLocation={onSelectLocation}
+              systemSettings={systemSettings}
+              saveSettingsToDb={saveSettingsToDb}
             />
           )}
           {(activeTab === 'system-telemetry' || activeTab === 'system' || activeTab === 'health') && (
