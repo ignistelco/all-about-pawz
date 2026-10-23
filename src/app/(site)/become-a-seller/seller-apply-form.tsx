@@ -6,15 +6,21 @@ import { useRouter } from "next/navigation"
 /**
  * The seller interest form from seller-page.html, wired for real: the
  * progress bar tracks completion exactly as in the design, and submit
- * hands the applicant into the real seller onboarding flow
- * (/onboarding?type=business_seller) instead of the template's demo
- * success message.
+ * FIRST files the interest as a real lead (POST
+ * /api/partner-applications/seller — a seller_partner_applications row
+ * plus the follow-up/intake machinery) and only then hands the applicant
+ * into the seller onboarding flow (/onboarding?type=business_seller).
+ * If the filing fails, the applicant stays here with the error shown and
+ * their answers intact — the form never routes away having filed
+ * nothing.
  */
 const FIELD_COUNT = 6
 
 export default function SellerApplyForm() {
   const router = useRouter()
   const [values, setValues] = useState<Record<string, string>>({})
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const filled = Object.values(values).filter((v) => v.trim()).length
   const progress = Math.max(12, Math.round((filled / FIELD_COUNT) * 100))
@@ -31,9 +37,44 @@ export default function SellerApplyForm() {
   return (
     <form
       className="seller-form"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault()
         if (!e.currentTarget.reportValidity()) return
+        if (submitting) return
+        setSubmitting(true)
+        setError(null)
+        try {
+          const res = await fetch("/api/partner-applications/seller", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              businessName: values.businessName ?? "",
+              contactName: values.contactName ?? "",
+              email: values.email ?? "",
+              partner_type: "seller",
+              website: values.website || undefined,
+              businessType: values.businessType || undefined,
+              about: values.about || undefined,
+            }),
+          })
+          if (!res.ok) {
+            const data = (await res.json().catch(() => ({}))) as {
+              error?: string
+            }
+            throw new Error(
+              data.error ||
+                "We could not file your interest just now. Please try again.",
+            )
+          }
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "We could not file your interest just now. Please try again.",
+          )
+          setSubmitting(false)
+          return
+        }
         router.push("/onboarding?type=business_seller")
       }}
     >
@@ -118,8 +159,18 @@ export default function SellerApplyForm() {
           onChange={update("about")}
         ></textarea>
       </div>
-      <button className="btn primary submit-btn" type="submit">
-        Start the conversation <span aria-hidden="true">↗</span>
+      {error ? (
+        <p role="alert" style={{ color: "#b3261e", fontSize: "14px" }}>
+          {error}
+        </p>
+      ) : null}
+      <button
+        className="btn primary submit-btn"
+        type="submit"
+        disabled={submitting}
+      >
+        {submitting ? "Filing your interest…" : "Start the conversation"}{" "}
+        <span aria-hidden="true">↗</span>
       </button>
     </form>
   )

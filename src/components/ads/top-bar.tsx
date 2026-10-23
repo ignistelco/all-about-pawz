@@ -191,11 +191,16 @@ function GlobalSearch({ open, onOpenChange, query, onQueryChange }: {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  // Section search only (front-doors fix, 2026-10-23): the palette used
+  // to fabricate named entities ("Summer Launch 2026", a "Music Lovers"
+  // lookalike) and link them to detail URLs that do not exist
+  // (/ads/ads-manager/campaigns/1). It now searches the portal's real
+  // sections, every one of which resolves.
   const results = query.length > 0 ? [
-    { type: "Campaign", label: `Summer Launch 2026`, href: "/ads/ads-manager/campaigns/1" },
-    { type: "Audience", label: `Lookalike — Music Lovers`, href: "/ads/audiences/1" },
-    { type: "Creative", label: `Audio Ad — Brand Intro`, href: "/ads/creatives/library" },
-    { type: "Report", label: `Monthly Performance Report`, href: "/ads/analytics/reports" },
+    { type: "Section", label: `Campaigns`, href: "/ads/ads-manager/campaigns" },
+    { type: "Section", label: `Audiences`, href: "/ads/audiences" },
+    { type: "Section", label: `Creative library`, href: "/ads/creatives/library" },
+    { type: "Section", label: `Reports`, href: "/ads/analytics/reports" },
   ].filter((r) => r.label.toLowerCase().includes(query.toLowerCase())) : [];
 
   return (

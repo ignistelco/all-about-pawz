@@ -45,15 +45,21 @@ export async function POST(req: NextRequest) {
   const productCategories = str(b.productCategories, 1000)
   const productionCapacity = str(b.productionCapacity, 1000)
   const brandNames = str(b.brandNames, 500)
+  // The public interest form's own fields: its business-type answer and
+  // its free-text "what should we know" answer file here too.
+  const businessType = str(b.businessType, 200)
+  const about = str(b.about, 2000)
 
   // No applicant data is discarded: the fields without columns are
   // composed into the filing summary that rides in `notes`.
   const notes = [
     "Seller application filed from the public seller application form.",
     website ? `Website: ${website}` : null,
+    businessType ? `Business type: ${businessType}` : null,
     productCategories ? `Product categories: ${productCategories}` : null,
     productionCapacity ? `Production capacity: ${productionCapacity}` : null,
     brandNames ? `Brand names: ${brandNames}` : null,
+    about ? `About the business: ${about}` : null,
   ]
     .filter(Boolean)
     .join("\n")

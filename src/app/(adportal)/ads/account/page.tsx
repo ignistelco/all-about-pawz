@@ -123,6 +123,7 @@ export default function AccountPage() {
       </div>
 
       <div className="mt-6 flex gap-3">
+        <Link href="/ads/onboarding"><Button variant="secondary">Ad Center setup</Button></Link>
         <Link href="/ads/billing/payment-methods"><Button variant="secondary">Payment methods</Button></Link>
         <Link href="/ads/billing/transactions"><Button variant="secondary">Billing & transactions</Button></Link>
       </div>

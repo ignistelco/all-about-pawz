@@ -6,7 +6,7 @@ import "./partner-hub.css";
 export const metadata: Metadata = {
   title: "Partner with All About Pawz",
   description:
-    "Veterinarians, grooming salons and franchises, pharmacies, sellers and brands — every way to partner with All About Pawz starts here. Every application lands with our partnerships team as a tracked lead.",
+    "Veterinarians, grooming salons and Leashed software partners, pharmacies, sellers and brands — every way to partner with All About Pawz starts here. Every application lands with our partnerships team as a tracked lead.",
   alternates: { canonical: `${SITE_URL}/partners` },
 };
 
