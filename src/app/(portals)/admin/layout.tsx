@@ -12,6 +12,7 @@ import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import { allowedSectionIds } from '@/lib/admin/portal-nav';
 import { QuickActionProvider, useQuickActionPalette } from '@/providers/QuickActionProvider';
+import TenantSubscriptionGate from '@/components/portal/TenantSubscriptionGate';
 import { GlobalCommandPalette } from '@/components/common/GlobalCommandPalette';
 import { cn } from '@/lib/utils';
 
@@ -244,6 +245,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <QuickActionProvider>
+    <TenantSubscriptionGate />
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans">
       <Sidebar
         activeSection={activeSection}

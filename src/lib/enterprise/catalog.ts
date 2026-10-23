@@ -259,9 +259,22 @@ export async function countCatalogProductsBySource(): Promise<{ all: number; dro
 // storefront reader checked the seller, the catalog readers did not.
 // Items with no seller stamp (house catalog) pass untouched. The
 // id::text comparison avoids a cast failure on any non-uuid stamp.
+//
+// LEASHED TENANT LEG (same gate, extended — never a second gate): the
+// seller's tenant is joined in, and a tenant whose Leashed subscription
+// is on record but not active/trialing hides its listings — the public
+// half of the subscription lockout (design step 6). Sellers on the
+// master tenant (no subscription attached) and tenants with no
+// subscription row yet pass exactly as before: the predicate only bites
+// when a subscription EXISTS and is not active/trialing.
 const PUBLIC_SELLER_GATE = `AND (ci.metadata->>'seller_id' IS NULL OR EXISTS (
   SELECT 1 FROM public.sellers ps
-   WHERE ps.id::text = ci.metadata->>'seller_id' AND ps.status = 'approved'))`
+   WHERE ps.id::text = ci.metadata->>'seller_id' AND ps.status = 'approved'
+     AND (ps.tenant_id IS NULL OR EXISTS (
+       SELECT 1 FROM public.tenants pt
+        WHERE pt.id = ps.tenant_id
+          AND (pt.stripe_subscription_id IS NULL
+               OR pt.subscription_status IN ('active', 'trialing'))))))`
 
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
   const clean = slug.trim().toLowerCase()
