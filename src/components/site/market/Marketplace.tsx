@@ -42,6 +42,7 @@ import type { MarketProduct, MarketUnifiedNode } from "@/lib/shop/market-data"
 import { MarketChrome } from "./chrome"
 import { MarketProductCard } from "./MarketProductCard"
 import { MarketUnifiedSidebar } from "./MarketUnifiedSidebar"
+import { AdSlot } from "@/components/ads/ad-slot"
 
 // ------------------------------- constants ---------------------------------
 
@@ -318,7 +319,18 @@ export function Marketplace({
               {items.length > 0 ? (
                 <>
                   <div className="products marketgrid" id="productGrid">
-                    {items.map((p) => (
+                    {items.slice(0, 8).map((p) => (
+                      <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
+                    ))}
+                    {/* Ad Center in-grid slot (BL-5) — a full-width row
+                        BETWEEN cards, never above the content. Renders
+                        nothing unless a campaign targets plp_in_grid. */}
+                    {items.length > 4 ? (
+                      <div className="plp-in-grid-slot">
+                        <AdSlot placement="plp_in_grid" />
+                      </div>
+                    ) : null}
+                    {items.slice(8).map((p) => (
                       <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
                     ))}
                   </div>
@@ -335,6 +347,11 @@ export function Marketplace({
                       </span>
                     </div>
                   ) : null}
+                  {/* Ad Center below-grid slot (BL-5) — beneath the grid
+                      and its pagination, per the reserved layout. */}
+                  <div className="plp-below-grid-slot">
+                    <AdSlot placement="plp_below_grid" />
+                  </div>
                 </>
               ) : (
                 <div className="marketempty" role="status">
@@ -372,6 +389,14 @@ export function Marketplace({
                 </div>
               )}
             </div>
+
+            {/* Ad Center right rail (BL-5) — the far-right rail the
+                layout reserves for ads. Occupies its grid column only
+                when a campaign actually serves into plp_right_rail
+                (see market.css :has rules); never above the content. */}
+            <aside className="catalog-ad-rail" aria-label="Sponsored">
+              <AdSlot placement="plp_right_rail" />
+            </aside>
           </div>
         </div>
       </section>

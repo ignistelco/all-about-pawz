@@ -49,6 +49,46 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(url)
   }
 
+  // --- Ad Center gate (BL-5): /ads/* is a signed-in portal. Until now
+  // the route tree had NO group-level auth check — pages rendered for
+  // anyone and only the data APIs verified a session. The gate is the
+  // same Supabase session check the /portal/* isolation below runs;
+  // the sign-in page and the OAuth callback stay public (the sign-in
+  // page already honors ?next=, which is set here on the bounce). ---
+  if (pathname === "/ads" || pathname.startsWith("/ads/")) {
+    const adsPublic =
+      pathname === "/ads/signin" || pathname.startsWith("/ads/auth")
+    if (!adsPublic) {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+      if (supabaseUrl && supabaseKey && !supabaseUrl.startsWith("your-")) {
+        let response = NextResponse.next({ request: { headers: request.headers } })
+
+        const supabase = createServerClient(supabaseUrl, supabaseKey, {
+          cookies: {
+            getAll() { return request.cookies.getAll() },
+            setAll(cookiesToSet) {
+              cookiesToSet.forEach(({ name, value, options }) => request.cookies.set({ name, value, ...options }))
+              response = NextResponse.next({ request })
+              cookiesToSet.forEach(({ name, value, options }) => response.cookies.set({ name, value, ...options }))
+            },
+          },
+        })
+
+        const { data: { user } } = await supabase.auth.getUser()
+
+        if (!user) {
+          const url = new URL("/ads/signin", request.url)
+          url.searchParams.set("next", pathname)
+          return NextResponse.redirect(url)
+        }
+
+        return response
+      }
+    }
+  }
+
   // --- Multi-tenant role isolation for /portal/* routes ---
   const matchedPrefix = Object.keys(ROLE_ROUTES).find(prefix => pathname.startsWith(prefix))
 
