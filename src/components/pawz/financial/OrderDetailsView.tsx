@@ -345,7 +345,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
 
   const doRestockLine = (it: OrderItem) => {
     if (!it.product_id) { setRestockMsg(`"${it.product_name || it.name || 'Item'}" has no catalog product on the line — it cannot be restocked from here.`); return; }
-    const qty = Math.max(0, Math.round(restockQtys[it.id] ?? Number(it.quantity) || 0));
+    const qty = Math.max(0, Math.round((restockQtys[it.id] ?? Number(it.quantity)) || 0));
     if (!qty) { setRestockMsg('Enter a quantity to restock.'); return; }
     restockInventory.mutate(
       { sku_id: it.product_id, quantity: qty, reason: `order_${order.id}_restock` } as never,
