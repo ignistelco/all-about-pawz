@@ -58,3 +58,47 @@ export async function hasFreeShipping(email: string | null | undefined): Promise
   if (await hasShippingClub(email)) return true
   return isBathClubMember(email)
 }
+
+export type ShippingClubMembership = {
+  id: string
+  status: string
+  billingInterval: "monthly" | "annual"
+  /** Current plan price for the membership's interval, from clubPrices(). */
+  priceCents: number
+  currentPeriodEnd: string | null
+}
+
+/**
+ * The caller's own Shipping Club membership (latest row) for display —
+ * My Subscriptions shows every platform subscription, and the club's rows
+ * live in shipping_memberships keyed by email. Real rows only: returns
+ * null when the user has never joined. Price comes from the same
+ * clubPrices()/app_settings source as /free-shipping and checkout.
+ */
+export async function getShippingClubMembership(
+  email: string | null | undefined,
+): Promise<ShippingClubMembership | null> {
+  if (!email) return null
+  const rows = await pgQuery<{
+    id: string
+    status: string
+    billing_interval: string | null
+    current_period_end: string | null
+  }>(
+    `SELECT id, status, billing_interval, current_period_end FROM shipping_memberships
+      WHERE lower(email) = lower($1)
+      ORDER BY created_at DESC LIMIT 1`,
+    [email],
+  )
+  const row = rows[0]
+  if (!row) return null
+  const prices = await clubPrices()
+  const interval = row.billing_interval === "annual" ? "annual" : "monthly"
+  return {
+    id: row.id,
+    status: row.status,
+    billingInterval: interval,
+    priceCents: interval === "annual" ? prices.annualCents : prices.monthlyCents,
+    currentPeriodEnd: row.current_period_end,
+  }
+}

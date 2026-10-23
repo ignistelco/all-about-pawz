@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { CalendarClock, PawPrint, Loader2, AlertCircle, Phone } from 'lucide-react';
+import { CalendarClock, PawPrint, Loader2, AlertCircle, Phone, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PromoCodeBox, type AppliedPromo } from '@/components/site/islands/promo-code-box';
 
@@ -19,6 +19,10 @@ import { PromoCodeBox, type AppliedPromo } from '@/components/site/islands/promo
 //   3. SIGNUP — the tier ladder from the tenant catalog, monthly / annual
 //      (12 months for the price of 10), dog picker, promo code (validated
 //      server-side), then Stripe subscription checkout. XL = custom quote.
+//
+// Below the Bath Club states, the page also carries the customer's Free
+// Shipping Club membership (from /api/shipping-club/status) — My
+// Subscriptions is where every platform subscription lives.
 // ============================================================================
 
 type Plan = {
@@ -50,6 +54,17 @@ type Membership = {
 
 type PetOption = { id: string; name: string; weightLbs: string | null; size: string | null };
 
+// The Free Shipping Club membership, from /api/shipping-club/status —
+// a real shipping_memberships row (price from the club's app_settings
+// source), or null when the customer has never joined.
+type ShippingClubMembership = {
+  id: string;
+  status: string;
+  billingInterval: 'monthly' | 'annual';
+  priceCents: number;
+  currentPeriodEnd: string | null;
+};
+
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 
 // useSearchParams needs a Suspense boundary for prerendering.
@@ -74,6 +89,7 @@ function SubscriptionsInner() {
 
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [memberships, setMemberships] = useState<Membership[] | null>(null);
+  const [shippingClub, setShippingClub] = useState<ShippingClubMembership | null>(null);
   const [pets, setPets] = useState<PetOption[]>([]);
   const [verifying, setVerifying] = useState(returning);
   const [notice, setNotice] = useState<string | null>(cancelled ? 'Membership signup cancelled — nothing was charged.' : null);
@@ -95,12 +111,15 @@ function SubscriptionsInner() {
     try {
       // The status route verifies PENDING memberships against Stripe,
       // activates paid ones, and posts perk points — idempotent.
-      const [statusRes, plansRes] = await Promise.all([
+      const [statusRes, plansRes, shipRes] = await Promise.all([
         fetch('/api/subscriptions/status', { cache: 'no-store' }),
         fetch('/api/subscriptions/plans', { cache: 'no-store' }),
+        fetch('/api/shipping-club/status', { cache: 'no-store' }),
       ]);
       const statusData = await statusRes.json().catch(() => ({}));
       const plansData = await plansRes.json().catch(() => ({}));
+      const shipData = await shipRes.json().catch(() => ({}));
+      setShippingClub(shipData?.membership ?? null);
       setMemberships(Array.isArray(statusData?.memberships) ? statusData.memberships : []);
       const planList: Plan[] = Array.isArray(plansData?.plans) ? plansData.plans : [];
       setPlans(planList);
@@ -647,6 +666,88 @@ function SubscriptionsInner() {
           <CalendarClock className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
           <p className="mt-3 text-[14px] font-semibold text-foreground">Memberships aren&apos;t available yet</p>
           <p className="mt-1 text-[13px] text-muted-foreground">Check back soon — the Bath Club is almost here.</p>
+        </div>
+      )}
+
+      {/* ---------- FREE SHIPPING CLUB ---------- */}
+      {shippingClub ? (
+        <div className="rounded-xl border border-border bg-card shadow-card">
+          <div className="flex items-center justify-between border-b border-border bg-muted/40 px-5 py-3">
+            <div className="flex items-center gap-2.5">
+              <Truck className="h-5 w-5 text-gold-deep" aria-hidden="true" />
+              <p className="text-[14px] font-semibold text-foreground">Free Shipping Club</p>
+            </div>
+            <span
+              className={cn(
+                'rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em]',
+                (shippingClub.status === 'active' || shippingClub.status === 'trialing') &&
+                  'bg-green-100 text-green-700',
+                shippingClub.status === 'pending' && 'bg-neutral-100 text-neutral-600',
+                shippingClub.status !== 'active' &&
+                  shippingClub.status !== 'trialing' &&
+                  shippingClub.status !== 'pending' &&
+                  'bg-amber-100 text-amber-700',
+              )}
+            >
+              {shippingClub.status === 'pending' ? 'Payment pending' : shippingClub.status}
+            </span>
+          </div>
+          <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Price</p>
+              <p className="mt-1 text-[16px] font-bold tabular-nums text-foreground">
+                {money(shippingClub.priceCents)}
+                <span className="text-[12px] font-normal text-muted-foreground">
+                  /{shippingClub.billingInterval === 'annual' ? 'yr' : 'mo'}
+                </span>
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Benefit</p>
+              <p className="mt-1 text-[14px] font-semibold text-foreground">Free shipping on shop orders</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {shippingClub.status === 'active' || shippingClub.status === 'trialing'
+                  ? 'Renews'
+                  : 'Period end'}
+              </p>
+              <p className="mt-1 text-[14px] font-semibold text-foreground">
+                {shippingClub.currentPeriodEnd
+                  ? new Date(shippingClub.currentPeriodEnd).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })
+                  : '—'}
+              </p>
+            </div>
+          </div>
+          <div className="border-t border-border px-5 py-4">
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Joined through the{' '}
+              <Link href="/free-shipping" className="font-semibold text-gold-deep">
+                Free Shipping Club page
+              </Link>{' '}
+              — your shipping credit applies automatically at checkout while the membership is active.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Truck className="h-5 w-5 text-gold-deep" aria-hidden="true" />
+            <p className="text-[13px] text-muted-foreground">
+              <span className="font-semibold text-foreground">Free Shipping Club</span> — you&apos;re
+              not a member yet.
+            </p>
+          </div>
+          <Link
+            href="/free-shipping"
+            className="text-[11px] font-bold uppercase tracking-[0.1em] text-gold-deep"
+          >
+            See the club
+          </Link>
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
-import { getStripe, hasFreeShipping } from "@/lib/shipping-club"
+import { getShippingClubMembership, getStripe, hasFreeShipping } from "@/lib/shipping-club"
 import { pgQuery } from "@/lib/pg"
 
 // GET /api/shipping-club/status — membership state, self-healing.
@@ -66,5 +66,14 @@ export async function GET() {
     await verifyPending(String(user.email).toLowerCase()).catch(() => {})
   }
   const member = user?.email ? await hasFreeShipping(user.email) : false
-  return NextResponse.json({ signedIn: Boolean(user?.email), member }, { headers: { "Cache-Control": "private, no-store" } })
+  // The caller's own club row for display surfaces (My Subscriptions) —
+  // read AFTER verifyPending so a just-paid membership shows its settled
+  // state. Null when the user has never joined.
+  const membership = user?.email
+    ? await getShippingClubMembership(String(user.email)).catch(() => null)
+    : null
+  return NextResponse.json(
+    { signedIn: Boolean(user?.email), member, membership },
+    { headers: { "Cache-Control": "private, no-store" } },
+  )
 }
