@@ -1,8 +1,10 @@
 // Seller Success Hub playbooks — Tree A: /seller/success/[playbook].
-// The named programs are the platform's designed set (the same eleven
-// the Success Hub has always listed). Each playbook maps to the live
-// surface and data that operates it, so the playbook page can show
-// the seller's real standing in the program, not just advice.
+// Each playbook maps to the live surface and data that operates it,
+// so the playbook page can show the seller's real standing in the
+// program, not just advice. (Review Incentives was retired with its
+// Success Hub door — no such program exists; Fulfill with Pawz and
+// Restock WFS playbooks point at the real inventory surfaces, not at
+// hub doors.)
 
 export type PlaybookKind =
   | "wfs"
@@ -15,7 +17,6 @@ export type PlaybookKind =
   | "sem"
   | "genai"
   | "flash-deals"
-  | "reviews"
 
 export interface Playbook {
   id: string
@@ -78,7 +79,7 @@ export const PLAYBOOKS: Playbook[] = [
   {
     id: "AutoPrice",
     name: "AutoPrice",
-    desc: "Automatically adjust prices within guardrails you set to stay competitive around the clock.",
+    desc: "Author pricing rules with floor and ceiling guardrails for your listings.",
     kind: "autoprice",
     href: "/seller/pricing/autoprice",
     hrefLabel: "Open AutoPrice",
@@ -106,14 +107,6 @@ export const PLAYBOOKS: Playbook[] = [
     kind: "flash-deals",
     href: "/seller/promotions/flash-deals",
     hrefLabel: "Open Flash Deals",
-  },
-  {
-    id: "review-incentives",
-    name: "Review Incentives",
-    desc: "Encourage authentic buyer reviews with post-purchase follow-up programs that stay within policy.",
-    kind: "reviews",
-    href: "/seller/analytics/success-hub/review-incentives",
-    hrefLabel: "Open Review Incentives",
   },
 ]
 

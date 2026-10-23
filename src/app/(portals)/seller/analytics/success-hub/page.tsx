@@ -3,8 +3,6 @@
 import Link from "next/link"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
-  Truck,
-  PackagePlus,
   Package,
   Star,
   Scale,
@@ -13,24 +11,11 @@ import {
   Megaphone,
   Wand2,
   Flame,
-  MessageSquareHeart,
   ArrowRight,
   Rocket,
 } from "lucide-react"
 
 const PROGRAMS = [
-  {
-    id: "fulfill-with-pawz",
-    icon: Truck,
-    name: "Fulfill with Pawz",
-    desc: "Let Pawz handle storage, packing, and shipping for faster delivery and better buy-box placement.",
-  },
-  {
-    id: "restock-wfs",
-    icon: PackagePlus,
-    name: "Restock WFS",
-    desc: "Keep Pawz fulfillment centers stocked so your offers stay eligible for fast-shipping badges.",
-  },
   {
     id: "restock-seller-fulfilled",
     icon: Package,
@@ -59,7 +44,7 @@ const PROGRAMS = [
     id: "AutoPrice",
     icon: Zap,
     name: "AutoPrice",
-    desc: "Automatically adjust prices within guardrails you set to stay competitive around the clock.",
+    desc: "Author pricing rules with floor and ceiling guardrails for your listings.",
   },
   {
     id: "sem",
@@ -78,12 +63,6 @@ const PROGRAMS = [
     icon: Flame,
     name: "Flash Deals",
     desc: "Run time-limited discounts that get featured placement during promotional events.",
-  },
-  {
-    id: "review-incentives",
-    icon: MessageSquareHeart,
-    name: "Review Incentives",
-    desc: "Encourage authentic buyer reviews with post-purchase follow-up programs that stay within policy.",
   },
 ]
 

@@ -1,33 +1,8 @@
 'use client'
 
-import Link from "next/link"
-import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
-import { Rocket, ArrowLeft, ArrowRight } from "lucide-react"
+// Success Hub door (census SH.3 / List B6.3: connect the doors to the
+// machinery that exists). Restock for seller-fulfilled listings IS
+// the replenishment surface — this door renders it directly, the same
+// re-export pattern the portal uses for its other shared surfaces.
 
-export default function Page() {
-  return (
-    <div>
-      <Link
-        href="/seller/analytics/success-hub"
-        className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" /> Back to Success Hub
-      </Link>
-      <SellerPageHeader
-        title="Restock Seller-Fulfilled"
-        description="Monitor your own warehouse and on-hand inventory, and replenish before stock runs out. Avoid lost sales, listing suppression, and ranking drops from stockouts."
-      />
-      <SellerLeafEmpty
-        icon={Rocket}
-        title="Not launched yet"
-        description="Program details and eligibility requirements will be published here once this program launches."
-      />
-      <div className="mt-6 text-center">
-        <span className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground opacity-60" title="Not available yet">
-          Review inventory levels <ArrowRight className="h-4 w-4" />
-        </span>
-      </div>
-    </div>
-  )
-}
+export { default } from "../../../inventory/replenishment/page"
