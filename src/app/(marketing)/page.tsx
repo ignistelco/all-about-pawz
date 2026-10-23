@@ -22,7 +22,18 @@ const STEPS = [
   { Icon: CheckCircle2, title: "SEE YOU AGAIN", body: ["We look forward to", "your next visit!"] },
 ]
 
-export const revalidate = 600
+// BUILD-ZERO (owner doctrine, 2026-10-23): the homepage is per-host by
+// construction — resolveSiteTenant/resolveSiteTemplate pick the composition
+// from the request's Host — and its house composition awaits
+// getLandingProducts, which throws on a failed catalog read by design. A
+// page like this must never sit in the build's static-generation set: one
+// tenant's homepage would be baked for every host, and in a build
+// environment without the production database the prerender dies on the
+// data layer's failure verdict (deployment dpl_74Jw, "/"). It renders on
+// demand instead; the data layers keep their own caching (tenant +
+// template reads cache 60s, landing products ride the shared
+// unstable_cache), so a request never re-reads the catalog cold.
+export const dynamic = "force-dynamic"
 
 export const metadata = {
   title: "All About Pawz — The connected pet-care experience",
