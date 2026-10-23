@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { requireModuleApi } from "@/lib/admin/modules"
+import { resolveTenantId } from "@/lib/admin-api"
+import { withPg } from "@/lib/crm/enterprise"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 
 // ============================================================================
@@ -82,7 +84,51 @@ export async function GET(req: NextRequest) {
         }
       })
     const subfolders = entries.filter((e) => e.id === null).map((e) => e.name)
-    return NextResponse.json({ prefix, folders, subfolders, items })
+    // G1 media bridge: the library's second store — seller listing media
+    // (public.seller_listing_media, the governed rows behind seller
+    // listings) — surfaced alongside the bucket on the root listing,
+    // source-tagged, so the admin library reaches BOTH stores from one
+    // face. Read-side bridge: moderation decisions stay with the
+    // photo-moderation desk that owns moderation_status.
+    let sellerMedia: Record<string, unknown>[] = []
+    let sellerMediaCounts: Record<string, number> = {}
+    if (!prefix) {
+      const tenant = resolveTenantId(req)
+      const bridged = await withPg(async (c) => {
+        const { rows } = await c.query(
+          `SELECT m.id::text AS id, m.listing_id::text AS listing_id,
+                  l.title AS listing_title, s.display_name AS seller_name,
+                  m.url, m.alt_text, m.is_primary, m.moderation_status, m.created_at
+             FROM public.seller_listing_media m
+             LEFT JOIN public.seller_listings l
+               ON l.id = m.listing_id AND l.tenant_id = m.tenant_id
+             LEFT JOIN public.sellers s
+               ON s.id = l.seller_id AND s.tenant_id = m.tenant_id
+            WHERE m.tenant_id = $1
+            ORDER BY m.created_at DESC LIMIT 200`,
+          [tenant],
+        )
+        const { rows: counts } = await c.query(
+          `SELECT moderation_status, count(*)::int AS n
+             FROM public.seller_listing_media WHERE tenant_id = $1
+            GROUP BY moderation_status`,
+          [tenant],
+        )
+        return { rows, counts }
+      }).catch(() => null)
+      if (bridged) {
+        sellerMedia = bridged.rows.map((r: any) => ({ ...r, source: "seller_listing_media" }))
+        for (const r of bridged.counts as any[]) sellerMediaCounts[String(r.moderation_status)] = Number(r.n)
+      }
+    }
+    return NextResponse.json({
+      prefix,
+      folders,
+      subfolders,
+      items,
+      seller_media: sellerMedia,
+      seller_media_counts: sellerMediaCounts,
+    })
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "Media list failed" }, { status: 502 })
   }

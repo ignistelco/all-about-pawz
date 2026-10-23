@@ -37,6 +37,10 @@
       "schedule": "15 12 * * *"
     },
     {
+      "path": "/api/cron/system-health",
+      "schedule": "0 */6 * * *"
+    },
+    {
       "path": "/api/automations/abandoned-carts",
       "schedule": "30 13 * * *"
     },
