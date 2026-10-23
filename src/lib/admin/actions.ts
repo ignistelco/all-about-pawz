@@ -473,6 +473,7 @@ export type SystemAction =
   | "sys_run_birthday_msgs"
   | "sys_run_duplicate"
   | "sys_run_duplicate_detection"
+  | "sys_dismiss_duplicate_candidate"
   | "sys_run_missing_contact_info"
   | "sys_run_payment_reminders"
   | "sys_run_rebooking"

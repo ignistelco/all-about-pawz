@@ -15,9 +15,20 @@ import React, { useState } from 'react';
 import { CopyCheck, UserX, X } from 'lucide-react';
 import {
   useRunDuplicateDetection,
+  useDismissDuplicateCandidate,
   useRunMissingContactInfo,
   useMergeCustomer,
 } from '@/hooks/admin/useActions';
+
+interface Candidate {
+  id: string;
+  record_a: string;
+  record_b: string;
+  a_name: string | null;
+  b_name: string | null;
+  email: string | null;
+  created_at: string;
+}
 
 interface ClusterMember {
   id: string;
@@ -33,11 +44,15 @@ interface Cluster {
 
 export const DataManagementPanel: React.FC = () => {
   const dupDetect = useRunDuplicateDetection();
+  const dismissCandidate = useDismissDuplicateCandidate();
   const missingInfo = useRunMissingContactInfo();
   const mergeCustomer = useMergeCustomer();
 
   const [open, setOpen] = useState(false);
   const [clusters, setClusters] = useState<Cluster[] | null>(null);
+  // Persisted candidate worklist (§1.22.1) — crm_duplicate_candidates
+  // rows read back from the detection run's response.
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [missing, setMissing] = useState<{ id: string; name: string; missing: string[] }[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,12 +78,26 @@ export const DataManagementPanel: React.FC = () => {
         if (members.length > 1) resolved.push({ email: c.email, members });
       }
       setClusters(resolved);
-      setStatus(resolved.length ? `Found ${resolved.length} duplicate email cluster(s).` : 'No duplicate customers found.');
+      setCandidates(Array.isArray(res?.candidates) ? res.candidates : []);
+      setStatus(resolved.length ? `Found ${resolved.length} duplicate email cluster(s) — ${res?.persisted ?? 0} new candidate pair(s) saved.` : 'No duplicate customers found.');
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Duplicate detection failed.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const dismiss = (candidateId: string) => {
+    dismissCandidate.mutate(
+      { candidate_id: candidateId } as never,
+      {
+        onSuccess: () => {
+          setCandidates((prev) => (prev ? prev.filter((c) => c.id !== candidateId) : prev));
+          setStatus('Candidate dismissed — detection will not resurface this pair.');
+        },
+        onError: (err: any) => setStatus(err?.message || 'Dismiss failed — nothing changed.'),
+      },
+    );
   };
 
   const findMissing = async () => {
@@ -77,6 +106,10 @@ export const DataManagementPanel: React.FC = () => {
     try {
       const res: any = await missingInfo.mutateAsync({});
       setMissing(Array.isArray(res?.customers) ? res.customers : []);
+      // The run also persists the worklist as open crm_tasks (§1.22.4).
+      if (typeof res?.worklistPersisted === 'number') {
+        setStatus(res.worklistPersisted > 0 ? `${res.worklistPersisted} new follow-up task(s) saved to the worklist.` : 'Worklist already up to date — no new tasks.');
+      }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Missing-contact lookup failed.');
     } finally {
@@ -170,6 +203,30 @@ export const DataManagementPanel: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {candidates !== null && candidates.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-semibold text-foreground">Candidate pairs on file ({candidates.length})</div>
+          {candidates.map((c) => (
+            <div key={c.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2 py-1.5 text-[12px]">
+              <span className="truncate">
+                <span className="font-medium text-foreground">{c.a_name || c.record_a.slice(0, 8)}</span>
+                <span className="text-muted-foreground"> ↔ </span>
+                <span className="font-medium text-foreground">{c.b_name || c.record_b.slice(0, 8)}</span>
+                {c.email ? <span className="text-muted-foreground"> · {c.email}</span> : null}
+              </span>
+              <button
+                type="button"
+                disabled={dismissCandidate.isPending}
+                onClick={() => dismiss(c.id)}
+                className="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50 cursor-pointer"
+              >
+                Not duplicates
+              </button>
             </div>
           ))}
         </div>
