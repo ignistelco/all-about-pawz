@@ -35,11 +35,11 @@ import {
 // Billing honesty: the Leashed Stripe price id is read from the
 // app_settings key `leashed.stripe_price_id`. If it is not configured the
 // sequence refuses with LEASHED_PRICE_NOT_CONFIGURED before writing
-// anything — no invented price id, no free tenant. (The onboarding
-// welcome email in src/app/api/onboarding/_lib.ts quotes $69/month while
-// the doctrine price is $79/month — flagged for the owner; this service
-// never quotes a number, it charges whatever the configured Stripe price
-// object says.)
+// anything — no invented price id, no free tenant. Terms (Sunny's ruling
+// 2026-10-23): the subscription starts on a 30-day free trial ($0 today,
+// card collected up front) and auto-renews at the configured price
+// ($79/month) when the trial ends; with no card on file the trial
+// cancels at its end instead of converting unpaid.
 // ============================================================================
 
 export const LEASHED_PRICE_SETTING_KEY = "leashed.stripe_price_id"
@@ -159,6 +159,20 @@ function connectAccountFromAnswers(answers: Record<string, any>): string | null 
 }
 
 /**
+ * The card the business put on file during onboarding, when the answers
+ * carry one (a Stripe payment-method id). Falls back to whatever card
+ * the Stripe customer already carries — see the subscription step.
+ */
+function paymentMethodFromAnswers(answers: Record<string, any>): string | null {
+  const keys = ["stripe_payment_method_id", "payment_method_id", "card_payment_method_id", "paymentMethodId"]
+  for (const k of keys) {
+    const v = answers?.[k]
+    if (typeof v === "string" && v.startsWith("pm_")) return v
+  }
+  return null
+}
+
+/**
  * Provision (or complete the provisioning of) the Leashed business tenant
  * for one completed onboarding case. Safe to call repeatedly.
  */
@@ -273,9 +287,33 @@ export async function provisionBusinessTenant(input: BusinessTenantInput): Promi
       stripeCustomerId = customer.id
     }
     if (!stripeSubscriptionId) {
+      // Trial terms (Sunny's ruling 2026-10-23): 30-day free trial, $0
+      // today, card collected up front, auto-renews at the $79 price
+      // when the trial ends. Put the card on file BEFORE the trial
+      // starts: a payment method named in the onboarding answers wins,
+      // else the first card the Stripe customer already carries; either
+      // is attached (if needed) and set as the customer's default.
+      // No card anywhere → trial_settings cancels the subscription at
+      // trial end rather than converting it unpaid (no card, no trial).
+      let paymentMethodId = paymentMethodFromAnswers(input.answers)
+      if (!paymentMethodId) {
+        const carried = await stripe.paymentMethods.list({ customer: stripeCustomerId, type: "card", limit: 1 })
+        paymentMethodId = carried.data[0]?.id || null
+      }
+      if (paymentMethodId) {
+        const attachedList = await stripe.paymentMethods.list({ customer: stripeCustomerId, limit: 100 })
+        if (!attachedList.data.some((pm) => pm.id === paymentMethodId)) {
+          await stripe.paymentMethods.attach(paymentMethodId, { customer: stripeCustomerId })
+        }
+        await stripe.customers.update(stripeCustomerId, {
+          invoice_settings: { default_payment_method: paymentMethodId },
+        })
+      }
       const sub = await stripe.subscriptions.create({
         customer: stripeCustomerId,
         items: [{ price: priceId }],
+        trial_period_days: 30,
+        trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
         metadata: { type: "leashed_tenant", tenant_slug: slug, onboarding_case_id: input.caseId },
       })
       stripeSubscriptionId = sub.id

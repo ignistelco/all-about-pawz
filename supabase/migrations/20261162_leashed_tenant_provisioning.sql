@@ -28,17 +28,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS portal_module_permissions_grant_unique
   ON public.portal_module_permissions (tenant_id, portal_user_id, module_key);
 
 -- ----------------------------------------------------------------------------
--- OPERATOR STEP (not DDL): the Leashed Stripe price.
+-- OPERATOR STEP — DONE 2026-10-23 on Sunny's order (12:01 EDT ruling).
 --
--- Provisioning reads the Stripe price id for the Leashed monthly plan
--- from app_settings key 'leashed.stripe_price_id' and REFUSES with
--- LEASHED_PRICE_NOT_CONFIGURED while it is unset — no price id is ever
--- invented in code. After creating the Leashed product/price in Stripe
--- (doctrine price: $79/month — note the onboarding welcome email in
--- src/app/api/onboarding/_lib.ts currently quotes $69/month; reconcile
--- before the first tenant is activated), stamp the real price id:
+-- Stripe objects created in the live account (idempotent — reuse, never
+-- duplicate): product "Leashed" = prod_VUkVeHSMVfSJSs; recurring monthly
+-- USD price $79.00 = price_1UTl0oPbnw7rKRI2fQ1HIFle. The setting was
+-- stamped live and verified by SELECT:
 --
 -- INSERT INTO public.app_settings (key, value)
--- VALUES ('leashed.stripe_price_id', '"price_REPLACE_WITH_THE_REAL_ID"'::jsonb)
+-- VALUES ('leashed.stripe_price_id', '"price_1UTl0oPbnw7rKRI2fQ1HIFle"'::jsonb)
 -- ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+--
+-- Provisioning reads the price id from that key and REFUSES with
+-- LEASHED_PRICE_NOT_CONFIGURED while it is unset — no price id is ever
+-- invented in code. Trial terms wired in src/lib/tenants/provision.ts
+-- (same ruling): the subscription starts on a 30-day free trial, $0
+-- today, the tenant's card is collected up front (attached + set as the
+-- customer's default payment method), and it auto-renews at $79/month
+-- when the trial ends; with no card on file the trial cancels at its
+-- end (trial_settings.end_behavior.missing_payment_method = 'cancel').
+-- The onboarding welcome email quote was reconciled to $79 at eece6af9.
 -- ----------------------------------------------------------------------------
