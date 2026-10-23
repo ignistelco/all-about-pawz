@@ -41,6 +41,7 @@ export const COLLECTION_THEMES: CollectionTheme[] = [
   { path: "new/new-for-dogs", title: "New for Dogs", description: "New dog essentials, enrichment, and care finds." },
   { path: "new/new-for-pet-parents", title: "New for Pet Parents", description: "Fresh finds designed to make pet care easier." },
   { path: "new/new-pet-essentials", title: "New Pet Essentials", description: "A practical starting point for welcoming a new pet." },
+  { path: "pets-in-the-classroom", title: "Pets in the Classroom", description: "Habitats, food, and gentle care essentials for classroom pets and the students who learn from them." },
   { path: "pride-for-pets", title: "Pride for Pets", description: "Colorful, joyful picks for every pet and family." },
   { path: "spring", title: "Spring", description: "Fresh-season care, play, and outdoor essentials." },
   { path: "st-patricks-day", title: "St. Patrick's Day", description: "A playful themed collection for the holiday." },
