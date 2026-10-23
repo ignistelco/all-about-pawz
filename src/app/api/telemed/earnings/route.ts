@@ -40,7 +40,7 @@ export async function GET() {
       const earnings = await getVetEarnings(client, vet)
       const payouts = await listVetPayouts(client, vet)
       return { earnings, payouts }
-    }).catch(() => null)
+    })
     if (!out) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     // type 'franchise', not 'groomer'. Failure-isolated.
     let onboardingCaseId: string | null = null
     if (!result.alreadySubmitted) {
-      const submitted = await loadDraft("groomer", id, token).catch(() => null)
+      const submitted = await loadDraft("groomer", id, token)
       const email = submitted?.steps?.["3"]?.email
       if (typeof email === "string" && email) {
         onboardingCaseId = await attachIntakeCase({

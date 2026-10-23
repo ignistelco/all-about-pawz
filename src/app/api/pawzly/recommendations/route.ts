@@ -37,12 +37,12 @@ export async function POST(req: NextRequest) {
     }
 
     const query = petNames.length ? "dog treats toys" : "dog treats"
-    const hits = await searchAlgoliaProducts(query, 4).catch(() => [])
+    const hits = await searchAlgoliaProducts(query, 4)
     // Join the catalog's stock truth by item id (Algolia carries no
     // availability) so a sold-out pick renders Sold Out in chat, matching
     // its shop card. Unresolvable ids stay undefined — unknown is not
     // sold out. Failure here must never cost the picks themselves.
-    const stock = await getCatalogStockByIds(hits.map((p: any) => p.id)).catch(() => new Map<string, boolean>())
+    const stock = await getCatalogStockByIds(hits.map((p: any) => p.id))
     const products = hits.map((p: any) => ({
       id: p.id,
       name: p.name,

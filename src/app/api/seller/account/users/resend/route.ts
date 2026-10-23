@@ -60,6 +60,6 @@ export async function POST(req: NextRequest) {
       acceptUrl: `${appUrl}/seller/team/accept?token=${raw}`,
     }),
     html: `<p>Hi${out.name ? ` ${out.name}` : ""},</p><p><strong>${storeName}</strong> invited you to join their seller team as <strong>${roleLabel}</strong>.</p><p><a href="${appUrl}/seller/team/accept?token=${raw}">Accept the invitation</a> — sign in with this email address (${out.email}). This link expires in 7 days and replaces the previous one.</p>`,
-  }).catch(() => false);
+  });
   return NextResponse.json({ ok: true });
 }

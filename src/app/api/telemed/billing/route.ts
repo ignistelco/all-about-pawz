@@ -39,7 +39,7 @@ export async function GET() {
       const charges = await listVetSessionCharges(client, vet)
       const feeSchedule = await getVetFeeSchedule(client, vet)
       return { charges, feeSchedule }
-    }).catch(() => null)
+    })
     if (!out) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

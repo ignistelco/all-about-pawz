@@ -23,8 +23,8 @@ export async function GET() {
 
     const [points, history, rate] = await Promise.all([
       perksBalance(authUserId),
-      perksHistory(authUserId, 25).catch(() => []),
-      redemptionRate().catch(() => ({ pointsPerDollar: 100, pointsPerCent: 1 })),
+      perksHistory(authUserId, 25),
+      redemptionRate(),
     ])
     return NextResponse.json({ points, pointsPerDollar: rate.pointsPerDollar, history })
   } catch (err: any) {

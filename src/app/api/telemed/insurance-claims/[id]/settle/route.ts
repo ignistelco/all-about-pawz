@@ -49,7 +49,7 @@ export async function POST(
         id,
       )
       return { result }
-    }).catch(() => null)
+    })
     if (!out) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

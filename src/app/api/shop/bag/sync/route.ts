@@ -51,7 +51,7 @@ async function sessionIdentity(): Promise<{ email: string; name: string } | null
 }
 
 export async function POST(req: NextRequest) {
-  const identity = await sessionIdentity().catch(() => null)
+  const identity = await sessionIdentity()
   if (!identity) return NextResponse.json({ ok: false, error: "Not signed in" }, { status: 401 })
 
   const b = await req.json().catch(() => null)

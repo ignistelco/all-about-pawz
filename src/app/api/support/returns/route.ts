@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enter the email used for the order." }, { status: 400 })
   }
 
-  const order = await findOrder(orderId, email).catch(() => null)
+  const order = await findOrder(orderId, email)
   if (!order) {
     return NextResponse.json(
       { error: "We couldn't find an order matching that number and email." },
@@ -106,12 +106,12 @@ export async function POST(req: NextRequest) {
       `SELECT id::text AS id, name, quantity, unit_price
          FROM public.commerce_order_items WHERE order_id = $1::uuid ORDER BY name`,
       [orderId],
-    ).catch(() => [])
+    )
     const open = await pgQuery<{ id: string }>(
       `SELECT id::text AS id FROM public.erp_return_authorizations
         WHERE order_id = $1::uuid AND status::text = ANY($2::text[]) LIMIT 1`,
       [orderId, OPEN_STATUSES],
-    ).catch(() => [])
+    )
     return NextResponse.json({
       ok: true,
       order: { id: order.id, created_at: order.created_at, total: order.total_amount, returnable: order.returnable },
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const crm = await getCustomerByEmail(email).catch(() => null)
+  const crm = await getCustomerByEmail(email)
   if (!crm?.id || !crm.tenantId) {
     return NextResponse.json(
       { error: "We matched your order, but returns need an account on file. Sign in to your customer portal to finish, or open a ticket and we'll start it for you." },

@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. One membership per dog — refuse a duplicate signup for the same dog.
-    const existing = await membershipsFor(email).catch(() => [])
+    const existing = await membershipsFor(email)
     const active = existing.filter((m) => m.status === "ACTIVE" || m.status === "PENDING")
     if (dogId && active.some((m) => m.dogId === dogId)) {
       return NextResponse.json({ error: "This pup already has a Bath Club membership." }, { status: 409 })
@@ -141,7 +141,7 @@ export async function POST(req: NextRequest) {
           firstName: c.firstName,
           lastName: c.lastName,
           stripeCustomerId: c.stripeCustomerId || null,
-        }).catch(() => null)
+        })
       }
     } catch { /* best-effort */ }
 

@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership — only the member's own memberships.
-    const own = await membershipsFor(email).catch(() => [])
+    const own = await membershipsFor(email)
     const membership = own.find((m) => m.id === membershipId)
     if (!membership) {
       return NextResponse.json({ error: "Membership not found." }, { status: 404 })
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
       await markMembershipStatus(membershipId, "ACTIVE")
     }
 
-    const fresh = await membershipById(membershipId).catch(() => null)
+    const fresh = await membershipById(membershipId)
     return NextResponse.json({ membership: fresh })
   } catch (err: any) {
     console.error("[POST /api/subscriptions/manage]", err)
@@ -119,7 +119,7 @@ async function changePlan(membership: Membership, body: any, email: string) {
   if (!planId) {
     return NextResponse.json({ error: "planId is required to change plans." }, { status: 400 })
   }
-  const plan = await getPlan(planId).catch(() => null)
+  const plan = await getPlan(planId)
   if (!plan) {
     return NextResponse.json({ error: "That membership tier isn't available." }, { status: 400 })
   }
@@ -261,6 +261,6 @@ async function changePlan(membership: Membership, body: any, email: string) {
     }
   })()
 
-  const fresh = await membershipById(membershipId).catch(() => null)
+  const fresh = await membershipById(membershipId)
   return NextResponse.json({ membership: fresh })
 }

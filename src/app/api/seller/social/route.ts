@@ -306,7 +306,7 @@ export async function POST(req: NextRequest) {
           status: "failed",
           payload: { ...payloadSummary, error: message },
         }),
-      ).catch(() => null);
+      );
       // A Pinterest 401/403 means the PLATFORM token is bad — surfacing
       // it as 401 would read as the seller being signed out, so upstream
       // auth failures map to 502; genuine 4xx rejections pass through.

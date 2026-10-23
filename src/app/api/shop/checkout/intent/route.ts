@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
     //    feed checkout with a 404).
     // ------------------------------------------------------------------
     // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
-    const freeShipping = await hasFreeShipping(String(user?.email || email)).catch(() => false)
+    const freeShipping = await hasFreeShipping(String(user?.email || email))
     const resolved = await resolveShopLines(items, { freeShipping })
     if (!resolved.ok) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status })
@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
     //    trusted.
     // ------------------------------------------------------------------
     const sessionEmail = String(user?.email || email || "").toLowerCase()
-    const all = (await repo.list("customers").catch(() => [])) as any[]
+    const all = (await repo.list("customers")) as any[]
     const customer =
       all.find(
         (c: any) =>
@@ -165,7 +165,7 @@ export async function POST(req: NextRequest) {
           firstName: customer.firstName,
           lastName: customer.lastName,
           stripeCustomerId: customer.stripeCustomerId || null,
-        }).catch(() => null)
+        })
       : null
 
     // ------------------------------------------------------------------

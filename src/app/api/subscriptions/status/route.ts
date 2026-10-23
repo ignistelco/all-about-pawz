@@ -32,7 +32,7 @@ export async function GET() {
     }
     const email = String(user.email).toLowerCase()
 
-    const all = await membershipsFor(email).catch(() => [])
+    const all = await membershipsFor(email)
     const pending = all.filter((m) => m.status === "PENDING")
     const stripe = getStripe()
 
@@ -45,7 +45,7 @@ export async function GET() {
 
         const session = await stripe.checkout.sessions
           .retrieve(String(sessionId))
-          .catch(() => null)
+
         if (!session) continue
 
         if (session.payment_status === "paid") {
@@ -78,7 +78,7 @@ export async function GET() {
       }
     }
 
-    const memberships = await membershipsFor(email).catch(() => [])
+    const memberships = await membershipsFor(email)
     return NextResponse.json({ memberships, activated })
   } catch (err: any) {
     console.error("[GET /api/subscriptions/status]", err)

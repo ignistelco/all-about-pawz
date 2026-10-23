@@ -41,7 +41,7 @@ export async function GET() {
         vetId: vet.id,
       })
       return { documents, yearTotals }
-    }).catch(() => null)
+    })
     if (!out) {
       return NextResponse.json(
         { ok: false, error: "db_unavailable" },

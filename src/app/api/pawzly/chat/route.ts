@@ -328,7 +328,6 @@ async function gatewayWithTools(args: {
 }
 
 async function petContext(user: { email?: string; authUserId?: string }): Promise<string> {
-  try {
     const email = String(user.email || "").toLowerCase()
     const seen = new Map<string, string>()
     const addPet = (name: string, bits: (string | null)[]) => {
@@ -337,10 +336,10 @@ async function petContext(user: { email?: string; authUserId?: string }): Promis
       seen.set(key, `${String(name).trim()} (${bits.filter(Boolean).join(", ") || "dog"})`)
     }
     // 1) Registered pets (dogs table, via customer record)
-    const customers = (await repo.list("customers").catch(() => [])) as any[]
+    const customers = (await repo.list("customers")) as any[]
     const customer = customers.find((c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId)
     if (customer) {
-      const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+      const dogs = (await repo.list("dogs")) as any[]
       for (const d of dogs.filter((d) => d.customerId === customer.id).slice(0, 4)) {
         addPet(d.name, [d.breedName || d.breed, d.weightLbs ? `${d.weightLbs} lb` : null, d.birthDate ? `born ${String(d.birthDate).slice(0, 10)}` : null])
       }
@@ -348,7 +347,7 @@ async function petContext(user: { email?: string; authUserId?: string }): Promis
     // 2) Pets from grooming bookings (pet name/breed live on the booking row —
     //    a customer can book with a pet that's never registered in dogs)
     if (email) {
-      const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+      const bookings = (await repo.list("bookings")) as any[]
       for (const b of bookings) {
         if (String(b.email || "").toLowerCase() !== email) continue
         if (!b.dogName) continue
@@ -357,9 +356,6 @@ async function petContext(user: { email?: string; authUserId?: string }): Promis
       }
     }
     return [...seen.values()].join("; ")
-  } catch {
-    return ""
-  }
 }
 
 // Shared with the recommendations route — pets the signed-in user owns,
@@ -456,18 +452,17 @@ type OnFilePet = { id: string | null; name: string; breedName: string | null; we
 async function petsOnFileFor(user: any): Promise<OnFilePet[]> {
   if (!user) return []
   const out: OnFilePet[] = []
-  try {
     const email = String(user.email || "").toLowerCase()
-    const customers = (await repo.list("customers").catch(() => [])) as any[]
+    const customers = (await repo.list("customers")) as any[]
     const customer = customers.find((c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId)
     if (customer) {
-      const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+      const dogs = (await repo.list("dogs")) as any[]
       for (const d of dogs.filter((d) => d.customerId === customer.id).slice(0, 4)) {
         out.push({ id: d.id ? String(d.id) : null, name: String(d.name || ""), breedName: d.breedName || d.breed || null, weightLbs: d.weightLbs ? Number(d.weightLbs) : null })
       }
     }
     if (email) {
-      const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+      const bookings = (await repo.list("bookings")) as any[]
       for (const b of bookings) {
         if (String(b.email || "").toLowerCase() !== email || !b.dogName) continue
         if (out.some((p) => p.name.toLowerCase() === String(b.dogName).toLowerCase())) continue
@@ -475,7 +470,6 @@ async function petsOnFileFor(user: any): Promise<OnFilePet[]> {
         if (out.length >= 4) break
       }
     }
-  } catch { /* capture proceeds without the registry */ }
   return out.filter((p) => p.name)
 }
 
@@ -560,7 +554,7 @@ async function bookTurn(args: {
 }): Promise<BookTurn | null> {
   const { history, message, user, req } = args
   const today = chicagoToday()
-  const itemRows = (await listBookableServiceItems().catch(() => [])) as any[]
+  const itemRows = (await listBookableServiceItems()) as any[]
   const services: CaptureService[] = itemRows
     .map((r) => ({ id: String(r.id), name: String(r.name || ""), isPackage: !!r.isPackage }))
     .filter((s) => s.name)
@@ -595,7 +589,7 @@ async function bookTurn(args: {
   for (const s of cap.services) (s as CaptureService & { _cents?: number | null })._cents = centsFor(s)
 
   const dayTimesText = async (date: Ymd): Promise<string> => {
-    const avail = await getDayAvailability(ymdToIso(date), 120).catch(() => null)
+    const avail = await getDayAvailability(ymdToIso(date), 120)
     const label = ymdLabel(date)
     if (!avail) return "I couldn't reach the book just now — give it a moment and ask again."
     if (avail.closed) return `${label} — ${avail.reason.toLowerCase()}. Another day that week? Name it and I'll check the book.`
@@ -644,7 +638,7 @@ async function bookTurn(args: {
 
   // — Complete capture: validate the exact slot, then the PRE-CHECK.
   if (captureReady(cap)) {
-    const slot = await checkSlotAvailable(ymdToIso(cap.date!), cap.time!).catch(() => null)
+    const slot = await checkSlotAvailable(ymdToIso(cap.date!), cap.time!)
     if (slot && slot.ok === false) {
       const alt = await dayTimesText(cap.date!)
       return {
@@ -667,7 +661,7 @@ async function bookTurn(args: {
   // — Earliest-opening asks: "anytime", "first available", "before Sat".
   const deadline = parseBeforeDeadline(message, today)
   if ((deadline || /\bany ?time\b|\bearliest\b|\bfirst available\b|\bsoonest\b|\bnext available\b/i.test(message)) && !cap.time) {
-    const found = await findEarliestOpenings({ from: today, untilExclusive: deadline, daysWanted: 2, perDay: 3 }).catch(() => [])
+    const found = await findEarliestOpenings({ from: today, untilExclusive: deadline, daysWanted: 2, perDay: 3 })
     if (found.length) {
       const lines = found.map((f) => `• ${f.label} — ${joinTimes(f.times)}`)
       const rest = missing.filter((s) => s !== "date" && s !== "time")
@@ -728,7 +722,7 @@ async function openProducts(species: "dog" | "cat" | null) {
   const out: ReturnType<typeof toProductCard>[] = []
   for (const [query, want] of plans) {
     if (out.length >= OPEN_CARD_CAP) break
-    const found = await searchAlgoliaProducts(query, OPEN_POOL).catch(() => [])
+    const found = await searchAlgoliaProducts(query, OPEN_POOL)
     let took = 0
     for (const p of found) {
       if (took >= want || out.length >= OPEN_CARD_CAP) break
@@ -771,7 +765,7 @@ export async function POST(req: NextRequest) {
   // its context instead of stacking more calls. Fail-open — null when the
   // store is empty or slow, and the conversation proceeds ungrounded
   // exactly as before. Skipped for the drawer-open greeting (no message).
-  const ragBlock = message ? await getPawzslyGrounding(message).catch(() => null) : null
+  const ragBlock = message ? await getPawzslyGrounding(message) : null
   const ragSuffix = ragBlock ? `\n\n${ragBlock}` : ""
   // Pet context: prefer the activePet from the frontend store (header dropdown,
   // works for guests), fall back to database lookup for logged-in users.
@@ -873,7 +867,7 @@ export async function POST(req: NextRequest) {
     // Booking mode: answer from the shop's real services list (the same
     // CMS services the site renders), then hand off to the real booking
     // flow. Pawzsly never claims a completed booking.
-    const serviceRows = ((await repo.list("services").catch(() => [])) as any[]).filter((s) => s.visible !== false)
+    const serviceRows = ((await repo.list("services")) as any[]).filter((s) => s.visible !== false)
     const svcLines = serviceRows
       .slice(0, 14)
       .map((s) => {
@@ -957,19 +951,11 @@ export async function POST(req: NextRequest) {
     }>(
       `SELECT title, course_type, total_clock_hours, total_estimated_hours
          FROM lms.courses WHERE is_published ORDER BY sort_order, title`,
-    ).catch(
-      () =>
-        [] as {
-          title: string
-          course_type: string | null
-          total_clock_hours: number | null
-          total_estimated_hours: number | null
-        }[],
     )
     const pathwayNames = (
       await pgQuery<{ name: string }>(
         `SELECT name FROM lms.pathways WHERE is_published ORDER BY name`,
-      ).catch(() => [] as { name: string }[])
+      )
     ).map((p) => p.name)
     const programIntent =
       /course|program|classes|career|become|enroll|training|certificate|school|study|learn to|groomer|technician|trainer|sitter/i.test(
@@ -1160,9 +1146,7 @@ export async function POST(req: NextRequest) {
     message,
   ].join("\n")
   const triageDocs: KbDoc[] =
-    (await withPg((c) => retrieveTriageDocs(c, reportText, species)).catch(
-      () => null,
-    )) ?? []
+    (await withPg((c) => retrieveTriageDocs(c, reportText, species))) ?? []
   const cls = await classifyTriage(
     {
       message,
@@ -1257,7 +1241,7 @@ export async function POST(req: NextRequest) {
   if (urgency !== "EMERGENCY" && context === "shop" && !toolDriven) {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
-      const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
+      const hits = await searchAlgoliaProducts(pick.query, 4)
       products = await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about")))
     }
     // Deterministic backstop (owner report 2026-10-22: conversational
@@ -1275,7 +1259,7 @@ export async function POST(req: NextRequest) {
         const sp =
           species ?? (/\b(cat|kitten|kitty)\b/i.test(message) ? "cat" : /\b(dog|puppy|labrador|retriever|poodle|bulldog|shepherd|corgi|dachshund)\b/i.test(message) ? "dog" : null)
         const q = `${sp ? `${sp} ` : ""}${noun.toLowerCase()}`
-        const hits = await searchAlgoliaProducts(q, 4).catch(() => [])
+        const hits = await searchAlgoliaProducts(q, 4)
         if (hits.length) {
           products = await attachStock(hits.map((p) => toProductCard(p, "Matches what you asked about")))
         }
