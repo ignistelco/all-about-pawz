@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
-import { repo, supabaseReady } from "@/lib/repo"
+import { addMapping } from "@/lib/admin/filters-live"
 
 // ============================================================================
-// /api/admin/filters/[id]/map — map a filter to a category.
-//   body: { category_id?: number | null, display_order?: number }
-//   (category_id === null or omitted → global mapping)
+// /api/admin/filters/[id]/map — assign a filter group to a category.
+// Live store: inserts a public.node_filters row (attribute ↔ taxonomy
+// node). The shop resolves assignments through v_node_filter_spec, and
+// an assignment inherits down the node's subtree.
+//   body: { category_id: <taxonomy node uuid>, display_order?: number }
+//
+// There is NO global mapping in the live store — node_filters always
+// names a node — so a null/omitted category_id is refused with that
+// explanation instead of being written nowhere.
 // ============================================================================
 
 export const runtime = "nodejs"
@@ -18,10 +24,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const { id: filterId } = await ctx.params
 
-  if (!supabaseReady) {
-    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
-  }
-
   let body: Record<string, any>
   try {
     body = await req.json()
@@ -32,17 +34,24 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const categoryId =
     body.category_id === null || body.category_id === undefined || body.category_id === ""
       ? null
-      : Number(body.category_id)
+      : String(body.category_id)
 
-  const payload: Record<string, any> = {
-    filter_id: Number(filterId),
-    category_id: categoryId,
-    display_order: Number(body.display_order ?? 0),
-    created_at: new Date().toISOString(),
+  if (!categoryId) {
+    return NextResponse.json(
+      {
+        error:
+          "Global mappings don't exist in the live taxonomy — a filter is assigned to a category node, and the assignment inherits to its subcategories. Pick a category (a top-level node covers its whole subtree).",
+      },
+      { status: 400 },
+    )
   }
 
   try {
-    const created = await repo.create("pet_category_filters", payload)
+    const created = await addMapping(
+      filterId,
+      categoryId,
+      body.display_order !== undefined ? Number(body.display_order) : undefined,
+    )
     revalidateShop()
     return NextResponse.json({ mapping: created })
   } catch (e) {
