@@ -135,10 +135,13 @@ export async function ensureAuthUser(
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 — portal_users WITH user_id (find-or-update, idempotent)
+// Step 2 — portal_users WITH user_id (find-or-update, idempotent).
+// Exported: the telemed credentialing desk's activation runs these
+// same steps for its §1.2.1/§1.3 last mile (2026-10-23) — one
+// provisioning discipline, two doors.
 // ---------------------------------------------------------------------------
 
-async function upsertPortalUser(
+export async function upsertPortalUser(
   client: PgClientLike,
   opts: {
     tenantId: string; userId: string; roleType: string; portal: string;
@@ -223,7 +226,7 @@ function grantShapeFor(
   }
 }
 
-async function issueIdentityGrant(
+export async function issueIdentityGrant(
   client: PgClientLike,
   opts: {
     userId: string; tenantId: string; displayName: string | null;
