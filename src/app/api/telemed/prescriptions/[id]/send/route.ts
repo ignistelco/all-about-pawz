@@ -87,6 +87,14 @@ export async function POST(
           },
           { status: 422 },
         )
+      case "controlled_barred_by_state":
+        return NextResponse.json(
+          {
+            error: `The state this prescription was written under (${sent.stateCode}) does not allow controlled-substance prescribing under its VCPR rule, so it cannot be sent. If the state rule row is wrong, the correction seat is the admin regulatory surface.`,
+            rule: sent.rule,
+          },
+          { status: 422 },
+        )
     }
   }
   return NextResponse.json({ prescription: sent.prescription })
