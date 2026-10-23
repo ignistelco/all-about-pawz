@@ -182,6 +182,11 @@ CPM is 0).
   up from the request node — the taxonomy's own hierarchy; **no
   descendant rows are ever written**, per spec §21). A request with no
   category context matches only sitewide campaigns.
+- **A8 — two small fields.** `ad_advertisers.display_name` (the Ad
+  Center account surface renames the business; the spec's minimal
+  advertiser table has nowhere to put it) and `ad_events.tracking_id`
+  (the id returned per served ad, so a click joins the impression that
+  produced it — spec §24 returns a tracking_id with nowhere to land).
 - **A7 — frequency identity.** Per spec §13, frequency keys on the
   anonymous `ad_uid` only, never on the person's identity. Serve
   resolves `ad_uid` from the `aapw_avid` cookie (GET) or the request
