@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 
 export const runtime = "nodejs"
@@ -65,6 +66,8 @@ export async function POST(req: NextRequest) {
       return r.rows[0] as { banner_url: string } | undefined
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    // The banner is the seller's PUBLIC shop-page header image.
+    bustPublicShopFaces()
     return NextResponse.json({ ok: true, bannerUrl: out.banner_url })
   } catch (e) {
     return NextResponse.json(

@@ -10,6 +10,7 @@ import {
 import { provisionSellerListing } from "@/lib/sellers/listing-provision"
 import type { SellerQueryFn } from "@/lib/sellers/attribution"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
 
 export const dynamic = "force-dynamic"
 
@@ -309,6 +310,11 @@ export async function POST(req: NextRequest) {
     if ((out as any).error) {
       return NextResponse.json(out, { status: (out as any).status || 500 })
     }
+    // A new listing is public at creation (the writer busts the shop
+    // paths, but the seller signature + governed-listing stamps land
+    // after the writer returns) — bust again so the finished record is
+    // what the public faces re-render.
+    bustPublicShopFaces()
     return NextResponse.json(out, { status: 201 })
   } catch (e) {
     return NextResponse.json(

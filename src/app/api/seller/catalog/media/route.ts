@@ -3,6 +3,7 @@ import { withPg } from "@/lib/crm/enterprise";
 import { listLibraryMedia } from "@/lib/media/library";
 import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
 
 export const dynamic = "force-dynamic";
 
@@ -163,6 +164,8 @@ export async function POST(req: NextRequest) {
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+    // Media is the PDP/gallery face of the listing — public at once.
+    bustPublicShopFaces();
     return NextResponse.json({ ok: true, id: out.id }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
@@ -254,6 +257,7 @@ export async function PATCH(req: NextRequest) {
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+    bustPublicShopFaces();
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json(
@@ -313,6 +317,7 @@ export async function DELETE(req: NextRequest) {
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+    bustPublicShopFaces();
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json(

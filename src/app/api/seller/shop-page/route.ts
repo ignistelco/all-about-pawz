@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust"
 
 export const dynamic = "force-dynamic"
 
@@ -110,6 +111,9 @@ export async function PATCH(req: NextRequest) {
       return r.rows[0] as any
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    // The shop description renders on the seller's PUBLIC shop page —
+    // bust it so the edit shows on the freshness contract.
+    bustPublicShopFaces()
     return NextResponse.json({ ok: true, shopDescription: out.shop_description ?? null })
   } catch (e) {
     return NextResponse.json(

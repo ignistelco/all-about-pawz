@@ -9,6 +9,8 @@ import {
   type BulkListingUpdate,
 } from "@/lib/sellers/bulk-csv";
 import { ensureSellerInventoryRow } from "@/lib/sellers/inventory-entrance";
+import { mirrorStockToPublic } from "@/lib/sellers/stock-bridge";
+import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
 import type { SellerQueryFn } from "@/lib/sellers/attribution";
 
 export const dynamic = "force-dynamic";
@@ -275,6 +277,9 @@ export async function POST(req: NextRequest) {
                 initialAvailable: upd.fields.stock,
               });
             }
+            // Public stock bridge: the variant flag every public
+            // stock read derives from follows the seller's quantity.
+            await mirrorStockToPublic(c, tenant, String(listing.id), upd.fields.stock);
           }
 
           // Storefront mirror: the catalog item the shoppers see follows
@@ -356,6 +361,9 @@ export async function POST(req: NextRequest) {
     if (!out) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     }
+    // Rows that landed changed the public store (title, price, stock,
+    // status): bust the shop faces once for the run.
+    if (out.updated.length > 0) bustPublicShopFaces();
     return NextResponse.json({ ok: true, ...out }, { status: 200 });
   } catch (e) {
     return NextResponse.json(

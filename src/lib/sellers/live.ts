@@ -75,7 +75,12 @@ async function bustSellerShopPage(c: any, sellerId: string) {
       [sellerId],
     )
     const slug = rows[0]?.slug
-    if (slug) revalidatePath(`/seller/${slug}`, "page")
+    if (slug) {
+      // Both public faces of the shop: the storefront (which carries
+      // the live strip) and the dedicated live page.
+      revalidatePath(`/seller/${slug}`, "page")
+      revalidatePath(`/seller/${slug}/live`, "page")
+    }
   } catch {
     /* non-fatal */
   }

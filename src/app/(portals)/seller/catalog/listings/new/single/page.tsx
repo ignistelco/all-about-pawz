@@ -6,6 +6,8 @@ import Link from "next/link"
 import { ArrowLeft, Loader2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 
+type TaxonomyNode = { id: string; name: string; path: string | null; depth: number }
+
 export default function SingleListingPage() {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -17,6 +19,22 @@ export default function SingleListingPage() {
     brand: "",
     sku: "",
   })
+  // Shop category: the listing is filed under a published taxonomy
+  // node (metadata.taxonomy_node_ids) — the predicate the /shop
+  // category grids scope by. Without a category the product renders
+  // on the seller's own shop page but in NO shop category, so the
+  // field is required here.
+  const [categories, setCategories] = useState<TaxonomyNode[]>([])
+  const [categoryId, setCategoryId] = useState("")
+
+  useEffect(() => {
+    fetch("/api/seller/taxonomy", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.nodes)) setCategories(d.nodes)
+      })
+      .catch(() => {})
+  }, [])
 
   // Prefill from Match Catalog (?name=&brand=) when the seller picked an
   // existing platform product to base their listing on.
@@ -41,6 +59,7 @@ export default function SingleListingPage() {
         body: JSON.stringify({
           ...form,
           price_cents: Math.round(parseFloat(form.price || "0") * 100),
+          taxonomy_node_ids: categoryId ? [categoryId] : [],
         }),
       })
       const d = await res.json()
@@ -122,6 +141,28 @@ export default function SingleListingPage() {
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             placeholder="Unique SKU"
           />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium">Shop category *</label>
+          <select
+            required
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+          >
+            <option value="" disabled>
+              Choose where this product appears in the shop…
+            </option>
+            {categories.map((n) => (
+              <option key={n.id} value={n.id}>
+                {(n.path || n.name).replace(/^\/shop\//, "").split("/").join(" › ")}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The category decides which shop pages list this product. It also shows on your
+            seller page either way.
+          </p>
         </div>
         <button
           type="submit"

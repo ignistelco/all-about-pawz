@@ -230,12 +230,24 @@ export async function countCatalogProductsBySource(): Promise<{ all: number; dro
   })) ?? { all: 0, dropship: 0, instore: 0 }
 }
 
+// PUBLIC SELLER GATE — an item stamped with a marketplace seller
+// (metadata.seller_id) is publicly visible only while that seller's
+// store is approved. Without it, an admin suspension flipped the
+// seller's status and 404'd their shop page, but their products kept
+// rendering AND selling in the shop grids and on the PDP: the
+// storefront reader checked the seller, the catalog readers did not.
+// Items with no seller stamp (house catalog) pass untouched. The
+// id::text comparison avoids a cast failure on any non-uuid stamp.
+const PUBLIC_SELLER_GATE = `AND (ci.metadata->>'seller_id' IS NULL OR EXISTS (
+  SELECT 1 FROM public.sellers ps
+   WHERE ps.id::text = ci.metadata->>'seller_id' AND ps.status = 'approved'))`
+
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
   const clean = slug.trim().toLowerCase()
   if (!clean) return null
   return (await withPg(async (client) => {
     const { rows } = await client.query(
-      `${LIST_SQL} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
+      `${LIST_SQL} ${PUBLIC_SELLER_GATE} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
       [DEFAULT_TENANT(), clean],
     )
     return rows[0] ? rowToCatalogProduct(rows[0]) : null
@@ -254,7 +266,7 @@ export async function getCatalogProductBySlugStrict(slug: string): Promise<Catal
   if (!clean) return null
   return withPgStrict(async (client) => {
     const { rows } = await client.query(
-      `${LIST_SQL} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
+      `${LIST_SQL} ${PUBLIC_SELLER_GATE} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
       [DEFAULT_TENANT(), clean],
     )
     return rows[0] ? rowToCatalogProduct(rows[0]) : null
@@ -544,6 +556,9 @@ function gridCoreSql(expandedScope: boolean): string {
       AND ci.ecommerce_enabled = true
       AND COALESCE(ci.metadata->>'slug', '') <> ''
       AND COALESCE(cp.price, es.unit_price) > 0
+      AND (ci.metadata->>'seller_id' IS NULL OR EXISTS (
+        SELECT 1 FROM public.sellers ps
+         WHERE ps.id::text = ci.metadata->>'seller_id' AND ps.status = 'approved'))
       AND ${scopePredicate}
   ),
   ranked AS (

@@ -24,6 +24,13 @@ export default function ListingDetailPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({ name: "", description: "", price: "", brand: "", compareAt: "" })
+  // Shop category (published taxonomy node): the predicate the /shop
+  // category grids scope by. Prefilled from the item's stamped
+  // metadata.taxonomy_node_ids; saving files (or re-files) it.
+  const [categories, setCategories] = useState<
+    { id: string; name: string; path: string | null; depth: number }[]
+  >([])
+  const [categoryId, setCategoryId] = useState("")
   const [shareMeta, setShareMeta] = useState<{ slug: string | null; imageUrl: string | null }>({
     slug: null,
     imageUrl: null,
@@ -54,6 +61,10 @@ export default function ListingDetailPage() {
           compareAt: p.compare_at_cents ? (p.compare_at_cents / 100).toFixed(2) : "",
         })
         setMedia(Array.isArray(d.media) ? d.media : [])
+        const stamped = Array.isArray(p.metadata?.taxonomy_node_ids)
+          ? p.metadata.taxonomy_node_ids
+          : []
+        setCategoryId(typeof stamped[0] === "string" ? stamped[0] : "")
         setIsActive(p.active !== false)
         setShareMeta({
           slug: p.metadata?.slug || null,
@@ -62,6 +73,12 @@ export default function ListingDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
+    fetch("/api/seller/taxonomy", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.nodes)) setCategories(d.nodes)
+      })
+      .catch(() => {})
   }, [id])
 
   const reloadMedia = async () => {
@@ -203,6 +220,7 @@ export default function ListingDetailPage() {
           compare_at_cents: form.compareAt.trim()
             ? Math.round(parseFloat(form.compareAt) * 100)
             : null,
+          taxonomy_node_ids: categoryId ? [categoryId] : [],
         }),
       })
       const d = await res.json()
@@ -295,6 +313,24 @@ export default function ListingDetailPage() {
               </p>
             </div>
             <div />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">Shop category</label>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              <option value="">No category — seller page only</option>
+              {categories.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {(n.path || n.name).replace(/^\/shop\//, "").split("/").join(" › ")}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              The category decides which shop pages list this product.
+            </p>
           </div>
           <button
             type="submit"
