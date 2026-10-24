@@ -20,10 +20,12 @@
  *   this module's exact response contract.
  */
 import { NextResponse } from "next/server";
-import { pgQuery } from "@/lib/pg";
+import { cookies } from "next/headers";
+import { pgQuery, pgQueryStrict } from "@/lib/pg";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
+import { SESSION_COOKIE_NAME, verifySessionToken, isSupabaseAdmin } from "@/lib/pawz-auth";
+import { getCurrentUser } from "@/lib/auth/server";
 import { resolveTenantId as resolveEnvTenantId } from "@/lib/tenant-id";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -183,6 +185,59 @@ async function lmsColumns(table: string): Promise<Set<string>> {
   return cols;
 }
 
+// Write-path column lookup: unlike the lenient read path (which treats a
+// failed catalog lookup as "table not found" and returns honest-empty),
+// a write must NEVER proceed on a guessed catalog — a failed lookup here
+// throws into the caller's 500 instead of letting an insert run blind
+// and its swallowed failure surface as a 201 (see lmsCreate).
+async function lmsColumnsStrict(table: string): Promise<Set<string>> {
+  const rows = await pgQueryStrict<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'lms' AND table_name = $1`,
+    [table],
+  );
+  const cols = new Set(rows.map((r) => r.column_name));
+  lmsColCache.set(table, cols);
+  return cols;
+}
+
+/**
+ * The calling admin's auth user id, for filling author columns on create.
+ * lms.author_id carries the AUTH user id (see lib/lms/teach.ts: a Teach
+ * draft's author_id is actor.authUserId, and course visibility compares
+ * author_id to the auth id) — never a made-up default. Resolution order
+ * mirrors the admin gate (lib/admin/gate): the signed portal session
+ * first (its sub is the auth id), then the Supabase session. Returns
+ * null when no admin identity can be resolved — the caller must then
+ * let the insert fail honestly, not invent an author.
+ */
+export async function adminAuthorIdFromSession(cookieHeader?: string | null): Promise<string | null> {
+  try {
+    if (cookieHeader) {
+      for (const part of cookieHeader.split(";")) {
+        const eq = part.indexOf("=");
+        if (eq < 0) continue;
+        if (part.slice(0, eq).trim() !== SESSION_COOKIE_NAME) continue;
+        const payload = verifySessionToken(decodeURIComponent(part.slice(eq + 1).trim()));
+        if (payload && payload.role === "admin" && payload.scope === "admin") return payload.sub;
+      }
+    } else {
+      const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+      const payload = verifySessionToken(token);
+      if (payload && payload.role === "admin" && payload.scope === "admin") return payload.sub;
+    }
+  } catch {
+    /* fall through to the Supabase path */
+  }
+  try {
+    const user = await getCurrentUser();
+    if (user && (await isSupabaseAdmin(user.id))) return user.id;
+  } catch {
+    /* no resolvable admin identity */
+  }
+  return null;
+}
+
 async function lmsList(table: string, opts: AdminListOpts) {
   const {
     search = "",
@@ -263,8 +318,8 @@ async function lmsCreate(table: string, body: any, opts: AdminRowOpts) {
   const { legacyKey, noTenant = false, pk = "id" } = opts;
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   try {
-    const cols = await lmsColumns(table);
-    if (!cols.size) return emptyList(`lms.${table} not found`);
+    const cols = await lmsColumnsStrict(table);
+    if (!cols.size) return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 });
     const row: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
       if (!cols.has(k)) continue;
@@ -272,15 +327,29 @@ async function lmsCreate(table: string, body: any, opts: AdminRowOpts) {
       row[k] = v;
     }
     if (!noTenant && cols.has("tenant_id")) row.tenant_id = opts.tenantId || ADMIN_TENANT_ID();
+    // Author columns (e.g. announcements.author_id) are NOT NULL with no
+    // default: a caller who omits one used to get a 201 carrying the
+    // unpersisted input row, because pgQuery swallows the failed insert
+    // into [] and the code returned `rows[0] ?? row`. Fill it from the
+    // calling admin's session when resolvable; otherwise the insert
+    // fails below and surfaces as a 500 — never a 201 for a row that
+    // does not exist.
+    if (cols.has("author_id") && (row.author_id === undefined || row.author_id === null)) {
+      const authorId = await adminAuthorIdFromSession();
+      if (authorId) row.author_id = authorId;
+    }
     const keys = Object.keys(row);
     if (!keys.length) return NextResponse.json({ error: "No writable fields in body" }, { status: 400 });
-    const rows = await pgQuery<Record<string, unknown>>(
+    const rows = await pgQueryStrict<Record<string, unknown>>(
       `INSERT INTO lms."${table}" (${keys.map((k) => `"${k}"`).join(", ")})
        VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})
        RETURNING *`,
       keys.map((k) => row[k]),
     );
-    return NextResponse.json(withLegacy({ data: rows[0] ?? row }, legacyKey), { status: 201 });
+    if (!rows.length || !rows[0]) {
+      return NextResponse.json({ error: `create ${table} failed: insert returned no row` }, { status: 500 });
+    }
+    return NextResponse.json(withLegacy({ data: rows[0] }, legacyKey), { status: 201 });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || `create ${table} failed` }, { status: 500 });
   }
@@ -290,8 +359,8 @@ async function lmsUpdate(table: string, id: string, body: any, opts: AdminRowOpt
   const { legacyKey, noTenant = false, pk = "id" } = opts;
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   try {
-    const cols = await lmsColumns(table);
-    if (!cols.size) return emptyList(`lms.${table} not found`);
+    const cols = await lmsColumnsStrict(table);
+    if (!cols.size) return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 });
     if (!cols.has(pk)) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -310,7 +379,10 @@ async function lmsUpdate(table: string, id: string, body: any, opts: AdminRowOpt
       sql += ` AND tenant_id = $${params.length}`;
     }
     sql += ` RETURNING *`;
-    const rows = await pgQuery<Record<string, unknown>>(sql, params);
+    // Strict: a failed update must throw into the 500 below, not surface
+    // as a misleading 404. An empty result here means genuinely no row
+    // matched, which is the only case that stays a 404.
+    const rows = await pgQueryStrict<Record<string, unknown>>(sql, params);
     if (!rows.length) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json(withLegacy({ data: rows[0] }, legacyKey));
   } catch (e: any) {
@@ -321,8 +393,8 @@ async function lmsUpdate(table: string, id: string, body: any, opts: AdminRowOpt
 async function lmsDelete(table: string, id: string, opts: AdminRowOpts) {
   const { noTenant = false, pk = "id" } = opts;
   try {
-    const cols = await lmsColumns(table);
-    if (!cols.size) return emptyList(`lms.${table} not found`);
+    const cols = await lmsColumnsStrict(table);
+    if (!cols.size) return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 });
     if (!cols.has(pk)) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const params: unknown[] = [id];
     let sql = `DELETE FROM lms."${table}" WHERE "${pk}"::text = $1`;
@@ -330,7 +402,9 @@ async function lmsDelete(table: string, id: string, opts: AdminRowOpts) {
       params.push(opts.tenantId || ADMIN_TENANT_ID());
       sql += ` AND tenant_id = $${params.length}`;
     }
-    await pgQuery(sql, params);
+    // Strict: a failed delete must throw into the 500 below, not
+    // surface as a success for a row that was never deleted.
+    await pgQueryStrict(sql, params);
     return NextResponse.json({ success: true });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || `delete ${table} failed` }, { status: 500 });
@@ -443,7 +517,12 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
       return NextResponse.json({ error: `create ${table} failed: ${txt.slice(0, 220)}` }, { status: 502 });
     }
     const rows = (await res.json()) as any[];
-    return NextResponse.json(withLegacy({ data: rows[0] ?? row }, legacyKey), { status: 201 });
+    // Same honesty rule as the LMS path: a 201 must carry the row the
+    // database actually returned, never the unpersisted input.
+    if (!rows.length || !rows[0]) {
+      return NextResponse.json({ error: `create ${table} failed: insert returned no row` }, { status: 502 });
+    }
+    return NextResponse.json(withLegacy({ data: rows[0] }, legacyKey), { status: 201 });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || `create ${table} failed` }, { status: 500 });
   }

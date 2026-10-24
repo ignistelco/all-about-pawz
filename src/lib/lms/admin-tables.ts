@@ -1,7 +1,7 @@
 import "server-only"
 import { NextRequest, NextResponse } from "next/server"
-import { pgQuery } from "@/lib/pg"
-import { resolveTenantId } from "@/lib/admin-api"
+import { pgQuery, pgQueryStrict } from "@/lib/pg"
+import { resolveTenantId, adminAuthorIdFromSession } from "@/lib/admin-api"
 import { requireAdminApi } from "@/lib/admin/gate"
 
 // ============================================================================
@@ -58,6 +58,20 @@ async function tableColumns(table: LmsChainTable): Promise<Set<string>> {
   const cached = columnCache.get(table)
   if (cached) return cached
   const rows = await pgQuery<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'lms' AND table_name = $1`,
+    [table],
+  )
+  const cols = new Set(rows.map((r) => r.column_name))
+  columnCache.set(table, cols)
+  return cols
+}
+
+// Write-path catalog lookup: a failed lookup must throw into the
+// caller's 500, never masquerade as an empty catalog that lets a
+// create return 201 for a row that was never inserted.
+async function tableColumnsStrict(table: LmsChainTable): Promise<Set<string>> {
+  const rows = await pgQueryStrict<{ column_name: string }>(
     `SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'lms' AND table_name = $1`,
     [table],
@@ -148,7 +162,10 @@ export async function lmsTableCreate(req: NextRequest, table: LmsChainTable) {
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
     }
-    const cols = await tableColumns(table)
+    const cols = await tableColumnsStrict(table)
+    if (!cols.size) {
+      return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 })
+    }
     const row: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
       if (!cols.has(k)) continue
@@ -156,16 +173,27 @@ export async function lmsTableCreate(req: NextRequest, table: LmsChainTable) {
       row[k] = v
     }
     if (cols.has("tenant_id")) row.tenant_id = resolveTenantId(req)
+    // Same rule as lib/admin-api lmsCreate: an author column that is
+    // NOT NULL with no default is filled from the calling admin's
+    // session when resolvable; otherwise the insert fails honestly
+    // below instead of returning 201 with no persisted row.
+    if (cols.has("author_id") && (row.author_id === undefined || row.author_id === null)) {
+      const authorId = await adminAuthorIdFromSession(req.headers.get("cookie"))
+      if (authorId) row.author_id = authorId
+    }
     const keys = Object.keys(row)
     if (!keys.length) {
       return NextResponse.json({ error: "No writable fields in body" }, { status: 400 })
     }
-    const rows = await pgQuery<Record<string, unknown>>(
+    const rows = await pgQueryStrict<Record<string, unknown>>(
       `INSERT INTO lms."${table}" (${keys.map((k) => `"${k}"`).join(", ")})
        VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})
        RETURNING *`,
       keys.map((k) => row[k]),
     )
+    if (!rows[0]) {
+      return NextResponse.json({ error: `create ${table} failed: insert returned no row` }, { status: 500 })
+    }
     return NextResponse.json({ data: rows[0] }, { status: 201 })
   } catch (e) {
     console.error(`[admin/lms ${table} create]`, e)
@@ -204,7 +232,10 @@ export async function lmsTableUpdate(req: NextRequest, table: LmsChainTable, id:
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
     }
-    const cols = await tableColumns(table)
+    const cols = await tableColumnsStrict(table)
+    if (!cols.size) {
+      return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 })
+    }
     const sets: string[] = []
     const params: unknown[] = []
     for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
@@ -224,7 +255,9 @@ export async function lmsTableUpdate(req: NextRequest, table: LmsChainTable, id:
       sql += ` AND tenant_id = $${params.length}`
     }
     sql += ` RETURNING *`
-    const rows = await pgQuery<Record<string, unknown>>(sql, params)
+    // Strict: a failed update throws into the 500 below; an empty
+    // result here means genuinely no row matched (404 only for that).
+    const rows = await pgQueryStrict<Record<string, unknown>>(sql, params)
     if (!rows[0]) return NextResponse.json({ error: "Not found" }, { status: 404 })
     return NextResponse.json({ data: rows[0] })
   } catch (e) {
@@ -238,14 +271,19 @@ export async function lmsTableDelete(req: NextRequest, table: LmsChainTable, id:
   if (gate) return gate
   try {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 })
-    const cols = await tableColumns(table)
+    const cols = await tableColumnsStrict(table)
+    if (!cols.size) {
+      return NextResponse.json({ error: `lms.${table} not found` }, { status: 500 })
+    }
     const params: unknown[] = [id]
     let sql = `DELETE FROM lms."${table}" WHERE id = $1::uuid`
     if (cols.has("tenant_id")) {
       params.push(resolveTenantId(req))
       sql += ` AND tenant_id = $2`
     }
-    const rows = await pgQuery<{ id: string }>(`${sql} RETURNING id`, params)
+    // Strict: a failed delete throws into the 500 below instead of
+    // surfacing as a 404 for a row that may exist.
+    const rows = await pgQueryStrict<{ id: string }>(`${sql} RETURNING id`, params)
     if (!rows[0]) return NextResponse.json({ error: "Not found" }, { status: 404 })
     return NextResponse.json({ success: true })
   } catch (e) {
