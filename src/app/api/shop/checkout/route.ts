@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { AFFILIATE_COOKIE } from "@/lib/affiliate"
+import { cartItemsMetadata } from "@/lib/checkout/cart-metadata"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
@@ -46,8 +47,10 @@ import { resolveTenantId } from "@/lib/tenant-id";
 //   3. Creates a Stripe Checkout Session. metadata.flow_type='shop' so the
 //      webhook recognizes it; metadata.commerce_order_id lets the webhook
 //      find the commerce_orders row to UPDATE (no duplicate INSERT).
-//      metadata.cart_items = JSON.stringify(orderItems) so the webhook can
-//      decrement inventory without re-resolving the cart. When an offer
+//      metadata.cart_items carries the cart in the metadata-safe form
+//      (lib/checkout/cart-metadata — Stripe caps values at 500 chars);
+//      the webhook resolves the full lines from commerce_order_items.
+//      When an offer
 //      discounted the order, the session carries a mirrored one-off
 //      Stripe coupon so the amount charged equals the order total.
 //   4. Returns { url, sessionId, orderId, commerceOrderId }.
@@ -633,7 +636,10 @@ export async function POST(req: NextRequest) {
               gift_card_last4: giftCard.cardNumber.slice(-4),
             }
           : {}),
-        cart_items: JSON.stringify(orderItems),
+        // Stripe metadata values cap at 500 chars — see
+        // lib/checkout/cart-metadata. The webhook resolves the full
+        // items from the order's commerce_order_items rows.
+        cart_items: cartItemsMetadata(orderItems),
         customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
         // Affiliate attribution (BL-4): the /r/[code] cookie rides into
         // Stripe metadata; the webhook's conversion writer resolves it

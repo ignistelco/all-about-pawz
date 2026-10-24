@@ -283,6 +283,53 @@ export async function POST(request: NextRequest) {
 }
 
 // ============================================================================
+// Cart items for a paid shop order. Stripe metadata caps values at 500
+// chars, so checkout metadata now carries the full cart JSON only when
+// it fits (lib/checkout/cart-metadata) and a compact id+quantity form
+// otherwise. Every consumer below needs the FULL lines (names +
+// prices), and the full lines are always on the order itself
+// (commerce_order_items, written before the Stripe object exists):
+// parse metadata first, and when it doesn't carry full lines, load
+// them from the order. A metadata parse failure must never take down
+// fulfillment — it falls through to the order rows.
+// ============================================================================
+async function resolveCartItems(supabase: any, session: any, commerceOrderId: unknown): Promise<any[]> {
+  const raw = session?.metadata?.cart_items
+  let items: any[] = []
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) items = parsed
+    } catch {
+      items = []
+    }
+  } else if (Array.isArray(raw)) {
+    items = raw
+  }
+  const carriesFullLines =
+    items.length > 0 &&
+    items.every((i) => i && typeof i.name === "string" && i.name.length > 0 && i.unitPrice != null)
+  if (carriesFullLines) return items
+  if (commerceOrderId) {
+    try {
+      const { data } = await supabase
+        .from("commerce_order_items")
+        .select("product_id, name, quantity, unit_price")
+        .eq("order_id", String(commerceOrderId))
+      if (Array.isArray(data) && data.length > 0) {
+        return data.map((r: any) => ({
+          productId: r.product_id,
+          name: r.name,
+          quantity: r.quantity,
+          unitPrice: r.unit_price,
+        }))
+      }
+    } catch {}
+  }
+  return items
+}
+
+// ============================================================================
 // checkout.session.completed — shop order paid
 // Updates: payment_transactions + commerce_orders + inventory + CRM + receipt
 // ============================================================================
@@ -695,13 +742,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         const { splitCommerceOrderBySeller, markSplitChildrenPaid } = await import(
           "@/lib/sellers/order-split"
         )
-        const cartRawAttr = session?.metadata?.cart_items
-        const cartItemsAttr =
-          typeof cartRawAttr === "string"
-            ? JSON.parse(cartRawAttr)
-            : Array.isArray(cartRawAttr)
-              ? cartRawAttr
-              : []
+        const cartItemsAttr = await resolveCartItems(supabase, session, commerceOrderId)
         await withPg(async (c) => {
           const q = async (sql: string, params: unknown[]) =>
             (await c.query(sql, params as any[])).rows as Record<string, unknown>[]
@@ -768,8 +809,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
       }
 
       // 3. Decrement inventory + log fulfillment event
-      const cartRaw = session?.metadata?.cart_items
-      const cartItems = typeof cartRaw === "string" ? JSON.parse(cartRaw) : (Array.isArray(cartRaw) ? cartRaw : [])
+      const cartItems = await resolveCartItems(supabase, session, commerceOrderId)
       if (cartItems.length > 0) {
         const { decrementInventoryForCartItems } = await import("@/lib/enterprise/catalog")
         await decrementInventoryForCartItems(cartItems, commerceOrderId)
@@ -835,8 +875,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
     if (isShop) {
       try {
         const { sendOrderReceipt } = await import("@/lib/email")
-        const cartRawRcpt = session?.metadata?.cart_items
-        const cartItemsRcpt = typeof cartRawRcpt === "string" ? JSON.parse(cartRawRcpt) : (Array.isArray(cartRawRcpt) ? cartRawRcpt : [])
+        const cartItemsRcpt = await resolveCartItems(supabase, session, commerceOrderId)
         const items = (cartItemsRcpt as any[]).map((ci) => ({
           name: String(ci?.name || "Item"),
           qty: Number(ci?.quantity || 1),

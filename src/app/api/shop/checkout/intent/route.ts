@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { AFFILIATE_COOKIE } from "@/lib/affiliate"
+import { cartItemsMetadata } from "@/lib/checkout/cart-metadata"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
@@ -539,7 +540,12 @@ export async function POST(req: NextRequest) {
             ? { plan: "reship", reship_discount_cents: String(reshipDiscountCents) }
             : {}),
           deliveryMethod: isPickup ? "pickup" : "ship",
-          cart_items: JSON.stringify(orderItems),
+          // Stripe metadata values cap at 500 chars — the full cart
+          // JSON overflows on multi-item carts and Stripe rejects the
+          // create (checkout dies on "Preparing…"). The metadata-safe
+          // form fits always; the webhook resolves full items from
+          // the order's commerce_order_items rows.
+          cart_items: cartItemsMetadata(orderItems),
           customer_name: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim(),
           // Affiliate attribution (BL-4): /r/[code] cookie → metadata;
           // the webhook's conversion writer resolves it when paid.
