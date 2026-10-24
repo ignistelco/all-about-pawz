@@ -336,11 +336,22 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
             stationName: (g.station_name as string) || undefined,
             source: (g.source as string) || undefined,
           }))
-          .sort(
-            (a, b) =>
+          .sort((a, b) => {
+            const rank =
               (GRANT_SOURCE_RANK[a.source ?? "legacy_cascade"] ?? 6) -
-              (GRANT_SOURCE_RANK[b.source ?? "legacy_cascade"] ?? 6),
-          );
+              (GRANT_SOURCE_RANK[b.source ?? "legacy_cascade"] ?? 6);
+            if (rank !== 0) return rank;
+            // Tiebreak (wobble fix 2026-10-24): same-rank grants used to
+            // resolve by DB return order, so a customer grant written
+            // back on first login beat a work grant written later and
+            // the identity flapped between logins. On a rank tie a work
+            // grant always outranks a customer/ads grant. This also
+            // heals already-poisoned rows (both stamped legacy_cascade)
+            // without a migration.
+            const aTail = a.scope === "customer" || a.scope === "ads" ? 1 : 0;
+            const bTail = b.scope === "customer" || b.scope === "ads" ? 1 : 0;
+            return aTail - bTail;
+          });
         const primary = grants[0];
         // email/name live on the auth user, not the grant rows — fetch
         // them the way the legacy cascade does. A miss here falls through
@@ -382,7 +393,8 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
         // grant set untouched.
         if (grants.every((g) => g.scope === "customer" || g.scope === "ads")) {
           try {
-            const legacy = await resolvePortalUserLegacy(authUserId);
+            const detailed = await resolvePortalUserLegacyDetailed(authUserId);
+            const legacy = detailed.user;
             if (legacy && legacy.scope !== "customer") {
               const newGrant: IdentityGrant = {
                 scope: legacy.scope,
@@ -391,7 +403,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
                 tenantId: legacy.tenantId ?? legacy.homeTenantId ?? null,
                 displayName: legacy.displayName ?? undefined,
                 stationName: legacy.stationName ?? undefined,
-                source: "legacy_cascade",
+                source: detailed.source,
               };
               try {
                 await (admin as any).from("identity_grants").insert({
@@ -403,7 +415,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
                   display_name: newGrant.displayName ?? null,
                   station_name: newGrant.stationName ?? null,
                   status: "active",
-                  source: "legacy_cascade",
+                  source: detailed.source,
                 });
               } catch {
                 // write-back is best-effort; the resolution stands
@@ -420,7 +432,8 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       // grants read failed — fall through to the legacy cascade
     }
   }
-  const legacy = await resolvePortalUserLegacy(authUserId);
+  const detailed = await resolvePortalUserLegacyDetailed(authUserId);
+  const legacy = detailed.user;
   if (legacy && admin) {
     try {
       await (admin as any).from("identity_grants").insert({
@@ -432,7 +445,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
         display_name: legacy.displayName ?? null,
         station_name: legacy.stationName ?? null,
         status: "active",
-        source: "legacy_cascade",
+        source: detailed.source,
       });
       legacy.grants = [
         {
@@ -442,7 +455,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           tenantId: legacy.tenantId ?? legacy.homeTenantId ?? null,
           displayName: legacy.displayName,
           stationName: legacy.stationName,
-          source: "legacy_cascade",
+          source: detailed.source,
         },
       ];
     } catch {
@@ -458,14 +471,14 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
  * portal_customer_accounts → customers.userId → user metadata fallback.
  * Kept as the one-time fallback that seeds identity_grants.
  */
-export async function resolvePortalUserLegacy(authUserId: string): Promise<ResolvedPortalUser | null> {
+export async function resolvePortalUserLegacyDetailed(authUserId: string): Promise<{ user: ResolvedPortalUser | null; source: string }> {
   const admin = getSupabaseAdmin();
-  if (!admin) return null;
+  if (!admin) return { user: null, source: "legacy_cascade" };
 
   const { data: authUserData } = await admin.auth.admin.getUserById(authUserId);
   const authUser: any = authUserData?.user;
   const email = (authUser?.email || "").toLowerCase();
-  if (!email) return null;
+  if (!email) return { user: null, source: "legacy_cascade" };
 
   const nameFromMeta =
     authUser?.user_metadata?.full_name ||
@@ -518,7 +531,7 @@ export async function resolvePortalUserLegacy(authUserId: string): Promise<Resol
 
   // 1. Platform admins (cross-tenant super admins)
   if (platformAdmins && platformAdmins.length > 0) {
-    return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin", homeTenantId: MASTER_TENANT_ID };
+    return { user: { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin", homeTenantId: MASTER_TENANT_ID }, source: "platform_admins" };
   }
 
   // 1b. Portal users (the admin-managed role assignments: seller, vet,
@@ -553,22 +566,22 @@ export async function resolvePortalUserLegacy(authUserId: string): Promise<Resol
       const name = pu.display_name || nameFromMeta;
       const homeTenantId = (pu.tenant_id as string | null) || MASTER_TENANT_ID;
       if (roleType === "owner" || pu.is_owner) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner", homeTenantId };
+        return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner", homeTenantId }, source: "portal_users" };
       }
       if (roleType === "seller") {
-        return { authUserId, email, name, role: "seller", avatarUrl, scope: "seller", membershipRole: "seller", homeTenantId };
+        return { user: { authUserId, email, name, role: "seller", avatarUrl, scope: "seller", membershipRole: "seller", homeTenantId }, source: "portal_users" };
       }
       if (roleType === "vet") {
-        return { authUserId, email, name, role: "vet", avatarUrl, scope: "vet", membershipRole: "vet", homeTenantId };
+        return { user: { authUserId, email, name, role: "vet", avatarUrl, scope: "vet", membershipRole: "vet", homeTenantId }, source: "portal_users" };
       }
       if (roleType === "pharmacy") {
-        return { authUserId, email, name, role: "pharmacy", avatarUrl, scope: "pharmacy", membershipRole: "pharmacy", homeTenantId };
+        return { user: { authUserId, email, name, role: "pharmacy", avatarUrl, scope: "pharmacy", membershipRole: "pharmacy", homeTenantId }, source: "portal_users" };
       }
       if (["internal_employee", "franchise_owner"].includes(roleType)) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: roleType, homeTenantId };
+        return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: roleType, homeTenantId }, source: "portal_users" };
       }
       if (["franchise_employee", "groomer_partner"].includes(roleType)) {
-        return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: roleType, homeTenantId };
+        return { user: { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: roleType, homeTenantId }, source: "portal_users" };
       }
       // Unknown portal role → fall through to the other resolvers
     }
@@ -583,19 +596,19 @@ export async function resolvePortalUserLegacy(authUserId: string): Promise<Resol
       const membershipRole = String(active.role || "").toLowerCase();
       const homeTenantId = (active.tenant_id as string | null) || MASTER_TENANT_ID;
       if (ADMIN_ROLES.includes(membershipRole)) {
-        return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole, homeTenantId };
+        return { user: { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole, homeTenantId }, source: "tenant_memberships" };
       }
       if (SELLER_ROLES.includes(membershipRole)) {
-        return {
+        return { user: {
           authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "employee",
           stationName: "Seller — Intake & Concierge", membershipRole, homeTenantId,
-        };
+        }, source: "tenant_memberships" };
       }
       if (GROOMER_ROLES.includes(membershipRole)) {
-        return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId };
+        return { user: { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId }, source: "tenant_memberships" };
       }
       // Unknown staff role → employee/groomer portal by default
-      return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId };
+      return { user: { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId }, source: "tenant_memberships" };
     }
   }
 
@@ -632,18 +645,18 @@ export async function resolvePortalUserLegacy(authUserId: string): Promise<Resol
       const staffRole = String(staffRow.role || "").toLowerCase();
       const name = staffRow.name || nameFromMeta;
       if (SELLER_ROLES.includes(staffRole)) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "employee", stationName: "Seller — Intake & Concierge", membershipRole: staffRole };
+        return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "employee", stationName: "Seller — Intake & Concierge", membershipRole: staffRole }, source: "staff" };
       }
       if (ADMIN_ROLES.includes(staffRole)) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: staffRole };
+        return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: staffRole }, source: "staff" };
       }
-      return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: staffRole };
+      return { user: { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: staffRole }, source: "staff" };
     }
   }
 
   // 4. Customer portal accounts
   if (customerAccounts && customerAccounts.length > 0) {
-    return { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
+    return { user: { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" }, source: "portal_customer_accounts" };
   }
 
   // 5. Customers linked by userId — with the same email-based self-heal as
@@ -673,19 +686,26 @@ export async function resolvePortalUserLegacy(authUserId: string): Promise<Resol
     if (customerRow) {
       const c = customerRow;
       const name = `${c.firstName || ""} ${c.lastName || ""}`.trim() || nameFromMeta;
-      return { authUserId, email, name, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
+      return { user: { authUserId, email, name, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" }, source: "customers" };
     }
   }
 
   // 6. Metadata fallback (never grants staff access — customers only)
   const metaRole = String(authUser?.user_metadata?.role || "").toLowerCase();
   if (metaRole === "customer") {
-    return { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" };
+    return { user: { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "customer" }, source: "legacy_cascade" };
   }
   // Auth user with NO provisioning records at all → treat as customer only
   // for the customer/lms doors; staff doors reject them explicitly.
-  return { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "unprovisioned" };
+  return { user: { authUserId, email, name: nameFromMeta, role: "customer", avatarUrl, scope: "customer", membershipRole: "unprovisioned" }, source: "legacy_cascade" };
 }
+
+/** Compat wrapper: the user alone, without the winning-leg source. */
+export async function resolvePortalUserLegacy(authUserId: string): Promise<ResolvedPortalUser | null> {
+  const detailed = await resolvePortalUserLegacyDetailed(authUserId);
+  return detailed.user;
+}
+
 
 // ---------------------------------------------------------------------------
 // Portal validation — the door decides, server-side
