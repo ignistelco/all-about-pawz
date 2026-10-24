@@ -30,7 +30,7 @@ export async function POST(
     .eq("id", id)
     .maybeSingle();
 
-  if (findErr) return NextResponse.json({ error: findErr.message }, { status: 500 });
+  if (findErr) { console.error("[dashboard] request failed:", findErr); return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 }); }
   if (!key) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (key.revoked) return NextResponse.json({ ok: true }); // idempotent
 
@@ -39,7 +39,7 @@ export async function POST(
     .update({ revoked: true, revoked_at: new Date().toISOString() })
     .eq("id", id);
 
-  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
+  if (updateErr) { console.error("[dashboard] request failed:", updateErr); return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 }); }
 
   return NextResponse.json({ ok: true });
 }

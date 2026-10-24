@@ -195,7 +195,15 @@ export function GlobalSiteHeader({
   // sync on resize so every breakpoint offsets correctly.
   useEffect(() => {
     const measure = () => {
-      if (stackRef.current) setStackHeight(stackRef.current.offsetHeight)
+      if (stackRef.current) {
+        const h = stackRef.current.offsetHeight
+        setStackHeight(h)
+        // Publish the real stack height so sticky rails under this fixed
+        // stack (docs sidebar, article TOC) offset by the measured height
+        // instead of a guessed constant — a guessed 112px tucked the
+        // developers sidebar behind this ~138px stack (owner, 2026-10-24).
+        document.documentElement.style.setProperty("--headstack-h", `${h}px`)
+      }
     }
     measure()
     window.addEventListener("resize", measure)

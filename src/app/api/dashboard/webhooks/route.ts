@@ -41,7 +41,8 @@ export async function GET() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[dashboard] request failed:", error);
+    return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 });
   }
 
   // Normalize to dashboard shape
@@ -120,7 +121,8 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[dashboard] request failed:", error);
+    return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json({
