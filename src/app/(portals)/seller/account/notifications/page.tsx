@@ -25,7 +25,7 @@ type Prefs = Record<string, boolean>
 
 const CHANNELS: { key: string; label: string; detail: string }[] = [
   { key: "channel_in_portal", label: "In-portal notifications", detail: "Delivered to your notification feed in this portal." },
-  { key: "channel_email", label: "Email", detail: "Sent to the account email on your seller record." },
+  { key: "channel_email", label: "Email", detail: "Sent to your notification address below — or your account email when none is set." },
   { key: "channel_sms", label: "SMS", detail: "Sent to the phone number on your seller record, when one is on file." },
 ]
 
@@ -78,6 +78,9 @@ export default function AccountNotificationsPage() {
   const [prefsError, setPrefsError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [notifyEmail, setNotifyEmail] = useState("")
+  const [emailDraft, setEmailDraft] = useState("")
+  const [savingEmail, setSavingEmail] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -91,10 +94,15 @@ export default function AccountNotificationsPage() {
           }
           throw new Error(d.error || `Request failed (${r.status})`)
         }
-        return d as { preferences: Prefs }
+        return d as { preferences: Prefs; notificationEmail?: string | null }
       })
       .then((d) => {
-        if (!cancelled && d) setPrefs(d.preferences)
+        if (!cancelled && d) {
+          setPrefs(d.preferences)
+          const em = d.notificationEmail ? String(d.notificationEmail) : ""
+          setNotifyEmail(em)
+          setEmailDraft(em)
+        }
       })
       .catch((e) => {
         if (!cancelled) setPrefsError(e instanceof Error ? e.message : "Failed to load preferences")
@@ -103,6 +111,28 @@ export default function AccountNotificationsPage() {
       cancelled = true
     }
   }, [])
+
+  async function saveEmail() {
+    setSavingEmail(true)
+    setNotice(null)
+    try {
+      const d = (await sellerPost("/api/seller/account/notification-preferences", {
+        notificationEmail: emailDraft.trim(),
+      })) as { notificationEmail?: string | null }
+      const em = d.notificationEmail ? String(d.notificationEmail) : ""
+      setNotifyEmail(em)
+      setEmailDraft(em)
+      setNotice(
+        em
+          ? `Notification emails now go to ${em}.`
+          : "Notification email cleared — emails use your account email again.",
+      )
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to save the notification email")
+    } finally {
+      setSavingEmail(false)
+    }
+  }
 
   async function toggle(key: string, value: boolean) {
     if (!prefs) return
@@ -179,6 +209,32 @@ export default function AccountNotificationsPage() {
                 </li>
               ))}
             </ul>
+            <div className="border-t px-5 py-4">
+              <p className="font-medium">Notification email address</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Where notification emails are delivered — order alerts, payouts, and account
+                notices. Leave blank to use your account email
+                {seller?.email ? <> ({String(seller.email)})</> : null}.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
+                  placeholder={seller?.email ? String(seller.email) : "you@example.com"}
+                  className="w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
+                  aria-label="Notification email address"
+                />
+                <button
+                  type="button"
+                  onClick={saveEmail}
+                  disabled={savingEmail || emailDraft.trim() === notifyEmail}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                >
+                  {savingEmail ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
           </section>
           <section className="rounded-xl border bg-card">
             <h2 className="border-b px-5 py-4 font-semibold">Events</h2>
@@ -208,7 +264,7 @@ export default function AccountNotificationsPage() {
             <Link href="/seller/account/contact" className="font-medium text-primary hover:underline">
               Contact
             </Link>
-            ; email uses the account email on your seller record.
+            ; email uses your notification address when one is set, otherwise the account email on your seller record.
           </p>
         </>
       )}

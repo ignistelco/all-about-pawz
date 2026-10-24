@@ -51,6 +51,7 @@
 
 import { withPg } from "@/lib/crm/enterprise"
 import { SITE_URL } from "@/lib/site-url"
+import { readSellerNotificationEmail } from "./notification-email"
 
 export type SellerNotifyEvent =
   | "orders"
@@ -200,6 +201,14 @@ async function deliver(
   if (!seller) return result
   result.sellerFound = true
   const sellerEmail = String(seller.email || "").trim()
+  // The address notifications actually go to: the seller-set
+  // notification address (Account → Notifications) when one is set,
+  // else the account email on the seller record. The record email is
+  // the seller's identity address — for the house seller it's the
+  // owner/admin inbox, which is how order alerts used to land with
+  // the admin instead of the address the seller works from.
+  const notifyEmail =
+    (await readSellerNotificationEmail(client, args.sellerId)) || sellerEmail
 
   // Preferences: the seller's saved row, or the model's defaults.
   const prefs: Record<PrefField, boolean> = { ...PREF_DEFAULTS }
@@ -251,7 +260,7 @@ async function deliver(
   }
 
   // ---- Email leg -----------------------------------------------------
-  if (channels.email && sellerEmail) {
+  if (channels.email && notifyEmail) {
     try {
       const { sendEmail } = await import("@/lib/email")
       const { frame, eyebrow, h1, p, button, linkFallback, pawDivider, esc } =
@@ -275,7 +284,7 @@ async function deliver(
       })
       const { toResendVariables } = await import("@/lib/email/resend-templates")
       const sent = await sendEmail({
-        to: sellerEmail,
+        to: notifyEmail,
         template: "seller_notification",
         subject: args.title,
         html,

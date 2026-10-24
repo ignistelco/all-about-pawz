@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import {
+  isValidNotificationEmail,
+  readSellerNotificationEmail,
+  writeSellerNotificationEmail,
+} from "@/lib/sellers/notification-email";
 
 export const dynamic = "force-dynamic";
 
@@ -81,10 +86,21 @@ export async function GET() {
           WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
         [tenant, sellerId],
       );
-      return { row: (res.rows[0] as Record<string, unknown>) || null };
+      // The notification ADDRESS rides alongside the toggles: it
+      // lives in app_settings (see lib/sellers/notification-email),
+      // not in this boolean-only table.
+      const notificationEmail = await readSellerNotificationEmail(c, sellerId);
+      return {
+        row: (res.rows[0] as Record<string, unknown>) || null,
+        notificationEmail,
+      };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-    return NextResponse.json({ preferences: shape(out.row), saved: !!out.row });
+    return NextResponse.json({
+      preferences: shape(out.row),
+      notificationEmail: out.notificationEmail,
+      saved: !!out.row,
+    });
   } catch (e) {
     if (isMissingTable(e)) return missingStore();
     return NextResponse.json(
@@ -108,7 +124,25 @@ export async function POST(req: NextRequest) {
     for (const f of FIELDS) {
       if (typeof body[f] === "boolean") incoming[f] = body[f] as boolean;
     }
-    if (Object.keys(incoming).length === 0) {
+    // The notification address: the key's PRESENCE is the signal —
+    // a string sets it, an empty string or null clears it back to
+    // the account email on the seller record.
+    const hasEmailField = Object.prototype.hasOwnProperty.call(body, "notificationEmail");
+    let notificationEmail: string | null = null;
+    if (hasEmailField) {
+      const raw = body.notificationEmail;
+      if (raw === null || (typeof raw === "string" && raw.trim() === "")) {
+        notificationEmail = null;
+      } else if (typeof raw === "string" && isValidNotificationEmail(raw.trim().toLowerCase())) {
+        notificationEmail = raw.trim().toLowerCase();
+      } else {
+        return NextResponse.json(
+          { error: "notificationEmail must be a valid email address (or empty to clear it)" },
+          { status: 400 },
+        );
+      }
+    }
+    if (Object.keys(incoming).length === 0 && !hasEmailField) {
       return NextResponse.json(
         { error: "Supply at least one boolean preference field" },
         { status: 400 },
@@ -133,6 +167,9 @@ export async function POST(req: NextRequest) {
         [tenant, sellerId, ...values],
       );
       const row = res.rows[0] as Record<string, unknown>;
+      if (hasEmailField) {
+        await writeSellerNotificationEmail(c, sellerId, notificationEmail);
+      }
       await writeSellerAudit(c, {
         tenantId: tenant,
         sellerId,
@@ -140,14 +177,19 @@ export async function POST(req: NextRequest) {
         action: "account.notification_preferences_saved",
         entityType: "seller_notification_preferences",
         entityId: String(row.id),
-        afterState: { ...merged },
+        afterState: { ...merged, ...(hasEmailField ? { notificationEmail } : {}) },
         ipAddress: requestIp(req),
       });
-      return { row };
+      return { row, notificationEmail: hasEmailField ? notificationEmail : undefined };
     });
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-    return NextResponse.json({ ok: true, preferences: shape(out.row), saved: true });
+    return NextResponse.json({
+      ok: true,
+      preferences: shape(out.row),
+      ...(out.notificationEmail !== undefined ? { notificationEmail: out.notificationEmail } : {}),
+      saved: true,
+    });
   } catch (e) {
     if (isMissingTable(e)) return missingStore();
     return NextResponse.json(
