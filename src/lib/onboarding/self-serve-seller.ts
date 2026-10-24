@@ -50,6 +50,24 @@ import {
 import { provisionActivation } from "@/app/api/admin/onboarding/_provision";
 import type { DisplayCase } from "@/app/api/admin/onboarding/_shared";
 import { fileDeskTicket } from "./desk-ticket";
+import { SELLER_ONBOARDING_STEPS } from "@/lib/sellers/onboarding-steps";
+
+// The wizard steps the self-serve door itself satisfies at completion —
+// the door collects the business record and identity packet (steps 1, 2,
+// 4), the sell-in categories (5), policy acceptance at entry (8), the tax
+// identity (9), and completion IS the review-and-complete (10). Left open
+// on purpose, because the door does not do them: bank info (3 — finished
+// inside Stripe-hosted Connect onboarding), first listing (6 — post-door
+// by the owner's ruling), global markets (7 — never collected at the door).
+const DOOR_SATISFIED_STEPS = new Set([
+  "step-1",
+  "step-2",
+  "step-4",
+  "step-5",
+  "step-8",
+  "step-9",
+  "step-10",
+]);
 
 export const TAX_FORM_EARNINGS_THRESHOLD = 2000;
 export const SELF_SERVE_GRANT_SOURCE = "self_serve_onboarding";
@@ -488,6 +506,39 @@ export async function completeSelfServeSeller(args: {
       }),
     ],
   ).catch(() => {});
+
+  // -- 6b. wizard state bridge -----------------------------------------
+  // The portal wizard reads seller_onboarding_state for its gating and
+  // resume point. A door-completed seller must not meet step 1 there:
+  // record the steps the door satisfied, in the wizard's own store and
+  // vocabulary, so both doors of the house read one completion truth.
+  // Idempotent (insert-if-absent per step); a failure throws — the whole
+  // completion is find-or-create, so a retry lands it cleanly, and a
+  // silent split is exactly the defect this bridge exists to close.
+  const bridged = await withPg(async (client) => {
+    const data = JSON.stringify({
+      source: "self_serve_onboarding",
+      case_id: args.caseId,
+      completed_at: new Date().toISOString(),
+    });
+    for (const step of SELLER_ONBOARDING_STEPS) {
+      if (!DOOR_SATISFIED_STEPS.has(step.slug)) continue;
+      await client.query(
+        `INSERT INTO public.seller_onboarding_state
+           (tenant_id, seller_id, step, status, data)
+         SELECT $1, $2::uuid, $3, 'completed', $4::jsonb
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.seller_onboarding_state
+             WHERE tenant_id = $1 AND seller_id = $2::uuid AND step = $3
+          )`,
+        [tenant, sellerId, step.slug, data],
+      );
+    }
+    return true;
+  });
+  if (!bridged) {
+    throw new Error("onboarding state bridge failed");
+  }
 
   // -- 7. desk ticket — the admin's update ----------------------------
   let ticketRef = out.existingTicketRef;
