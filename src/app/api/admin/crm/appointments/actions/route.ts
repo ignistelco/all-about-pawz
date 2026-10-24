@@ -1,8 +1,9 @@
 // ---------------------------------------------------------------------------
 // /api/admin/crm/appointments/actions/route.ts
 //
-// Appointment pipeline quick actions — all 12 status/operation handlers that
-// the GlobalCommandPalette dispatches to via mutationKey: 'appointment:actions'.
+// Appointment pipeline quick actions — the status/operation handlers that
+// the GlobalCommandPalette dispatches to via mutationKey: 'appointment:actions',
+// including assign_groomer (partner → employee assignment).
 //
 // CHECK constraint on crm_appointments.status allows ONLY:
 //   precheck | deposit_paid | scheduled | assigned | waiting_checkin |
@@ -765,6 +766,77 @@ export async function POST(req: NextRequest) {
         );
         await auditAction({ action, domain: "crm", tableName: "crm_appointment_services", recordId: appointmentId, afterData: { serviceId, serviceName: svcRows[0].name, price, newTotal, mode: shortAction }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, appointmentId, serviceId, serviceName: svcRows[0].name, price, total: newTotal });
+      }
+
+      // ── Assign a groomer (partner → employee) ──────────────────────
+      // The booking itself never assigns a groomer: the booking lands in
+      // the platform CRM, the groomer partner (shop owner) picks one of
+      // their own staff, and only that assignment fills
+      // assigned_groomer_id — which is what the employee portal reads
+      // (/employee/schedule, /api/employee/appointments). The staff row
+      // must belong to this tenant, be active, and be a groomer by the
+      // is_groomer flag or by role (groomer/stylist/bather). Terminal
+      // appointments (cancelled/completed/no_show) cannot be assigned.
+      // The assignment also moves the appointment to the real 'assigned'
+      // CHECK status with a history row, so the status flow shows it.
+      case "assign_groomer": {
+        const appointmentId = String(payload.appointment_id || "");
+        const staffId = String(payload.staff_id || payload.groomer_id || "");
+        if (!appointmentId || !staffId) {
+          return NextResponse.json({ ok: false, error: "appointment_id and staff_id are required" }, { status: 400 });
+        }
+        const staffRows = await pgQuery<{ id: string; display_name: string | null; role: string | null; is_groomer: boolean; is_active: boolean }>(
+          `SELECT id::text AS id, display_name, role, is_groomer, is_active FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2`,
+          [staffId, tenant],
+        );
+        if (staffRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Staff member not found for this tenant" }, { status: 404 });
+        }
+        const staff = staffRows[0];
+        if (!staff.is_active) {
+          return NextResponse.json({ ok: false, error: "Staff member is not active" }, { status: 409 });
+        }
+        const groomerRoles = ["groomer", "stylist", "bather"];
+        if (!staff.is_groomer && !groomerRoles.includes(String(staff.role || "").toLowerCase())) {
+          return NextResponse.json({ ok: false, error: "Staff member is not a groomer" }, { status: 422 });
+        }
+        const apptRows = await pgQuery<{ status: string; customer_id: string | null; assigned_groomer_id: string | null }>(
+          `SELECT status, customer_id, assigned_groomer_id::text AS assigned_groomer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (apptRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+        }
+        const appt = apptRows[0];
+        if (["cancelled", "completed", "no_show"].includes(appt.status)) {
+          return NextResponse.json({ ok: false, error: `Cannot assign a groomer to a ${appt.status} appointment` }, { status: 409 });
+        }
+        if (appt.assigned_groomer_id === staffId && appt.status === "assigned") {
+          return NextResponse.json({ ok: true, appointmentId, staffId, staffName: staff.display_name, fromStatus: appt.status, toStatus: "assigned", unchanged: true });
+        }
+        const fromStatus = appt.status;
+        const updated = await pgExec(
+          `UPDATE public.crm_appointments SET assigned_groomer_id = $1::uuid, status = 'assigned', updated_at = now() WHERE id = $2::uuid AND tenant_id = $3`,
+          [staffId, appointmentId, tenant],
+        );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "The assignment could not be saved — nothing changed" }, { status: 500 });
+        }
+        await pgExec(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'assigned', $4::uuid, now(), $5)`,
+          [tenant, appointmentId, fromStatus, actorId, `Assigned to ${staff.display_name || "groomer"}`],
+        );
+        if (appt.customer_id) {
+          await logCustomerNote({
+            customerId: appt.customer_id,
+            body: `Appointment ${appointmentId.slice(0, 8)} assigned to groomer ${staff.display_name || staffId.slice(0, 8)}`,
+            noteType: "appointment",
+          });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { fromStatus, toStatus: "assigned", staffId, staffName: staff.display_name }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, appointmentId, staffId, staffName: staff.display_name, fromStatus, toStatus: "assigned" });
       }
 
       default:
