@@ -7,6 +7,7 @@ import {
   LayoutDashboard, Inbox, Video, HeartPulse, Pill, Building2, ScrollText,
   ArrowLeftRight, FolderOpen, CalendarClock, BadgeCheck, Magnet, FileWarning,
   TriangleAlert, Receipt, LogOut, Menu, X, Stethoscope, GraduationCap,
+  ClipboardList,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
@@ -46,6 +47,7 @@ const SECTION_ICONS: Record<string, typeof LayoutDashboard> = {
   referrals: ArrowLeftRight,
   records: FolderOpen,
   availability: CalendarClock,
+  listings: ClipboardList,
   calendar: CalendarClock,
   teach: GraduationCap,
   credentials: BadgeCheck,

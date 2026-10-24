@@ -16,6 +16,7 @@ import {
   Video,
   Lock,
   Wallet,
+  ShoppingBag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -273,6 +274,18 @@ export default function TelemedicineHomePage() {
             <p className="text-[13px] font-medium">Medications &amp; allergies</p>
             <p className="text-[12px] text-muted-foreground">
               What your pets are taking and what they&rsquo;re allergic to — shared with your care team.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/recommended"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <ShoppingBag className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">Recommended by your vet</p>
+            <p className="text-[12px] text-muted-foreground">
+              Over-the-counter and diet products your veterinarian recommended for your pets.
             </p>
           </div>
         </Link>
