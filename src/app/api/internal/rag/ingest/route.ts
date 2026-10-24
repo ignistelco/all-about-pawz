@@ -62,27 +62,25 @@ export async function POST(req: NextRequest) {
   return runIngest(source, embedLimit)
 }
 
-// GET — the Vercel Cron entry. Vercel Cron invokes GET and sends the
-// platform's own Authorization: Bearer <CRON_SECRET> header when the
-// CRON_SECRET env var is set (it is, in production) — the same gate as
-// POST. Until this handler existed the route was POST-only and no
-// cron could ever drive it: that was the cron-auth blocker on the
-// ingestion. Registering the schedule in vercel.json is the separate,
-// deliberate step that starts the recurring run (and its first-pass
-// embedding cost) — it is intentionally NOT part of this change.
+// GET — two readers behind the same gate. Bare GET is the status read
+// (store counts) this route always had. GET ?run=1 is the Vercel Cron
+// entry: Vercel Cron invokes GET and sends the platform's own
+// Authorization: Bearer <CRON_SECRET> header when the CRON_SECRET env
+// var is set (it is, in production) — until the run parameter existed
+// no cron could ever drive the ingestion, which was the cron-auth
+// blocker. Registering the schedule in vercel.json (path
+// /api/internal/rag/ingest?run=1) is the separate, deliberate step
+// that starts the recurring run and its first-pass embedding cost —
+// intentionally NOT part of this change.
 export async function GET(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   const sp = new URL(req.url).searchParams
-  const source = sp.get("source") || "all"
-  const embedLimit = Math.min(4800, Math.max(0, Number(sp.get("embedLimit")) || 480))
-  return runIngest(source, embedLimit)
-}
-
-export async function GET(req: NextRequest) {
-  if (!authorized(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (sp.get("run") === "1") {
+    const source = sp.get("source") || "all"
+    const embedLimit = Math.min(4800, Math.max(0, Number(sp.get("embedLimit")) || 480))
+    return runIngest(source, embedLimit)
   }
   return NextResponse.json({ store: await ragStoreCounts(), embeddingModel: EMBEDDING_MODEL })
 }
