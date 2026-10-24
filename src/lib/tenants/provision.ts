@@ -353,8 +353,12 @@ export async function provisionBusinessTenant(input: BusinessTenantInput): Promi
           sellerSlug = `${slug}-${n}`
         }
         const ins = await client.query(
+          // sellers.seller_type CHECK vocabulary: a business tenant's
+          // marketplace face is 'business_seller' — 'business' violated
+          // the CHECK and killed provisioning at this insert (the same
+          // invented-vocabulary family as tenant_kind 'business').
           `INSERT INTO public.sellers (tenant_id, seller_type, legal_name, display_name, slug, email, phone, status, approved_at)
-           VALUES ($1::uuid, 'business', $2, $2, $3, $4, $5, 'approved', now()) RETURNING id::text AS id`,
+           VALUES ($1::uuid, 'business_seller', $2, $2, $3, $4, $5, 'approved', now()) RETURNING id::text AS id`,
           [tenantId, businessName, sellerSlug, ownerEmail, input.ownerPhone],
         )
         sellerId = ins.rows[0].id
