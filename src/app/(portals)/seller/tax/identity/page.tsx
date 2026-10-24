@@ -11,7 +11,7 @@ import { Landmark } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLoadError, SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
 
-type TaxData = { taxIdLast4: string | null }
+type TaxData = { taxIdLast4: string | null; identityOwnerOnly?: boolean }
 
 export default function TaxIdentityPage() {
   const { data, loading, error } = useSellerApi<TaxData>("/api/seller/tax")
@@ -26,6 +26,12 @@ export default function TaxIdentityPage() {
         <SellerLoading />
       ) : error || !data ? (
         <SellerLoadError message={error} />
+      ) : data.identityOwnerOnly ? (
+        <SellerEmptyState
+          icon={Landmark}
+          title="Tax identity is owner-only"
+          description="The taxpayer identity is the store owner's setting. Team members manage classifications, sales tax, and tax documents — the identity itself is never shown to employee accounts."
+        />
       ) : (
         <div className="max-w-xl rounded-xl border bg-card p-6">
           <span className="flex items-center gap-2">

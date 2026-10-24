@@ -260,28 +260,45 @@ export function SellerSocialShare({
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading boards…
                   </p>
-                ) : pinState === "expired" ? (
-                  <p className="flex items-start gap-2 text-sm text-amber-800">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    The platform&apos;s Pinterest connection has expired — an admin needs to
-                    reconnect it before pins can be pushed. The share buttons above still
-                    work — they open Pinterest&apos;s own pin flow.
-                  </p>
-                ) : pinState === "unreachable" ? (
-                  <p className="flex items-start gap-2 text-sm text-amber-800">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    Pinterest couldn&apos;t be reached just now, so pins can&apos;t be pushed.
-                    The share buttons above still work — they open Pinterest&apos;s own pin
-                    flow.
-                  </p>
-                ) : connected === false ? (
-                  <p className="text-sm text-muted-foreground">
-                    Pinterest isn&apos;t connected for the platform yet, so pins can&apos;t be
-                    pushed from here. The share buttons above still work — they open
-                    Pinterest&apos;s own pin flow.
-                  </p>
+                ) : pinState === "expired" || pinState === "unreachable" || connected === false ? (
+                  // The control stays on the page in every state — a
+                  // missing button reads as a broken page. When pins
+                  // can't be pushed, the board picker and the Pinterest
+                  // button render disabled and the line underneath says
+                  // why, in plain copy.
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        disabled
+                        aria-label="Pinterest board"
+                        className="rounded-md border bg-background px-3 py-2 text-sm opacity-60"
+                      >
+                        <option>
+                          {pinState === "expired"
+                            ? "No boards — connection expired"
+                            : pinState === "unreachable"
+                              ? "No boards — Pinterest unreachable"
+                              : "No boards — Pinterest not connected"}
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#e60023] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                      >
+                        <Pin className="h-4 w-4" /> Pinterest
+                      </button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {pinState === "expired"
+                        ? "The platform's Pinterest connection has expired — an admin needs to reconnect it before pins can be pushed. The share buttons above still work — they open Pinterest's own pin flow."
+                        : pinState === "unreachable"
+                          ? "Pinterest couldn't be reached just now, so pins can't be pushed. The share buttons above still work — they open Pinterest's own pin flow."
+                          : "Pinterest isn't connected for the platform yet, so pins can't be pushed from here. The share buttons above still work — they open Pinterest's own pin flow."}
+                    </p>
+                  </div>
                 ) : boardsError ? (
-                  <p className="flex items-start gap-2 text-sm text-red-700">
+                  <p className="flex items-start gap-2 text-sm text-amber-800">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {boardsError}
                   </p>
                 ) : boards.length === 0 ? (
@@ -335,7 +352,7 @@ export function SellerSocialShare({
                   </div>
                 )}
                 {result?.kind === "error" && (
-                  <p className="mt-3 flex items-start gap-2 text-sm text-red-700">
+                  <p className="mt-3 flex items-start gap-2 text-sm text-amber-800">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {result.message}
                   </p>
                 )}

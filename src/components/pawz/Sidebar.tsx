@@ -696,7 +696,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {isCollapsed && bIdx > 0 && (
                         <div className="divider-hair mx-3 my-2 h-px" />
                       )}
-                      <ul className="space-y-0.5 px-2">
+                      <ul key={pathname ?? "nav"} className="space-y-0.5 px-2">
                         {block.items.map((item) => {
                           const Icon = item.icon;
                           const isActive = pathname === item.href;
@@ -770,7 +770,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="divider-hair mx-3 my-2 h-px" />
                 )}
                 {!isCatCollapsed && (
-                <ul className="space-y-0.5 px-2">
+                <ul key={pathname ?? "nav"} className="space-y-0.5 px-2">
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeSection === item.id;

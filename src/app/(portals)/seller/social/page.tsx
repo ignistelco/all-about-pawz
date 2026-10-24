@@ -13,13 +13,18 @@ import { SellerSocialSchedule } from "@/components/pawz/seller/SellerSocialSched
 // ---------------------------------------------------------------------------
 // /seller/social — Social Push: "post once, push out".
 //
-// Every one of the seller's own listings (GET /api/seller/products) with
-// its Promote surface mounted (share intents for Facebook / X /
-// WhatsApp / Threads / Pinterest / email, Instagram copy-link, and the
-// Pinterest API push), plus the seller's recorded push history from
-// GET /api/seller/social (public.seller_social_posts). When the record
-// store has not been applied yet the history says so plainly instead of
-// rendering an empty list as if nothing was ever pushed.
+// The page follows the publishing surface's own order — connections
+// first, then the composer, the calendar, and the per-listing push,
+// with history and the posting schedule after. The page's children
+// are navigated from the shell's on-page section bar (SellerSectionNav
+// renders Social Push's children from the nav model); every section
+// below carries the anchor id that bar links to.
+//
+// Data: the seller's own listings (GET /api/seller/products) with their
+// Promote surface (share intents + the Pinterest API push), the
+// recorded push history from GET /api/seller/social, and the module
+// sections' own endpoints. When the record store has not been applied
+// yet the history says so plainly instead of rendering an empty list.
 // ---------------------------------------------------------------------------
 
 type Listing = {
@@ -89,36 +94,22 @@ export default function SellerSocialPage() {
         description="Promote a listing once and push it out — every post links back to your product on All About Pawz, with the network and your seller attribution on the link."
       />
 
-      {/* The page's own navigation: every surface on this page is a
-          child of Social Push, and each one is reachable from here —
-          the tree is the navigation, on the page as in the sidebar. */}
-      <nav
-        aria-label="Social Push sections"
-        className="sticky top-3 z-10 flex gap-1 overflow-x-auto rounded-xl border bg-card p-1.5 text-sm shadow-sm"
-      >
-        {[
-          ["#push", "Push a listing"],
-          ["#history", "Push history"],
-          ["#accounts", "Accounts"],
-          ["#composer", "Composer"],
-          ["#calendar", "Calendar"],
-          ["#posts", "Posts"],
-          ["#schedule", "Schedule"],
-        ].map(([href, label]) => (
-          <a
-            key={href}
-            href={href}
-            className="rounded-lg px-3 py-1.5 font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
-
       {error ? (
         <SellerEmptyState icon={Share2} title="Social push could not load" description={error} />
       ) : (
         <>
+          <div id="accounts" className="scroll-mt-24">
+            <SellerSocialAccounts />
+          </div>
+
+          <div id="composer" className="scroll-mt-24">
+            <SellerSocialComposer />
+          </div>
+
+          <div id="calendar" className="scroll-mt-24">
+            <SellerSocialCalendar />
+          </div>
+
           <section className="rounded-xl border bg-card p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Pin className="h-4 w-4" /> Pinterest connection
@@ -185,7 +176,7 @@ export default function SellerSocialPage() {
                 {posts.map((post) => (
                   <li key={post.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                     <span className="capitalize">{post.network}</span>
-                    <span className={post.status === "published" ? "text-green-800" : "text-red-700"}>
+                    <span className={post.status === "published" ? "text-green-800" : "text-amber-800"}>
                       {post.status}
                     </span>
                     <span className="text-muted-foreground">
@@ -206,23 +197,16 @@ export default function SellerSocialPage() {
               </ul>
             )}
           </section>
+
+          <div id="posts" className="scroll-mt-24">
+            <SellerSocialPosts />
+          </div>
+
+          <div id="schedule" className="scroll-mt-24">
+            <SellerSocialSchedule />
+          </div>
         </>
       )}
-          <div id="accounts" className="scroll-mt-24">
-            <SellerSocialAccounts />
-          </div>
-      <div id="composer" className="scroll-mt-24">
-        <SellerSocialComposer />
-      </div>
-      <div id="calendar" className="scroll-mt-24">
-        <SellerSocialCalendar />
-      </div>
-      <div id="posts" className="scroll-mt-24">
-        <SellerSocialPosts />
-      </div>
-      <div id="schedule" className="scroll-mt-24">
-        <SellerSocialSchedule />
-      </div>
     </div>
   )
 }

@@ -143,6 +143,20 @@ export async function PATCH(req: NextRequest) {
     }
     const taxChanged = !!taxLast4 && taxLast4 !== String(seller.tax_id_last4 ?? "");
 
+    // Tax identity changes are the store owner's alone. A team member
+    // with Account access (an employee keeping company details current)
+    // can edit the rest of this surface, but the taxpayer identity the
+    // store reports under changes only from the owner's own session.
+    if (
+      taxChanged &&
+      !(sc.ctx.access.kind === "owner" || sc.ctx.access.role === "owner")
+    ) {
+      return NextResponse.json(
+        { error: "Only the store owner can change the tax identity." },
+        { status: 403 },
+      );
+    }
+
     const out = await withPg(async (c) => {
       if (legalName !== null || taxLast4) {
         const sets: string[] = [];

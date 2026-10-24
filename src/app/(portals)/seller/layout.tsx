@@ -7,6 +7,7 @@ import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { SellerQuickActionsBar } from '@/components/pawz/seller/SellerQuickActionsBar';
+import { SellerSectionNav } from '@/components/pawz/seller/SellerSectionNav';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import {
@@ -262,6 +263,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
 
         <FlagAnnouncement flagKey="seller_announcement" />
         <SellerQuickActionsBar section={effectiveSection} />
+        <SellerSectionNav section={effectiveSection} />
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {children}
         </div>

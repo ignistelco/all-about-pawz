@@ -24,6 +24,13 @@ export async function GET() {
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
     const { tenant, sellerId, seller } = sc.ctx;
+    // Tax identity is the owner's setting, not a Money surface: team
+    // members (an AP employee opens this section for classifications,
+    // filings, and documents) never receive the identity tail. Only
+    // the store owner — direct access, or the team role 'owner' —
+    // sees it. Everything else in this payload is section business.
+    const ownerView =
+      sc.ctx.access.kind === "owner" || sc.ctx.access.role === "owner";
 
     const out = await withPg(async (c) => {
       const [documents, exemptions, rulesRes, filingsRes] = await Promise.all([
@@ -48,7 +55,10 @@ export async function GET() {
         ),
       ]);
       return {
-        taxIdLast4: (seller as Record<string, unknown>).tax_id_last4 ?? null,
+        taxIdLast4: ownerView
+          ? ((seller as Record<string, unknown>).tax_id_last4 ?? null)
+          : null,
+        identityOwnerOnly: !ownerView,
         documents,
         exemptions,
         rules: rulesRes.rows as Record<string, unknown>[],

@@ -167,7 +167,6 @@ export const SELLER_NAV_CHILDREN: Partial<
     { label: "Tax documents", href: "/seller/payments/tax-docs" },
   ],
   tax: [
-    { label: "Tax identity", href: "/seller/tax/identity" },
     { label: "Classifications", href: "/seller/tax/classifications" },
     { label: "Sales tax", href: "/seller/tax/sales-tax" },
     { label: "Form 1099-K", href: "/seller/tax/1099" },
@@ -187,11 +186,11 @@ export const SELLER_NAV_CHILDREN: Partial<
     { label: "Flash deals", href: "/seller/promotions/flash-deals" },
   ],
   social: [
-    { label: "Push a listing", href: "/seller/social#push" },
-    { label: "Push history", href: "/seller/social#history" },
     { label: "Accounts", href: "/seller/social#accounts" },
     { label: "Composer", href: "/seller/social#composer" },
     { label: "Calendar", href: "/seller/social#calendar" },
+    { label: "Push a listing", href: "/seller/social#push" },
+    { label: "Push history", href: "/seller/social#history" },
     { label: "Posts", href: "/seller/social#posts" },
     { label: "Schedule", href: "/seller/social#schedule" },
   ],
@@ -258,6 +257,7 @@ export const SELLER_NAV_CHILDREN: Partial<
   account: [
     { label: "Profile", href: "/seller/settings/profile" },
     { label: "Company", href: "/seller/settings/company" },
+    { label: "Tax identity", href: "/seller/tax/identity" },
     { label: "Contact", href: "/seller/settings/contact" },
     { label: "Notifications", href: "/seller/settings/notifications" },
     { label: "Team & users", href: "/seller/settings/users" },
