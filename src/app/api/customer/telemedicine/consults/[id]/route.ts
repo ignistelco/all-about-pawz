@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { getMyConsult, MASTER_TENANT } from "@/lib/telemedicine/customer"
+import {
+  getMyConsult,
+  MASTER_TENANT,
+  moveConsultToShift,
+  releaseShiftForConsult,
+} from "@/lib/telemedicine/customer"
 import { requestIp, requestUserAgent, writeTelemedAudit } from "@/lib/telemedicine/audit"
 import { telemedSession } from "@/lib/telemedicine/session"
 
@@ -49,6 +54,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           WHERE tenant_id = $1 AND client_id = $2 AND id = $3`,
         [MASTER_TENANT(), identity.crmCustomerId, id],
       )
+      // A cancelled consult frees its availability window for rebooking.
+      await releaseShiftForConsult(client, id)
     })
     await writeTelemedAudit(null, {
       tenantId: MASTER_TENANT(),
@@ -69,6 +76,23 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const when = new Date(String(body?.scheduledAt || ""))
     if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
       return NextResponse.json({ error: "Pick a future date and time for the new appointment." }, { status: 400 })
+    }
+    // Slot rule, same as booking: a reschedule to a time outside the
+    // assigned vet's declared windows (or onto another live consult)
+    // is refused, and a successful move claims the new window.
+    const moved = await withPg(async (client) =>
+      moveConsultToShift(client, {
+        consultId: id,
+        vetId: consult.vetId,
+        patientState: consult.patientState,
+        newScheduledAt: when.toISOString(),
+      }),
+    )
+    if (moved && !moved.ok) {
+      return NextResponse.json(
+        { error: moved.message, code: moved.error },
+        { status: moved.error === "shift_not_found" ? 422 : 409 },
+      )
     }
     await withPg(async (client) => {
       await client.query(

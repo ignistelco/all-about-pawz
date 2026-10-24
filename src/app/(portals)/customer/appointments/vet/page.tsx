@@ -37,7 +37,9 @@ interface Consult {
   currency: string;
   chargeStatus: string | null;
   soapFinalizedAt: string | null;
+  confirmedByVetAt: string | null;
   createdAt: string;
+  video?: { state: string; joinUrl: string | null } | null;
 }
 
 interface Rx {
@@ -204,6 +206,12 @@ export default function VetAppointmentsPage() {
         </div>
         <div className="flex gap-2">
           <Link
+            href="/customer/calendar"
+            className="inline-flex h-10 items-center rounded-md border border-border px-4 text-[13px] font-medium"
+          >
+            Calendar view
+          </Link>
+          <Link
             href="/customer/health/telemedicine/book?mode=book"
             className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-[13px] font-semibold text-primary-foreground"
           >
@@ -258,6 +266,22 @@ export default function VetAppointmentsPage() {
                     {c.chiefComplaint && (
                       <p className="text-[12px] text-muted-foreground">Reason: {c.chiefComplaint}</p>
                     )}
+                    {c.confirmedByVetAt && (
+                      <p className="text-[12px] text-muted-foreground">Confirmed by your vet.</p>
+                    )}
+                    {c.video?.state === 'recorded' && c.video.joinUrl ? (
+                      <p className="text-[12px] mt-1">
+                        <a href={c.video.joinUrl} target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">
+                          Join video call
+                        </a>
+                      </p>
+                    ) : (c.status === 'booked' || c.status === 'in_progress') && c.video ? (
+                      <p className="text-[12px] text-muted-foreground mt-1">
+                        {c.video.state === 'not_configured'
+                          ? 'Video is not configured for this practice yet.'
+                          : 'Video link appears here when the vet starts the call.'}
+                      </p>
+                    ) : null}
                   </div>
                   <span
                     className={cn(

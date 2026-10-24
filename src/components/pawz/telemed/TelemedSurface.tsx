@@ -276,10 +276,50 @@ function RowActions({
         } else {
           onNotice(json?.error || "That action couldn't be completed.");
         }
+      } else if (action === "confirm") {
+        const json = await postJson(`/api/telemed/sessions/${id}/confirm`);
+        if (json?.ok) {
+          onNotice("Consult confirmed — the pet owner sees it as confirmed on their appointments.");
+          onDone();
+        } else {
+          onNotice(json?.error || "That consult couldn't be confirmed.");
+        }
+      } else if (action === "cancel") {
+        if (!window.confirm("Cancel this consult? Its availability window opens for rebooking.")) {
+          return;
+        }
+        const reason = window.prompt("Cancellation reason (optional):") || undefined;
+        const json = await postJson(`/api/telemed/sessions/${id}/cancel`, reason ? { reason } : {});
+        if (json?.ok) {
+          onNotice("Consult cancelled.");
+          onDone();
+        } else {
+          onNotice(json?.error || "That consult couldn't be cancelled.");
+        }
+      } else if (action === "reschedule") {
+        const input = window.prompt("New date & time (for example 2026-10-30 14:30):");
+        if (!input) return;
+        const when = new Date(input);
+        if (Number.isNaN(when.getTime())) {
+          onNotice("That date & time couldn't be read — try YYYY-MM-DD HH:MM.");
+          return;
+        }
+        const json = await postJson(`/api/telemed/sessions/${id}/reschedule`, {
+          scheduledAt: when.toISOString(),
+        });
+        if (json?.ok) {
+          onNotice("New time saved — inside your declared availability, or it would have been refused.");
+          onDone();
+        } else {
+          onNotice(json?.error || "That time couldn't be booked.");
+        }
       } else if (action === "video") {
         const json = await postJson(`/api/telemed/sessions/${id}/video`);
         if (json?.ok && json.video) {
-          const url = json.video.startUrl || json.video.joinUrl;
+          // The door shape returns hostUrl (Zoom start_url), never
+          // startUrl — the old startUrl read was dead code and the vet
+          // always fell through to the participant link.
+          const url = json.video.hostUrl || json.video.joinUrl;
           if (url) {
             window.open(url, "_blank", "noopener");
             onNotice("Video meeting is ready — it opened in a new tab.");

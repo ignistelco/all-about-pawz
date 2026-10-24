@@ -100,6 +100,7 @@ export class LiveRefusal extends Error {
 const STREAM_COLS = `
   id::text AS id, tenant_id::text AS tenant_id, seller_id::text AS seller_id,
   title, status, mux_live_stream_id, mux_playback_id,
+  featured_listing_id::text AS featured_listing_id,
   recording_asset_id, recording_playback_id,
   created_at::text AS created_at, provisioned_at::text AS provisioned_at,
   started_at::text AS started_at, ended_at::text AS ended_at,
@@ -113,6 +114,8 @@ export interface LiveStreamRow {
   status: "provisioning" | "idle" | "active" | "ended"
   mux_live_stream_id: string | null
   mux_playback_id: string | null
+  /** The promoted listing currently featured on this live (20261176). */
+  featured_listing_id: string | null
   recording_asset_id: string | null
   recording_playback_id: string | null
   created_at: string
@@ -593,10 +596,50 @@ async function promotedProducts(
         AND COALESCE(sl.suppression_reason, '') = ''
         AND ci.tenant_id = $1
         AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
-      ORDER BY lp.sort_order ASC`,
+      ORDER BY CASE WHEN lp.listing_id = (SELECT featured_listing_id FROM public.seller_live_streams WHERE id = $2::uuid)
+                      THEN 0 ELSE 1 END,
+               lp.sort_order ASC`,
     [tenant, liveId],
   )
   return (res.rows as any[]).map(toProduct)
+}
+
+/**
+ * Feature a promoted product mid-live (TikTok Shop style switcher):
+ * the listing must be one of this live's promotions, and the live
+ * must be the seller's own. Passing null clears the feature. The
+ * watch page orders the featured product first, so buyers see the
+ * switch the moment it lands.
+ */
+export async function setFeaturedLiveProduct(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  liveId: string,
+  listingId: string | null,
+): Promise<LiveStreamRow | null> {
+  const own = await c.query(
+    `SELECT id FROM public.seller_live_streams
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid LIMIT 1`,
+    [tenant, sellerId, liveId],
+  )
+  if (!own.rows[0]) return null
+  if (listingId) {
+    const promo = await c.query(
+      `SELECT 1 FROM public.seller_live_promotions
+        WHERE live_stream_id = $1::uuid AND listing_id = $2::uuid LIMIT 1`,
+      [liveId, listingId],
+    )
+    if (!promo.rows[0]) throw new LiveRefusal("That product isn't promoted on this live.", 422)
+  }
+  const res = await c.query(
+    `UPDATE public.seller_live_streams
+        SET featured_listing_id = $4::uuid
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid
+      RETURNING ${STREAM_COLS}`,
+    [tenant, sellerId, liveId, listingId],
+  )
+  return (res.rows[0] as LiveStreamRow) ?? null
 }
 
 /** How long a finished live's replay stays visible on the seller's

@@ -192,13 +192,16 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
               <h2>Featured in this broadcast</h2>
               <p className="sub">Products the seller showed on this stream.</p>
               <div className="watch-products">
-                {feature.products.map((p) => (
+                {feature.products.map((p, i) => (
                   <Link key={p.id} className="watch-product" href={`/products/${p.slug}`}>
                     {p.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={p.image} alt={p.imageAlt ?? p.name} />
                     ) : null}
                     <span>
+                      {i === 0 && feature.kind !== "video" && (
+                        <span className="watch-badge live" style={{ marginBottom: 6 }}>Featured now</span>
+                      )}
                       <span className="pname">{p.name}</span>
                       {p.priceCents != null && (
                         <>

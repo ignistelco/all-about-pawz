@@ -11,6 +11,7 @@ import {
   listTelemedVets,
   MASTER_TENANT,
   ownedCrmPet,
+  ShiftBookingError,
 } from "@/lib/telemedicine/customer"
 import {
   requestIp,
@@ -198,15 +199,29 @@ export async function POST(req: NextRequest) {
       if (!vetId) vetId = existing.vetId
     }
 
-    let consult = await bookConsult(client, identity, {
-      vetId,
-      petId,
-      patientState,
-      chiefComplaint: chiefComplaint.slice(0, 2000),
-      urgencyLevel,
-      scheduledAt,
-      vcprId,
-    })
+    let consult: Awaited<ReturnType<typeof bookConsult>>
+    try {
+      consult = await bookConsult(client, identity, {
+        vetId,
+        petId,
+        patientState,
+        chiefComplaint: chiefComplaint.slice(0, 2000),
+        urgencyLevel,
+        scheduledAt,
+        vcprId,
+      })
+    } catch (e) {
+      // Slot refusals are honest booking outcomes, not server errors:
+      // off-window → 422, double-booked / just-claimed window → 409.
+      if (e instanceof ShiftBookingError) {
+        return {
+          error: e.message,
+          status: e.code === "shift_not_found" ? 422 : 409,
+          code: e.code,
+        }
+      }
+      throw e
+    }
     if (!consult) return { error: "The consult couldn’t be saved.", status: 500 }
     createdConsultId = consult.id
     assignedVetId = consult.vetId
