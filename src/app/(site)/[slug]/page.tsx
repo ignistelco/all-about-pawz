@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/site/site-chrome"
 import TemplateComposition from "@/components/site/template-composition"
 import { footerDestination } from "@/lib/footer-destinations"
 import { SITE_URL } from "@/lib/site-url"
-import { resolveSiteTenant } from "@/lib/site-tenant"
+import { resolveSiteTenant, isDynamicBailout } from "@/lib/site-tenant"
 import { resolveTenantTemplatePage } from "@/lib/site-templates-db"
 
 type PageProps = { params: Promise<{ slug: string }> }
@@ -57,6 +57,12 @@ async function resolveTenantPageSafe(slug: string) {
   try {
     return await Promise.race([resolution, timeBox])
   } catch (err) {
+    // The dynamic-server-usage bailout is not a resolution failure:
+    // swallowing it makes Next fail the whole generation with the
+    // static-to-dynamic error (the bare-500 this route shipped for
+    // every unmatched slug). Rethrow so the request renders
+    // dynamically instead.
+    if (isDynamicBailout(err)) throw err
     console.error("[slug] tenant template resolution failed:", err)
     return null
   }
