@@ -40,6 +40,16 @@ export default function SupplierOrdersPage() {
     const j = await r.json();
     if (!r.ok) setMsg(j.error || 'Failed'); else load();
   }
+  async function pushTo(id: string, url: string, label: string) {
+    setMsg('');
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ supplierOrderId: id }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg(j.error || `${label} failed`); return; }
+    if (j.synced === false) setMsg(j.reason || 'Nothing to sync yet'); else setMsg(`${label} done`);
+    load();
+  }
   const f = (id: string, k: string) => fields[`${id}:${k}`] || '';
   const setF = (id: string, k: string, v: string) => setFields((s) => ({ ...s, [`${id}:${k}`]: v }));
 
@@ -50,7 +60,8 @@ export default function SupplierOrdersPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Supplier Orders</h1>
       </div>
       <p className="text-[13px] text-muted-foreground max-w-2xl">
-        Paid dropship orders land here, one per supplier. Open the supplier, place the order with the customer&apos;s
+        Paid dropship orders land here, one per supplier. CJ and Kole orders can be pushed to the supplier
+        automatically when their API keys are set; otherwise open the supplier, place the order with the customer&apos;s
         address, then paste back their order number. When tracking arrives, mark it shipped and the customer is emailed.
       </p>
       <div className="flex gap-2">
@@ -96,6 +107,12 @@ export default function SupplierOrdersPage() {
           </div>
           {o.status === 'to_order' && (
             <div className="flex flex-wrap gap-2">
+              {o.supplier_id === 'cj-dropshipping' && (
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/push-order', 'CJ push')} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Push to CJ automatically</button>
+              )}
+              {o.supplier_id === 'koleimports' && (
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/kole/push-order', 'Kole push')} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Push to Kole automatically</button>
+              )}
               <input placeholder="Supplier order number" value={f(o.id, 'ref')} onChange={(e) => setF(o.id, 'ref', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
               <button onClick={() => act(o.id, 'mark_ordered', { supplier_order_ref: f(o.id, 'ref') })} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Mark ordered</button>
               <button onClick={() => confirm('Cancel this supplier order?') && act(o.id, 'cancel')} className="px-3 py-1.5 rounded-md border text-sm">Cancel</button>
@@ -107,6 +124,9 @@ export default function SupplierOrdersPage() {
               <input placeholder="Carrier (UPS, USPS…)" value={f(o.id, 'carrier')} onChange={(e) => setF(o.id, 'carrier', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
               <input placeholder="Tracking number" value={f(o.id, 'trk')} onChange={(e) => setF(o.id, 'trk', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
               <button onClick={() => act(o.id, 'mark_shipped', { tracking_number: f(o.id, 'trk'), carrier: f(o.id, 'carrier') })} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Mark shipped &amp; email customer</button>
+              {o.supplier_id === 'cj-dropshipping' && (
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/sync-tracking', 'CJ tracking sync')} className="px-3 py-1.5 rounded-md border text-sm">Sync tracking from CJ</button>
+              )}
             </div>
           )}
           {o.status === 'shipped' && (
