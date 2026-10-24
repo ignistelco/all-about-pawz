@@ -181,7 +181,7 @@ export function hashBrowserBinding(value: string | undefined | null): string | n
 }
 
 // The shape the portal store (Zustand) persists — mirrors lib/types AuthUser.
-export type PortalRole = "admin" | "groomer" | "customer" | "seller" | "vet" | "pharmacy";
+export type PortalRole = "admin" | "groomer" | "customer" | "seller" | "vet" | "pharmacy" | "advertiser";
 
 export interface ResolvedPortalUser {
   authUserId: string;
@@ -192,7 +192,7 @@ export interface ResolvedPortalUser {
   tenantId?: string | null;
   displayName?: string | null;
   avatarUrl?: string;
-  scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy";
+  scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy" | "ads";
   /** raw membership role, e.g. owner | admin | manager | groomer | seller | staff */
   membershipRole?: string;
   /**
@@ -301,6 +301,11 @@ const GRANT_SOURCE_RANK: Record<string, number> = {
   portal_customer_accounts: 4,
   customers: 5,
   legacy_cascade: 6,
+  // The Ad Center grant is an adjunct surface (K1): it adjoins every
+  // identity that activates an advertiser row, and it must NEVER become
+  // the primary over a work or customer identity — ranked last on
+  // purpose.
+  ad_center_activation: 7,
 };
 
 /**
@@ -375,7 +380,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
         // it as a grant (the same write-back the zero-grant path
         // performs) and let it primary. Probe failures fall back to the
         // grant set untouched.
-        if (grants.every((g) => g.scope === "customer")) {
+        if (grants.every((g) => g.scope === "customer" || g.scope === "ads")) {
           try {
             const legacy = await resolvePortalUserLegacy(authUserId);
             if (legacy && legacy.scope !== "customer") {
@@ -707,6 +712,7 @@ export function autoDestination(user: ResolvedPortalUser): string {
   // reached their own portal from the login redirect (onboarding engine
   // activation fix, 2026-10-17).
   if (user.scope === "vet" || user.scope === "pharmacy") return "/vet/dashboard";
+  if (user.scope === "ads") return "/ads";
   return "/customer/dashboard";
 }
 

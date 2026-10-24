@@ -14,6 +14,7 @@ import { SellerLoadError, SellerLoading, field, fmtCents, fmtDate, useSellerApi 
 import type { AdvertisingData } from "./_components/AdvertisingShared"
 
 const LINKS = [
+  { href: "/ads", title: "Ad Center", desc: "The marketplace Ad Center — tiered campaigns, creatives, billing, and delivery reporting on your advertiser account." },
   { href: "/seller/advertising/business", title: "Business", desc: "Your advertising standing and enrollment in Pawz Shop Business." },
   { href: "/seller/advertising/campaigns", title: "Campaigns", desc: "Create a campaign — name, type, budget, listing, and dates." },
   { href: "/seller/advertising/manage", title: "Manage campaigns", desc: "Activate, pause, end, or delete your existing campaigns." },

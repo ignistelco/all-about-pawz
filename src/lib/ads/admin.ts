@@ -1,6 +1,6 @@
 import "server-only";
 import { getPgWithRetry, pgQueryStrict } from "@/lib/pg";
-import { loadCampaign, preflightChecks, type CampaignRow } from "@/lib/ads/advertiser";
+import { advertiserPaymentState, loadCampaign, preflightChecks, type CampaignRow } from "@/lib/ads/advertiser";
 
 // ============================================================================
 // admin.ts — the W9 Advertising Operations console's server helpers
@@ -78,6 +78,12 @@ export async function adminSetCampaignStatus(
   }
 
   if (campaign.status === "paused") {
+    // Resume re-checks the one preflight fact that can deteriorate
+    // while a campaign sits paused: the ability to charge it.
+    const payment = await advertiserPaymentState(campaign.advertiser_id);
+    if (!payment.isSystem && payment.methods === 0) {
+      return { ok: false, status: 422, error: "preflight_failed" };
+    }
     await pgQueryStrict(
       `UPDATE public.ad_campaigns SET status = 'active', updated_at = now()
         WHERE id = $1`,

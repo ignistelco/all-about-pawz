@@ -74,8 +74,12 @@ async function runServe(input: ServeInput, fallbackPlacement: string) {
       200,
       result.issued_ad_uid,
     );
-  } catch {
-    // Serving must degrade to an empty slot, never a broken page.
+  } catch (err) {
+    // Serving must degrade to an empty slot, never a broken page — but
+    // the failure itself is logged: a silent catch made a transient
+    // database-saturation wave indistinguishable from a code defect
+    // during the 2026-10-24 journey walk.
+    console.error("ads serve failed", err);
     return respond(
       { request_id: input.request_id ?? null, placement: fallbackPlacement, ads: [] },
       503,

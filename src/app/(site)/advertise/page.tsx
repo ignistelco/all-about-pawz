@@ -17,6 +17,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { SITE_URL } from "@/lib/site-url"
+import { getCurrentUser } from "@/lib/auth/server"
+import { getAdvertiserForUser } from "@/lib/ads/advertiser"
 import "./advertise.css"
 
 export const metadata: Metadata = {
@@ -26,7 +28,17 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/advertise` },
 }
 
-export default function AdvertisePage() {
+export default async function AdvertisePage() {
+  // A signed-in visitor never sees a sign-in door: an existing
+  // advertiser goes straight to the Ad Center, a signed-in newcomer to
+  // onboarding (K1 activation), and only a signed-out visitor is asked
+  // to sign in. (The journey walk found the CTAs bounced signed-in
+  // users into a redundant second sign-in.)
+  const user = await getCurrentUser()
+  const advertiser = user
+    ? await getAdvertiserForUser(user.id).catch(() => null)
+    : null
+  const ctaHref = !user ? "/ads/signin" : advertiser ? "/ads" : "/ads/onboarding"
   return (
     <main className="advertise-page">
       <section className="hero">
@@ -38,7 +50,7 @@ export default function AdvertisePage() {
             across an ecosystem built around better everyday care.
           </p>
           <div className="buttons">
-            <Link className="btn primary" href="/ads/signin">
+            <Link className="btn primary" href={ctaHref}>
               Start a conversation
             </Link>
             <a className="btn secondary" href="#opportunities">
@@ -213,7 +225,7 @@ export default function AdvertisePage() {
               Tell us about your brand, audience, campaign goals, and timing. Our
               advertising team can help shape the next step.
             </p>
-            <Link className="btn" href="/ads/signin">
+            <Link className="btn" href={ctaHref}>
               Contact Advertising
             </Link>
           </div>

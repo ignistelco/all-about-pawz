@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   LayoutGrid,
+  Megaphone,
   Pill,
   Scissors,
   ShieldCheck,
@@ -42,6 +43,7 @@ const SCOPE_META: Record<string, { label: string; icon: React.ElementType }> = {
   seller: { label: 'Seller Center', icon: LayoutGrid },
   vet: { label: 'Vet Portal', icon: Stethoscope },
   pharmacy: { label: 'Pharmacy Portal', icon: Pill },
+  ads: { label: 'Ad Center', icon: Megaphone },
 };
 
 // Mirrors autoDestination in lib/pawz-auth — used ONLY if a switch response
@@ -53,6 +55,7 @@ const FALLBACK_DESTINATION: Record<string, string> = {
   seller: '/seller/dashboard',
   vet: '/vet/dashboard',
   pharmacy: '/vet/dashboard',
+  ads: '/ads',
 };
 
 export function PortalSwitcher() {

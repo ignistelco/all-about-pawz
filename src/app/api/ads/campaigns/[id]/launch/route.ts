@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getPgWithRetry, pgQueryStrict } from "@/lib/pg";
 import { getCurrentUser } from "@/lib/auth/server";
 import {
+  advertiserPaymentState,
   loadOwnedCampaign,
   preflightChecks,
 } from "@/lib/ads/advertiser";
@@ -76,6 +77,25 @@ export async function POST(
     }
 
     if (campaign.status === "paused") {
+      // Resume re-checks the one preflight fact that can deteriorate
+      // while a campaign sits paused: the ability to charge it.
+      const payment = await advertiserPaymentState(campaign.advertiser_id);
+      if (!payment.isSystem && payment.methods === 0) {
+        return NextResponse.json(
+          {
+            error: "preflight_failed",
+            checks: [
+              {
+                key: "payment",
+                ok: false,
+                detail:
+                  "no payment method on file — add one in Billing before this campaign can run",
+              },
+            ],
+          },
+          { status: 422 },
+        );
+      }
       await pgQueryStrict(
         `UPDATE public.ad_campaigns SET status = 'active', updated_at = now()
           WHERE id = $1`,

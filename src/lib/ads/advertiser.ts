@@ -1,5 +1,6 @@
 import "server-only";
 import { pgQueryStrict } from "@/lib/pg";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 // ============================================================================
 // advertiser.ts — the Ads v2 advertiser identity + campaign helpers.
@@ -71,13 +72,39 @@ export async function getAdvertiserForUser(
   return rows[0] ?? null;
 }
 
+/**
+ * The Ad Center identity grant: activation adjoins the "ads" portal to
+ * the ONE identity (identity_grants), the same mechanism every other
+ * portal uses — it is what lets the account switcher offer the Ad
+ * Center and /api/auth/switch primary it. Ranked last in
+ * GRANT_SOURCE_RANK (source ad_center_activation) so it never becomes
+ * the identity's primary over a customer or work portal. Idempotent.
+ */
+export async function ensureAdsIdentityGrant(
+  userId: string,
+  displayName: string | null,
+): Promise<void> {
+  await pgQueryStrict(
+    `INSERT INTO public.identity_grants
+       (user_id, scope, role, membership_role, tenant_id, display_name, status, source)
+     SELECT $1, 'ads', 'advertiser', 'advertiser', $2, $3, 'active', 'ad_center_activation'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.identity_grants
+         WHERE user_id = $1 AND scope = 'ads' AND status = 'active')`,
+    [userId, MASTER_TENANT_ID, displayName],
+  );
+}
+
 /** K1 activation: get-or-create the caller's advertiser row. */
 export async function activateAdvertiser(
   user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> | null },
   displayName?: string | null,
 ): Promise<Advertiser> {
   const existing = await getAdvertiserForUser(user.id);
-  if (existing) return existing;
+  if (existing) {
+    await ensureAdsIdentityGrant(user.id, existing.display_name);
+    return existing;
+  }
   const meta = user.user_metadata ?? {};
   const name =
     displayName?.trim() ||
@@ -93,6 +120,7 @@ export async function activateAdvertiser(
   );
   const created = await getAdvertiserForUser(user.id);
   if (!created) throw new Error("advertiser_activation_failed");
+  await ensureAdsIdentityGrant(user.id, created.display_name);
   return created;
 }
 
@@ -131,10 +159,39 @@ export interface PreflightCheck {
   detail: string;
 }
 
+/**
+ * Whether the advertiser behind a campaign can be charged: an active
+ * saved payment method on their ad account. The billing spine keys
+ * accounts by organization (developer_profiles), the same chain the
+ * /api/ads/billing routes resolve — advertiser user → organization →
+ * ad account → active methods. System (house) advertisers are exempt:
+ * the platform does not charge itself.
+ */
+export async function advertiserPaymentState(
+  advertiserId: string,
+): Promise<{ isSystem: boolean; methods: number }> {
+  const rows = await pgQueryStrict<{ is_system: boolean; methods: number }>(
+    `SELECT adv.is_system,
+            (SELECT count(*)::int
+               FROM public.ad_payment_methods pm
+               JOIN public.ad_accounts aa ON aa.id = pm.account_id
+               JOIN public.developer_profiles dp
+                 ON dp.organization_id = aa.organization_id
+              WHERE dp.user_id = adv.user_id AND pm.status = 'active') AS methods
+       FROM public.ad_advertisers adv
+      WHERE adv.id = $1`,
+    [advertiserId],
+  );
+  return {
+    isSystem: rows[0]?.is_system ?? false,
+    methods: rows[0]?.methods ?? 0,
+  };
+}
+
 export async function preflightChecks(
   campaign: CampaignRow,
 ): Promise<PreflightCheck[]> {
-  const [placements, creatives, rates] = await Promise.all([
+  const [placements, creatives, rates, payment] = await Promise.all([
     pgQueryStrict<{ n: number }>(
       `SELECT count(*)::int AS n FROM public.ad_campaign_placements cp
         JOIN public.ad_placements p ON p.id = cp.placement_id AND p.active = true
@@ -160,6 +217,7 @@ export async function preflightChecks(
         WHERE cp.campaign_id = $1`,
       [campaign.id, campaign.tier_id],
     ),
+    advertiserPaymentState(campaign.advertiser_id),
   ]);
   const isHouse = campaign.tier_code === "house";
   const missingRates = isHouse
@@ -189,6 +247,15 @@ export async function preflightChecks(
         : missingRates.length === 0
           ? "a rate-card price exists for every placement"
           : `${missingRates.length} placement(s) have no rate-card price`,
+    },
+    {
+      key: "payment",
+      ok: payment.isSystem || payment.methods > 0,
+      detail: payment.isSystem
+        ? "platform account — no payment method required"
+        : payment.methods > 0
+          ? `${payment.methods} payment method(s) on file`
+          : "no payment method on file — add one in Billing before this campaign can run",
     },
   ];
 }

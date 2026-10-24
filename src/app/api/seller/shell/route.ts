@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 import { authedEmail, authedSeller } from "@/app/api/seller/returns/route";
 import { featureFlagsForAudience } from "@/lib/admin/feature-flags";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +23,11 @@ export async function GET() {
     if (!email) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
     }
+    const store = await cookies();
+    const payload = verifySessionToken(store.get(SESSION_COOKIE_NAME)?.value) as
+      | { sub?: string }
+      | null;
+    const userId = payload?.sub || null;
     const tenant = TENANT_ID();
 
     const out = await withPg(async (c) => {
@@ -105,11 +112,29 @@ export async function GET() {
       ]);
 
       const counts = (countsRes.rows[0] || {}) as Record<string, number>;
+      // K1 (Sunny's Ad Center model): the advertiser row IS the
+      // advertising upgrade — a seller whose identity holds an active
+      // advertiser account has can_advertise, no admin checkbox and no
+      // subscription gate. The seller_capabilities flag remains as the
+      // admin-granted path; either one opens the section.
+      let capabilities = capRes.rows[0] || null;
+      if (userId && !capabilities?.can_advertise) {
+        const adv = await c.query(
+          `SELECT 1 FROM public.ad_advertisers
+            WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+          [userId],
+        );
+        if (adv.rows[0]) {
+          capabilities = capabilities
+            ? { ...capabilities, can_advertise: true }
+            : { can_advertise: true };
+        }
+      }
       return {
         team,
         seller: sellerRes.rows[0] || null,
         onboarding: onboardingRes.rows,
-        capabilities: capRes.rows[0] || null,
+        capabilities,
         categoryPermissions: catRes.rows,
         featureFlags,
         counts: {

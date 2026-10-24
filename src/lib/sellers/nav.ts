@@ -190,7 +190,7 @@ export function sellerLockedSections(
       return `Your team role (${label}) doesn't include this section — ask your store owner if you need it.`;
     }
     if (status === "approved" && section === "advertising") {
-      return "Advertising opens with the advertising grant on your account — see Account → Subscriptions.";
+      return "Advertising opens when you activate your free advertiser account in the Ad Center — it takes a minute and needs no approval.";
     }
     if (status === "suspended") {
       return "Unavailable while your account is suspended. Governance, Messages, and Account stay open so you can answer your record.";

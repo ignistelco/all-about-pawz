@@ -43,6 +43,7 @@ export async function GET(req: NextRequest) {
     searchDirectory(client, {
       q: sp.get("q") || undefined,
       state: sp.get("state") || undefined,
+      zip: sp.get("zip") || undefined,
       region: sp.get("region") || undefined,
       emergency: sp.get("emergency") === "1",
       emergencyIntent: sp.get("intent") === "emergency",

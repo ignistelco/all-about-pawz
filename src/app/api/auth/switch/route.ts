@@ -27,7 +27,7 @@ import {
 // client can ask, the grants decide.
 // ============================================================================
 
-const SWITCHABLE = ["admin", "employee", "customer", "seller", "vet", "telemed", "pharmacy"] as const;
+const SWITCHABLE = ["admin", "employee", "customer", "seller", "vet", "telemed", "pharmacy", "ads"] as const;
 
 export async function POST(req: NextRequest) {
   const cookieStore = await cookies();

@@ -374,12 +374,12 @@ export interface DirectoryPractice {
  * where distance matters. Distance is a haversine over the directory's
  * own latitude/longitude columns; it is computed only when BOTH the
  * visitor's position and the practice's coordinates exist, and is null
- * otherwise. Honest state of the data (verified 2026-10-14): the
- * coordinate columns exist on vet_referrals but no row carries them
- * yet, so today every distance is null and the emergency ordering
- * degrades to emergency-first, then name — the surface says so rather
- * than inventing distances. Non-emergency searches keep the directory's
- * original name ordering untouched.
+ * otherwise. (Data state, verified 2026-10-24: the Overture load
+ * carries coordinates on 154,836 of 154,837 rows, so distances are
+ * real.) A zip search resolves its origin from the directory's own
+ * rows — the centroid of the practices carrying that ZIP — and orders
+ * nearest-first inside the ZIP-3 area. Non-ZIP, non-emergency
+ * searches keep the directory's original name ordering untouched.
  */
 export async function searchDirectory(
   client: pg.Client,
@@ -387,12 +387,41 @@ export async function searchDirectory(
     q?: string
     state?: string
     region?: string
+    zip?: string
     emergency?: boolean
     emergencyIntent?: boolean
     lat?: number | null
     lng?: number | null
   },
 ): Promise<DirectoryPractice[]> {
+  // ZIP search (the directory's front door): the endpoint never read a
+  // zip parameter, so a ZIP search silently returned the whole country.
+  // Resolve the ZIP from the directory's OWN data — the centroid of the
+  // listed practices carrying that ZIP (the Overture load carries
+  // coordinates on effectively every row), falling back to the ZIP-3
+  // sectional centroid — then search nearest-first inside the ZIP-3
+  // area. A ZIP the data has never seen returns an honest empty result,
+  // never the national list.
+  const zip = (filters.zip || "").trim()
+  if (zip && filters.lat == null && filters.lng == null) {
+    const zip5 = zip.slice(0, 5)
+    const zip3 = zip.slice(0, 3)
+    const centroid = await client.query(
+      `SELECT AVG(latitude) AS lat, AVG(longitude) AS lng
+         FROM clinical.vet_referrals
+        WHERE tenant_id = $1 AND is_active = true
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+          AND (address_zip = $2 OR LEFT(address_zip, 3) = $3)`,
+      [MASTER_TENANT(), zip5, zip3],
+    )
+    const c = centroid.rows[0]
+    if (c && c.lat != null && c.lng != null) {
+      filters = { ...filters, lat: Number(c.lat), lng: Number(c.lng) }
+    } else {
+      return []
+    }
+    filters = { ...filters, zip: zip5 }
+  }
   // Yelp-model completeness (Sunny's directory ruling): a practice is
   // LISTED only when the contact facts the store carries are present —
   // name, website, and phone. (clinical.vet_referrals has no email
@@ -416,6 +445,10 @@ export async function searchDirectory(
   if (filters.state) {
     params.push(filters.state.toUpperCase())
     clauses.push(`address_state = $${params.length}`)
+  }
+  if (filters.zip) {
+    params.push(filters.zip.slice(0, 3))
+    clauses.push(`LEFT(address_zip, 3) = $${params.length}`)
   }
   if (filters.region) {
     params.push(filters.region)
@@ -446,6 +479,8 @@ export async function searchDirectory(
   if (filters.emergencyIntent) {
     orderParts.push(`(is_emergency OR is_24hr) DESC`)
     if (hasGeo) orderParts.push(`distance_miles ASC NULLS LAST`)
+  } else if (filters.zip && hasGeo) {
+    orderParts.push(`distance_miles ASC NULLS LAST`)
   }
   orderParts.push(`practice_name ASC`)
 
