@@ -211,17 +211,10 @@ export default async function SitemapPage() {
   const careNodes: SitemapTreeNode[] = []
   for (const e of sections.booking) careNodes.push(leaf(e.label, e.path))
   careNodes.push(entry("/services", "Grooming services"), entry("/pricing", "Pricing"))
-  // City pages belong to the MARKETPLACE, not to a single tenant
-  // (owner ruling 2026-10-23) — they list here as marketplace pages.
-  // They are not a locations list: locations follow tenants (one
-  // today), and nothing here presents a city page as a location.
-  if (sections.serving.length > 0) {
-    careNodes.push(
-      tree("city-pages", "City pages", sections.serving.map((e) => leaf(e.label, e.path)), {
-        note: `${sections.serving.length} marketplace city pages`,
-      }),
-    )
-  }
+  // No city pages and no locations list (owner rulings 2026-10-23):
+  // city pages are out, and locations are created at onboarding,
+  // by user type — when a groomer/vet/seller onboards, their
+  // location exists; the sitemap does not carry a static list.
   careNodes.push(entry("/partners", "Find a partner"))
 
   // ── Learn: Pawzsly U guides (same four-level wiring) + Academy ───────
