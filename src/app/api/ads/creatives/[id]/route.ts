@@ -76,11 +76,13 @@ export async function PATCH(
     if (body.link_url !== undefined || body.click_url !== undefined) {
       set("click_url", str(body.link_url ?? body.click_url) ?? "/shop");
     }
-    if (body.width !== undefined) {
-      set("width", body.width === null ? null : Math.floor(Number(body.width)) || null);
+    // width/height are NOT NULL (> 0): a null or non-positive value
+    // means "leave the declared size alone", never a NULL write.
+    if (body.width !== undefined && Math.floor(Number(body.width)) > 0) {
+      set("width", Math.floor(Number(body.width)));
     }
-    if (body.height !== undefined) {
-      set("height", body.height === null ? null : Math.floor(Number(body.height)) || null);
+    if (body.height !== undefined && Math.floor(Number(body.height)) > 0) {
+      set("height", Math.floor(Number(body.height)));
     }
     // Substantive content edits to an approved creative re-enter
     // review (the approval covered the old content). Pause/archive
