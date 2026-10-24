@@ -238,6 +238,48 @@ async function loadShopGridPageFresh(
   const tenant = TENANT_ID()
   const rows =
     (await withPg(async (c) => {
+      // MATERIALIZED GRID FIRST, house leg only (20261181): the house
+      // shop's cards come from shop_grid_cards by seller_id — one
+      // indexed read instead of the CARD_SQL join fan-out. Fallback
+      // rule, same as the taxonomy grid: the table must be present AND
+      // non-empty, else the existing CARD_SQL leg below runs. The
+      // other-seller-listing exclusion from the live leg is preserved
+      // (a house-stamped item another approved seller also lists is
+      // not house goods); the non-house leg is untouched.
+      if (isHouse) {
+        let tableReady = false
+        try {
+          const { rows: probe } = await c.query(
+            `SELECT EXISTS (SELECT 1 FROM public.shop_grid_cards LIMIT 1) AS has`,
+          )
+          tableReady = probe[0]?.has === true
+        } catch {
+          tableReady = false
+        }
+        if (tableReady) {
+          const res = await c.query(
+            `SELECT item_id::text AS id, slug, name, short_description,
+                    image, NULL AS image_alt,
+                    ROUND(price * 100)::int AS price_cents,
+                    CASE WHEN compare_at IS NULL THEN NULL ELSE ROUND(compare_at * 100)::int END AS compare_at_price_cents,
+                    is_best_seller AS is_bestseller,
+                    rating_avg, rating_count
+               FROM public.shop_grid_cards
+              WHERE seller_id = $1
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.seller_listings sl
+                    JOIN public.sellers s ON s.id = sl.seller_id
+                   WHERE sl.product_id = shop_grid_cards.item_id AND sl.tenant_id = $2
+                     AND sl.status = 'approved'
+                     AND COALESCE(sl.suppression_reason, '') = ''
+                     AND s.tenant_id = $2 AND s.status = 'approved' AND s.id <> $1::uuid)
+              ORDER BY name ASC, id ASC
+              LIMIT $3 OFFSET $4`,
+            [seller.id, tenant, limit + 1, offset],
+          )
+          return res.rows as any[]
+        }
+      }
       const res = isHouse
         ? await c.query(
             `SELECT * FROM (

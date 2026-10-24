@@ -303,11 +303,15 @@ export default async function SellerShopPage({ params }: Params) {
 
   const isHouse = seller.sellerType === "first_party"
 
+  // Grid first (extras needs grid.products), then the four independent
+  // reads in parallel — previously five sequential awaits.
   const grid = await loadShopGridPage(seller, isHouse, 0, 24)
-  const liveFace = await loadLiveFaceShared(seller.id)
-  const extras = await loadExtras(grid.products, isHouse)
-  const promo = await loadShopPromo()
-  const shopVideos = await loadShopVideos(seller.id)
+  const [liveFace, extras, promo, shopVideos] = await Promise.all([
+    loadLiveFaceShared(seller.id),
+    loadExtras(grid.products, isHouse),
+    loadShopPromo(),
+    loadShopVideos(seller.id),
+  ])
 
   return (
     <SellerShopExact
