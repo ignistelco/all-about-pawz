@@ -69,11 +69,16 @@ export function CoursesCatalogView() {
     authors: Array<{ name: string | null; title: string | null }>;
   };
   const [lmsCourses, setLmsCourses] = useState<LmsCatalogCourse[]>([]);
+  // False "enrollment unavailable" fix: until the catalog fetch resolves,
+  // no enrollment claim is rendered at all — an empty lmsCourses before
+  // resolution is not evidence that no LMS course exists.
+  const [lmsLoaded, setLmsLoaded] = useState(false);
   useEffect(() => {
     fetch('/api/learn/catalog', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { courses: [] }))
       .then((j) => setLmsCourses(Array.isArray(j.courses) ? j.courses : []))
-      .catch(() => setLmsCourses([]));
+      .catch(() => setLmsCourses([]))
+      .finally(() => setLmsLoaded(true));
   }, []);
   const lmsByCode = useMemo(() => {
     const map: Record<string, LmsCatalogCourse> = {};
@@ -575,6 +580,13 @@ export function CoursesCatalogView() {
                               {/* LMS enrollment state for this track — from
                                   the published LMS course, never assumed. */}
                               {(() => {
+                                if (!lmsLoaded) {
+                                  return (
+                                    <p className="text-xs text-[#6c726b] mb-4">
+                                      Checking enrollment…
+                                    </p>
+                                  );
+                                }
                                 const lms = lmsByCode[program.code];
                                 if (!lms) {
                                   return (
