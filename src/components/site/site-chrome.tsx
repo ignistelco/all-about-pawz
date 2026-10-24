@@ -486,8 +486,10 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
           className="flex w-full flex-col border-l border-gold/30 bg-cream p-0 sm:max-w-[360px]"
         >
           <SheetHeader className="border-b border-gold/25 bg-cream px-6 pb-4 pt-6 text-left">
-            <SheetTitle className="font-display text-[15px] tracking-[0.1em] text-ink">
-              HI, {firstName.toUpperCase()}
+            <SheetTitle asChild>
+              <p className="font-display text-[15px] tracking-[0.1em] text-ink">
+                HI, {firstName.toUpperCase()}
+              </p>
             </SheetTitle>
             <SheetDescription className="truncate text-[11px] text-ink-soft">
               {user?.email || "Your account"}
