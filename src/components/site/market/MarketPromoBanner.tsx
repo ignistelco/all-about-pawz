@@ -54,7 +54,7 @@ export function MarketPromoBanner({ item }: { item: MarketGridItem }) {
       </div>
       <div className="market-banner-body">
         <p className="market-banner-eyebrow">{item.kind || "All About Pawz"}</p>
-        <h2 className="market-banner-title">{item.name}</h2>
+        <p className="market-banner-title">{item.name}</p>
         <p className="market-banner-price">
           {item.priceCents != null && <span>{money(item.priceCents)}</span>}
           {compareAt && <s>{compareAt}</s>}
