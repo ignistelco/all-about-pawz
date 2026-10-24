@@ -212,10 +212,9 @@ export default function RootLayout({
             pawz_cookie_consent cookie so returning visitors see no banner. */}
         <script dangerouslySetInnerHTML={{ __html: CONSENT_BOOT_SCRIPT }} />
         {/* 2. GA4 Google tag (official install: gtag.js + config as high in
-            <head> as possible). Consent Mode keeps it cookie-less while
-            consent is denied. page_view hits are sent deliberately by
-            <GoogleAnalytics /> for every public view in every consent
-            state (send_page_view: false here → never doubled). */}
+            <head> as possible). Consent Mode keeps it cookie-less / hit-less
+            until the visitor opts in. page_view hits are sent deliberately by
+            <GoogleAnalytics /> (send_page_view: false here → never doubled). */}
         {GA4_ID ? (
           <>
             <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`} />

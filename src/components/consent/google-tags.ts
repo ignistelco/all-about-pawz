@@ -31,9 +31,10 @@
  * into the same dataLayer, so this is byte-compatible with Google's version).
  *
  * `send_page_view: false` — page_view hits are sent deliberately by
- * GoogleAnalytics.tsx (every public view, every app-router navigation,
- * in every consent state — Consent Mode governs storage, not dispatch)
- * so there is exactly one page_view per view, never two.
+ * GoogleAnalytics.tsx (on consent grant + every app-router navigation
+ * while granted — nothing fires before the visitor decides, per the
+ * owner's 2026-10-23 privacy ruling) so there is exactly one
+ * page_view per view, never two.
  *
  * GTM note (2026-10-23): the container install was removed from the
  * root layout (empty container, consent-gated into uselessness). The
