@@ -68,6 +68,25 @@ export function priceToDollars(p: string | null | undefined): number {
   return isFinite(v) ? v : 0;
 }
 
+/**
+ * The visitor's affiliate code, carried in the `affiliate_code` URL
+ * parameter the checkout success return preserves (the affiliate cookie
+ * itself is httpOnly and unreadable here). GA4 receives it as an event
+ * parameter on purchase / begin_checkout — registering `affiliate_code`
+ * as a custom dimension in the GA4 property turns it into per-affiliate
+ * revenue reporting. Absent the parameter, returns undefined and the
+ * event is unchanged.
+ */
+export function affiliateCodeFromUrl(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const code = new URLSearchParams(window.location.search).get("affiliate_code");
+    return code && code.trim() ? code.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Random per-visitor session id (first-party, only set with analytics consent). */
 function getSessionId(): string {
   if (typeof document === "undefined") return "server";
@@ -219,12 +238,18 @@ export const track = {
   },
 
   /** Payment cleared (fired on the Stripe success return). */
-  purchase(transactionId: string, items: AnalyticsItem[], value?: number) {
+  purchase(
+    transactionId: string,
+    items: AnalyticsItem[],
+    value?: number,
+    affiliateCode?: string,
+  ) {
     dispatch("purchase", {
       transaction_id: transactionId,
       currency: CURRENCY,
       value: value ?? itemsValue(items),
       items,
+      ...(affiliateCode ? { affiliate_code: affiliateCode } : {}),
     });
   },
 

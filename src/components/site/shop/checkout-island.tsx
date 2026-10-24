@@ -6,7 +6,7 @@ import { Check, ArrowLeft, ArrowRight, ShoppingBag, Plus, Minus, X, Trash, Truck
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { PromoField, useOfferQuote } from "@/components/site/shop/promo-field"
 import { EstimatedTaxRow, useIncludedTaxEstimate } from "@/components/site/shop/tax-estimate"
-import { track, priceToDollars, identifyViewer } from "@/lib/analytics"
+import { track, priceToDollars, identifyViewer, affiliateCodeFromUrl } from "@/lib/analytics"
 
 // ---------------------------------------------------------------------------
 // CheckoutIsland — the shop checkout flow, mounted on the SSR shop page.
@@ -134,6 +134,8 @@ export function CheckoutIsland() {
         price: priceToDollars(i.price),
         quantity: i.quantity,
       })),
+      undefined,
+      affiliateCodeFromUrl(),
     )
     // Stitch the funnel identity in PostHog — the same email the
     // server-side captures use as distinct_id.

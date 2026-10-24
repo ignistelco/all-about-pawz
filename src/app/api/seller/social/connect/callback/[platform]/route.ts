@@ -21,6 +21,30 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ plat
   const code = sp.get("code");
   const state = sp.get("state");
   if (!code || !state) return fail("Missing code or state from the platform. Please try connecting again.");
+  // Affiliate connect shares this callback URL — the platform apps
+  // whitelist exactly this path (lib/social/platforms/config
+  // callbackUrl), so an affiliate-scoped callback could never be
+  // registered. The state row decides the owner: if it lives in
+  // affiliate_social_oauth_states, this completion belongs to the
+  // affiliate surface and finishes there.
+  {
+    const { data: affState } = await createServiceClient()
+      .from("affiliate_social_oauth_states")
+      .select("affiliate_id")
+      .eq("state", state)
+      .maybeSingle();
+    if (affState?.affiliate_id) {
+      const backAff = (qs: string) =>
+        NextResponse.redirect(new URL(`/affiliate/dashboard?view=social&${qs}`, req.url));
+      try {
+        const { completeAffiliateSocialConnect } = await import("@/lib/affiliate-social");
+        await completeAffiliateSocialConnect(affState.affiliate_id, platform, { code, state });
+        return backAff(`connected=${platform}`);
+      } catch (e) {
+        return backAff("error=" + encodeURIComponent(e instanceof Error ? e.message : "Connection failed."));
+      }
+    }
+  }
   const actor = await sellerActor();
   if (!actor) return fail("Your seller session expired during connect. Sign in and try again.");
   const admin = createServiceClient();

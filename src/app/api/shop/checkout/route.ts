@@ -573,6 +573,22 @@ export async function POST(req: NextRequest) {
     //    address. If the platform ever returns a tax-side error, retry once
     //    WITHOUT tax params so checkout itself can never break.
     // ------------------------------------------------------------------
+    // Affiliate attribution for this session — resolved once, carried
+    // in the Stripe metadata for the webhook's conversion writer and
+    // on the success URL for the GA4 purchase event. The /r/[code]
+    // tracking cookie wins when present; when it is absent and the
+    // buyer's applied discount is an affiliate-issued promo code, the
+    // issuing affiliate is credited instead (the code is an explicit
+    // act at checkout — but it never overrides a tracked click).
+    let affiliateCode = req.cookies.get(AFFILIATE_COOKIE)?.value || ""
+    if (!affiliateCode && discount.applied && discount.kind === "coupon" && discount.couponId) {
+      try {
+        const { affiliateLinkCodeForCoupon } = await import("@/lib/affiliate-promo")
+        affiliateCode = (await affiliateLinkCodeForCoupon(discount.couponId)) || ""
+      } catch {
+        affiliateCode = ""
+      }
+    }
     const sessionBase = {
       mode: "payment",
       line_items: lineItems,
@@ -622,7 +638,7 @@ export async function POST(req: NextRequest) {
         // Affiliate attribution (BL-4): the /r/[code] cookie rides into
         // Stripe metadata; the webhook's conversion writer resolves it
         // when this order is paid.
-        affiliate_code: req.cookies.get(AFFILIATE_COOKIE)?.value || "",
+        affiliate_code: affiliateCode,
         ...(destinationCharge
           ? {
               seller_id: destinationCharge.sellerId,
@@ -630,7 +646,11 @@ export async function POST(req: NextRequest) {
             }
           : {}),
       },
-      success_url: `${origin}/shop?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      // The affiliate code rides the success return as a query param so
+      // the confirmation page can stamp it on the GA4 purchase event
+      // (the attribution cookie is httpOnly — the browser's analytics
+      // layer cannot read it). Same value the metadata carries below.
+      success_url: `${origin}/shop?checkout=success&session_id={CHECKOUT_SESSION_ID}${affiliateCode ? `&affiliate_code=${encodeURIComponent(affiliateCode)}` : ""}`,
       cancel_url: `${origin}/shop?checkout=cancel`,
     }
 

@@ -215,6 +215,58 @@ export default function AffiliateDashboardPage() {
   const [profMsg, setProfMsg] = useState<string | null>(null);
   const [range, setRange] = useState<7 | 30>(30);
 
+  // ---- Promo code state (affiliate-issued discount code) ----
+  const [promo, setPromo] = useState<{
+    enabled: boolean;
+    discountPercent: number | null;
+    code: string | null;
+    couponId: string | null;
+    redemptions: number;
+  } | null>(null);
+  const [promoDraft, setPromoDraft] = useState("");
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoMsg, setPromoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view !== "links" || !approved) return;
+    let live = true;
+    fetch("/api/affiliates/promo-code")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (live && j?.promo) setPromo(j.promo);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [view, approved]);
+
+  async function issuePromoCode() {
+    const code = promoDraft.trim();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const r = await fetch("/api/affiliates/promo-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j?.promo) {
+        setPromo(j.promo);
+        setPromoDraft("");
+        setPromoMsg("Your promo code is live — it discounts at checkout and credits the sale to you.");
+      } else {
+        setPromoMsg(j?.message || "That code could not be issued — try another.");
+      }
+    } catch {
+      setPromoMsg("Something went wrong — try again.");
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (profile) {
       setProfForm({
@@ -855,6 +907,81 @@ export default function AffiliateDashboardPage() {
                 </div>
                 <div className="card">
                   <div className="card-head">
+                    <h2>Your promo code</h2>
+                  </div>
+                  {promo === null ? (
+                    <p className="emptyline">Loading your promo code…</p>
+                  ) : !promo.enabled ? (
+                    <p className="emptyline">
+                      Promo codes are not enabled for the program yet. When they
+                      are, your code will give shoppers a discount at checkout
+                      and credit the sale to you.
+                    </p>
+                  ) : (
+                    <>
+                      {promo.code ? (
+                        <div className="listrow">
+                          <span className="rowtext">
+                            <strong>{promo.code}</strong>
+                            <small style={{ display: "block" }}>
+                              {promo.discountPercent}% off at checkout ·{" "}
+                              {promo.redemptions}{" "}
+                              {promo.redemptions === 1 ? "redemption" : "redemptions"}{" "}
+                              so far
+                            </small>
+                          </span>
+                          <button
+                            className="btn"
+                            onClick={() => void copyText(promo.code as string, "promo")}
+                          >
+                            {copied === "promo" ? "Copied" : "Copy"}
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => shareUrl(`${origin}/shop`, promo.code as string)}
+                          >
+                            Share
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="emptyline">
+                          You have not issued a promo code yet. Your code gives
+                          shoppers {promo.discountPercent}% off and credits the
+                          sale to you when they check out with it.
+                        </p>
+                      )}
+                      <div className="formgrid">
+                        <div className="field">
+                          <label>{promo.code ? "Replace your code" : "Choose your code"}</label>
+                          <input
+                            value={promoDraft}
+                            onChange={(e) => setPromoDraft(e.target.value.toUpperCase())}
+                            placeholder="e.g. SHANE10"
+                            maxLength={24}
+                          />
+                        </div>
+                        <div className="actions">
+                          <button
+                            className="btn primary"
+                            disabled={promoBusy || !promoDraft.trim()}
+                            onClick={() => void issuePromoCode()}
+                          >
+                            {promo.code ? "Replace code" : "Issue code"}
+                          </button>
+                        </div>
+                      </div>
+                      {promo.code && (
+                        <p className="emptyline">
+                          Replacing your code retires the old one immediately —
+                          it stops discounting at checkout.
+                        </p>
+                      )}
+                      {promoMsg && <p className="emptyline">{promoMsg}</p>}
+                    </>
+                  )}
+                </div>
+                <div className="card">
+                  <div className="card-head">
                     <h2>Link performance</h2>
                   </div>
                   {links.length === 0 && <p className="emptyline">No links yet.</p>}
@@ -1417,7 +1544,21 @@ export default function AffiliateDashboardPage() {
               </div>
             )}
 
-            {data && profile && ["invites", "social", "channels", "docs"].includes(view) && (
+            {data && profile && view === "social" && (
+              <SocialPromotion
+                approved={approved}
+                origin={origin}
+                links={links}
+                copyText={copyText}
+                copied={copied}
+              />
+            )}
+
+            {data && profile && view === "channels" && (
+              <ChannelsView approved={approved} />
+            )}
+
+            {data && profile && ["invites", "docs"].includes(view) && (
               <div className="card">
                 <div className="card-head">
                   <h2>{NAV.find((n) => n.id === view)?.label}</h2>
@@ -1432,6 +1573,320 @@ export default function AffiliateDashboardPage() {
           </div>
         </main>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Social Promotion — connect the affiliate's OWN social accounts and
+// publish from the portal. Data comes from /api/affiliates/social; the
+// publish path runs synchronously through the platform adapters and the
+// recent-posts list carries each post's platform outcome.
+// ---------------------------------------------------------------------------
+
+type SocialPlatformRow = { id: string; label: string; configured: boolean; connectable: boolean };
+type SocialAccountRow = {
+  id: string;
+  platform: string;
+  label: string;
+  display_name: string | null;
+  handle: string | null;
+  status: string;
+  access_status: string;
+};
+type SocialPostRow = {
+  id: string;
+  platform: string;
+  body: string;
+  status: string;
+  platform_url: string | null;
+  error: string | null;
+  created_at: string;
+};
+
+function useAffiliateSocial(active: boolean) {
+  const [state, setState] = useState<{
+    platforms: SocialPlatformRow[];
+    accounts: SocialAccountRow[];
+    posts: SocialPostRow[];
+  } | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      const r = await fetch("/api/affiliates/social");
+      if (r.ok) setState(await r.json());
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (active) void reload();
+  }, [active, reload]);
+  return { state, reload };
+}
+
+function SocialPromotion({
+  approved,
+  origin,
+  links,
+  copyText,
+  copied,
+}: {
+  approved: boolean;
+  origin: string;
+  links: { id: string; code: string }[];
+  copyText: (text: string, tag: string) => void;
+  copied: string | null;
+}) {
+  const { state, reload } = useAffiliateSocial(true);
+  const [accountId, setAccountId] = useState("");
+  const [body, setBody] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const accounts = state?.accounts ?? [];
+  useEffect(() => {
+    if (!accountId && accounts.length) setAccountId(accounts[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.length]);
+
+  async function publish() {
+    if (!accountId || !body.trim()) return;
+    setPosting(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/affiliates/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accountId,
+          body: body.trim(),
+          linkUrl: linkUrl.trim() || null,
+        }),
+      });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j?.post) {
+        if (j.post.status === "published") {
+          setMsg("Posted — it's live on the platform.");
+          setBody("");
+        } else if (j.post.status === "unknown") {
+          setMsg("The platform didn't confirm the post. Check the account before posting again — it may have gone through.");
+        } else {
+          setMsg(j.post.error || "The platform refused the post.");
+        }
+      } else {
+        setMsg(j?.message || "Publishing failed — try again.");
+      }
+    } catch {
+      setMsg("Publishing failed — try again.");
+    } finally {
+      setPosting(false);
+      void reload();
+    }
+  }
+
+  async function disconnect(id: string) {
+    await fetch(`/api/affiliates/social?accountId=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }).catch(() => {});
+    void reload();
+  }
+
+  if (!approved) {
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>Social Promotion</h2>
+        </div>
+        <p className="emptyline">
+          Social publishing unlocks when your application is approved.
+        </p>
+      </div>
+    );
+  }
+
+  const connectable = (state?.platforms ?? []).filter((p) => p.connectable);
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <h2>Connect your accounts</h2>
+        </div>
+        {state === null ? (
+          <p className="emptyline">Loading your accounts…</p>
+        ) : (
+          <>
+            {accounts.map((a) => (
+              <div className="listrow" key={a.id}>
+                <span className="rowtext">
+                  {a.label}
+                  <small style={{ display: "block" }}>
+                    {a.display_name ?? a.handle ?? a.platform}
+                    {a.access_status === "private_only_until_approved"
+                      ? " · posts stay private until the platform approves the app"
+                      : ""}
+                  </small>
+                </span>
+                <span className="rightval">{a.status}</span>
+                <button className="btn" onClick={() => void disconnect(a.id)}>
+                  Disconnect
+                </button>
+              </div>
+            ))}
+            {connectable.map((p) => (
+              <div className="listrow" key={p.id}>
+                <span className="rowtext">{p.label}</span>
+                {p.configured ? (
+                  <a className="btn" href={`/api/affiliates/social/connect/${p.id}`}>
+                    {accounts.some((a) => a.platform === p.id) ? "Connect another" : "Connect"}
+                  </a>
+                ) : (
+                  <span className="rightval">Not configured yet</span>
+                )}
+              </div>
+            ))}
+            {connectable.length === 0 && (
+              <p className="emptyline">No platforms are available to connect right now.</p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Publish a post</h2>
+        </div>
+        {accounts.length === 0 ? (
+          <p className="emptyline">
+            Connect an account above, then you can post to it from here — your
+            tracking link rides along so the clicks and sales land on you.
+          </p>
+        ) : (
+          <div className="formgrid">
+            <div className="field">
+              <label>Account</label>
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} — {a.display_name ?? a.handle ?? a.platform}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>Post</label>
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                rows={4}
+                placeholder="Tell your followers what's new…"
+              />
+            </div>
+            <div className="field">
+              <label>Link (your tracking link earns the commission)</label>
+              <input
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                placeholder={links.length ? `${origin}/r/${links[0].code}` : "https://…"}
+              />
+            </div>
+            {links.length > 0 && (
+              <div className="actions">
+                <button
+                  className="btn"
+                  onClick={() => {
+                    const url = `${origin}/r/${links[0].code}`;
+                    setLinkUrl(url);
+                    void copyText(url, "social-link");
+                  }}
+                >
+                  {copied === "social-link" ? "Copied" : "Use my tracking link"}
+                </button>
+              </div>
+            )}
+            <div className="actions">
+              <button
+                className="btn primary"
+                disabled={posting || !accountId || !body.trim()}
+                onClick={() => void publish()}
+              >
+                {posting ? "Posting…" : "Post now"}
+              </button>
+            </div>
+            {msg && <p className="emptyline">{msg}</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Recent posts</h2>
+        </div>
+        {(state?.posts ?? []).length === 0 && (
+          <p className="emptyline">No posts yet — your published posts and their status land here.</p>
+        )}
+        {(state?.posts ?? []).map((p) => (
+          <div className="listrow" key={p.id}>
+            <span className="rowtext">
+              {p.body.slice(0, 90)}
+              <small style={{ display: "block" }}>
+                {new Date(p.created_at).toLocaleString()}
+                {p.error ? ` · ${p.error}` : ""}
+              </small>
+            </span>
+            <span className="rightval">{p.status}</span>
+            {p.platform_url && (
+              <a className="btn" href={p.platform_url} target="_blank" rel="noopener noreferrer">
+                View
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// Channels — the affiliate's connected social accounts, one row per
+// channel, with connection state. (Per-platform audience metrics ride
+// the same rows as the adapters surface them.)
+function ChannelsView({ approved }: { approved: boolean }) {
+  const { state } = useAffiliateSocial(true);
+  if (!approved) {
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>Channels</h2>
+        </div>
+        <p className="emptyline">Your channels appear when your application is approved.</p>
+      </div>
+    );
+  }
+  const accounts = state?.accounts ?? [];
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Channels</h2>
+      </div>
+      {state === null ? (
+        <p className="emptyline">Loading your channels…</p>
+      ) : accounts.length === 0 ? (
+        <p className="emptyline">
+          No channels connected yet — connect your social accounts under Social
+          Promotion and they will be tracked here.
+        </p>
+      ) : (
+        accounts.map((a) => (
+          <div className="listrow" key={a.id}>
+            <span className="rowtext">
+              {a.label}
+              <small style={{ display: "block" }}>
+                {a.display_name ?? ""} {a.handle ? `· ${a.handle}` : ""}
+              </small>
+            </span>
+            <span className="rightval">{a.status}</span>
+          </div>
+        ))
+      )}
     </div>
   );
 }

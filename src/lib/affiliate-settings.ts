@@ -17,6 +17,12 @@
 //   • affiliate.tier_thresholds — JSON map of tier name → lifetime
 //     earned-cents threshold powering tier progress (default null = the
 //     progress mechanic is not configured and the dashboard hides it).
+//   • affiliate.promo_discount_percent — the storewide discount an
+//     affiliate-issued promo code carries (whole percent, 1–90).
+//     NO DEFAULT: null = affiliates cannot issue promo codes yet. The
+//     code, once issued, is a coupon under the AFFILIATE-PARTNER
+//     promotion (lib/affiliate-promo.ts); redemption attributes the
+//     sale to the issuing affiliate when no cookie attribution exists.
 //
 // Reads follow the app-settings.ts pattern: cached, defensive coercion,
 // missing/malformed rows fall back to the documented defaults — except
@@ -36,6 +42,8 @@ export interface AffiliateSettings {
   payoutThresholdCents: number;
   payoutDayOfMonth: number;
   tierThresholds: Record<string, number> | null;
+  /** Whole-percent discount on affiliate-issued promo codes, or null when the program has not enabled them. */
+  promoDiscountPercent: number | null;
 }
 
 const KEYS = [
@@ -44,6 +52,7 @@ const KEYS = [
   "affiliate.payout_threshold_cents",
   "affiliate.payout_day_of_month",
   "affiliate.tier_thresholds",
+  "affiliate.promo_discount_percent",
 ] as const;
 
 function coerceInt(v: unknown): number | null {
@@ -99,6 +108,10 @@ export async function getAffiliateSettings(): Promise<AffiliateSettings> {
           28,
         ),
         tierThresholds: coerceThresholds(byKey.get("affiliate.tier_thresholds")),
+        promoDiscountPercent: (() => {
+          const pct = coerceInt(byKey.get("affiliate.promo_discount_percent"));
+          return pct !== null && pct >= 1 && pct <= 90 ? pct : null;
+        })(),
       };
     } catch {
       return {
@@ -107,6 +120,7 @@ export async function getAffiliateSettings(): Promise<AffiliateSettings> {
         payoutThresholdCents: 0,
         payoutDayOfMonth: 1,
         tierThresholds: null,
+        promoDiscountPercent: null,
       };
     }
   });

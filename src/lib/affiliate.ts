@@ -266,8 +266,9 @@ export async function approveAffiliateCommission(
     affiliate_id: string;
     amount_cents: number;
     status: string;
+    conversion_id: string | null;
   }>(
-    `SELECT id, affiliate_id, amount_cents, status
+    `SELECT id, affiliate_id, amount_cents, status, conversion_id
        FROM public.affiliate_commissions WHERE id = $1 LIMIT 1`,
     [commissionId],
   );
@@ -283,6 +284,14 @@ export async function approveAffiliateCommission(
     `UPDATE public.affiliate_commissions SET status = 'approved' WHERE id = $1`,
     [commissionId],
   );
+  // The conversion record tracks the same lifecycle as its commission —
+  // before this, a good conversion sat at 'pending' forever.
+  if (row.conversion_id) {
+    await pgQueryStrict(
+      `UPDATE public.affiliate_conversions SET status = 'approved' WHERE id = $1`,
+      [row.conversion_id],
+    );
+  }
   void sendAffiliateEvent(row.affiliate_id, "commission.approved", {
     commission_id: row.id,
     amount_cents: row.amount_cents,
@@ -297,6 +306,41 @@ export async function approveAffiliateCommission(
     );
   }
   return row;
+}
+
+/** Detach a commission from a still-unpaid payout request, shrinking the
+ * request by the commission's amount (or cancelling it when nothing
+ * remains). Shared by reversal and the dispute freeze: a commission that
+ * leaves payout eligibility must never ride inside an open payout. */
+async function detachCommissionFromOpenPayout(row: {
+  id: string;
+  payout_id: string | null;
+  amount_cents: number;
+}): Promise<void> {
+  if (!row.payout_id) return;
+  const payoutRows = await pgQueryStrict<{ amount_cents: number; status: string }>(
+    `SELECT amount_cents, status FROM public.affiliate_payouts WHERE id = $1`,
+    [row.payout_id],
+  );
+  const payout = payoutRows[0];
+  if (payout && payout.status !== "paid") {
+    const remaining = payout.amount_cents - row.amount_cents;
+    if (remaining <= 0) {
+      await pgQueryStrict(
+        `UPDATE public.affiliate_payouts SET status = 'cancelled', amount_cents = 0 WHERE id = $1`,
+        [row.payout_id],
+      );
+    } else {
+      await pgQueryStrict(
+        `UPDATE public.affiliate_payouts SET amount_cents = $1 WHERE id = $2`,
+        [remaining, row.payout_id],
+      );
+    }
+  }
+  await pgQueryStrict(
+    `UPDATE public.affiliate_commissions SET payout_id = NULL WHERE id = $1`,
+    [row.id],
+  );
 }
 
 export async function reverseAffiliateCommission(
@@ -323,27 +367,7 @@ export async function reverseAffiliateCommission(
   }
   // If the commission is attached to a still-unpaid payout request,
   // detach it and shrink (or cancel) that request in the same move.
-  if (row.payout_id) {
-    const payoutRows = await pgQueryStrict<{ amount_cents: number; status: string }>(
-      `SELECT amount_cents, status FROM public.affiliate_payouts WHERE id = $1`,
-      [row.payout_id],
-    );
-    const payout = payoutRows[0];
-    if (payout && payout.status !== "paid") {
-      const remaining = payout.amount_cents - row.amount_cents;
-      if (remaining <= 0) {
-        await pgQueryStrict(
-          `UPDATE public.affiliate_payouts SET status = 'cancelled', amount_cents = 0 WHERE id = $1`,
-          [row.payout_id],
-        );
-      } else {
-        await pgQueryStrict(
-          `UPDATE public.affiliate_payouts SET amount_cents = $1 WHERE id = $2`,
-          [remaining, row.payout_id],
-        );
-      }
-    }
-  }
+  await detachCommissionFromOpenPayout(row);
   await pgQueryStrict(
     `UPDATE public.affiliate_commissions
         SET status = 'reversed', payout_id = NULL WHERE id = $1`,
@@ -359,6 +383,251 @@ export async function reverseAffiliateCommission(
     );
   }
   return row;
+}
+
+// ---------------------------------------------------------------------------
+// Webhook-driven commission outcomes (refund / dispute).
+//
+// The admin desk reverses commissions by hand (above). These are the
+// automatic legs the Stripe webhook calls: money that comes back to the
+// platform — a full refund, or a dispute the platform lost — must take
+// its commission with it, or the affiliate is paid on revenue the
+// platform no longer has. A dispute that is still OPEN freezes the
+// commission (status 'disputed' is outside payout eligibility, which
+// requires 'approved'); a WON dispute returns it to the approval queue —
+// never straight to approved, so no money moves without the desk.
+// Resolution walks the chain the conversion writer built:
+// payment intent -> commerce order -> conversion -> commission.
+// ---------------------------------------------------------------------------
+
+export type AffiliateMoneyEventResult =
+  | {
+      applied: true;
+      action: "reversed" | "disputed" | "restored";
+      commissionId: string;
+    }
+  | {
+      applied: false;
+      reason:
+        | "no_commission"
+        | "already_paid"
+        | "already_reversed"
+        | "already_disputed"
+        | "not_disputed";
+    };
+
+interface CommissionForOrder {
+  commissionId: string;
+  conversionId: string;
+  affiliateId: string;
+  status: string;
+  payoutId: string | null;
+  amountCents: number;
+}
+
+async function commissionForPaymentIntent(
+  paymentIntentId: string,
+): Promise<CommissionForOrder | null> {
+  const rows = await pgQueryStrict<{
+    commission_id: string;
+    conversion_id: string;
+    affiliate_id: string;
+    status: string;
+    payout_id: string | null;
+    amount_cents: number;
+  }>(
+    `SELECT cm.id AS commission_id, cm.conversion_id, cm.affiliate_id, cm.status,
+            cm.payout_id, cm.amount_cents
+       FROM public.commerce_orders o
+       JOIN public.affiliate_conversions v ON v.order_id = o.id::text
+       JOIN public.affiliate_commissions cm ON cm.conversion_id = v.id
+      WHERE o.stripe_payment_intent_id = $1
+      LIMIT 1`,
+    [paymentIntentId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    commissionId: row.commission_id,
+    conversionId: row.conversion_id,
+    affiliateId: row.affiliate_id,
+    status: row.status,
+    payoutId: row.payout_id,
+    amountCents: row.amount_cents,
+  };
+}
+
+/**
+ * AFFILIATE COMMISSION BACKFILL — the self-repair leg of the conversion
+ * writer.
+ *
+ * If a conversion row ever exists without its commission row — a
+ * commission insert that failed after the conversion committed, or a
+ * conversion written by an older writer — recordAffiliateConversion
+ * ForOrder treats the conversion as a duplicate and returns, so the
+ * affiliate would never be paid and nothing would ever say why.
+ *
+ * This leg runs on every affiliate-attributed checkout completion,
+ * AFTER the writer: for each conversion of the order that still has no
+ * commission, it writes the commission at the CURRENT program rate —
+ * the rate the conversion was always owed (its $0.00 snapshot is the
+ * injury, not the price). One commission per conversion, enforced by
+ * the NOT EXISTS guard + the unique index on
+ * affiliate_commissions(conversion_id). When no rate is configured the
+ * commission records at $0 with the reason in its description — the
+ * same honesty rule as the writer.
+ */
+export async function backfillAffiliateCommissionsForOrder(opts: {
+  orderId: string;
+}): Promise<{ backfilled: number }> {
+  if (!opts.orderId) return { backfilled: 0 };
+  const orphans = await pgQueryStrict<{
+    id: string;
+    tenant_id: string;
+    affiliate_id: string;
+    amount: string;
+  }>(
+    `SELECT v.id, v.tenant_id, v.affiliate_id, v.amount
+       FROM public.affiliate_conversions v
+      WHERE v.order_id = $1
+        AND v.status <> 'reversed'
+        AND NOT EXISTS (
+          SELECT 1 FROM public.affiliate_commissions cm
+           WHERE cm.conversion_id = v.id
+        )`,
+    [opts.orderId],
+  );
+  if (!orphans.length) return { backfilled: 0 };
+
+  const settings = await getAffiliateSettings();
+  const rateBps = settings.commissionRateBps;
+  const rateLabel =
+    rateBps === null
+      ? "no program rate configured"
+      : `${(rateBps / 100).toFixed(2)}% program rate`;
+
+  let backfilled = 0;
+  for (const conv of orphans) {
+    const amountCents = Math.round(Number(conv.amount || 0) * 100);
+    const commissionCents =
+      rateBps === null ? 0 : Math.round((amountCents * rateBps) / 10000);
+    const inserted = await pgQueryStrict<{ id: string }>(
+      `INSERT INTO public.affiliate_commissions
+         (tenant_id, affiliate_id, conversion_id, amount_cents, status, description)
+       VALUES ($1, $2, $3, $4, 'pending', $5)
+       ON CONFLICT (conversion_id) DO NOTHING
+       RETURNING id`,
+      [
+        conv.tenant_id,
+        conv.affiliate_id,
+        conv.id,
+        commissionCents,
+        `Commission on order ${opts.orderId} (${rateLabel}) — backfilled: the conversion predates the commission writer`,
+      ],
+    ).catch(() => [] as { id: string }[]);
+    if (!inserted.length) continue;
+    backfilled += 1;
+    await pgQueryStrict(
+      `UPDATE public.affiliate_conversions SET commission_amount = $1 WHERE id = $2`,
+      [commissionCents / 100, conv.id],
+    );
+    void sendAffiliateEvent(conv.affiliate_id, "conversion.created", {
+      conversion_id: conv.id,
+      order_id: opts.orderId,
+      amount: Number(conv.amount || 0),
+      commission_amount_cents: commissionCents,
+      rate_bps: rateBps,
+      backfilled: true,
+    });
+    const profile = await loadProfile(conv.affiliate_id);
+    if (profile) {
+      await notifyAffiliate(
+        profile,
+        "affiliate_commission",
+        "New commission earned",
+        `A ${money(commissionCents)} commission from order ${opts.orderId} is pending approval in your Treasury.`,
+      );
+    }
+  }
+  return { backfilled };
+}
+
+/** Full refund, or a dispute the platform lost: reverse the commission. */
+export async function reverseAffiliateCommissionForPaymentIntent(
+  paymentIntentId: string,
+): Promise<AffiliateMoneyEventResult> {
+  if (!paymentIntentId) return { applied: false, reason: "no_commission" };
+  const found = await commissionForPaymentIntent(paymentIntentId);
+  if (!found) return { applied: false, reason: "no_commission" };
+  if (found.status === "paid") return { applied: false, reason: "already_paid" };
+  if (found.status === "reversed")
+    return { applied: false, reason: "already_reversed" };
+  await reverseAffiliateCommission(found.commissionId);
+  await pgQueryStrict(
+    `UPDATE public.affiliate_conversions SET status = 'reversed' WHERE id = $1`,
+    [found.conversionId],
+  );
+  return { applied: true, action: "reversed", commissionId: found.commissionId };
+}
+
+/** Dispute opened: freeze the commission until the dispute resolves. */
+export async function disputeAffiliateCommissionForPaymentIntent(
+  paymentIntentId: string,
+): Promise<AffiliateMoneyEventResult> {
+  if (!paymentIntentId) return { applied: false, reason: "no_commission" };
+  const found = await commissionForPaymentIntent(paymentIntentId);
+  if (!found) return { applied: false, reason: "no_commission" };
+  if (found.status === "paid") return { applied: false, reason: "already_paid" };
+  if (found.status === "reversed")
+    return { applied: false, reason: "already_reversed" };
+  if (found.status === "disputed")
+    return { applied: false, reason: "already_disputed" };
+  // A frozen commission must not ride inside an already-requested
+  // payout — detach it (shrinking or cancelling that request) first.
+  await detachCommissionFromOpenPayout({
+    id: found.commissionId,
+    payout_id: found.payoutId,
+    amount_cents: found.amountCents,
+  });
+  await pgQueryStrict(
+    `UPDATE public.affiliate_commissions SET status = 'disputed' WHERE id = $1`,
+    [found.commissionId],
+  );
+  const profile = await loadProfile(found.affiliateId);
+  if (profile) {
+    await notifyAffiliate(
+      profile,
+      "affiliate_commission",
+      "Commission under dispute",
+      "A payment dispute was opened on an order that earned you a commission. The commission is frozen while the dispute is reviewed and returns to the approval queue if the dispute resolves in the platform's favor.",
+    );
+  }
+  return { applied: true, action: "disputed", commissionId: found.commissionId };
+}
+
+/** Dispute won: a frozen commission returns to the approval queue. */
+export async function restoreAffiliateCommissionForPaymentIntent(
+  paymentIntentId: string,
+): Promise<AffiliateMoneyEventResult> {
+  if (!paymentIntentId) return { applied: false, reason: "no_commission" };
+  const found = await commissionForPaymentIntent(paymentIntentId);
+  if (!found) return { applied: false, reason: "no_commission" };
+  if (found.status !== "disputed")
+    return { applied: false, reason: "not_disputed" };
+  await pgQueryStrict(
+    `UPDATE public.affiliate_commissions SET status = 'pending' WHERE id = $1`,
+    [found.commissionId],
+  );
+  const profile = await loadProfile(found.affiliateId);
+  if (profile) {
+    await notifyAffiliate(
+      profile,
+      "affiliate_commission",
+      "Dispute resolved — commission restored",
+      "The payment dispute on your order was resolved in the platform's favor. Your commission is back in the approval queue.",
+    );
+  }
+  return { applied: true, action: "restored", commissionId: found.commissionId };
 }
 
 // ---------------------------------------------------------------------------
@@ -512,6 +781,41 @@ export async function executeAffiliatePayout(
     );
   }
 
+  // Reconcile BEFORE money moves: only still-'approved' commissions may
+  // be paid. A commission frozen by a dispute — or reversed — after the
+  // request was made must not ride along: detach it and shrink the
+  // payout to the payable remainder; refuse when nothing payable is
+  // left. (The commission flip below is status-guarded as well.)
+  const attached = await pgQueryStrict<{
+    id: string;
+    amount_cents: number;
+    status: string;
+  }>(
+    `SELECT id, amount_cents, status FROM public.affiliate_commissions WHERE payout_id = $1`,
+    [payoutId],
+  );
+  const payableTotal = attached
+    .filter((c) => c.status === "approved")
+    .reduce((s, c) => s + c.amount_cents, 0);
+  if (attached.length > 0 && payableTotal <= 0) {
+    throw new PayoutExecutionError(
+      "NO_PAYABLE",
+      "Every commission in this payout is frozen or reversed — nothing can be paid",
+    );
+  }
+  const stale = attached.filter((c) => c.status !== "approved");
+  if (stale.length > 0) {
+    await pgQueryStrict(
+      `UPDATE public.affiliate_commissions SET payout_id = NULL WHERE id = ANY($1)`,
+      [stale.map((c) => c.id)],
+    );
+    await pgQueryStrict(
+      `UPDATE public.affiliate_payouts SET amount_cents = $1 WHERE id = $2`,
+      [payableTotal, payoutId],
+    );
+    payout.amount_cents = payableTotal;
+  }
+
   let transferId = payout.stripe_transfer_id;
   let mode: ExecutePayoutResult["mode"] = "manual";
 
@@ -561,7 +865,14 @@ export async function executeAffiliatePayout(
     [payout.id],
   );
   await pgQueryStrict(
-    `UPDATE public.affiliate_commissions SET status = 'paid' WHERE payout_id = $1`,
+    `UPDATE public.affiliate_commissions SET status = 'paid' WHERE payout_id = $1 AND status = 'approved'`,
+    [payout.id],
+  );
+  // Conversions follow their commissions to 'paid'.
+  await pgQueryStrict(
+    `UPDATE public.affiliate_conversions SET status = 'paid'
+      WHERE id IN (SELECT conversion_id FROM public.affiliate_commissions
+                    WHERE payout_id = $1 AND status = 'paid' AND conversion_id IS NOT NULL)`,
     [payout.id],
   );
 

@@ -212,15 +212,52 @@ export async function POST(request: NextRequest) {
       case "account.updated":
         await handleAccountUpdated(supabase, event)
         break
-      case "charge.dispute.created":
+      case "charge.dispute.created": {
         // Support Desk intake: a chargeback files a 'payments' ticket
         // into the same queue every user type lands in (best-effort,
         // deduped — see src/lib/support/webhook-intake.ts).
         await fileDisputeTicket(event.data.object as any, stripe)
+        // Freeze the order's affiliate commission while the dispute is
+        // open — it leaves payout eligibility until the dispute resolves.
+        try {
+          const dispute = event.data.object as Stripe.Dispute
+          const piId =
+            typeof dispute.payment_intent === "string"
+              ? dispute.payment_intent
+              : ((dispute.payment_intent as any)?.id ?? null)
+          if (piId) {
+            const { disputeAffiliateCommissionForPaymentIntent } = await import("@/lib/affiliate")
+            const outcome = await disputeAffiliateCommissionForPaymentIntent(piId)
+            console.log(`[stripe/webhook] affiliate dispute freeze: pi=${piId} applied=${outcome.applied}${outcome.applied ? ` action=${outcome.action}` : ` reason=${outcome.reason}`}`)
+          }
+        } catch (e: any) {
+          console.error("[stripe/webhook] affiliate dispute freeze failed:", e?.message)
+        }
         break
-      case "charge.dispute.closed":
+      }
+      case "charge.dispute.closed": {
         await noteDisputeClosed(event.data.object as any)
+        // A LOST dispute takes the order's affiliate commission with it;
+        // a WON dispute returns a frozen commission to the approval queue.
+        try {
+          const dispute = event.data.object as Stripe.Dispute
+          const piId =
+            typeof dispute.payment_intent === "string"
+              ? dispute.payment_intent
+              : ((dispute.payment_intent as any)?.id ?? null)
+          if (piId && (dispute.status === "lost" || dispute.status === "won")) {
+            const { reverseAffiliateCommissionForPaymentIntent, restoreAffiliateCommissionForPaymentIntent } = await import("@/lib/affiliate")
+            const outcome =
+              dispute.status === "lost"
+                ? await reverseAffiliateCommissionForPaymentIntent(piId)
+                : await restoreAffiliateCommissionForPaymentIntent(piId)
+            console.log(`[stripe/webhook] affiliate dispute outcome: pi=${piId} dispute=${dispute.status} applied=${outcome.applied}${outcome.applied ? ` action=${outcome.action}` : ` reason=${outcome.reason}`}`)
+          }
+        } catch (e: any) {
+          console.error("[stripe/webhook] affiliate dispute outcome failed:", e?.message)
+        }
         break
+      }
       default:
         // Unhandled event — log but don't fail
         console.log(`[stripe/webhook] unhandled event type: ${event.type}`)
@@ -577,6 +614,17 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
             affiliateCode: affCode,
           })
           console.log(`[stripe/webhook] affiliate conversion: order=${commerceOrderId} recorded=${rec.recorded} reason=${rec.reason ?? "ok"} commission_cents=${rec.commissionCents ?? 0}`)
+          // Self-repair: a conversion that predates the commission
+          // writer (or whose commission insert ever failed) carries no
+          // commission row, and the writer above treats the conversion
+          // as a duplicate and returns. The backfill owes the affiliate
+          // that commission at the current program rate — see
+          // lib/affiliate.ts backfillAffiliateCommissionsForOrder.
+          const { backfillAffiliateCommissionsForOrder } = await import("@/lib/affiliate")
+          const bf = await backfillAffiliateCommissionsForOrder({ orderId: String(commerceOrderId) })
+          if (bf.backfilled > 0) {
+            console.log(`[stripe/webhook] affiliate commission backfilled: order=${commerceOrderId} count=${bf.backfilled}`)
+          }
         }
       } catch (e: any) {
         console.error("[stripe/webhook] affiliate conversion failed:", e?.message)
@@ -1013,6 +1061,28 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
     })
   } catch (e: any) {
     console.error("[stripe/webhook] refund ledger write failed:", e?.message)
+  }
+
+  // ---- AFFILIATE COMMISSION REVERSAL ----
+  // A FULL refund takes the order's affiliate commission with it —
+  // otherwise the affiliate is paid on revenue the platform returned.
+  // Partial refunds do not reverse (the same full-only rule the telemed
+  // consult leg above applies). Best-effort: the refund stands regardless.
+  try {
+    const piId =
+      typeof charge?.payment_intent === "string"
+        ? charge.payment_intent
+        : ((charge?.payment_intent as any)?.id ?? null)
+    const fullRefund =
+      Number(charge?.amount || 0) > 0 &&
+      Number(charge?.amount_refunded || 0) >= Number(charge?.amount || 0)
+    if (piId && fullRefund) {
+      const { reverseAffiliateCommissionForPaymentIntent } = await import("@/lib/affiliate")
+      const outcome = await reverseAffiliateCommissionForPaymentIntent(piId)
+      console.log(`[stripe/webhook] affiliate refund reversal: pi=${piId} applied=${outcome.applied}${outcome.applied ? ` action=${outcome.action}` : ` reason=${outcome.reason}`}`)
+    }
+  } catch (e: any) {
+    console.error("[stripe/webhook] affiliate refund reversal failed:", e?.message)
   }
 }
 
