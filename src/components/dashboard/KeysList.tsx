@@ -38,7 +38,6 @@ type CreatedKey = {
  */
 export function KeysList() {
   const [keys, setKeys] = useState<ApiKeyRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [revealed, setRevealed] = useState<CreatedKey | null>(null);
   const [busy, start] = useTransition();
@@ -54,9 +53,10 @@ export function KeysList() {
       }
       const data = await res.json();
       setKeys(data.keys as ApiKeyRow[]);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load keys");
+    } catch {
+      // A failed load is not a user-facing event (owner ruling 2026-10-24:
+      // users never see failure messages on reads). The route logs the real
+      // error server-side; here the list simply shows its empty state.
       setKeys([]);
     }
   }
@@ -127,12 +127,8 @@ export function KeysList() {
         </button>
       </div>
 
-      {/* Table — three states: loading skeleton, error, empty, populated */}
-      {error ? (
-        <div className="border border-border border-t-0 p-6 text-sm text-destructive">
-          {error}
-        </div>
-      ) : keys === null ? (
+      {/* Table — three states: loading skeleton, empty, populated */}
+      {keys === null ? (
         <SkeletonRows />
       ) : keys.length === 0 ? (
         <div className="border border-border border-t-0 p-12 text-center">

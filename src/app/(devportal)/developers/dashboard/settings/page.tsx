@@ -56,7 +56,10 @@ export default function SettingsPage() {
         },
       });
       if (updateError) {
-        setError(updateError.message);
+        // Plain words only — a raw auth/database message never reaches the
+        // user (owner ruling 2026-10-24). The real error goes to the log.
+        console.error("[dashboard] settings save failed:", updateError);
+        setError("That didn't save. Please try again.");
         return;
       }
       // Refresh the cached user so the header email/meta stays in sync.
