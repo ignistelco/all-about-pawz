@@ -5,7 +5,7 @@ import "./leashed.css"
 export const metadata: Metadata = {
   title: "Leashed — Grooming Business Software & Leads | All About Pawz",
   description:
-    "Leashed by All About Pawz gives grooming businesses the software and local leads they need to grow — $69/month for the full software platform, or $19.99/month for local grooming leads.",
+    "Leashed by All About Pawz gives grooming businesses the software and local leads they need to grow — $79/month for the full software platform, or $19.99/month for local grooming leads.",
   alternates: { canonical: `${SITE_URL}/become-a-grooming-partner` },
 }
 
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
  *     models, steps, benefits, apply CTA. (There is no franchise —
  *     the second model is the Leashed software partner.)
  *   Part 3 — Groomer_saas_pricing.html: only its big hero and the
- *     pricing cards ($19.99/mo leads, $69/mo software).
+ *     pricing cards ($19.99/mo leads, $79/mo software).
  * Chrome-wrapped: the global header/footer win; the SaaS file's nav
  * rides as the on-page subnav. Apply CTAs wire to the real onboarding
  * doors (/onboarding?type=groomer; the full-platform application).
