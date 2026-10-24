@@ -16,10 +16,11 @@ import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
 import { ProductCard } from "./product-card"
 import { TrackViewItemList } from "../islands/track-view"
-import { getUnifiedMarketTree, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
+import { getUnifiedMarketTree, getCategorySidebar, toMarketGridItem, type MarketGridItem } from "@/lib/shop/market-data"
 import { MarketPlpGrid } from "../market/MarketPlpGrid"
 import { MarketToolbar } from "../market/MarketToolbar"
 import { MarketUnifiedSidebar } from "../market/MarketUnifiedSidebar"
+import { CategoryBranchSidebar } from "../market/CategoryBranchSidebar"
 
 // ---------------------------------------------------------------------------
 // Plp — the shared server-rendered Product Listing Page section used by
@@ -280,14 +281,21 @@ export async function Plp({
   // carry forward through the exact same URL params.
   // =========================================================================
   if (skin === "market") {
-    // Owner directive 2026-10-21: the category rail is the UNIFIED 7-category
-    // taxonomy (the same tree as the Pet Education blog) with the Help
-    // Center's expanding-line pattern. The current page's whole trail
-    // (category → sub → live aisle, or Animals → species → group → sub)
-    // starts expanded with the active row accented — a shopper deep in the
-    // grid never scrolls back to the circle strip, and every aisle of the
-    // marketplace is one click away in the sticky rail.
-    const unifiedTree = await getUnifiedMarketTree().catch(() => [])
+    // The category rail (owner directives 2026-10-21 + 2026-10-23): a
+    // category/species page shows ITS OWN BRANCH — the current category at
+    // the top level with its children under it (getCategorySidebar +
+    // CategoryBranchSidebar) — so a shopper deep in the grid never scrolls
+    // back to the circle strip. getCategorySidebar returns data ONLY for a
+    // fully-resolved canonical live category path; the /shop landing, merch
+    // collections and every non-category path return null and keep the
+    // UNIFIED 7-category tree (MarketUnifiedSidebar, same tree as the Pet
+    // Education blog), whose current-page trail starts expanded with the
+    // active row accented. A branch-resolver failure falls back to the
+    // unified tree too — a sidebar failure never darkens the page.
+    const [branchSidebar, unifiedTree] = await Promise.all([
+      getCategorySidebar(currentPath).catch(() => null),
+      getUnifiedMarketTree().catch(() => []),
+    ])
 
     const marketItems: MarketGridItem[] = gridItems.map((p) =>
       toMarketGridItem(p as Parameters<typeof toMarketGridItem>[0], {
@@ -370,7 +378,13 @@ export async function Plp({
       <MarketPlpGrid
         items={marketItems}
         scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
-        sidebar={<MarketUnifiedSidebar key="sidebar" nodes={unifiedTree} currentPath={currentPath} />}
+        sidebar={
+          branchSidebar ? (
+            <CategoryBranchSidebar key="sidebar" data={branchSidebar} />
+          ) : (
+            <MarketUnifiedSidebar key="sidebar" nodes={unifiedTree} currentPath={currentPath} />
+          )
+        }
         filterSections={filterSections}
         applied={applied}
         toolbar={<MarketToolbar key="toolbar" total={result.total} shown={result.items.length} sort={state.sort} />}
