@@ -118,7 +118,7 @@ export default async function FooterDestinationPage({ params }: PageProps) {
   // 2026-10-22). The previous behavior — notFound() — rendered as a
   // bare 500 for every unknown top-level slug (observed live
   // 2026-10-22 and again 2026-10-23: /foo, /nonexistent-xyz-test).
-  if (!destination) return <SearchHome query={queryFromSegments([slug])} />
+  if (!destination) return <div data-bisect="unknown-slug">Searching for {queryFromSegments([slug])}…</div>
 
   return (
     <>
