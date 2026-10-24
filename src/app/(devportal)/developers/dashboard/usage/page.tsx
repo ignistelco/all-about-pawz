@@ -30,7 +30,7 @@ type Usage = {
  * No server-side pre-fetch — the dashboard shell is on screen instantly.
  */
 export default function UsagePage() {
-  const { data, loading, error } = useFetch<Usage>("/api/dashboard/usage");
+  const { data, loading } = useFetch<Usage>("/api/dashboard/usage");
 
   return (
     <div className="mx-auto w-full max-w-[1000px] space-y-6">
@@ -41,12 +41,6 @@ export default function UsagePage() {
           days.
         </p>
       </header>
-
-      {error && (
-        <div className="border border-destructive bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          Failed to load usage: {error}
-        </div>
-      )}
 
       {/* Stat row */}
       <div className="grid gap-4 sm:grid-cols-4">

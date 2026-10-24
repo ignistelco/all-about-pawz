@@ -27,7 +27,7 @@ type Stats = {
  */
 export default function DashboardHomePage() {
   const { user, loading: userLoading } = useCurrentUser();
-  const { data, loading, error } = useFetch<Stats>(
+  const { data, loading } = useFetch<Stats>(
     "/api/dashboard/stats",
   );
 
@@ -47,12 +47,6 @@ export default function DashboardHomePage() {
           Manage your API access, monitor usage, and configure webhooks.
         </p>
       </header>
-
-      {error && (
-        <div className="border border-destructive bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          Failed to load stats: {error}
-        </div>
-      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat
