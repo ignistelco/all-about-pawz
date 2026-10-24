@@ -62,6 +62,14 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (meetingUrl && !/^https:\/\//.test(meetingUrl)) {
     return NextResponse.json({ error: "A meeting link must start with https://." }, { status: 400 })
   }
+  // ends_at is NOT NULL in the live table, but the Teach form leaves
+  // it blank for an open-ended class — default to one hour after the
+  // start rather than inserting NULL and failing. The default is
+  // visible in the returned session, never hidden.
+  const endsAtValue =
+    endsAt && !Number.isNaN(Date.parse(endsAt))
+      ? endsAt
+      : new Date(Date.parse(startsAt) + 60 * 60 * 1000).toISOString()
   // Zoom is the learning live-meeting provider (owner ruling 2026-10-24);
   // the URL the instructor pastes is their Zoom link either way.
   // 'live_class' is admitted by the live session_type CHECK as widened
@@ -76,7 +84,11 @@ export async function POST(req: NextRequest, { params }: Params) {
              NULLIF($6, ''), $7, $8::uuid)
      RETURNING id::text AS id, title, status, starts_at::text AS starts_at,
                ends_at::text AS ends_at, meeting_url, meeting_provider`,
-    [TENANT_ID(), id, title, startsAt, endsAt || null, meetingUrl || null, provider, actor.authUserId],
+    [TENANT_ID(), id, title, startsAt, endsAtValue, meetingUrl || null, provider, actor.authUserId],
   )
+  // pgQuery never throws — a failed insert surfaces as []. Answering
+  // 201 with no session here is how the pre-fix route "succeeded"
+  // while persisting nothing; a failed write is a 500, stated.
+  if (!rows[0]) return NextResponse.json({ error: "That live session couldn't be created." }, { status: 500 })
   return NextResponse.json({ ok: true, session: rows[0] }, { status: 201 })
 }
