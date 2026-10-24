@@ -65,6 +65,7 @@ export default function LearnMeetPage() {
   const [schedTitle, setSchedTitle] = useState('');
   const [schedWhen, setSchedWhen] = useState('');
   const [schedMinutes, setSchedMinutes] = useState('30');
+  const [schedLink, setSchedLink] = useState('');
   const [scheduling, setScheduling] = useState(false);
   const [schedDone, setSchedDone] = useState(false);
 
@@ -84,6 +85,7 @@ export default function LearnMeetPage() {
           title: schedTitle.trim(),
           startsAt: schedWhen ? new Date(schedWhen).toISOString() : '',
           durationMinutes: Number(schedMinutes) || 30,
+          meetingUrl: schedLink.trim(),
         }),
       });
       const d = await res.json().catch(() => null);
@@ -91,14 +93,17 @@ export default function LearnMeetPage() {
         setActionError(
           d?.error === 'meeting_in_past'
             ? 'Pick a time in the future.'
-            : d?.error === 'not_enrolled'
-              ? 'You can only schedule for a course you are enrolled in.'
-              : 'That meeting could not be scheduled. Please try again.',
+            : d?.error === 'invalid_meeting_url'
+              ? 'Enter a valid https:// meeting link, or leave it blank.'
+              : d?.error === 'not_enrolled'
+                ? 'You can only schedule for a course you are enrolled in.'
+                : 'That meeting could not be scheduled. Please try again.',
         );
         return;
       }
       setSchedTitle('');
       setSchedWhen('');
+      setSchedLink('');
       setSchedDone(true);
       reload();
     } catch {
@@ -275,6 +280,8 @@ export default function LearnMeetPage() {
           <p className="mt-1 text-[12.5px] text-muted-foreground">
             Book a study or check-in session for one of your courses — it appears on this page
             for you and your course group, with the reminder control like any live session.
+            Add your own meeting link and the session gets a Join button; without one it
+            lists as a scheduled session with no video room.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <select
@@ -315,6 +322,14 @@ export default function LearnMeetPage() {
               <option value="90">90 min</option>
               <option value="120">2 hours</option>
             </select>
+            <input
+              value={schedLink}
+              onChange={(e) => setSchedLink(e.target.value)}
+              placeholder="Meeting link (optional) — your Zoom or Meet room"
+              maxLength={2000}
+              aria-label="Meeting link (optional)"
+              className="h-10 min-w-56 flex-1 rounded-lg border bg-background px-3 text-[13.5px] outline-none focus:border-primary"
+            />
             <button
               type="button"
               onClick={() => void schedule()}

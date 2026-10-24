@@ -1703,12 +1703,32 @@ export async function POST(req: NextRequest) {
       // are enrolled in (a study/1:1 session on lms.live_sessions,
       // typed learner_meeting and stamped with the scheduler in
       // metadata; it lists on the Meet surface like any session).
+      // The scheduler may attach their own meeting link (their Zoom
+      // or Meet room, pasted in — never minted here, and never a
+      // provider the platform does not run). With a link the row is
+      // joinable on both the Meet page and the canvas video box;
+      // without one it lists honestly as a room-less study session.
+      // meeting_provider is written explicitly (never left to the
+      // table default): 'zoom' for a Zoom link, NULL otherwise, so
+      // a room-less meeting never claims a provider it has not got.
       if (action === "schedule") {
         const courseId = String(body.courseId || "");
         const title = String(body.title || "").trim().slice(0, 200);
         const startsAt = new Date(String(body.startsAt || ""));
+        const meetingUrl = String(body.meetingUrl || "").trim().slice(0, 2000);
         if (!MSG_UUID_RE.test(courseId) || !title || Number.isNaN(startsAt.getTime())) {
           return noStore({ error: "invalid_meeting" }, 400);
+        }
+        if (meetingUrl && !/^https:\/\/[^\s]+$/i.test(meetingUrl)) {
+          return noStore({ error: "invalid_meeting_url" }, 400);
+        }
+        let meetingProvider: string | null = null;
+        if (meetingUrl) {
+          try {
+            meetingProvider = new URL(meetingUrl).hostname.includes("zoom.us") ? "zoom" : null;
+          } catch {
+            return noStore({ error: "invalid_meeting_url" }, 400);
+          }
         }
         if (startsAt.getTime() < Date.now() - 60_000) {
           return noStore({ error: "meeting_in_past" }, 400);
@@ -1724,8 +1744,10 @@ export async function POST(req: NextRequest) {
         const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
         const inserted = await pgQuery<Record<string, any>>(
           `INSERT INTO lms.live_sessions
-             (tenant_id, course_id, title, session_type, starts_at, ends_at, status, metadata)
-           VALUES ($1, $2::uuid, $3, 'learner_meeting', $4, $5, 'scheduled', $6::jsonb)
+             (tenant_id, course_id, title, session_type, starts_at, ends_at, status,
+              meeting_url, meeting_provider, metadata)
+           VALUES ($1, $2::uuid, $3, 'learner_meeting', $4, $5, 'scheduled',
+                   NULLIF($6, ''), $7, $8::jsonb)
            RETURNING id`,
           [
             TENANT_ID(),
@@ -1733,6 +1755,8 @@ export async function POST(req: NextRequest) {
             title,
             startsAt.toISOString(),
             endsAt.toISOString(),
+            meetingUrl || null,
+            meetingProvider,
             JSON.stringify({ scheduled_by: userId, kind: "learner_scheduled" }),
           ],
         );
@@ -1741,9 +1765,11 @@ export async function POST(req: NextRequest) {
         return noStore({
           ok: true,
           sessionId: id,
-          joinable: false,
-          videoNote:
-            "No video room is attached to a learner-scheduled meeting — it lists as a scheduled study session with no Join link until an instructor attaches a meeting link.",
+          joinable: Boolean(meetingUrl),
+          meetingUrl: meetingUrl || null,
+          videoNote: meetingUrl
+            ? "Join link attached — the meeting opens at the link you provided."
+            : "No video room is attached to a learner-scheduled meeting — it lists as a scheduled study session with no Join link. Attach a meeting link when scheduling to make it joinable.",
         });
       }
       if (action !== "remind") return noStore({ error: "unknown_action" }, 400);
