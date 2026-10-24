@@ -128,12 +128,22 @@ export async function inviteTenantEmployee(input: {
     })
 
     if (await tableExists(client, "tenant_memberships")) {
+      // tenant_memberships.role CHECK vocabulary is
+      // owner|admin|manager|staff|viewer|groomer|front_desk — there is
+      // no 'employee' value, and passing the invite role straight
+      // through violated the CHECK and killed every employee invite
+      // AFTER the portal user + identity grant had already landed
+      // (the platform convention, per admin/users, is 'staff' for the
+      // generic worker). The employee's functional identity lives in
+      // the grant (scope 'employee' / franchise_employee) and the
+      // crm_staff row, which keep the invite role verbatim.
+      const membershipRole = role === "manager" ? "manager" : "staff"
       await client.query(
         `INSERT INTO public.tenant_memberships (id, tenant_id, user_id, role, active, status, mfa_enabled, created_at, updated_at)
          VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, true, 'active', false, now(), now())
          ON CONFLICT (tenant_id, user_id)
          DO UPDATE SET active=true, status='active', updated_at=now()`,
-        [tenantId, auth.userId, role],
+        [tenantId, auth.userId, membershipRole],
       )
     }
 
