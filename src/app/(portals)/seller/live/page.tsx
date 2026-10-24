@@ -2,15 +2,16 @@
 
 // ---------------------------------------------------------------------------
 // Seller Center → Go Live: the live-selling console.
-// A seller creates a live (title + the products it promotes), points
-// their encoder at the ingest door, and the live runs ON their public
-// storefront page — viewers buy the promoted products through the
-// normal product pages and checkout. Creating a live provisions its
-// Mux stream immediately; if Mux can't provision, nothing is
-// created. States are the record's own: provisioning (the brief
-// setup step), idle (ready), active (Mux reports the stream live),
-// ended — the console never invents a state the record doesn't
-// carry.
+// A seller creates a live (title + the products it promotes),
+// broadcasts from the browser over WebRTC (LiveKit room = the live
+// id), and the live runs ON their public storefront page and the
+// /live discovery feed — viewers buy the promoted products through
+// the normal product pages and checkout. Creation no longer waits
+// on the legacy Mux account: a live is born 'idle' and ready, and
+// the publisher-token request flips it to 'active'. States are the
+// record's own: provisioning (the brief setup step), idle (ready),
+// active (the seller is publishing), ended — the console never
+// invents a state the record doesn't carry.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from "react"
@@ -21,6 +22,7 @@ import {
   SellerPageHeader,
 } from "@/components/pawz/seller/SellerShared"
 import { WatchPlayer } from "@/components/site/watch-player"
+import { LivePublisher } from "@/components/site/live-video"
 import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import {
   SellerLoadError,
@@ -71,7 +73,7 @@ type ConsoleData = {
 const STATUS_COPY: Record<Live["status"], string> = {
   provisioning:
     "Setting up streaming — this clears to Ready as soon as provisioning lands.",
-  idle: "Ready. Reveal the ingest details, point your encoder at them, and start streaming.",
+  idle: "Ready. Broadcast from your browser below, or reveal the ingest details for a legacy encoder stream.",
   active: "Live now on your storefront page.",
   ended: "Ended.",
 }
@@ -248,14 +250,17 @@ export default function SellerLivePage() {
         <SellerLoadError message={error} />
       ) : (
         <>
-          {!data.muxConfigured && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              The platform's streaming account isn't connected yet, so a
-              live can't be created until it's plugged in — creating a
-              live provisions its stream right away, and a live
-              is never recorded without a real stream behind it.
-            </p>
-          )}
+          <p className="rounded-lg border border-border bg-stone-50 px-4 py-3 text-sm text-muted-foreground">
+            Live video runs on the platform&apos;s own LiveKit rooms now — a
+            live no longer waits on the old streaming account. Create a
+            live, broadcast from your browser, and buyers find you on{" "}
+            <Link href="/live" className="underline">
+              the live discovery feed
+            </Link>
+            .{data.muxConfigured
+              ? " The legacy streaming account is still connected for older lives and replays."
+              : ""}
+          </p>
 
           {/* ---- Create ---- */}
           <section className="space-y-3 rounded-xl border border-border bg-card p-5">
@@ -405,6 +410,28 @@ export default function SellerLivePage() {
                     )}
                     {openId === live.id && detail && (
                       <div className="mt-4 space-y-4">
+                        {/* Browser broadcast: publish camera + mic over
+                            WebRTC into the LiveKit room named by this
+                            live. Minting the publisher token is the
+                            go-live act — the row flips to 'active'
+                            and the live appears on /live. */}
+                        {live.status !== "ended" && (
+                          <div>
+                            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                              Broadcast from browser (LiveKit)
+                            </p>
+                            <div className="mt-2">
+                              <LivePublisher liveId={live.id} />
+                            </div>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              When you go live here, buyers find you on{" "}
+                              <Link href="/live" className="underline">
+                                the live discovery feed
+                              </Link>{" "}
+                              and your live page.
+                            </p>
+                          </div>
+                        )}
                         {/* Video box: the seller's own broadcast, embedded
                             here — not just ingest keys. Mux playback is
                             public; the preview appears once the stream

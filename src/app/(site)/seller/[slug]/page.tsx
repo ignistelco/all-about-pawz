@@ -279,8 +279,11 @@ function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {
   return {
     id: live.id,
     title: live.title,
-    videoUrl: muxPlaybackUrl(live.playbackId),
-    posterUrl: muxThumbnailUrl(live.playbackId),
+    // LiveKit-only lives carry no Mux playback id: the strip links to
+    // the watch page (which joins the LiveKit room) instead of a
+    // video URL. Replays always carry a playback id.
+    videoUrl: live.playbackId ? muxPlaybackUrl(live.playbackId) : null,
+    posterUrl: live.playbackId ? muxThumbnailUrl(live.playbackId) : null,
     whenLabel: live.endedAt
       ? `Streamed ${dayLabel(live.endedAt) ?? ""}`
       : live.startedAt

@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Receipt, RotateCcw, Heart, CalendarClock, Gift, Calendar,
   Stethoscope, GraduationCap, Pill, Building2, ShieldCheck, PawPrint, CreditCard,
   House, Bell, Bot, LifeBuoy, BriefcaseBusiness, Handshake, Hourglass, LogOut, ChevronRight, ChevronDown, X,
-  Dog, Cat, Rabbit, Award, BadgePercent, BedDouble, UtensilsCrossed, Drumstick,
+  Dog, Cat, Rabbit, Award, BadgePercent, Radio, BedDouble, UtensilsCrossed, Drumstick,
   Cookie, Bone, Feather, Puzzle, Scissors, Bath, Bug, HeartPulse, Tag, Shirt,
   SprayCan, Trash2, Sofa, Footprints, Waves, Turtle,
 } from "lucide-react"
@@ -160,6 +160,7 @@ const SHOP_NAV_ROW: { label: string; href: string; animalSlug?: string; icon: Re
   { label: "Small Pets", href: "/shop/small-pet", animalSlug: "small-pet", icon: Rabbit },
   { label: "Brands", href: "/shop/brands", icon: Award },
   { label: "Deals", href: "/shop", icon: BadgePercent },
+  { label: "Live", href: "/live", icon: Radio },
 ]
 
 /** Department iconography for the mega menu — matched on the department
