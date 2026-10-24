@@ -39,12 +39,14 @@ export type SupportRequesterType =
 // intakes for the other five could not be typed — extended to the full
 // active set when the brand opt-out intake filed its first 'legal' claim.
 // 'feedback' joined the table in migration 20261079 (feedback pattern —
-// submissions file here from src/lib/feedback.ts).
-export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement" | "feedback"
+// submissions file here from src/lib/feedback.ts). 'contact' joined
+// 2026-10-24 (owner directive: every contact form submission opens
+// the chat here — filed from src/lib/contact-desk.ts).
+export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement" | "feedback" | "contact"
 export const SUPPORT_CATEGORIES: SupportCategory[] = [
   "general", "billing", "technical", "seller_support", "payments", "dmca",
   "chargeback", "privacy_request", "trust_safety", "legal", "law_enforcement",
-  "feedback",
+  "feedback", "contact",
 ]
 
 export type SupportTicketStatus = "open" | "pending" | "resolved" | "closed"

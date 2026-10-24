@@ -17,7 +17,7 @@ export function NewsletterForm() {
     return (
       <div className="mt-5">
         <p className="text-[12.5px] font-semibold text-ink">
-          You&apos;re on the list — check your inbox for the confirmation.
+          Almost there — check your inbox and confirm your subscription.
         </p>
         <p className="mt-2 text-[11.5px] leading-[1.6] text-ink-soft">
           Something we should do better?{" "}

@@ -55,7 +55,7 @@ export function NewCustomerSignup() {
       {done ? (
         <div>
           <p className="flex items-center gap-2 text-[13px] font-semibold text-[#F05A24]">
-            You&apos;re in — check your inbox for your confirmation.
+            Almost there — check your inbox and confirm your subscription.
           </p>
           <p className="mt-2 text-[12px] text-white/80">
             Got a thought for us?{" "}

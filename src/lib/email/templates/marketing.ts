@@ -65,17 +65,25 @@ export const SAMPLE_COUPON: CouponMailerData = {
 // never rendered at all. Marketing frame: it carries the unsubscribe
 // footer like every marketing send.
 
-export function newsletterConfirmationHtml(): string {
+/**
+ * The double opt-in email (owner directive 2026-10-24): fired by every
+ * newsletter signup, it asks the address owner to CONFIRM the
+ * subscription. Until the button is clicked the subscriber row stays
+ * confirmed=false and the address receives no newsletter mail — the
+ * subscription is not active yet. The link carries the row's
+ * confirm_token to GET /api/newsletter/confirm (migration 20261172).
+ */
+export function newsletterConfirmationHtml(confirmUrl: string): string {
   return frame({
     marketing: true,
-    preheader: "You're subscribed to All About Pawz updates.",
+    preheader: "One tap to confirm your newsletter subscription.",
     body: [
-      eyebrow("Welcome to the pack"),
-      h1("You're on the list!"),
-      p("You're now subscribed to All About Pawz updates — new products, grooming tips, and exclusive offers for your furry family."),
-      p("We'll never spam you. Unsubscribe anytime."),
-      button(`${BRAND.url}/shop`, "Start shopping"),
+      eyebrow("Newsletter"),
+      h1("Confirm your subscription"),
+      p("You asked to join the All About Pawz newsletter — new products, grooming tips, and exclusive offers for your furry family. Tap the button below to confirm your subscription. You're not on the list until you do."),
+      button(confirmUrl, "Confirm your subscription"),
+      p("If you didn't sign up, just ignore this email — the request goes nowhere and you won't be subscribed or emailed again about it."),
     ].join(""),
-    reason: "You're receiving this because you subscribed to All About Pawz updates.",
+    reason: "You're receiving this because this address was entered on the All About Pawz newsletter signup.",
   })
 }

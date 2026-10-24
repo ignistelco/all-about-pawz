@@ -5,6 +5,7 @@ import { requireAdminApi } from "@/lib/admin/gate"
 import { subscribeToNewsletter } from "@/lib/newsletter"
 import { notifyCapture } from "@/lib/notify"
 import { newsletterConfirmationHtml } from "@/lib/email/templates/marketing"
+import { BRAND } from "@/lib/email/design"
 
 // POST /api/cms/newsletter — legacy subscribe path, consolidated onto
 // the ONE newsletter writer (src/lib/newsletter.ts →
@@ -22,16 +23,27 @@ export async function POST(req: NextRequest) {
   }
   try {
     const sub = await subscribeToNewsletter(email, "cms")
+    const needsConfirm = !sub.confirmed && !!sub.confirmToken
     const notice = await notifyCapture({
-      user: {
-        to: email.trim().toLowerCase(),
-        template: "newsletter_confirmation",
-        subject: "You're on the list — All About Pawz",
-        html: newsletterConfirmationHtml(),
-      },
+      ...(needsConfirm
+        ? {
+            user: {
+              to: email.trim().toLowerCase(),
+              template: "newsletter_confirmation",
+              subject: "Confirm your newsletter subscription — All About Pawz",
+              html: newsletterConfirmationHtml(
+                `${BRAND.url}/api/newsletter/confirm?token=${sub.confirmToken}`,
+              ),
+            },
+          }
+        : {}),
     })
     return NextResponse.json(
-      { ok: true, id: sub.id, confirmation: notice.user.ok ? "sent" : "failed" },
+      {
+        ok: true,
+        id: sub.id,
+        confirmation: !needsConfirm ? "already" : notice.user.ok ? "sent" : "failed",
+      },
       { status: 201 },
     )
   } catch (e) {

@@ -6,6 +6,7 @@ import { contactReceivedHtml } from "@/lib/email/templates/support"
 import { esc, simpleEmail } from "@/lib/email/design"
 import { pgQueryStrict } from "@/lib/pg"
 import { captureCrmContact } from "@/lib/crm/capture-contact"
+import { fileContactToDesk } from "@/lib/contact-desk"
 
 // POST /api/cms/messages — public contact form (Help Center → Contact Us)
 // Writes to contact_messages via the repo lib (adds tenant_id, which the
@@ -13,8 +14,13 @@ import { captureCrmContact } from "@/lib/crm/capture-contact"
 // (best-effort) so the submission appears in the admin CRM pipeline, and
 // a crm_customers CONTACT (captureCrmContact) so the person exists in
 // the admin CRM — the lead links to it via crm_leads.customer_id.
+// The submission ALSO opens the chat in the admin support module
+// (src/lib/contact-desk.ts, owner directive 2026-10-24): a Support
+// Desk ticket under the 'contact' category with the message as the
+// thread's first message, back-linked onto the store row.
 // Follow-up rides the alerts pattern (src/lib/notify.ts): the sender
-// gets a receipt and the operator inbox gets the alert — both awaited
+// gets the "received and in queue" receipt (carrying the ticket
+// reference) and the operator inbox gets the alert — both awaited
 // and recorded in email_messages. This path previously sent neither.
 export const dynamic = "force-dynamic"
 
@@ -106,6 +112,30 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 2c. Support Desk: open the chat in the admin support module
+  // (fail-soft — the store row, lead, and contact above stand even if
+  // the filing fails). The ticket reference rides the receipt below.
+  const desk = await fileContactToDesk({ name, email, subject: subject || null, message })
+  if (desk) {
+    try {
+      const msgRows = await pgQueryStrict<{ id: string }>(
+        `select id from public.contact_messages
+          where tenant_id = $1 and email = $2
+          order by "createdAt" desc
+          limit 1`,
+        [tenantId, email],
+      )
+      if (msgRows[0]) {
+        await pgQueryStrict(
+          `update public.contact_messages set support_ticket_id = $2 where id = $1`,
+          [msgRows[0].id, desk.ticketId],
+        )
+      }
+    } catch (e) {
+      console.error("[cms/messages] support_ticket_id back-link failed:", (e as Error).message)
+    }
+  }
+
   // 3. Alerts pattern: receipt to the sender + alert to the salon inbox.
   const firstName = name.split(/\s+/)[0] || undefined
   const notice = await notifyCapture({
@@ -113,7 +143,7 @@ export async function POST(req: NextRequest) {
       to: email,
       template: "contact_received",
       subject: "We got your message — All About Pawz",
-      html: contactReceivedHtml({ firstName }),
+      html: contactReceivedHtml({ firstName, ticketRef: desk?.ticketRef || undefined }),
     },
     operator: {
       template: "contact_message_admin",
@@ -127,6 +157,7 @@ export async function POST(req: NextRequest) {
           { label: "Name", value: name },
           { label: "Email", value: email },
           { label: "Subject", value: subject || "—" },
+          ...(desk ? [{ label: "Desk ticket", value: desk.ticketRef }] : []),
         ],
         cta: { href: "https://www.aapawz.com/admin/leads", label: "Review in CRM" },
         reason: "You're receiving this because you're an All About Pawz admin.",
@@ -138,6 +169,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     leadId,
     contactId: contact?.id ?? null,
+    ticketRef: desk?.ticketRef ?? null,
     confirmation: notice.user.ok ? "sent" : "failed",
   })
 }

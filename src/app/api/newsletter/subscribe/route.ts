@@ -2,18 +2,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { subscribeToNewsletter } from "@/lib/newsletter"
 import { notifyCapture } from "@/lib/notify"
 import { newsletterConfirmationHtml } from "@/lib/email/templates/marketing"
-import { simpleEmail } from "@/lib/email/design"
+import { BRAND, simpleEmail } from "@/lib/email/design"
 
-// POST /api/newsletter/subscribe — global newsletter signup.
+// POST /api/newsletter/subscribe — global newsletter signup, double
+// opt-in (owner directive 2026-10-24).
 //
 // The flow the alerts pattern guarantees: the subscriber row lands
-// FIRST (subscribeToNewsletter — before migration 20261079 the upsert
-// threw 42P10 on every call: no unique index matched ON CONFLICT, so
-// no row ever landed and no email was ever sent), then the
-// confirmation is sent through notifyCapture — AWAITED, so the
-// response reports the send's real outcome, and recorded in
-// email_messages either way. The operator alert fires only for a NEW
-// subscriber, through the same pattern.
+// FIRST (subscribeToNewsletter), then — while the row is unconfirmed
+// — the "confirm your newsletter subscription" email is sent through
+// notifyCapture: AWAITED, so the response reports the send's real
+// outcome, and recorded in email_messages either way. The emailed
+// link (GET /api/newsletter/confirm?token=…) is what flips the row
+// to confirmed. An already-confirmed address gets no email — the
+// response reports confirmation: "already". The operator alert
+// fires only for a NEW subscriber, through the same pattern.
 
 export const dynamic = "force-dynamic"
 
@@ -28,7 +30,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 })
   }
 
-  let sub: { id: string; created: boolean }
+  let sub: Awaited<ReturnType<typeof subscribeToNewsletter>>
   try {
     sub = await subscribeToNewsletter(email, source)
   } catch (e) {
@@ -47,23 +49,30 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const needsConfirm = !sub.confirmed && !!sub.confirmToken
   const notice = await notifyCapture({
-    user: {
-      to: email.toLowerCase(),
-      template: "newsletter_confirmation",
-      subject: "You're on the list — All About Pawz",
-      html: newsletterConfirmationHtml(),
-    },
+    ...(needsConfirm
+      ? {
+          user: {
+            to: email.toLowerCase(),
+            template: "newsletter_confirmation",
+            subject: "Confirm your newsletter subscription — All About Pawz",
+            html: newsletterConfirmationHtml(
+              `${BRAND.url}/api/newsletter/confirm?token=${sub.confirmToken}`,
+            ),
+          },
+        }
+      : {}),
     ...(sub.created
       ? {
           operator: {
             template: "newsletter_signup_admin",
-            subject: `New newsletter subscriber — ${email.toLowerCase()}`,
+            subject: `New newsletter signup — ${email.toLowerCase()}`,
             html: simpleEmail({
-              preheader: `New newsletter subscriber from ${source}.`,
+              preheader: `New newsletter signup from ${source} — awaiting their confirmation.`,
               eyebrowText: "Newsletter",
-              heading: "New subscriber",
-              paragraphs: ["A new subscriber just joined the All About Pawz newsletter."],
+              heading: "New signup",
+              paragraphs: ["A new signup just joined the All About Pawz newsletter. They'll be on the list once they confirm from the email we sent them."],
               rows: [
                 { label: "Email", value: email.toLowerCase() },
                 { label: "Source", value: source },
@@ -79,8 +88,8 @@ export async function POST(req: NextRequest) {
     {
       ok: true,
       id: sub.id,
-      alreadySubscribed: !sub.created,
-      confirmation: notice.user.ok ? "sent" : "failed",
+      alreadySubscribed: !sub.created && sub.confirmed,
+      confirmation: !needsConfirm ? "already" : notice.user.ok ? "sent" : "failed",
     },
     { status: 201 },
   )

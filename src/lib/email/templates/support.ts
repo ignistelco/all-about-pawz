@@ -108,16 +108,20 @@ export const SAMPLE_SUPPORT_MAIL: SupportMailData & { replyText: string; outcome
 // the alerts pattern (src/lib/notify.ts) the moment the capture lands.
 
 /** Contact form receipt — /api/cms/messages (Help Center → Contact Us). */
-export function contactReceivedHtml(d: { firstName?: string }): string {
+export function contactReceivedHtml(d: { firstName?: string; ticketRef?: string }): string {
   return simpleEmail({
-    preheader: "We received your message — the salon will get back to you.",
+    preheader: "We received your message — it's in our support queue.",
     eyebrowText: "Contact us",
     heading: "We got your message",
     paragraphs: [
       d.firstName ? `Hi ${d.firstName},` : "Hi there,",
-      "Thanks for reaching out to All About Pawz. Your message is with our team — we read everything personally and reply to this email address, usually within one business day.",
+      "Thanks for reaching out to All About Pawz. Your message has been received and is in our support queue — it opened a conversation with our team, and we'll reply to this email address, usually within one business day.",
+      ...(d.ticketRef
+        ? [`Your reference is <strong>${d.ticketRef}</strong> — quote it if you call or write in about this.`]
+        : []),
       "If it's urgent — a pet in distress, a same-day appointment — please call the salon instead of waiting on email.",
     ],
+    ...(d.ticketRef ? { rows: [{ label: "Reference", value: d.ticketRef }] } : {}),
     cta: { href: `${BRAND.url}/faq`, label: "Browse the FAQ" },
     reason: "You sent a message through the All About Pawz contact form.",
   })

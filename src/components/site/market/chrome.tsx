@@ -389,7 +389,7 @@ function MarketNewsletter() {
       })
       const data = await r.json().catch(() => null)
       if (r.ok) {
-        setFeedback("Thanks — you're in the loop.")
+        setFeedback("Thanks — check your inbox to confirm your subscription.")
         setEmail("")
       } else {
         setFeedback(data?.error || "Could not subscribe right now. Please try again later.")
