@@ -34,6 +34,9 @@ export type CatalogProductMedia = {
   altText: string | null
   sortOrder: number
   isPrimary: boolean
+  /** commerce_product_media.media_type ('image' on every row today;
+   *  'video' / 'customer_photo' rows light up the PDP media slots). */
+  mediaType: string | null
 }
 
 export type CatalogProduct = {
@@ -151,7 +154,8 @@ const LIST_SQL = `
   LEFT JOIN LATERAL (
     SELECT COALESCE(json_agg(json_build_object(
       'id', m.id, 'url', m.url, 'altText', m.alt_text,
-      'sortOrder', m.sort_order, 'isPrimary', m.is_primary
+      'sortOrder', m.sort_order, 'isPrimary', m.is_primary,
+      'mediaType', m.media_type
     ) ORDER BY m.sort_order, m.is_primary DESC) FILTER (WHERE m.id IS NOT NULL), '[]'::json) AS aggregated
     FROM public.commerce_product_media m
     WHERE m.catalog_item_id = ci.id

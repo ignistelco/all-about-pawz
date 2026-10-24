@@ -21,9 +21,12 @@ import { portalSessionUserFrom, type PortalSessionUser } from "@/components/site
 //
 //   crumbs → .pdp grid (.gallery | .pdpinfo)
 //     LEFT  .gallery — .mainimage (1:1) + .thumbs + .galleryhint +
-//            .review-panel (the old video/community .media-slots were
-//            removed 2026-10-22: no media source exists for them, and
-//            empty placeholder boxes are scaffolding — owner's rule)
+//            .media-slots (seller video / customer photos — restored
+//            2026-10-24 data-gated: each slot renders ONLY when the
+//            record carries real media of its type; the placeholder
+//            boxes removed 2026-10-22 stay gone) + .review-panel
+//            (the product's REAL published reviews + a signed-in
+//            submission form posting to /api/shop/reviews)
 //     RIGHT .pdpinfo — eyebrow · h1 (bold Inter clamp(32px,3.5vw,45px)) ·
 //            price · REAL description only · .social · .seller · REAL
 //            variants · qty + Add to bag (real cart) · Checkout as guest →
@@ -341,16 +344,39 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           )}
           <div className="galleryhint">Product photography · Select a thumbnail to explore more</div>
 
-          {/* No media slots: the record carries no seller-video or
-              community-media source, so the old placeholder boxes
-              ("Product video slot / Seller video appears here when
-              supplied", "Customer photos and clips / Community media
-              appears here when customers upload") rendered on EVERY
-              product as pure scaffolding. Removed per the owner's
-              no-scaffolding rule — a slot returns only with a real
-              media source behind it. */}
+          {/* Media slots — restored 2026-10-24, data-gated. The
+              placeholder boxes removed 2026-10-22 (toast-only, on
+              every product) stay gone; each slot renders ONLY when
+              the record carries
+              real media of its type: a commerce_product_media 'video'
+              row for the seller video, 'customer_photo' rows for
+              customer photos. Every live media row today is 'image',
+              so the block is absent until real media is supplied. */}
+          {(record.sellerVideoUrl || record.customerPhotos.length > 0) && (
+            <div className="media-slots" aria-label="Product video and customer photos">
+              {record.sellerVideoUrl && (
+                <div className="media-slot">
+                  <video controls preload="none" poster={mainImage ?? undefined} src={record.sellerVideoUrl} />
+                  <span className="media-label">Seller video</span>
+                </div>
+              )}
+              {record.customerPhotos.length > 0 && (
+                <div className="media-slot">
+                  <div className="thumbs">
+                    {record.customerPhotos.slice(0, 6).map((p) => (
+                      <img key={p.url} src={p.url} alt={p.alt ?? "Customer photo"} loading="lazy" referrerPolicy="no-referrer" />
+                    ))}
+                  </div>
+                  <span className="media-label">Customer photos</span>
+                </div>
+              )}
+            </div>
+          )}
 
-          {/* Review panel — "No reviews yet" is allowed HERE */}
+          {/* Review panel — the product's REAL published reviews
+              (visible-only, newest first, from the loader), plus the
+              signed-in submission form. "No reviews yet" is allowed
+              HERE as the honest empty state. */}
           <div className="review-panel" id="reviews">
             <div className="review-head">
               <div>
