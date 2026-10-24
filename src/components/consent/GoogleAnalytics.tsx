@@ -4,12 +4,15 @@
 // All About Pawz — Consent Mode v2 forwarder, cookie collector + GA4
 // page_view dispatcher.
 //
-// The GA4 Google tag (G-7EVNS33CKD) and the GTM container (GTM-WT35373V) are
-// installed STATICALLY in <head> by the root layout — Google's official
-// install position, right AFTER the Consent Mode v2 defaults that
-// consent-boot.ts declares pre-paint. That ordering is Google's documented
-// consent-mode pattern: the tags load, but while `analytics_storage` is
-// "denied" gtag.js sets no cookies and sends no GA4 analytics hits.
+// The GA4 Google tag (G-7EVNS33CKD) is NOT installed statically. This
+// component is its loader, and the loader is gated: gtag.js is injected
+// only when a granted analytics state exists — a saved choice restored
+// by consent-boot.ts, or a live grant in the banner (owner ruling
+// 2026-10-24; the site's Cookie & Tracking Policy §5.1 commits to the
+// same: an Analytics Technology shall not load until the User has
+// affirmatively consented). Before that decision there is no request
+// to Google at all — no script, no hit, no cookieless ping. The GTM
+// container (GTM-WT35373V) stays removed entirely.
 //
 // This component is the live bridge for everything that happens AFTER load:
 //
@@ -56,6 +59,7 @@ import { usePathname } from "next/navigation";
 import { toConsentMode, readConsentCookie, type ConsentCategories } from "@/lib/consent";
 import { isPortalPath } from "@/lib/portal-paths";
 import { trackPageViewBeacon } from "@/lib/analytics";
+import { runGa4Config } from "@/components/consent/google-tags";
 
 declare global {
   interface Window {
@@ -130,6 +134,25 @@ export function GoogleAnalytics() {
   const lastPath = useRef<string | null>(null);
   /** Live analytics-consent flag for the SPA page_view effect. */
   const analyticsOn = useRef(false);
+  /** True once gtag.js has been injected (the tag loads at most once). */
+  const tagLoaded = useRef(false);
+
+  /**
+   * THE GATE: inject gtag.js + run its config. Called only from a
+   * granted analytics state (saved choice at mount, or live grant).
+   * The config commands queue behind the boot script's Consent Mode
+   * defaults in the dataLayer, so when the tag attaches it boots with
+   * the visitor's real consent state already in place.
+   */
+  const loadTag = () => {
+    if (tagLoaded.current || !GA4_ID) return;
+    tagLoaded.current = true;
+    const s = document.createElement("script");
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`;
+    document.head.appendChild(s);
+    runGa4Config(GA4_ID);
+  };
 
   const sendPageView = (path: string) => {
     lastPath.current = path;
@@ -157,18 +180,23 @@ export function GoogleAnalytics() {
       // Collect inventory once per session even when consent is unchanged.
       pushCookieInventory(cats, "page_load");
       analyticsOn.current = initial.analytics;
-      // Returning visitor with analytics granted — GA4 has been live since
-      // the head config processed the boot script's restored consent; send
-      // this view's page_view now.
-      if (initial.analytics) sendPageView(window.location.pathname);
+      // Returning visitor with analytics granted — their saved choice
+      // IS the affirmative consent the gate requires: load the tag and
+      // send this view's page_view now.
+      if (initial.analytics) {
+        loadTag();
+        sendPageView(window.location.pathname);
+      }
     }
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent<ConsentCategories>).detail;
       if (!detail) return;
       applyConsent(detail, "user_choice");
       if (detail.analytics && !analyticsOn.current) {
-        // First grant of this visit — nothing has reached GA4 yet. Send the
-        // current page immediately so GA4 Realtime lights up on opt-in.
+        // First grant of this visit — the decision the gate waits for.
+        // Load the tag and send the current page immediately so GA4
+        // Realtime lights up on opt-in.
+        loadTag();
         sendPageView(window.location.pathname);
       }
       analyticsOn.current = detail.analytics;
@@ -178,8 +206,8 @@ export function GoogleAnalytics() {
   }, []);
 
   // SPA page_view hits for app-router navigation (GA4 only receives them
-  // while analytics consent is granted; send_page_view is false in the head
-  // config, so these are the only page_view hits — never doubled). Portal
+  // while analytics consent is granted; send_page_view is false in the
+  // loader's config, so these are the only page_view hits — never doubled). Portal
   // paths are NEVER tracked: they are internal tools, not marketing pages.
   useEffect(() => {
     if (isPortalPath(pathname)) return;

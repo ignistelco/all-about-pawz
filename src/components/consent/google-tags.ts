@@ -40,6 +40,32 @@
  * root layout (empty container, consent-gated into uselessness). The
  * builder below is retained for the day a real tag plan exists.
  */
+/**
+ * Client-side twin of ga4ConfigScript, for the consent-gated loader in
+ * GoogleAnalytics.tsx: issues the same 'js' + 'config' commands through
+ * the boot stub. The commands queue into the dataLayer behind the
+ * Consent Mode defaults (and any saved-consent update the boot script
+ * already queued) and execute in order when gtag.js attaches — so the
+ * tag boots with the visitor's actual consent state, and the tag is
+ * only ever attached after that state is a grant.
+ */
+export function runGa4Config(ga4Id: string): void {
+  const w = window as unknown as {
+    __pawzGtag?: (...args: unknown[]) => void;
+    gtag?: (...args: unknown[]) => void;
+    dataLayer?: unknown[];
+  };
+  const g =
+    w.__pawzGtag ??
+    w.gtag ??
+    ((...args: unknown[]) => {
+      w.dataLayer = w.dataLayer ?? [];
+      w.dataLayer.push(args);
+    });
+  g("js", new Date());
+  g("config", ga4Id, { send_page_view: false, anonymize_ip: true });
+}
+
 export function ga4ConfigScript(ga4Id: string): string {
   return [
     "(function(){try{",

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { CONSENT_BOOT_SCRIPT } from "@/components/consent/consent-boot";
-import { ga4ConfigScript } from "@/components/consent/google-tags";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
 import { PostHogProvider } from "./providers";
@@ -28,9 +27,10 @@ import { localBusinessSchema, BUSINESS } from "@/lib/business";
 // ---------------------------------------------------------------------------
 // GTM REMOVED (owner decision 2026-10-23): the GTM-WT35373V container
 // was empty (no tags configured) and consent-gated into uselessness —
-// dead weight on every page. GA4 direct (below) is the measurement
-// path. If a real tag plan appears, GTM returns as a normal install.
-const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID || "G-7EVNS33CKD";
+// dead weight on every page. GA4 direct is the measurement path,
+// loaded only after an analytics grant by the consent-gated loader
+// in GoogleAnalytics.tsx. If a real tag plan appears, GTM returns
+// as a normal install.
 
 // Organization + WebSite + LocalBusiness structured data (server-rendered
 // JSON-LD on every page). The LocalBusiness blob carries the full NAP
@@ -211,16 +211,12 @@ export default function RootLayout({
             cookies denied) and restores a saved choice from the
             pawz_cookie_consent cookie so returning visitors see no banner. */}
         <script dangerouslySetInnerHTML={{ __html: CONSENT_BOOT_SCRIPT }} />
-        {/* 2. GA4 Google tag (official install: gtag.js + config as high in
-            <head> as possible). Consent Mode keeps it cookie-less / hit-less
-            until the visitor opts in. page_view hits are sent deliberately by
-            <GoogleAnalytics /> (send_page_view: false here → never doubled). */}
-        {GA4_ID ? (
-          <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`} />
-            <script dangerouslySetInnerHTML={{ __html: ga4ConfigScript(GA4_ID) }} />
-          </>
-        ) : null}
+        {/* 2. NO tag loads here (owner ruling 2026-10-24; Cookie &
+            Tracking Policy §5.1: an Analytics Technology shall not load
+            until the User has affirmatively consented). The GA4 tag is
+            injected by <GoogleAnalytics /> at the first moment a granted
+            analytics state exists — a saved choice or a live grant —
+            and never before a decision. No script, no hit, no ping. */}
         {/* 3. Google Tag Manager REMOVED (owner decision 2026-10-23): the
             container was empty and consent-gated into uselessness. GA4
             direct above is the measurement path. */}
