@@ -1415,9 +1415,9 @@ export default function PawzslyChat() {
         <div className="flex items-start gap-2 border-b border-neutral-200 p-5">
           <PawzslyContextMenu context={context} onSelect={switchPawzslyContext} />
           <div className="min-w-0">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
+            <p className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
               <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
-            </h2>
+            </p>
             <p className="mt-1 text-[12.5px] text-neutral-500">
               Pet care help, powered by AI
             </p>

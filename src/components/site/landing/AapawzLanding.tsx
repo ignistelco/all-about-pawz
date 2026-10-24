@@ -1116,9 +1116,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               /api/auth/portal-session, same as the site chrome). */}
           <div className="flex items-start justify-between mb-6">
             <div>
-              <h2 className="font-serif text-2xl font-normal tracking-wide text-[#171916] uppercase">
+              <p className="font-serif text-2xl font-normal tracking-wide text-[#171916] uppercase">
                 HI, {((sessionUser?.name || 'there').trim().split(/\s+/)[0] || 'THERE').toUpperCase()}
-              </h2>
+              </p>
               <p className="text-xs text-[var(--muted)] font-mono mt-1">
                 {sessionUser?.email || 'Your account'}
               </p>

@@ -605,9 +605,9 @@ function PromoBanner({
         <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#F05A24]">
           {String(product.category ?? "Unclassified")}
         </p>
-        <h2 className="text-[22px] font-extrabold leading-[1.15] text-[#F05A24] lg:text-[26px]">
+        <p className="text-[22px] font-extrabold leading-[1.15] text-[#F05A24] lg:text-[26px]">
           {String(product.name ?? "")}
-        </h2>
+        </p>
         <p className="flex items-baseline gap-2.5">
           {price && <span className="text-[20px] font-extrabold text-white">{price}</span>}
           {compareAt && <span className="text-[14px] font-semibold text-white/60 line-through">{compareAt}</span>}

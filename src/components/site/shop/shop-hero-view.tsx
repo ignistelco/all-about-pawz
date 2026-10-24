@@ -91,7 +91,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                 </div>
                 <div className="flex flex-col justify-center gap-2.5 px-7 py-7 text-white sm:px-9">
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F05A24]">{s.eyebrow}</p>
-                  <h2 className="line-clamp-3 font-display text-[24px] font-bold leading-[1.12] sm:text-[32px]">{s.title}</h2>
+                  <p className="line-clamp-3 font-display text-[24px] font-bold leading-[1.12] sm:text-[32px]">{s.title}</p>
                   {s.sub && <p className="line-clamp-3 max-w-md text-[13.5px] leading-relaxed text-white/80">{s.sub}</p>}
                   {s.price && (
                     <p className="flex items-baseline gap-3">
@@ -144,7 +144,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                 <img src={t.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" />
               </div>
               <div className="flex flex-col justify-center gap-1.5 px-5 py-4">
-                <h3 style={{ color: "#ffffff" }} className="font-display text-[19px] font-bold leading-tight">{t.title}</h3>
+                <p style={{ color: "#ffffff" }} className="font-display text-[19px] font-bold leading-tight">{t.title}</p>
                 <p className="text-[12.5px] leading-snug text-white/80">{t.body}</p>
                 <span className="mt-1 inline-flex w-fit items-center rounded-full border border-white/70 px-4 py-1.5 text-[12px] font-bold group-hover:bg-white group-hover:text-[#0A0A0A]">{t.cta}</span>
               </div>

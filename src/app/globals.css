@@ -1248,7 +1248,8 @@ body.pawzsly-lock {
 .pawzsly-panel[hidden] {
   display: none;
 }
-.pawzsly-drawerbody h2 {
+.pawzsly-drawerbody h2,
+.pawzsly-drawerbody .pawzsly-steptitle {
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: clamp(33px, 7vw, 44px);
   line-height: 0.98;

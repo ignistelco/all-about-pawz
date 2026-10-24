@@ -418,7 +418,7 @@ export function PawzslyDrawer() {
           {/* ------------------------------------------------ ASK PAWZSLY */}
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "ask"}>
             <div className="pawzsly-eyebrow">Ask · Explore · Connect</div>
-            <h2>What&apos;s on your mind?</h2>
+            <p className="pawzsly-steptitle">What&apos;s on your mind?</p>
             <p>Ask about pet care, finding a service, or choosing what to explore next.</p>
             <form
               onSubmit={(e) => {
@@ -465,7 +465,7 @@ export function PawzslyDrawer() {
           {/* -------------------------------------------------- BOOK CARE */}
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "book"}>
             <div className="pawzsly-eyebrow">Book · Find · Connect</div>
-            <h2>Let&apos;s find the right care.</h2>
+            <p className="pawzsly-steptitle">Let&apos;s find the right care.</p>
             <p>Choose the kind of help you&apos;re looking for and where you need it — Pawzsly checks the real book in this chat.</p>
             <form
               onSubmit={(e) => {
@@ -533,7 +533,7 @@ export function PawzslyDrawer() {
           {/* ---------------------------------------------- START TRIAGE */}
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "triage"}>
             <div className="pawzsly-eyebrow">Triage · Understand · Act</div>
-            <h2>What have you noticed?</h2>
+            <p className="pawzsly-steptitle">What have you noticed?</p>
             <p>Share a few details to start organizing your concern and identify an appropriate next step.</p>
             <form
               onSubmit={(e) => {
@@ -598,7 +598,7 @@ export function PawzslyDrawer() {
               returns real product cards right here. */}
           <section className="pawzsly-panel" role="tabpanel" hidden={tab !== "shop"}>
             <div className="pawzsly-eyebrow">Shop · Discover · Fill the basket</div>
-            <h2>Some picks to get you started.</h2>
+            <p className="pawzsly-steptitle">Some picks to get you started.</p>
             <p>
               {picksMessage ||
                 "Thoughtful picks from the marketplace — popular right now, ready for the bag."}

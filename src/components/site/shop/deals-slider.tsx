@@ -52,7 +52,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                 <div className="flex flex-col justify-center gap-2 bg-[#0A0A0A] px-6 py-6 text-white sm:px-9">
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F05A24]">{pct ? `${pct}% off` : "Featured"}</p>
                   {s.brand && <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/70">{s.brand}</p>}
-                  <h2 className="line-clamp-3 font-display text-[22px] font-bold leading-tight sm:text-[28px]">{s.name}</h2>
+                  <p className="line-clamp-3 font-display text-[22px] font-bold leading-tight sm:text-[28px]">{s.name}</p>
                   <p className="mt-1 flex items-baseline gap-3">
                     <span className="text-[30px] font-bold">{usd(s.priceCents)}</span>
                     {pct && s.compareAtCents && <span className="text-[16px] text-white/60 line-through">{usd(s.compareAtCents)}</span>}
