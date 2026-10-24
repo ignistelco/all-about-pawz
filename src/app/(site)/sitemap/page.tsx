@@ -106,37 +106,88 @@ export default async function SitemapPage() {
   const entry = (path: string, fallbackLabel: string): SitemapTreeNode =>
     leaf(byPath.get(path)?.label ?? fallbackLabel, path)
 
-  // ── Shop: card → animal → department → subcategory (four levels) ──────
-  const taxonomyPaths = new Set<string>()
-  const shopNodes: SitemapTreeNode[] = [leaf("Shop all products", "/shop")]
+  // ── Shop: four levels by PATH — top line, sub line, child line ──────
+  // Every shop page nests under its own first path segment (owner rule
+  // 2026-10-23: a card's expansion holds that card's pages directly
+  // under it — Cat Supplies under Cat, Bird under Bird; nothing floats
+  // flat in the card). Nav taxonomy and the catalog taxonomy use
+  // different slugs for the same animal (small-pet vs small-animal),
+  // so first segments are canonicalized before bucketing; every leaf
+  // keeps its own real path. Nav entries are laid in first so their
+  // clean labels and ordering lead each bucket.
+  const navLabel = new Map<string, string>()
+  const navEntries: Entry[] = []
   for (const animal of SHOP_NAV_TAXONOMY) {
-    taxonomyPaths.add(`/shop/${animal.slug}`)
-    if (!animal.departments || animal.departments.length === 0) {
-      shopNodes.push(leaf(animal.name, `/shop/${animal.slug}`))
-      continue
-    }
-    const deptNodes: SitemapTreeNode[] = []
-    for (const dept of animal.departments) {
+    const aPath = `/shop/${animal.slug}`
+    navLabel.set(aPath, animal.name.replace(/ Supplies$/, ""))
+    navEntries.push({ label: animal.name, path: aPath, pageType: "animal" })
+    for (const dept of animal.departments ?? []) {
       const dPath = departmentPath(animal.slug, dept.slug)
-      taxonomyPaths.add(dPath)
-      const subs = (dept.subcategories ?? []).map((sub) => {
+      navLabel.set(dPath, dept.name)
+      navEntries.push({ label: dept.name, path: dPath, pageType: "department" })
+      for (const sub of dept.subcategories ?? []) {
         const sPath = subcategoryPath(animal.slug, dept.slug, sub.slug)
-        taxonomyPaths.add(sPath)
-        return leaf(sub.name, sPath)
-      })
-      deptNodes.push(
-        subs.length > 0
-          ? tree(dPath, dept.name, subs, { href: dPath, note: `Category · ${subs.length} subcategories` })
-          : leaf(dept.name, dPath),
-      )
+        navLabel.set(sPath, sub.name)
+        navEntries.push({ label: sub.name, path: sPath, pageType: "subcategory" })
+      }
     }
-    shopNodes.push(
-      tree(`/shop/${animal.slug}`, animal.name.replace(/ Supplies$/, ""), deptNodes, {
-        href: `/shop/${animal.slug}`,
-        note: `Explore ${animal.name.toLowerCase()} departments`,
-      }),
-    )
   }
+  const ANIMAL_ALIAS: Record<string, string> = { "small-animal": "small-pet" }
+  const canonSeg = (seg: string) => ANIMAL_ALIAS[seg.replace(/-supplies$/, "")] ?? seg.replace(/-supplies$/, "")
+  const cleanLabel = (label: string) => {
+    const i = label.indexOf(" — ")
+    return i > 0 ? label.slice(i + 3) : label
+  }
+  type SBucket = { key: string; label: string; href?: string; kids: Map<string, SBucket>; order: string[] }
+  const sEnsure = (map: Map<string, SBucket>, order: string[], key: string, label: string) => {
+    let b = map.get(key)
+    if (!b) {
+      b = { key, label, kids: new Map(), order: [] }
+      map.set(key, b)
+      order.push(key)
+    }
+    return b
+  }
+  const shopRoot = new Map<string, SBucket>()
+  const shopRootOrder: string[] = []
+  const seenShopPaths = new Set<string>()
+  const layShopEntry = (e: Entry) => {
+    if (!e.path.startsWith("/shop/") || seenShopPaths.has(e.path)) return
+    const segs = e.path.slice("/shop/".length).split("/").filter(Boolean)
+    if (segs.length === 0) return
+    seenShopPaths.add(e.path)
+    let map = shopRoot
+    let order = shopRootOrder
+    let bucket: SBucket | null = null
+    for (let i = 0; i < segs.length; i++) {
+      const isLast = i === segs.length - 1
+      const rawKey = i === 0 ? canonSeg(segs[0]) : segs[i]
+      const pathHere = "/shop/" + segs.slice(0, i + 1).join("/")
+      const label = isLast
+        ? (navLabel.get(e.path) ?? (i === 0 ? e.label.replace(/ Supplies$/, "") : cleanLabel(e.label)))
+        : (navLabel.get(pathHere) ?? titleize(segs[i]))
+      bucket = sEnsure(map, order, rawKey, label)
+      if (isLast) bucket.href = e.path
+      map = bucket.kids
+      order = bucket.order
+    }
+  }
+  for (const e of navEntries) layShopEntry(e)
+  for (const e of sections.boutique) {
+    if (e.pageType === "brand" || e.pageType === "collection") continue
+    layShopEntry(e)
+  }
+  const sToNodes = (map: Map<string, SBucket>, order: string[], depth: number): SitemapTreeNode[] =>
+    order.map((key) => {
+      const b = map.get(key)!
+      const kids = sToNodes(b.kids, b.order, depth + 1)
+      if (kids.length === 0) return leaf(b.label, b.href ?? `/shop/${key}`)
+      return tree(`shop:${b.key}:${depth}`, b.label, kids, {
+        href: b.href,
+        note: depth === 0 ? `Explore ${b.label.toLowerCase()} departments` : `Category · ${kids.length} subcategories`,
+      })
+    })
+  const shopNodes: SitemapTreeNode[] = [leaf("Shop all products", "/shop"), ...sToNodes(shopRoot, shopRootOrder, 0)]
   const brandEntries = sections.boutique.filter((e) => e.pageType === "brand")
   if (brandEntries.length > 0) {
     shopNodes.push(
@@ -154,23 +205,17 @@ export default async function SitemapPage() {
       }),
     )
   }
-  const moreShop = sections.boutique.filter(
-    (e) => e.pageType !== "collection" && e.pageType !== "brand" && !taxonomyPaths.has(e.path) && e.path !== "/shop",
-  )
-  for (const e of moreShop) shopNodes.push(leaf(e.label, e.path))
   shopNodes.push(entry("/gift-cards", "Gift cards"))
 
   // ── Book care: booking pages + services + locations ────────────────────
   const careNodes: SitemapTreeNode[] = []
   for (const e of sections.booking) careNodes.push(leaf(e.label, e.path))
   careNodes.push(entry("/services", "Grooming services"), entry("/pricing", "Pricing"))
-  if (sections.serving.length > 0) {
-    careNodes.push(
-      tree("locations", "Grooming locations", sections.serving.map((e) => leaf(e.label, e.path)), {
-        note: `${sections.serving.length} locations`,
-      }),
-    )
-  }
+  // One location — Memphis. The /grooming/<city> entries are city
+  // landing pages, not locations; the sitemap does not present them
+  // as a locations list (owner correction 2026-10-23).
+  const memphis = sections.serving.find((e) => e.path === "/grooming/memphis-tn")
+  if (memphis) careNodes.push(leaf("Grooming — Memphis, TN", memphis.path))
   careNodes.push(entry("/partners", "Find a partner"))
 
   // ── Learn: Pawzsly U guides (same four-level wiring) + Academy ───────

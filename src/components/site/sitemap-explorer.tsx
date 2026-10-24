@@ -56,8 +56,8 @@ const CSS = `
 .aap-sitemap .orb{position:relative;display:grid;place-items:center;width:148px;height:148px;border-radius:50%;background:var(--orange);color:white;box-shadow:0 20px 45px #f05a2433;font-size:62px}
 .aap-sitemap .art-label{position:absolute;left:22px;bottom:20px;font:700 9px var(--mono);letter-spacing:.13em;color:var(--muted)}
 .aap-sitemap .search-row{display:flex;align-items:center;gap:12px;margin:15px 0 30px}
-.aap-sitemap .searchbox{flex:1;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;padding:0 18px;background:#fff;min-height:62px;box-shadow:0 8px 30px rgba(17,17,17,.03)}
-.aap-sitemap .searchbox:focus-within{border-color:var(--teal);box-shadow:0 0 0 4px rgba(8,127,120,.08)}
+.aap-sitemap .searchbox{flex:1;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;padding:0 18px;background:#fff;min-height:62px;box-shadow:0 8px 30px #111108}
+.aap-sitemap .searchbox:focus-within{border-color:var(--teal);box-shadow:0 0 0 4px #087f7814}
 .aap-sitemap .searchbox span{font-size:22px;color:var(--teal)}
 .aap-sitemap .searchbox input{border:0;outline:0;width:100%;font:15px Arial,sans-serif;background:transparent;color:var(--ink)}
 .aap-sitemap .count{font:700 10px var(--mono);letter-spacing:.1em;color:var(--muted);white-space:nowrap}
@@ -66,8 +66,8 @@ const CSS = `
 .aap-sitemap .section-head p{font-size:12px;color:var(--muted);max-width:330px;line-height:1.5;margin:0}
 .aap-sitemap .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding-bottom:70px;align-items:start}
 .aap-sitemap .card{border:1px solid var(--line);border-radius:22px;background:#fff;overflow:hidden;transition:border-color .2s,box-shadow .2s,transform .2s;min-width:0}
-.aap-sitemap .card:hover{border-color:#c4d3ca;box-shadow:0 12px 32px rgba(17,17,17,.04);transform:translateY(-2px)}
-.aap-sitemap .card.open{border-color:var(--teal);box-shadow:0 12px 32px rgba(8,127,120,.08)}
+.aap-sitemap .card:hover{border-color:#c4d3ca;box-shadow:0 12px 32px #11110a;transform:translateY(-2px)}
+.aap-sitemap .card.open{border-color:var(--teal);box-shadow:0 12px 32px #087f7814}
 .aap-sitemap .card-trigger{width:100%;border:0;background:transparent;display:grid;grid-template-columns:48px minmax(0,1fr) 35px;gap:14px;align-items:center;text-align:left;padding:21px;cursor:pointer;color:inherit}
 .aap-sitemap .card-icon{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:var(--sage);color:var(--teal);font-size:23px}
 .aap-sitemap .card:nth-child(3n+2) .card-icon{background:#fff0e9;color:var(--orange)}
@@ -245,11 +245,6 @@ export default function SitemapExplorer({ cards }: { cards: SitemapCard[] }) {
               <br />
               <em>One place.</em>
             </h1>
-            <p className="intro">
-              Find the right place to shop, book care, learn, or get support. Open a
-              collection, then drill into an animal, category, and subcategory. Four
-              clear levels keep the full catalog easy to scan.
-            </p>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="orbit"></div>
@@ -277,7 +272,6 @@ export default function SitemapExplorer({ cards }: { cards: SitemapCard[] }) {
 
         <div className="section-head">
           <h2>Explore by collection</h2>
-          <p>Open one collection at a time. Search to jump straight to a matching page.</p>
         </div>
 
         <section className="grid" aria-label="Sitemap collections">
