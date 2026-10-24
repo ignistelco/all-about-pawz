@@ -31,12 +31,11 @@ function SidebarTree({
 }) {
   const pathname = usePathname() ?? "";
 
-  // Owner ruling (2026-10-24): ALL sidebar groups default OPEN — no group
-  // starts collapsed, API Reference included. The reader can still close
-  // any group manually.
+  // Owner ruling (2026-10-24): ALL sidebar groups default CLOSED — every
+  // group starts collapsed; the reader opens what they need.
   const initial: Record<string, boolean> = {};
   for (const g of groups) {
-    initial[g.label] = true;
+    initial[g.label] = false;
   }
   const [open, setOpen] = useState<Record<string, boolean>>(initial);
 
