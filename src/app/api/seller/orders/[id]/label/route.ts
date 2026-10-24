@@ -52,15 +52,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const tenant = TENANT_ID()
     const weightLb = Math.max(0.1, Number(req.nextUrl.searchParams.get("weight_lb")) || 2)
 
-    const out = await withPg(async (c) => {
+    // DB work first (ownership + the order's ship-to); the provider call
+    // runs OUTSIDE withPg on purpose — a provider refusal (return
+    // address unset, carrier validation) must surface as itself, not
+    // be swallowed by the pg wrapper into "Database unavailable".
+    const scoped = await withPg(async (c) => {
       const sellerId = await getSellerId(c, tenant, email)
-      if (!sellerId) return { error: "Seller not found", status: 404 }
+      if (!sellerId) return { error: "Seller not found", status: 404 as const }
       const { rows } = await c.query(
         `SELECT id FROM public.commerce_orders
           WHERE id::text = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
         [id, String(sellerId)],
       )
-      if (!rows.length) return { error: "Order not found", status: 404 }
+      if (!rows.length) return { error: "Order not found", status: 404 as const }
       const order = await loadOrder(c, tenant, id)
       const fallbackName = order?.customer_name || order?.customer_email_resolved || "Customer"
       const to = parseShipTo(order?.shipping_address, fallbackName)
@@ -68,25 +72,27 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         return {
           error: "no_shipping_address",
           message: "This order has no usable shipping address (a ZIP is required) — cannot estimate rates.",
-          status: 400,
+          status: 400 as const,
         }
       }
-      const { shippoRates } = await import("@/lib/shippo")
-      const rates = await shippoRates({
-        toZip: to.zip,
-        weightLb,
-        tenantId: tenant,
-        sellerId: String(sellerId),
-      })
-      return { ok: true, orderId: id, weightLb, shipTo: { city: to.city, state: to.state, zip: to.zip }, rates }
+      return { sellerId: String(sellerId), to }
     })
-    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
-    if ((out as any).error)
+    if (!scoped) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if ((scoped as any).error)
       return NextResponse.json(
-        { error: (out as any).error, message: (out as any).message },
-        { status: (out as any).status || 500 },
+        { error: (scoped as any).error, message: (scoped as any).message },
+        { status: (scoped as any).status || 500 },
       )
-    return NextResponse.json(out)
+    const { sellerId, to } = scoped as any
+    const { shippoRates } = await import("@/lib/shippo")
+    const rates = await shippoRates({ toZip: to.zip, weightLb, tenantId: tenant, sellerId })
+    return NextResponse.json({
+      ok: true,
+      orderId: id,
+      weightLb,
+      shipTo: { city: to.city, state: to.state, zip: to.zip },
+      rates,
+    })
   } catch (e: any) {
     const msg = String(e?.message || "")
     if (msg === "shippo_not_configured") {
@@ -94,6 +100,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         { error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." },
         { status: 503 },
       )
+    }
+    if (e?.name === "ReturnAddressError" || msg.startsWith("Return address")) {
+      return NextResponse.json({ error: "return_address_not_set", message: msg }, { status: 422 })
     }
     return NextResponse.json({ error: "Rates are unavailable for this order right now." }, { status: 502 })
   }

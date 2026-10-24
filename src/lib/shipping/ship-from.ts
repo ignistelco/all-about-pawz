@@ -25,6 +25,11 @@ export type ShipFromAddress = {
   state: string
   zip: string
   phone: string
+  /** The shipper's email, resolved at label time from the scope's own
+   *  record (the seller's email, or the tenant's support email for a
+   *  house shipment). Carriers require it on the from address; the
+   *  address record itself deliberately carries no email column. */
+  email?: string
 }
 
 export type ShipFromScope = { tenantId: string; sellerId: string | null }
@@ -162,6 +167,29 @@ export async function resolveShipFromForLabel(opts: {
       `Return address incomplete — missing ${missing.join(", ")}. Complete it in ${where} before buying labels.`,
     )
   }
+  // The shipper's email rides the resolved address (carriers reject a
+  // label whose from address has none — the purchase failed on exactly
+  // that). Seller scope: the seller's own email. House scope: the
+  // tenant's support email. A missing email stays unset and the
+  // carrier's own error names it.
+  let email: string | undefined
+  try {
+    if (scope.sellerId != null) {
+      const r = await pgQuery<{ email: string | null }>(
+        `SELECT email FROM public.sellers WHERE id = $1 LIMIT 1`,
+        [scope.sellerId],
+      )
+      email = r[0]?.email || undefined
+    } else {
+      const r = await pgQuery<{ support_email: string | null }>(
+        `SELECT support_email FROM public.tenants WHERE id = $1 LIMIT 1`,
+        [scope.tenantId],
+      )
+      email = r[0]?.support_email || undefined
+    }
+  } catch {
+    email = undefined
+  }
   return {
     name: row.name,
     street: row.street,
@@ -169,5 +197,6 @@ export async function resolveShipFromForLabel(opts: {
     state: row.state,
     zip: row.zip,
     phone: row.phone,
+    email,
   }
 }

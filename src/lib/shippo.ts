@@ -22,6 +22,7 @@ function toShippoFrom(from: ShipFromAddress) {
     zip: from.zip,
     country: "US",
     phone: from.phone || undefined,
+    email: from.email || undefined,
   }
 }
 
