@@ -44,9 +44,9 @@ export async function GET(
     const starts = new Date(campaign.starts_at);
     const ends = new Date(campaign.ends_at);
     const [daily, placements, tier] = await Promise.all([
-      pgQueryStrict<{ impressions: number; spend_cents: number }>(
+      pgQueryStrict<{ impressions: number; spend_millicents: number }>(
         `SELECT COALESCE(impressions, 0)::int AS impressions,
-                COALESCE(spend_cents, 0)::int AS spend_cents
+                COALESCE(spend_millicents, 0)::int AS spend_millicents
            FROM public.ad_campaign_daily
           WHERE campaign_id = $1 AND delivery_date = CURRENT_DATE`,
         [id],
@@ -72,13 +72,21 @@ export async function GET(
         [campaign.tier_id],
       ),
     ]);
-    const spentToday = daily[0]?.spend_cents ?? 0;
+    // Spend is read from the millicent ledger serve actually writes —
+    // the integer spend_cents columns are never updated and would
+    // report 0 forever (a real delivered impression read "today 0c").
+    const spentTodayMs = daily[0]?.spend_millicents ?? 0;
+    const lifetimeSpentMs = campaign.lifetime_spend_millicents ?? 0;
+    const fmtC = (ms: number) => {
+      const c = ms / 1000;
+      return Number.isInteger(c) ? `${c}c` : `${(Math.round(c * 10) / 10).toFixed(1)}c`;
+    };
     const dailyBudgetOk =
       campaign.daily_budget_cents === 0 ||
-      spentToday < campaign.daily_budget_cents;
+      spentTodayMs < campaign.daily_budget_cents * 1000;
     const lifetimeBudgetOk =
       campaign.lifetime_budget_cents === 0 ||
-      campaign.lifetime_spend_cents < campaign.lifetime_budget_cents;
+      lifetimeSpentMs < campaign.lifetime_budget_cents * 1000;
     const flightState =
       now < starts ? "upcoming" : now >= ends ? "ended" : "in_flight";
 
@@ -110,7 +118,7 @@ export async function GET(
         },
         budget: {
           ok: dailyBudgetOk && lifetimeBudgetOk,
-          detail: `today ${spentToday}c of ${campaign.daily_budget_cents === 0 ? "unlimited" : `${campaign.daily_budget_cents}c`}; lifetime ${campaign.lifetime_spend_cents}c of ${campaign.lifetime_budget_cents === 0 ? "unlimited" : `${campaign.lifetime_budget_cents}c`}`,
+          detail: `today ${fmtC(spentTodayMs)} of ${campaign.daily_budget_cents === 0 ? "unlimited" : `${campaign.daily_budget_cents}c`}; lifetime ${fmtC(lifetimeSpentMs)} of ${campaign.lifetime_budget_cents === 0 ? "unlimited" : `${campaign.lifetime_budget_cents}c`}`,
         },
         frequency: {
           ok: true,

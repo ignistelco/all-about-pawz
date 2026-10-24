@@ -35,6 +35,7 @@ export interface CampaignRow {
   daily_budget_cents: number;
   lifetime_budget_cents: number;
   lifetime_spend_cents: number;
+  lifetime_spend_millicents: number;
   created_at: string;
   updated_at: string;
 }
@@ -47,6 +48,7 @@ const CAMPAIGN_SELECT = `
          c.daily_budget_cents::text AS daily_budget_cents,
          c.lifetime_budget_cents::text AS lifetime_budget_cents,
          c.lifetime_spend_cents::text AS lifetime_spend_cents,
+         c.lifetime_spend_millicents::text AS lifetime_spend_millicents,
          c.created_at, c.updated_at
     FROM public.ad_campaigns c
     JOIN public.ad_tiers t ON t.id = c.tier_id`;
@@ -56,7 +58,15 @@ function mapCampaign(r: Record<string, unknown>): CampaignRow {
     ...(r as unknown as CampaignRow),
     daily_budget_cents: Number(r.daily_budget_cents ?? 0),
     lifetime_budget_cents: Number(r.lifetime_budget_cents ?? 0),
-    lifetime_spend_cents: Number(r.lifetime_spend_cents ?? 0),
+    // Spend truth: serve accumulates the MILLICENT ledger
+    // (ad_campaigns.lifetime_spend_millicents); the integer cents
+    // column is never written and sits at 0 forever. The cents field
+    // is derived from the ledger (nearest cent) so every reader of a
+    // campaign row reports real spend; the raw ledger rides along.
+    lifetime_spend_cents: Math.round(
+      Number(r.lifetime_spend_millicents ?? 0) / 1000,
+    ),
+    lifetime_spend_millicents: Number(r.lifetime_spend_millicents ?? 0),
   };
 }
 

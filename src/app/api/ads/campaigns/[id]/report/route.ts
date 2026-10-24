@@ -35,16 +35,22 @@ export async function GET(
         impressions: number;
         clicks: number;
         spend_cents: number;
+        spend_millicents: number;
       }>(
+        // Spend derives from the millicent ledger serve writes; the
+        // integer spend_cents column is never updated (always 0).
         `SELECT COALESCE(SUM(impressions), 0)::int AS impressions,
                 COALESCE(SUM(clicks), 0)::int AS clicks,
-                COALESCE(SUM(spend_cents), 0)::int AS spend_cents
+                COALESCE(ROUND(SUM(spend_millicents) / 1000.0), 0)::int AS spend_cents,
+                COALESCE(SUM(spend_millicents), 0)::int AS spend_millicents
            FROM public.ad_campaign_daily WHERE campaign_id = $1`,
         [id],
       ),
       pgQueryStrict(
         `SELECT delivery_date, impressions::int AS impressions,
-                clicks::int AS clicks, spend_cents::int AS spend_cents
+                clicks::int AS clicks,
+                ROUND(spend_millicents / 1000.0)::int AS spend_cents,
+                spend_millicents::int AS spend_millicents
            FROM public.ad_campaign_daily
           WHERE campaign_id = $1
           ORDER BY delivery_date DESC LIMIT 30`,
@@ -61,7 +67,7 @@ export async function GET(
         [id],
       ),
     ]);
-    const t = totals[0] ?? { impressions: 0, clicks: 0, spend_cents: 0 };
+    const t = totals[0] ?? { impressions: 0, clicks: 0, spend_cents: 0, spend_millicents: 0 };
     return NextResponse.json({
       campaign_id: id,
       status: campaign.status,
@@ -69,6 +75,7 @@ export async function GET(
         impressions: t.impressions,
         clicks: t.clicks,
         spend_cents: t.spend_cents,
+        spend_millicents: t.spend_millicents,
         ctr: t.impressions > 0 ? t.clicks / t.impressions : 0,
       },
       daily,
