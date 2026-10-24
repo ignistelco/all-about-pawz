@@ -240,8 +240,8 @@ export async function shipSellerOrder(
               'label_purchased_at', now()::text,
               'shipped_at', now()::text,
               'shipped_by', 'seller',
-              'label_provider', $4,
-              'label_test_mode', $5),
+              'label_provider', $4::text,
+              'label_test_mode', $5::boolean),
             updated_at = now()
       WHERE id::text = $1 AND tenant_id = $6 AND metadata->>'seller_id' = $7`,
     [orderId, label.trackingNumber, label.provider, label.provider, !!label.testMode, tenant, sellerId],

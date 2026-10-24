@@ -252,7 +252,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             SET tracking_number = $2, carrier = $3,
                 metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
                   'label_purchased_at', now()::text,
-                  'label_provider', $4,
+                  'label_provider', $4::text,
                   'label_test_mode', $5::boolean,
                   'label_by', 'seller'),
                 updated_at = now()

@@ -288,7 +288,7 @@ export async function POST(req: Request) {
         customer_email, status, subtotal, total, amount_paid, order_date, metadata)
      VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7::erp_order_status,
              $8, $9, $10, $11::timestamptz,
-             jsonb_build_object('source', 'shop_order', 'commerceOrderId', $4))
+             jsonb_build_object('source', 'shop_order', 'commerceOrderId', $4::text))
      ON CONFLICT (id) DO NOTHING`,
     [
       orderId,

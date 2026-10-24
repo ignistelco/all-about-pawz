@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
     const original = orig.rows[0]
     if (!original) return { error: "That order can't be reshipped — it either isn't yours, hasn't shipped yet, or already has a reship.", status: 409 }
     const dupe = await c.query(
-      `SELECT 1 FROM public.commerce_orders r WHERE r.tenant_id = $1 AND r.metadata @> jsonb_build_object('reship_of', $2) LIMIT 1`,
+      `SELECT 1 FROM public.commerce_orders r WHERE r.tenant_id = $1 AND r.metadata @> jsonb_build_object('reship_of', $2::text) LIMIT 1`,
       [tenant, orderId],
     )
     if (dupe.rows.length) return { error: "A reship was already requested for this order.", status: 409 }
