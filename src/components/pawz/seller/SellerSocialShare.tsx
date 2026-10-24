@@ -150,6 +150,7 @@ export function SellerSocialShare({
   const [loaded, setLoaded] = useState(false)
   const [loadingBoards, setLoadingBoards] = useState(false)
   const [connected, setConnected] = useState<boolean | null>(null)
+  const [pinState, setPinState] = useState<string | null>(null)
   const [boards, setBoards] = useState<Board[]>([])
   const [boardsError, setBoardsError] = useState<string | null>(null)
   const [boardId, setBoardId] = useState("")
@@ -171,8 +172,12 @@ export function SellerSocialShare({
           return
         }
         setConnected(Boolean(d.pinterest?.connected))
+        setPinState(d.pinterest?.state ?? null)
         setBoards(Array.isArray(d.pinterest?.boards) ? d.pinterest.boards : [])
-        if (d.pinterest?.error) setBoardsError(d.pinterest.error)
+        // An expired/unreachable connection is a STATE, not a raw
+        // upstream error string — the branches below render it in
+        // plain language. Only unexpected errors surface as errors.
+        if (d.pinterest?.error && !d.pinterest?.state) setBoardsError(d.pinterest.error)
         const first = d.pinterest?.boards?.[0]
         if (first) setBoardId(first.id)
       })
@@ -255,6 +260,20 @@ export function SellerSocialShare({
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading boards…
                   </p>
+                ) : pinState === "expired" ? (
+                  <p className="flex items-start gap-2 text-sm text-amber-800">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    The platform&apos;s Pinterest connection has expired — an admin needs to
+                    reconnect it before pins can be pushed. The share buttons above still
+                    work — they open Pinterest&apos;s own pin flow.
+                  </p>
+                ) : pinState === "unreachable" ? (
+                  <p className="flex items-start gap-2 text-sm text-amber-800">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    Pinterest couldn&apos;t be reached just now, so pins can&apos;t be pushed.
+                    The share buttons above still work — they open Pinterest&apos;s own pin
+                    flow.
+                  </p>
                 ) : connected === false ? (
                   <p className="text-sm text-muted-foreground">
                     Pinterest isn&apos;t connected for the platform yet, so pins can&apos;t be
@@ -327,7 +346,7 @@ export function SellerSocialShare({
                   More ways to promote this listing
                 </p>
                 <div className="flex flex-wrap gap-2 text-sm">
-                  <a href="/seller/social" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                  <a href="/seller/social#composer" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
                     Compose a social post
                   </a>
                   <a href="/seller/promotions" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">

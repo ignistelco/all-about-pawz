@@ -43,6 +43,7 @@ export default function SellerSocialPage() {
   const [posts, setPosts] = useState<PushPost[]>([])
   const [storeAvailable, setStoreAvailable] = useState<boolean | null>(null)
   const [pinterestConnected, setPinterestConnected] = useState<boolean | null>(null)
+  const [pinterestState, setPinterestState] = useState<string | null>(null)
   const [sellerId, setSellerId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -60,6 +61,10 @@ export default function SellerSocialPage() {
           setPosts(Array.isArray(social.posts) ? social.posts : [])
           setStoreAvailable(Boolean(social.recordStoreAvailable))
           setPinterestConnected(Boolean(social.pinterest?.connected))
+          setPinterestState(
+            social.pinterest?.state ??
+              (social.pinterest?.connected ? "connected" : "not_configured"),
+          )
         } else {
           setStoreAvailable(false)
         }
@@ -84,6 +89,32 @@ export default function SellerSocialPage() {
         description="Promote a listing once and push it out — every post links back to your product on All About Pawz, with the network and your seller attribution on the link."
       />
 
+      {/* The page's own navigation: every surface on this page is a
+          child of Social Push, and each one is reachable from here —
+          the tree is the navigation, on the page as in the sidebar. */}
+      <nav
+        aria-label="Social Push sections"
+        className="sticky top-3 z-10 flex gap-1 overflow-x-auto rounded-xl border bg-card p-1.5 text-sm shadow-sm"
+      >
+        {[
+          ["#push", "Push a listing"],
+          ["#history", "Push history"],
+          ["#accounts", "Accounts"],
+          ["#composer", "Composer"],
+          ["#calendar", "Calendar"],
+          ["#posts", "Posts"],
+          ["#schedule", "Schedule"],
+        ].map(([href, label]) => (
+          <a
+            key={href}
+            href={href}
+            className="rounded-lg px-3 py-1.5 font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
       {error ? (
         <SellerEmptyState icon={Share2} title="Social push could not load" description={error} />
       ) : (
@@ -93,13 +124,17 @@ export default function SellerSocialPage() {
               <Pin className="h-4 w-4" /> Pinterest connection
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {pinterestConnected
-                ? "Pinterest is connected for the platform — use Push pin on any listing below to publish it to a board."
-                : "Pinterest isn't connected for the platform yet, so pins can't be pushed from here. Share buttons and copy-link still work — they open each network's own flow."}
+              {pinterestState === "expired"
+                ? "The platform's Pinterest connection has expired, so pins can't be pushed right now — an admin needs to reconnect it. Share buttons and copy-link still work — they open each network's own flow."
+                : pinterestState === "unreachable"
+                  ? "Pinterest couldn't be reached just now, so pins can't be pushed. Share buttons and copy-link still work — they open each network's own flow."
+                  : pinterestConnected
+                    ? "Pinterest is connected for the platform — use Push pin on any listing below to publish it to a board."
+                    : "Pinterest isn't connected for the platform yet, so pins can't be pushed from here. Share buttons and copy-link still work — they open each network's own flow."}
             </p>
           </section>
 
-          <section className="space-y-3">
+          <section id="push" className="scroll-mt-24 space-y-3">
             <h2 className="text-sm font-semibold">Your listings</h2>
             {listings.length === 0 ? (
               <SellerEmptyState
@@ -131,7 +166,7 @@ export default function SellerSocialPage() {
             )}
           </section>
 
-          <section className="space-y-3">
+          <section id="history" className="scroll-mt-24 space-y-3">
             <h2 className="text-sm font-semibold">Push history</h2>
             {storeAvailable === false ? (
               <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
@@ -173,11 +208,21 @@ export default function SellerSocialPage() {
           </section>
         </>
       )}
-          <SellerSocialAccounts />
-      <SellerSocialComposer />
-      <SellerSocialCalendar />
-      <SellerSocialPosts />
-      <SellerSocialSchedule />
+          <div id="accounts" className="scroll-mt-24">
+            <SellerSocialAccounts />
+          </div>
+      <div id="composer" className="scroll-mt-24">
+        <SellerSocialComposer />
+      </div>
+      <div id="calendar" className="scroll-mt-24">
+        <SellerSocialCalendar />
+      </div>
+      <div id="posts" className="scroll-mt-24">
+        <SellerSocialPosts />
+      </div>
+      <div id="schedule" className="scroll-mt-24">
+        <SellerSocialSchedule />
+      </div>
     </div>
   )
 }

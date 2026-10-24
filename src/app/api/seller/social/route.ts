@@ -120,10 +120,17 @@ export async function GET() {
     }
     const { tenant, sellerId } = sc.ctx;
 
-    const connected = pinterestConnected();
+    // Connection state is LIVE-VERIFIED, never assumed from the token's
+    // presence: an env token exists for ~30 days and then Pinterest
+    // rejects it, so "a token is set" and "pins can be pushed" are
+    // different facts. The boards read above is the proof — the state
+    // names what it found (expired on a 401, unreachable otherwise),
+    // and `connected` is true only when the account actually answered.
+    const hasToken = pinterestConnected();
     let boards: Awaited<ReturnType<typeof listPinterestBoards>> = [];
     let boardsError: string | null = null;
-    if (connected) {
+    let boardsStatus: number | null = null;
+    if (hasToken) {
       try {
         boards = await listPinterestBoards();
       } catch (e) {
@@ -133,8 +140,17 @@ export async function GET() {
             : e instanceof Error
               ? e.message
               : "Pinterest boards could not be loaded.";
+        if (e instanceof PinterestError) boardsStatus = e.status;
       }
     }
+    const pinterestState = !hasToken
+      ? "not_configured"
+      : boardsError
+        ? boardsStatus === 401
+          ? "expired"
+          : "unreachable"
+        : "connected";
+    const connected = pinterestState === "connected";
 
     // Recorded pushes — honest empty list when the store isn't there yet.
     const posts = await withPg(async (c) => {
@@ -158,6 +174,7 @@ export async function GET() {
     return NextResponse.json({
       pinterest: {
         connected,
+        state: pinterestState,
         boards,
         error: boardsError,
       },
