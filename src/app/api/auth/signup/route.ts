@@ -105,7 +105,44 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       )
     }
-    return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 })
+    // TIMEOUT AMBIGUITY (wobble fix 2026-10-24): node-postgres' client-side
+    // query_timeout fires as "Query read timeout" WITHOUT cancelling the
+    // server statement, so the INSERT may have committed behind the error
+    // — the client sees 400 while the account exists, and a retry then
+    // collides with 409. Never answer a timeout from the error alone:
+    // read reality. If a row now exists for this email AND its bcrypt
+    // hash verifies against this password, this signup did land — fall
+    // through to enroll + email and answer 200. A row with a different
+    // password is a genuine duplicate (409); no row means the timeout
+    // really did lose the write (original 400).
+    if (/timeout/i.test(msg)) {
+      try {
+        const rows = await pgQueryStrict<{ encrypted_password: string }>(
+          `SELECT encrypted_password FROM auth.users WHERE email = $1`,
+          [email],
+        )
+        if (rows.length > 0) {
+          const check = await pgQueryStrict<{ match: boolean }>(
+            `SELECT (encrypted_password = crypt($2, encrypted_password)) AS match FROM auth.users WHERE email = $1`,
+            [email, password],
+          )
+          if (!check[0]?.match) {
+            return NextResponse.json(
+              { error: "An account with this email already exists. Sign in instead." },
+              { status: 409 },
+            )
+          }
+          // Match: this signup landed behind the timeout — fall through
+          // to enrollCustomer + confirmation email and answer 200 below.
+        } else {
+          return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 })
+        }
+      } catch {
+        return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 })
+      }
+    } else {
+      return NextResponse.json({ error: msg || "sign-up failed" }, { status: 400 })
+    }
   }
 
   // The confirmation email — awaited, recorded in email_messages by
