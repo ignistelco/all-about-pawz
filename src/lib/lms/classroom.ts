@@ -195,7 +195,7 @@ export interface CatalogCourse {
 export async function publishedCatalog(userId: string): Promise<CatalogCourse[]> {
   const rows = await pgQuery<Record<string, any>>(
     `SELECT c.id AS course_id, c.title, c.code, c.category, c.course_type,
-            c.difficulty_level, c.description,
+            c.difficulty_level, c.description, c.state_board_approved,
             (SELECT count(*) FROM lms.modules m WHERE m.course_id = c.id) AS module_count,
             EXISTS (SELECT 1 FROM lms.course_versions v
                      WHERE v.course_id = c.id AND v.status = 'published') AS enrollable
@@ -218,6 +218,7 @@ export async function publishedCatalog(userId: string): Promise<CatalogCourse[]>
     description: str(r.description),
     modules: Number(r.module_count || 0),
     enrollable: Boolean(r.enrollable),
+    stateBoardApproved: r.state_board_approved == null ? null : Boolean(r.state_board_approved),
   }));
 }
 

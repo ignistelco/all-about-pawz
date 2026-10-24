@@ -23,6 +23,11 @@ export async function GET() {
       return NextResponse.json({ error: "not_signed_in" }, { status: 401 });
     }
     const courses = await visibleCourses(learner.userId);
+    const catalog = await publishedCatalog(learner.userId);
+    const { getAuthorsByCourseIds } = await import("@/lib/lms/authors");
+    const authorsById = await getAuthorsByCourseIds([
+      ...new Set([...courses.map((c) => c.uuid), ...catalog.map((c) => c.uuid)]),
+    ]).catch(() => ({} as Record<string, unknown[]>));
     const out: Record<string, unknown>[] = [];
     for (const c of courses) {
       const work = await loadCourseWork(c.uuid);
@@ -34,9 +39,9 @@ export async function GET() {
         area: c.category || c.courseType || "",
         statute: c.code || "",
         companion: companionOf(work),
+        authors: authorsById[c.uuid] ?? [],
       });
     }
-    const catalog = await publishedCatalog(learner.userId);
     return NextResponse.json({
       courses: out,
       catalog: catalog.map((c) => ({
@@ -49,6 +54,8 @@ export async function GET() {
         description: c.description || "",
         modules: c.modules,
         enrollable: c.enrollable,
+        stateBoardApproved: (c as { stateBoardApproved?: boolean | null }).stateBoardApproved ?? null,
+        authors: authorsById[c.uuid] ?? [],
       })),
     });
   } catch (error) {

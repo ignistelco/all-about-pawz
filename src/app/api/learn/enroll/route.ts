@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
 
     const b = await req.json().catch(() => null)
     const slug = str(b?.slug, 80)
+    const courseId = str(b?.courseId, 80)
     const name = str(b?.name)
     const phone = str(b?.phone, 40)
     const address = str(b?.address)
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
     const postalCode = str(b?.postalCode, 20)
 
     const program = slug ? getProgramBySlug(slug) : undefined
-    if (!program) {
+    if (!program && !courseId) {
       return NextResponse.json({ error: "course_required", message: "Choose a course to enroll in." }, { status: 400 })
     }
     if (!name || !phone || !address || !city || !state || !postalCode) {
@@ -48,13 +49,31 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // The LMS course for this catalog track — matched by CODE (the lms
-    // slugs are the short codes: abt, aca, gro ...).
-    const courseRows = await pgQuery<Record<string, any>>(
-      `SELECT id, tenant_id, title, is_published, delivery_modes
-         FROM lms.courses WHERE code = $1 AND is_published LIMIT 1`,
-      [program.code],
-    )
+    // The LMS course: by explicit uuid when the client carries one
+    // (an LMS-only course), else the static track matched by CODE (the
+    // lms slugs are the short codes: abt, aca, gro ...), else the
+    // static slug re-read as an LMS slug (the detail-page fallback).
+    // Every branch keeps the SAME published gates below.
+    let courseRows: Record<string, any>[]
+    if (/^[0-9a-f-]{36}$/i.test(courseId)) {
+      courseRows = await pgQuery<Record<string, any>>(
+        `SELECT id, tenant_id, title, is_published, delivery_modes
+           FROM lms.courses WHERE id = $1::uuid AND is_published LIMIT 1`,
+        [courseId],
+      )
+    } else if (program) {
+      courseRows = await pgQuery<Record<string, any>>(
+        `SELECT id, tenant_id, title, is_published, delivery_modes
+           FROM lms.courses WHERE code = $1 AND is_published LIMIT 1`,
+        [program.code],
+      )
+    } else {
+      courseRows = await pgQuery<Record<string, any>>(
+        `SELECT id, tenant_id, title, is_published, delivery_modes
+           FROM lms.courses WHERE slug = $1 AND is_published LIMIT 1`,
+        [slug],
+      )
+    }
     const course = courseRows[0]
     if (!course) {
       return NextResponse.json(

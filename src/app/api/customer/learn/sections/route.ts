@@ -709,6 +709,7 @@ export async function GET(req: NextRequest) {
             description: str(r.description),
             location: null,
             meetingUrl: str(r.meeting_url),
+            joinable: Boolean(r.meeting_url),
             href: "/customer/learn/meet",
             startsAt: iso(r.starts_at),
             endsAt: iso(r.ends_at),
@@ -1302,6 +1303,7 @@ export async function GET(req: NextRequest) {
             scheduledEnd: iso(r.ends_at),
             status: str(r.status),
             meetingUrl: str(r.meeting_url),
+            joinable: Boolean(r.meeting_url),
             meetingProvider: str(r.meeting_provider),
             recordingUrl: str(r.recording_url),
             courseTitle: str(r.course_title),
@@ -1735,7 +1737,13 @@ export async function POST(req: NextRequest) {
         );
         const id = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!id) return noStore({ error: "schedule_failed" }, 500);
-        return noStore({ ok: true, sessionId: id });
+        return noStore({
+          ok: true,
+          sessionId: id,
+          joinable: false,
+          videoNote:
+            "No video room is attached to a learner-scheduled meeting — it lists as a scheduled study session with no Join link until an instructor attaches a meeting link.",
+        });
       }
       if (action !== "remind") return noStore({ error: "unknown_action" }, 400);
       const sessionId = String(body.sessionId || "");

@@ -340,12 +340,30 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     ],
   },
   {
+    slug: "calendar",
+    label: "Calendar",
+    blurb:
+      "Your appointment calendar: booked consults against your declared availability windows on one month grid (backed by /api/telemed/calendar). The workbench tables stay; this is the calendar view of the same schedule.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "availability",
     label: "Availability",
     blurb:
       "Your telemedicine shifts by state — licensure-scoped bookable windows. Declare and withdraw windows on the Availability page (backed by /api/telemed/availability over clinical.vet_shifts); the page also presents your next-7-days coverage, computed from the same declared windows (§10.2).",
     roles: ["vet"],
     module: "vet",
+    surfaces: [],
+  },
+  {
+    slug: "teach",
+    label: "Teach",
+    blurb:
+      "Author courses for the Learning Center: your instructor courses, modules, lessons, blocks, and quizzes (backed by /api/vet/teach, gated by instructor status — an active lms.course_instructors row or a vet roster record — never by admin scope). Publishing stays an admin gate: a vet draft is unpublished until admin publishes it.",
+    roles: ["vet"],
+    module: "telemed",
     surfaces: [],
   },
   {

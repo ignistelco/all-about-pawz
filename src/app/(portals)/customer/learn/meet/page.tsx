@@ -173,6 +173,11 @@ export default function LearnMeetPage() {
                 <Video className="size-4" /> Join
               </a>
             )}
+            {!isPast && !s.meetingUrl && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12px] font-semibold text-muted-foreground">
+                No video link yet — this meeting has no video room attached, so there is no call to join.
+              </span>
+            )}
             {isPast && s.recordingUrl && (
               <a
                 href={s.recordingUrl}

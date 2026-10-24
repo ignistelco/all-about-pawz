@@ -512,6 +512,8 @@ export interface ConsultRecord {
    *  records + succeeds it on payment. */
   chargeStatus: string | null
   soapFinalizedAt: string | null
+  /** Vet confirm act (migration 20261174); null until the vet confirms. */
+  confirmedByVetAt: string | null
   createdAt: string
   /** §2.4.1's owner-side video door. Host URL is never selected here. */
   video: SessionVideoDoor
@@ -521,7 +523,7 @@ export interface ConsultRecord {
 const CONSULT_SELECT = `
   SELECT s.id, s.vet_id, s.pet_id, s.patient_state, s.scheduled_at, s.status,
          s.urgency_level, s.chief_complaint, s.gross_consult_fee_cents,
-         s.currency, s.soap_finalized_at, s.created_at,
+         s.currency, s.soap_finalized_at, s.confirmed_by_vet_at, s.created_at,
          s.video_provider, s.video_meeting_id, s.video_join_url,
          s.video_recorded_at, s.consent_recording, s.consent_at,
          COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
@@ -563,6 +565,7 @@ function shapeConsult(
     currency: String(r.currency || "USD").trim(),
     chargeStatus: r.charge_status ?? null,
     soapFinalizedAt: r.soap_finalized_at ?? null,
+    confirmedByVetAt: r.confirmed_by_vet_at ?? null,
     createdAt: r.created_at,
     video: shapeVideoDoor(
       {
@@ -643,6 +646,156 @@ export interface BookConsultInput {
   vcprId: string | null
 }
 
+/** Error thrown by the slot checks below; routes map `code` to HTTP status. */
+export class ShiftBookingError extends Error {
+  code: "shift_not_found" | "shift_booked" | "double_booked"
+  constructor(
+    code: "shift_not_found" | "shift_booked" | "double_booked",
+    message: string,
+  ) {
+    super(message)
+    this.code = code
+  }
+}
+
+/**
+ * Slot-respecting booking (2026-10-24): a timed consult with a chosen vet
+ * must sit inside one of that vet's declared, unbooked vet_shifts windows
+ * for the patient's state. A time outside every window is refused
+ * (shift_not_found); a window already claimed, or another live consult
+ * for the same vet at the same instant, is refused (shift_booked /
+ * double_booked). An untimed booking (no scheduledAt) claims no window —
+ * it is a queue booking, and the vet's confirm/reschedule later claims
+ * one. A request-mode consult (no vet) has no window to check.
+ */
+export async function findCoveringShift(
+  client: pg.Client,
+  vetId: string,
+  patientState: string,
+  scheduledAt: string,
+): Promise<{ id: string } | null> {
+  const res = await client.query(
+    `SELECT id FROM clinical.vet_shifts
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND state_code = $3
+        AND is_booked = false AND consultation_id IS NULL
+        AND start_time <= $4::timestamptz AND end_time > $4::timestamptz
+      ORDER BY start_time ASC LIMIT 1`,
+    [MASTER_TENANT(), vetId, patientState.toUpperCase(), scheduledAt],
+  )
+  return res.rows[0] ? { id: String(res.rows[0].id) } : null
+}
+
+export async function shiftForConsult(
+  client: pg.Client,
+  consultId: string,
+): Promise<{ id: string } | null> {
+  const res = await client.query(
+    `SELECT id FROM clinical.vet_shifts
+      WHERE tenant_id = $1 AND consultation_id = $2::uuid LIMIT 1`,
+    [MASTER_TENANT(), consultId],
+  )
+  return res.rows[0] ? { id: String(res.rows[0].id) } : null
+}
+
+/** Release the window a consult holds (cancel path). Never throws. */
+export async function releaseShiftForConsult(
+  client: pg.Client,
+  consultId: string,
+): Promise<void> {
+  try {
+    await client.query(
+      `UPDATE clinical.vet_shifts
+          SET is_booked = false, consultation_id = NULL
+        WHERE tenant_id = $1 AND consultation_id = $2::uuid`,
+      [MASTER_TENANT(), consultId],
+    )
+  } catch {
+    /* release is best-effort; the cancel itself must not fail on it */
+  }
+}
+
+/**
+ * Move a consult to a new time under the slot rules. The consult's own
+ * window, when it already covers the new time, is kept. Otherwise a new
+ * unbooked window covering the new time must exist and be claimed
+ * atomically (UPDATE … WHERE is_booked = false); the old window is
+ * released only after the new claim lands, so a failed move never
+ * strands a consult windowless.
+ */
+export async function moveConsultToShift(
+  client: pg.Client,
+  input: {
+    consultId: string
+    vetId: string | null
+    patientState: string
+    newScheduledAt: string
+  },
+): Promise<{ ok: true } | { ok: false; error: ShiftBookingError["code"]; message: string }> {
+  if (!input.vetId) return { ok: true }
+  const existing = await shiftForConsult(client, input.consultId)
+  if (existing) {
+    const covers = await client.query(
+      `SELECT 1 FROM clinical.vet_shifts
+        WHERE tenant_id = $1 AND id = $2::uuid
+          AND start_time <= $3::timestamptz AND end_time > $3::timestamptz LIMIT 1`,
+      [MASTER_TENANT(), existing.id, input.newScheduledAt],
+    )
+    if (covers.rows[0]) return { ok: true }
+  }
+  const clash = await client.query(
+    `SELECT id FROM clinical.consultation_sessions
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND id <> $3::uuid
+        AND scheduled_at = $4::timestamptz
+        AND status NOT IN ('cancelled', 'no_show', 'failed') LIMIT 1`,
+    [MASTER_TENANT(), input.vetId, input.consultId, input.newScheduledAt],
+  )
+  if (clash.rows[0]) {
+    return {
+      ok: false,
+      error: "double_booked",
+      message: "That vet already has a live consult at the new time.",
+    }
+  }
+  const shift = await findCoveringShift(
+    client,
+    input.vetId,
+    input.patientState,
+    input.newScheduledAt,
+  )
+  if (!shift) {
+    return {
+      ok: false,
+      error: "shift_not_found",
+      message:
+        "The new time is outside that vet's declared availability — pick a time inside one of their declared windows, or ask the vet to declare one.",
+    }
+  }
+  const claimed = await client.query(
+    `UPDATE clinical.vet_shifts
+        SET is_booked = true, consultation_id = $3::uuid
+      WHERE tenant_id = $1 AND id = $2::uuid AND is_booked = false
+        AND consultation_id IS NULL
+      RETURNING id`,
+    [MASTER_TENANT(), shift.id, input.consultId],
+  )
+  if (!claimed.rows[0]) {
+    return {
+      ok: false,
+      error: "shift_booked",
+      message: "That availability window was just claimed by another booking.",
+    }
+  }
+  if (existing) {
+    await client.query(
+      `UPDATE clinical.vet_shifts
+          SET is_booked = false, consultation_id = NULL
+        WHERE tenant_id = $1 AND id = $2::uuid`,
+      [MASTER_TENANT(), existing.id],
+    )
+  }
+  return { ok: true }
+}
+
 /**
  * Write the consult record. The fee is STAMPED here from the admin-set
  * consult fee in force for the tenant (telemedicine/pricing.ts — owner
@@ -657,6 +810,38 @@ export async function bookConsult(
   input: BookConsultInput,
 ): Promise<ConsultRecord | null> {
   if (!identity.crmCustomerId) return null
+  // Slot gate (see findCoveringShift): a timed booking with a chosen vet
+  // is refused honestly when no declared window covers it, or when the
+  // vet already holds a live consult at that instant.
+  let shiftId: string | null = null
+  if (input.vetId && input.scheduledAt) {
+    const clash = await client.query(
+      `SELECT id FROM clinical.consultation_sessions
+        WHERE tenant_id = $1 AND vet_id = $2::uuid
+          AND scheduled_at = $3::timestamptz
+          AND status NOT IN ('cancelled', 'no_show', 'failed') LIMIT 1`,
+      [MASTER_TENANT(), input.vetId, input.scheduledAt],
+    )
+    if (clash.rows[0]) {
+      throw new ShiftBookingError(
+        "double_booked",
+        "That vet already has a live consult at that time — pick another time inside their availability.",
+      )
+    }
+    const shift = await findCoveringShift(
+      client,
+      input.vetId,
+      input.patientState,
+      input.scheduledAt,
+    )
+    if (!shift) {
+      throw new ShiftBookingError(
+        "shift_not_found",
+        "That time is outside the vet's declared availability for your pet's state — pick a time inside one of their declared windows, or request a doc and we'll match you.",
+      )
+    }
+    shiftId = shift.id
+  }
   const feeCents = await getConsultFeeCents(client, MASTER_TENANT())
   const ins = await client.query(
     `INSERT INTO clinical.consultation_sessions
@@ -681,6 +866,28 @@ export async function bookConsult(
   )
   const id = ins.rows[0]?.id
   if (!id) return null
+  if (shiftId) {
+    // Atomic claim: the window must still be unbooked at claim time, or
+    // the consult is unwound and the caller gets the honest refusal.
+    const claimed = await client.query(
+      `UPDATE clinical.vet_shifts
+          SET is_booked = true, consultation_id = $3::uuid
+        WHERE tenant_id = $1 AND id = $2::uuid AND is_booked = false
+          AND consultation_id IS NULL
+        RETURNING id`,
+      [MASTER_TENANT(), shiftId, id],
+    )
+    if (!claimed.rows[0]) {
+      await client.query(
+        `DELETE FROM clinical.consultation_sessions WHERE tenant_id = $1 AND id = $2::uuid`,
+        [MASTER_TENANT(), id],
+      )
+      throw new ShiftBookingError(
+        "shift_booked",
+        "That availability window was just claimed by another booking — pick another time.",
+      )
+    }
+  }
   return getMyConsult(client, identity, id)
 }
 

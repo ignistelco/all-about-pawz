@@ -127,7 +127,7 @@ const SESSION_KEYS = [
 const SESSION_SELECT = `
   SELECT s.id, s.scheduled_at, ${CLIENT_NAME} AS client_id, p.name AS pet_id,
          s.chief_complaint, s.urgency_level, s.assigned_mode, s.status,
-         s.soap_finalized_at, s.consent_at
+         s.soap_finalized_at, s.consent_at, s.confirmed_by_vet_at
     FROM clinical.consultation_sessions s
     LEFT JOIN public.customers c ON c.id = s.client_id::text
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
@@ -167,10 +167,15 @@ const QUERIES: Record<string, QueryFn> = {
         ORDER BY s.scheduled_at DESC NULLS LAST LIMIT 100`,
       [T(), mine],
     )
-    const keys = [...SESSION_KEYS, "soap_finalized_at", "consent_at"]
+    const keys = [...SESSION_KEYS, "soap_finalized_at", "consent_at", "confirmed_by_vet_at"]
     return shape(res.rows, keys, (r) => {
       if (actor.role !== "vet") return []
-      if (r.status === "booked") return ["start", "soap", "video"]
+      if (r.status === "booked") {
+        const acts = ["start", "soap", "video"]
+        if (!r.confirmed_by_vet_at) acts.unshift("confirm")
+        acts.push("reschedule", "cancel")
+        return acts
+      }
       if (r.status === "in_progress") return ["soap", "video", "complete"]
       return []
     })

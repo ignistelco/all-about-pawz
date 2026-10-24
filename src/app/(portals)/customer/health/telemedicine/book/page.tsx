@@ -46,6 +46,7 @@ interface Consult {
   petName: string | null;
   grossConsultFeeCents: number;
   currency: string;
+  video?: { state: string; joinUrl: string | null } | null;
 }
 
 const feeLabel = (cents: number, currency: string) =>
@@ -213,6 +214,17 @@ function BookForm() {
           </p>
           <p className="text-[11px] text-muted-foreground mt-2">
             Reference: consult #{done.id.slice(0, 8).toUpperCase()}
+          </p>
+          <p className="text-[12px] text-muted-foreground mt-2">
+            {done.video?.state === 'recorded' && done.video.joinUrl ? (
+              <a href={done.video.joinUrl} target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">
+                Join the video call
+              </a>
+            ) : done.video?.state === 'not_configured' ? (
+              'Video is not configured for this practice yet — the vet will confirm how the visit happens.'
+            ) : (
+              'Your video link appears on Vet Appointments when the vet starts the call.'
+            )}
           </p>
           <div className="flex justify-center gap-3 mt-5">
             <Link
@@ -466,8 +478,10 @@ function BookForm() {
           ) : (
             <>The consult fee is set on your booking record — no payment is taken today. </>
           )}
-          If anything about timing changes, the time above is your preference, confirmed when
-          the consult is set.
+          If you pick a time with a chosen vet, it must fall inside that vet&apos;s declared
+          availability for your pet&apos;s state — a time outside their windows is refused at
+          booking, and the window is held for your consult. Leave it blank to file without a
+          time and let the vet confirm one.
         </p>
 
         {/* Consent */}

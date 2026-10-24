@@ -108,6 +108,7 @@ export async function GET() {
         pgQuery<Record<string, any>>(
           `SELECT id, title, code, slug, description, course_type, difficulty_level,
                   total_estimated_hours, cover_image_url, category,
+                  state_board_approved,
                   EXISTS (SELECT 1 FROM lms.course_versions v
                            WHERE v.course_id = lms.courses.id
                              AND v.status = 'published') AS enrollable
@@ -213,6 +214,13 @@ export async function GET() {
     });
 
     const enrolledCourseIds = new Set(courseIds);
+    // Authorship accreditation on the portal catalog: the same
+    // instructor → profile join as the public catalog (lib/lms/authors).
+    // Imported lazily so the catalog shape stays the only change here.
+    const { getAuthorsByCourseIds } = await import("@/lib/lms/authors");
+    const catalogAuthors = await getAuthorsByCourseIds(
+      catalogRows.map((c) => String(c.id)),
+    ).catch(() => ({} as Record<string, unknown[]>));
     const catalog = catalogRows.map((c) => ({
       id: String(c.id),
       title: String(c.title || ""),
@@ -225,6 +233,8 @@ export async function GET() {
         c.total_estimated_hours == null ? null : num(c.total_estimated_hours),
       coverImageUrl: c.cover_image_url ? String(c.cover_image_url) : null,
       category: c.category ? String(c.category) : null,
+      stateBoardApproved: c.state_board_approved == null ? null : Boolean(c.state_board_approved),
+      authors: (catalogAuthors[String(c.id)] as unknown[]) ?? [],
       enrolled: enrolledCourseIds.has(String(c.id)),
       enrollable: Boolean(c.enrollable),
     }));

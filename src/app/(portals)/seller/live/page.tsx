@@ -20,6 +20,8 @@ import {
   SellerEmptyState,
   SellerPageHeader,
 } from "@/components/pawz/seller/SellerShared"
+import { WatchPlayer } from "@/components/site/watch-player"
+import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import {
   SellerLoadError,
   SellerLoading,
@@ -50,6 +52,7 @@ type Live = {
 }
 
 type LiveDetail = Live & {
+  featured_listing_id: string | null
   promotions: Array<{
     listingId: string
     title: string
@@ -89,6 +92,29 @@ export default function SellerLivePage() {
   const [ingestError, setIngestError] = useState<string | null>(null)
   const [ending, setEnding] = useState(false)
   const [endError, setEndError] = useState<string | null>(null)
+  const [featuring, setFeaturing] = useState<string | null>(null)
+  const [featureError, setFeatureError] = useState<string | null>(null)
+
+  const featureProduct = async (liveId: string, listingId: string | null) => {
+    setFeaturing(listingId ?? "clear")
+    setFeatureError(null)
+    try {
+      const r = await fetch(`/api/seller/live/${liveId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "feature", listingId }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.ok) throw new Error(j.error || "Failed to switch featured product")
+      const d = await fetch(`/api/seller/live/${liveId}`)
+      const dj = await d.json()
+      if (d.ok && dj.ok) setDetail(dj.live as LiveDetail)
+    } catch (e: any) {
+      setFeatureError(e?.message || "Failed to switch featured product")
+    } finally {
+      setFeaturing(null)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -378,18 +404,97 @@ export default function SellerLivePage() {
                       </div>
                     )}
                     {openId === live.id && detail && (
-                      <ul className="mt-3 space-y-1 text-sm">
-                        {detail.promotions.map((p) => (
-                          <li key={p.listingId}>
-                            {p.title}
-                            {!p.eligibleNow && p.reason && (
-                              <span className="block text-xs text-red-700">
-                                No longer promotable: {p.reason}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
+                      <div className="mt-4 space-y-4">
+                        {/* Video box: the seller's own broadcast, embedded
+                            here — not just ingest keys. Mux playback is
+                            public; the preview appears once the stream
+                            (or its replay) carries a playback id. */}
+                        <div>
+                          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                            Video preview
+                          </p>
+                          {(() => {
+                            const playbackId =
+                              live.status === "ended"
+                                ? live.recording_playback_id
+                                : live.mux_playback_id
+                            if (!playbackId) {
+                              return (
+                                <p className="mt-2 rounded-lg border border-border bg-stone-50 p-4 text-sm text-muted-foreground">
+                                  {live.status === "active"
+                                    ? "Your stream is live on the storefront — the preview loads here as soon as Mux reports the stream."
+                                    : "The video preview appears here once you start streaming — point your encoder at the ingest details above."}
+                                </p>
+                              )
+                            }
+                            return (
+                              <div className="mt-2 overflow-hidden rounded-lg border border-border">
+                                <WatchPlayer
+                                  playbackId={playbackId}
+                                  streamType={live.status === "active" ? "live" : "on-demand"}
+                                  posterUrl={muxThumbnailUrl(playbackId)}
+                                  title={live.title}
+                                />
+                              </div>
+                            )
+                          })()}
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Buyers watch the same broadcast on your storefront live page and buy from the featured product below.
+                          </p>
+                        </div>
+
+                        {/* Product switcher: feature one promoted product
+                            mid-live, TikTok Shop style. The featured
+                            product orders first on the buyer watch page. */}
+                        <div>
+                          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                            Featured product — switch it live
+                          </p>
+                          {featureError && <p className="mt-1 text-sm text-red-700">{featureError}</p>}
+                          {detail.featured_listing_id && (
+                            <p className="mt-2 text-sm">
+                              <span className="font-semibold">Featured now: </span>
+                              {detail.promotions.find((p) => p.listingId === detail.featured_listing_id)?.title ?? "A promoted product"}
+                              <button
+                                onClick={() => void featureProduct(live.id, null)}
+                                disabled={featuring !== null}
+                                className="ml-2 rounded border border-border px-2 py-0.5 text-xs font-semibold disabled:opacity-40"
+                              >
+                                Clear feature
+                              </button>
+                            </p>
+                          )}
+                          <ul className="mt-2 space-y-1.5 text-sm">
+                            {detail.promotions.map((p) => {
+                              const isFeatured = detail.featured_listing_id === p.listingId
+                              return (
+                                <li key={p.listingId} className="flex flex-wrap items-center gap-2">
+                                  <span className={isFeatured ? "font-semibold" : ""}>{p.title}</span>
+                                  {isFeatured && (
+                                    <span className="rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                      Featured
+                                    </span>
+                                  )}
+                                  {!isFeatured && (
+                                    <button
+                                      onClick={() => void featureProduct(live.id, p.listingId)}
+                                      disabled={!p.eligibleNow || featuring !== null}
+                                      className="rounded border border-border px-2 py-0.5 text-xs font-semibold disabled:opacity-40"
+                                    >
+                                      {featuring === p.listingId ? "Featuring…" : "Feature this product"}
+                                    </button>
+                                  )}
+                                  {!p.eligibleNow && p.reason && (
+                                    <span className="block w-full text-xs text-red-700">
+                                      No longer promotable: {p.reason}
+                                    </span>
+                                  )}
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
+                      </div>
                     )}
                   </li>
                 ))}

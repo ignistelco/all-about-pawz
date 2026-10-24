@@ -39,7 +39,18 @@ export async function generateMetadata({
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const program = getProgramBySlug(slug)
-  if (!program) notFound()
+  // LMS fallback (2026-10-24): a published LMS course the static file
+  // never named still gets an enroll page; the enroll route resolves
+  // its slug to the LMS course under the same published gates.
+  let lmsCourse: { title: string; code: string | null } | null = null
+  if (!program) {
+    const rows = await pgQuery<Record<string, any>>(
+      `SELECT title, code FROM lms.courses WHERE slug = $1 AND is_published LIMIT 1`,
+      [slug],
+    )
+    if (!rows[0]) notFound()
+    lmsCourse = { title: String(rows[0].title), code: rows[0].code ? String(rows[0].code) : null }
+  }
 
   const enrollPath = `/learn/courses/${slug}/enroll`
   const { user } = await sessionForSiteFlow()
@@ -64,7 +75,11 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     }
   }
 
-  const courses = COURSES_PROGRAMS.map((c) => ({ slug: c.slug, title: c.title, code: c.code }))
+  const courses = program
+    ? COURSES_PROGRAMS.map((c) => ({ slug: c.slug, title: c.title, code: c.code }))
+    : [...COURSES_PROGRAMS.map((c) => ({ slug: c.slug, title: c.title, code: c.code })), { slug, title: lmsCourse!.title, code: lmsCourse!.code ?? '' }]
+  const pageTitle = program ? program.title : lmsCourse!.title
+  const pageCode = program ? program.code : (lmsCourse!.code ?? '')
 
   return (
     <DesignChrome>
@@ -74,19 +89,21 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
             <div className="breadcrumbs">
               <Link href="/learn">Learn</Link>
               <span className="crumb-sep">/</span>
-              <Link href={`/learn/courses/${slug}`}>{program.title}</Link>
+              <Link href={`/learn/courses/${slug}`}>{pageTitle}</Link>
               <span className="crumb-sep">/</span>
               <span>Enroll</span>
             </div>
             <div className="section-head" style={{ marginTop: 26 }}>
               <div>
-                <div className="eyebrow">{program.code} / Enrollment</div>
-                <h2>Enroll in {program.title}.</h2>
+                <div className="eyebrow">{pageCode} / Enrollment</div>
+                <h2>Enroll in {pageTitle}.</h2>
               </div>
-              <p>
-                {program.totalModules} modules · {program.totalClockHours} clock hours ·{" "}
-                {program.totalWeeks} weeks
-              </p>
+              {program && (
+                <p>
+                  {program.totalModules} modules · {program.totalClockHours} clock hours ·{" "}
+                  {program.totalWeeks} weeks
+                </p>
+              )}
             </div>
 
             {!user ? (

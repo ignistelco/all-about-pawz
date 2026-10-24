@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -56,6 +56,32 @@ export function CoursesCatalogView() {
   const [sortBy, setSortBy] = useState<string>('featured');
   const [viewMode, setViewMode] = useState<'programs' | 'modules'>('programs');
   const [activeCourseModal, setActiveCourseModal] = useState<ProgramDetails | null>(null);
+
+  // LMS half of the catalog: published lms.courses with their real
+  // enrollment state (published + published version = enrollable) and
+  // author cards. Static tracks are labelled from this data, never
+  // assumed enrollable; LMS courses the static file never named get
+  // their own section below the programs grid.
+  type LmsCatalogCourse = {
+    id: string; title: string; code: string | null; slug: string | null;
+    description: string | null; category: string | null;
+    stateBoardApproved: boolean | null; enrollable: boolean;
+    authors: Array<{ name: string | null; title: string | null }>;
+  };
+  const [lmsCourses, setLmsCourses] = useState<LmsCatalogCourse[]>([]);
+  useEffect(() => {
+    fetch('/api/learn/catalog', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { courses: [] }))
+      .then((j) => setLmsCourses(Array.isArray(j.courses) ? j.courses : []))
+      .catch(() => setLmsCourses([]));
+  }, []);
+  const lmsByCode = useMemo(() => {
+    const map: Record<string, LmsCatalogCourse> = {};
+    for (const c of lmsCourses) if (c.code) map[c.code] = c;
+    return map;
+  }, [lmsCourses]);
+  const staticCodes = new Set(COURSES_PROGRAMS.map((p) => p.code));
+  const lmsOnly = lmsCourses.filter((c) => !c.code || !staticCodes.has(c.code));
 
 
   // 1. Filtered Modules from ALL_CATALOG_MODULES
@@ -546,6 +572,30 @@ export function CoursesCatalogView() {
                                 {program.subtitle}
                               </p>
 
+                              {/* LMS enrollment state for this track — from
+                                  the published LMS course, never assumed. */}
+                              {(() => {
+                                const lms = lmsByCode[program.code];
+                                if (!lms) {
+                                  return (
+                                    <p className="text-xs text-[#6c726b] mb-4">
+                                      Catalog listing only — no LMS course yet, enrollment unavailable.
+                                    </p>
+                                  );
+                                }
+                                return (
+                                  <p className="text-xs text-[#17191c] mb-4">
+                                    {lms.enrollable
+                                      ? 'Open for enrollment.'
+                                      : 'Not yet enrollable — curriculum not published.'}
+                                    {lms.authors.length > 0 && (
+                                      <> Taught by {lms.authors.map((a) => a.name ?? 'Instructor').join(', ')}.</>
+                                    )}
+                                    {lms.stateBoardApproved === true && ' State board approved.'}
+                                  </p>
+                                );
+                              })()}
+
                               {/* 3 Metric Pills */}
                               <div className="grid grid-cols-3 gap-2 p-2.5 rounded-none bg-white border border-[#eceef0] text-center mb-4">
                                 <div>
@@ -638,6 +688,42 @@ export function CoursesCatalogView() {
                   </div>
                 )}
               </>
+            )}
+
+            {/* LMS-only published courses: in the LMS catalog but not
+                in the static tracks above. Same enrollment rule — no
+                enroll link unless the course is actually enrollable. */}
+            {viewMode === 'programs' && lmsOnly.length > 0 && (
+              <div className="mt-10 space-y-4">
+                <h2 className="font-serif text-lg font-bold text-[#17191c]">
+                  Published academy courses not in the static tracks
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {lmsOnly.map((c) => (
+                    <div key={c.id} className="bg-white rounded-none border border-[#eceef0] overflow-hidden shadow-xs p-5">
+                      <h3 className="font-serif text-lg font-bold text-[#17191c] leading-snug mb-1.5">{c.title}</h3>
+                      {c.description && (
+                        <p className="text-xs text-[#6c726b] leading-relaxed mb-3 line-clamp-2">{c.description}</p>
+                      )}
+                      <p className="text-xs text-[#17191c] mb-3">
+                        {c.enrollable ? 'Open for enrollment.' : 'Not yet enrollable — curriculum not published.'}
+                        {c.authors.length > 0 && (
+                          <> Taught by {c.authors.map((a) => a.name ?? 'Instructor').join(', ')}.</>
+                        )}
+                        {c.stateBoardApproved === true && ' State board approved.'}
+                      </p>
+                      {c.enrollable && c.slug && (
+                        <Link
+                          href={`/learn/courses/${c.slug}/enroll`}
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#087b72] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#126e68]"
+                        >
+                          Enroll <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {/* VIEW MODE 2: COURSE MODULES CATALOG (ALL 147 MODULES) */}
