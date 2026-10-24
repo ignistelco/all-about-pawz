@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
+import { requireAdminApi } from "@/lib/admin/gate";
 
 // ============================================================================
 // POST /api/admin/lms/publish { courseId } — the publish bridge's admin
@@ -33,6 +34,15 @@ import { pgQuery } from "@/lib/pg";
 // ============================================================================
 
 export async function POST(req: NextRequest) {
+  // Admin gate (lib/admin/gate, the same gate the other /api/admin/*
+  // routes use): Supabase Auth admin (platform_admins /
+  // tenant_memberships) or the server-signed portal session resolving
+  // to admin scope. Without it this route published any course ID it
+  // was handed, unauthenticated — "admin publish is the only publish
+  // gate" was a layout-level assumption, not an enforced check.
+  const gate = await requireAdminApi();
+  if (gate) return gate;
+
   const body = (await req.json().catch(() => null)) as { courseId?: string } | null;
   const courseId = String(body?.courseId || "");
   if (!courseId) {
