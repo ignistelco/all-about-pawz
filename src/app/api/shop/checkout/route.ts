@@ -3,6 +3,7 @@ import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { AFFILIATE_COOKIE } from "@/lib/affiliate"
 import { cartItemsMetadata } from "@/lib/checkout/cart-metadata"
+import { getCheckoutBranding } from "@/lib/checkout/stripe-branding"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
@@ -103,6 +104,12 @@ export async function POST(req: NextRequest) {
     typeof body?.giftCardCode === "string" && body.giftCardCode.trim()
       ? body.giftCardCode.trim()
       : null
+  // PayPal-only entry (the Quick Add modal's PayPal button, owner
+  // directive 2026-10-24): the hosted session is restricted to PayPal
+  // so the buyer lands on PayPal directly instead of the full method
+  // list. The create ladder below degrades honestly if the account has
+  // not activated PayPal (it falls back to the full session).
+  const paypalOnly = body?.paypalOnly === true
   // §19.3 unified lines (B7.4): a consult and/or a prescription fill
   // riding this same checkout (lib/shop/unified-lines resolves their
   // prices server-side in section 2e). A checkout may carry unified
@@ -592,6 +599,9 @@ export async function POST(req: NextRequest) {
         affiliateCode = ""
       }
     }
+    // Branding for the hosted page (logo + brand colors, resolved once
+    // and cached — see lib/checkout/stripe-branding).
+    const branding = await getCheckoutBranding(getStripe(), origin).catch(() => null)
     const sessionBase = {
       mode: "payment",
       line_items: lineItems,
@@ -660,21 +670,71 @@ export async function POST(req: NextRequest) {
       cancel_url: `${origin}/shop?checkout=cancel`,
     }
 
-    let session: Stripe.Checkout.Session
-    try {
-      // Tax-inclusive automatic tax (see note above).
-      session = await getStripe().checkout.sessions.create({
-        ...sessionBase,
-        automatic_tax: { enabled: true },
-        customer_update: stripeCustomerId
-          ? { address: "auto", shipping: "auto" }
-          : { shipping: "auto" },
-      } as Stripe.Checkout.SessionCreateParams)
-    } catch (taxErr) {
-      // Never let a Tax-side failure block checkout — fall back to the
-      // pre-tax session shape (prices stay final/inclusive for the buyer).
-      console.error("[shop/checkout] automatic_tax create failed, retrying without tax:", (taxErr as Error)?.message)
-      session = await getStripe().checkout.sessions.create(sessionBase as Stripe.Checkout.SessionCreateParams)
+    // ------------------------------------------------------------------
+    // Session create ladder (owner directive 2026-10-24): every payment
+    // method enabled on the account must be VISIBLE on the hosted page —
+    // card (Apple Pay / Google Pay ride the card rail), Link, PayPal,
+    // Amazon Pay, Klarna. Stripe rejects the WHOLE create when one
+    // requested type is not activated, so a rejection drops just that
+    // type and retries; the ladder always ends at the dashboard-default
+    // shape, and automatic tax falls away exactly as it did before —
+    // neither a dormant method nor a tax error can ever block checkout.
+    // ------------------------------------------------------------------
+    let session: Stripe.Checkout.Session | undefined
+    {
+      let types: string[] | null = paypalOnly
+        ? ["paypal"]
+        : ["card", "link", "paypal", "amazon_pay", "klarna"]
+      let withTax = true
+      let lastErr: unknown = null
+      for (let attempt = 0; attempt < 10 && !session; attempt++) {
+        try {
+          session = await getStripe().checkout.sessions.create({
+            ...sessionBase,
+            ...(branding ?? {}),
+            ...(types
+              ? { payment_method_types: types as Stripe.Checkout.SessionCreateParams.PaymentMethodType[] }
+              : {}),
+            ...(withTax
+              ? {
+                  automatic_tax: { enabled: true },
+                  customer_update: stripeCustomerId
+                    ? { address: "auto", shipping: "auto" }
+                    : { shipping: "auto" },
+                }
+              : {}),
+          } as Stripe.Checkout.SessionCreateParams)
+        } catch (e: any) {
+          lastErr = e
+          const msg = String(e?.message || "")
+          const badType = types?.find((t) => msg.includes(`'${t}'`) || msg.includes(`"${t}"`))
+          if (badType && types && types.length > 1) {
+            console.error(`[shop/checkout] payment method '${badType}' is not active on this account — retrying without it:`, msg)
+            types = types.filter((t) => t !== badType)
+            continue
+          }
+          if (types && /payment_method/i.test(msg)) {
+            console.error("[shop/checkout] explicit payment_method_types rejected — falling back to the account's enabled methods:", msg)
+            types = null
+            continue
+          }
+          if (withTax) {
+            // Never let a Tax-side failure block checkout — fall back to
+            // the pre-tax session shape (prices stay final for the buyer).
+            console.error("[shop/checkout] automatic_tax create failed, retrying without tax:", msg)
+            withTax = false
+            continue
+          }
+          if (types) {
+            types = null
+            continue
+          }
+          throw e
+        }
+      }
+      if (!session) {
+        throw lastErr instanceof Error ? lastErr : new Error("Checkout session could not be created.")
+      }
     }
 
     // Persist the Stripe session id back onto the commerce_orders row.
