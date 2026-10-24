@@ -166,6 +166,22 @@ async function resolveUncached(host: string): Promise<SiteTenant> {
  * Host header). Unknown hosts, the master domain, localhost, and any
  * database failure all resolve to the master tenant — never to an error.
  */
+/** Next's dynamic-server-usage bailout: thrown by headers()/cookies()
+ * when a route is being statically generated. It must NEVER be
+ * swallowed by a fail-soft catch — Next converts a swallowed bailout
+ * into the fatal app-static-to-dynamic error, which 500s the whole
+ * route (observed live on /(site)/[slug] for every unmatched slug,
+ * Sentry ALLABOUTPAWZ-9). Rethrowing lets Next convert the request to
+ * dynamic rendering, where headers() is legal. */
+export function isDynamicBailout(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    "digest" in err &&
+    String((err as { digest?: unknown }).digest).startsWith("DYNAMIC_SERVER_USAGE")
+  )
+}
+
 export async function resolveSiteTenant(host?: string | null): Promise<SiteTenant> {
   if (!supabaseReady) return syntheticMaster()
   let h = normalizeHost(host)
@@ -173,7 +189,8 @@ export async function resolveSiteTenant(host?: string | null): Promise<SiteTenan
     try {
       const hdrs = await headers()
       h = normalizeHost(hdrs.get("x-forwarded-host") || hdrs.get("host"))
-    } catch {
+    } catch (err) {
+      if (isDynamicBailout(err)) throw err
       h = ""
     }
   }
