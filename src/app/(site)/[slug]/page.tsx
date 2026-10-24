@@ -14,10 +14,23 @@ type PageProps = { params: Promise<{ slug: string }> }
 // No build-time prerendering: these destination pages read the database
 // (tenant + template resolution), and a database timeout during static
 // generation fails the ENTIRE build (Oct 21: /pet-insurance export error
-// killed three deploys). Pages render on first visit and cache via ISR,
-// the same pattern as products/[slug].
+// killed three deploys).
+//
+// FORCE-DYNAMIC (2026-10-23): this route used to render on first visit
+// and cache via ISR, but tenant resolution reads headers() (the host),
+// and during ISR generation that throws Next's dynamic-server-usage
+// bailout. With the bailout rethrown (site-tenant + the resolver
+// wrapper both rethrow isDynamicBailout) the request is supposed to
+// convert to dynamic rendering — in production it still failed every
+// fresh generation with the bare platform 500 (Sentry ALLABOUTPAWZ-9;
+// verified across three builds). The route therefore renders
+// dynamically, full stop: headers() is legal, tenant template pages
+// and footer destinations render per request (tenant resolution is
+// in-memory cached), and an unmatched slug serves the search home.
+// No static generation is attempted, so the Oct 21 build-export
+// hazard does not return.
+export const dynamic = "force-dynamic"
 export const dynamicParams = true
-export const revalidate = 3600
 
 export async function generateStaticParams() {
   return []
