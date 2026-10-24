@@ -978,6 +978,27 @@ export async function searchEnterpriseProducts(opts: {
 export async function queryEnterpriseFacetRows(nodeIds: string[]): Promise<
   { brand: string | null; priceCents: number; inStock: boolean }[]
 > {
+  // SHARED Next data cache — same treatment the grid got (2026-10-21
+  // directive), extended 2026-10-24: this is the heaviest read on the
+  // category path (the full ranked-CTE scan, up to 20,000 rows pulled
+  // to compute brand/price buckets), and unlike the grid it was only
+  // behind the PER-INSTANCE in-process cache, so every warm Vercel
+  // instance re-ran the full scan per TTL window and crawler rotation
+  // across instances multiplied it straight into the pooler. One
+  // execution now serves every instance for 5 minutes; a failed read
+  // is not cached (unstable_cache does not park rejections), so the
+  // caller's existing failure semantics are unchanged.
+  const key = `ent:taxfacets:v1:${JSON.stringify([...nodeIds].sort())}`
+  return unstable_cache(
+    () => queryEnterpriseFacetRowsUncached(nodeIds),
+    [key],
+    { revalidate: TAX_GRID_TTL_MS / 1000, tags: ["catalog", "taxfacets"] },
+  )()
+}
+
+async function queryEnterpriseFacetRowsUncached(nodeIds: string[]): Promise<
+  { brand: string | null; priceCents: number; inStock: boolean }[]
+> {
   const tenant = DEFAULT_TENANT()
   return (await withPg(async (client) => {
     const scopeIds = await expandScopeIds(client, nodeIds)

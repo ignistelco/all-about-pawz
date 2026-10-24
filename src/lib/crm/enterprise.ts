@@ -1,6 +1,6 @@
 import pg from "pg"
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
-import { toTransactionPooler } from "@/lib/pg";
+import { getPg, pgConnectionString } from "@/lib/pg";
 import { resolveTenantId } from "@/lib/tenant-id";
 
 // ---------------------------------------------------------------------------
@@ -29,19 +29,38 @@ import { resolveTenantId } from "@/lib/tenant-id";
 
 export const TENANT_ID = () => resolveTenantId()
 
+// ---------------------------------------------------------------------------
+// CONNECTION FUNNEL (2026-10-24 — the department-page 500 fix).
+// withPg used to open a BRAND-NEW raw pg.Client for every call: a full
+// TCP+TLS+auth handshake to the pooler, one dedicated pooler client per
+// call, no statement timeout, closed at the end. The enterprise catalog
+// (the shop grid, facets, PDP, search — 17 call sites in
+// lib/enterprise/catalog.ts alone) runs entirely through here, so every
+// cold category render opened its own raw clients ON TOP OF the shared
+// pool's connections, and concurrent renders across Vercel instances
+// multiplied without any bound until the pooler answered EMAXCONN
+// ("max client connections reached, limit: 200") and fresh renders
+// threw 500 while cached pages served fine.
+// Now the client is CHECKED OUT of the shared pool in lib/pg (max 5 per
+// instance, 5s acquire wait, 8s statement ceiling): per-instance
+// database concurrency is hard-bounded no matter how many renders fan
+// out, excess work queues locally instead of storming the pooler, and
+// the heavy grid/facet statements inherit the statement timeout the raw
+// clients never had (they could hold a connection for ~90s).
+// Contracts preserved: null on failure for withPg, throw for
+// withPgStrict, and the callback still receives a dedicated client for
+// the duration of the call (multi-statement transactions still pin one
+// connection, which transaction-mode pooling supports).
+// ---------------------------------------------------------------------------
 export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<T | null> {
-  const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
-  if (!cs) return null
-  let client: pg.Client | null = null
-  for (let attempt = 0; attempt < 5 && !client; attempt++) {
-    const c = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } })
+  if (!pgConnectionString) return null
+  let client: Awaited<ReturnType<typeof getPg>> | null = null
+  for (let attempt = 0; attempt < 3 && !client; attempt++) {
     try {
-      await c.connect()
-      client = c
+      client = await getPg()
     } catch (e) {
-      await c.end().catch(() => {})
-      if (attempt === 4) {
-        console.error("[withPg] Connection failed after 5 attempts:", e instanceof Error ? e.message : String(e))
+      if (attempt === 2) {
+        console.error("[withPg] Connection failed after 3 attempts:", e instanceof Error ? e.message : String(e))
         return null
       }
       await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2))
@@ -54,7 +73,7 @@ export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<
     console.error("[withPg] Query execution failed:", e instanceof Error ? e.message : String(e))
     return null
   } finally {
-    await client.end().catch(() => {})
+    client.release()
   }
 }
 
@@ -63,31 +82,27 @@ export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<
  * "no result" and "the database failed" must not be confused — e.g. the
  * PDP loader's existence check, where reading a transient failure as a
  * miss makes the route cache a 404 for a real product. Connection setup
- * keeps withPg's 5-attempt backoff; a query error propagates as thrown.
+ * keeps withPg's acquisition backoff; a query error propagates as thrown.
  * A successful run that finds nothing still resolves normally (the
  * caller's own null/empty handling decides what "missing" means).
  */
 export async function withPgStrict<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
-  const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
-  if (!cs) throw new Error("[withPgStrict] no connection string configured")
-  let client: pg.Client | null = null
+  if (!pgConnectionString) throw new Error("[withPgStrict] no connection string configured")
+  let client: Awaited<ReturnType<typeof getPg>> | null = null
   let lastErr: unknown
-  for (let attempt = 0; attempt < 5 && !client; attempt++) {
-    const c = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } })
+  for (let attempt = 0; attempt < 3 && !client; attempt++) {
     try {
-      await c.connect()
-      client = c
+      client = await getPg()
     } catch (e) {
       lastErr = e
-      await c.end().catch(() => {})
-      if (attempt < 4) await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2))
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2))
     }
   }
-  if (!client) throw lastErr instanceof Error ? lastErr : new Error("[withPgStrict] connection failed after 5 attempts")
+  if (!client) throw lastErr instanceof Error ? lastErr : new Error("[withPgStrict] connection failed after 3 attempts")
   try {
     return await fn(client)
   } finally {
-    await client.end().catch(() => {})
+    client.release()
   }
 }
 

@@ -33,7 +33,14 @@ function inflight(): Map<string, Promise<unknown>> {
   return globalStore.__aapawzInflight
 }
 
-const MAX_ENTRIES = 500
+// 1500 (was 500): the key space is crawler-shaped — PLP grids key per
+// (scope | sort | page | filters) and PDPs per slug across an 18k-product
+// catalog — so at 500 entries, enumeration traffic evicted live entries
+// long before their TTL and every eviction re-paid a full cold fetch
+// against the database. The eviction below (soonest-expiring first)
+// still bounds memory; the ceiling is sized so real browsing keys
+// survive their TTL.
+const MAX_ENTRIES = 1500
 
 function put(key: string, value: unknown, ttlMs: number): void {
   const s = store()
