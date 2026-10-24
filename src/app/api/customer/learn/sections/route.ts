@@ -1449,10 +1449,10 @@ export async function POST(req: NextRequest) {
             if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
           }
           const inserted = await pgQuery<Record<string, any>>(
-            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body, visibility)
-             VALUES ($1, $2::uuid, $3, $4)
+            `INSERT INTO lms.learner_notes (tenant_id, learner_user_id, course_id, note_body, visibility)
+             VALUES ($1::uuid, $2, $3::uuid, $4, $5)
              RETURNING id`,
-            [userId, courseId, text, body.visibility === "cohort" ? "cohort" : "private"],
+            [TENANT_ID(), userId, courseId, text, body.visibility === "cohort" ? "cohort" : "private"],
           );
           const id = inserted[0]?.id ? String(inserted[0].id) : null;
           if (!id) return noStore({ error: "Failed to save your note" }, 500);
@@ -1625,16 +1625,16 @@ export async function POST(req: NextRequest) {
       if (existing.length) return noStore({ ok: true, already: true });
       let listRows = await pgQuery<Record<string, any>>(
         `SELECT id FROM lms.reading_lists
-          WHERE created_by = $1 AND list_type = 'library'
+          WHERE created_by = $1 AND list_type = 'personal'
           ORDER BY created_at ASC LIMIT 1`,
         [userId],
       );
       if (!listRows.length) {
         listRows = await pgQuery<Record<string, any>>(
-          `INSERT INTO lms.reading_lists (name, list_type, created_by)
-           VALUES ('My Library', 'library', $1)
+          `INSERT INTO lms.reading_lists (tenant_id, name, list_type, created_by)
+           VALUES ($1::uuid, 'My Library', 'personal', $2)
            RETURNING id`,
-          [userId],
+          [TENANT_ID(), userId],
         );
       }
       const listId = listRows[0]?.id ? String(listRows[0].id) : null;
@@ -1646,9 +1646,10 @@ export async function POST(req: NextRequest) {
       );
       await pgQuery(
         `INSERT INTO lms.reading_list_items
-           (reading_list_id, content_item_id, item_type, title, sort_order)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5)`,
+           (tenant_id, reading_list_id, content_item_id, item_type, title, sort_order)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)`,
         [
+          TENANT_ID(),
           listId,
           contentItemId,
           itemRows[0].item_type ? String(itemRows[0].item_type) : "book",
@@ -1682,10 +1683,10 @@ export async function POST(req: NextRequest) {
         url;
       const inserted = await pgQuery<Record<string, any>>(
         `INSERT INTO lms.file_uploads
-           (user_id, file_name, file_type, mime_type, file_size_bytes, storage_path)
-         VALUES ($1, $2, $3, NULL, 0, $4)
+           (tenant_id, user_id, file_name, file_type, mime_type, file_size_bytes, storage_path)
+         VALUES ($1::uuid, $2, $3, $4, NULL, 0, $5)
          RETURNING id`,
-        [userId, name, embeddable ? "embed" : "link", url],
+        [TENANT_ID(), userId, name, embeddable ? "embed" : "link", url],
       );
       const id = inserted[0]?.id ? String(inserted[0].id) : null;
       if (!id) return noStore({ error: "import_failed" }, 500);
@@ -1796,12 +1797,12 @@ export async function POST(req: NextRequest) {
       if (colSet.has("message")) { extraCols.push("message"); extraVals.push(titleText); }
       if (colSet.has("related_id")) { extraCols.push("related_id"); extraVals.push(sessionId); }
       if (colSet.has("session_id")) { extraCols.push("session_id"); extraVals.push(sessionId); }
-      const colList = ["user_id", "reminder_type", "scheduled_for", ...extraCols].join(", ");
-      const placeholders = extraVals.map((_, i) => `$${i + 3}`).join(", ");
+      const colList = ["tenant_id", "user_id", "reminder_type", "scheduled_for", ...extraCols].join(", ");
+      const placeholders = extraVals.map((_, i) => `$${i + 4}`).join(", ");
       await pgQuery(
         `INSERT INTO lms.learner_reminders (${colList})
-         VALUES ($1, 'live_session', $2${placeholders ? `, ${placeholders}` : ""})`,
-        [userId, remindAt.toISOString(), ...extraVals],
+         VALUES ($1::uuid, $2, 'live_session', $3${placeholders ? `, ${placeholders}` : ""})`,
+        [TENANT_ID(), userId, remindAt.toISOString(), ...extraVals],
       );
       return noStore({ ok: true, already: false, remindAt: remindAt.toISOString() });
     }
@@ -1832,14 +1833,14 @@ export async function POST(req: NextRequest) {
         const token = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
         const inserted = await pgQuery<Record<string, any>>(
           `INSERT INTO lms.shared_links
-             (resource_type, resource_id, access_level, expires_at,
-              share_token, created_by, is_active, current_views)
-           VALUES ($1, $2::uuid, 'view',
-                   CASE WHEN $3::int IS NULL THEN NULL
-                        ELSE now() + ($3::int || ' days')::interval END,
-                   $4, $5, true, 0)
+             (tenant_id, resource_type, resource_id, access_level, expires_at,
+              share_token, created_by, is_active, current_views, share_url)
+           VALUES ($1::uuid, $2, $3::uuid, 'view',
+                   CASE WHEN $4::int IS NULL THEN NULL
+                        ELSE now() + ($4::int || ' days')::interval END,
+                   $5, $6, true, 0, $7)
            RETURNING id, expires_at`,
-          [resourceType, resourceId, expiresDays, token, userId],
+          [TENANT_ID(), resourceType, resourceId, expiresDays, token, userId, `/shared/${token}`],
         );
         const row = inserted[0];
         if (!row?.id) return noStore({ error: "Failed to create the link" }, 500);
@@ -1861,8 +1862,8 @@ export async function POST(req: NextRequest) {
           [],
         ).catch(() => [] as { column_name: string }[]);
         const colSet = new Set(cols.map((c) => String(c.column_name)));
-        const groupCols = ["group_name", "description"];
-        const groupVals: unknown[] = [name, description || null];
+        const groupCols = ["tenant_id", "group_name", "description"];
+        const groupVals: unknown[] = [TENANT_ID(), name, description || null];
         if (colSet.has("created_by")) { groupCols.push("created_by"); groupVals.push(userId); }
         if (colSet.has("is_active")) { groupCols.push("is_active"); groupVals.push(true); }
         const placeholders = groupVals.map((_, i) => `$${i + 1}`).join(", ");
@@ -1875,9 +1876,9 @@ export async function POST(req: NextRequest) {
         const groupId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!groupId) return noStore({ error: "Failed to create the group" }, 500);
         await pgQuery(
-          `INSERT INTO lms.peer_study_group_members (group_id, learner_user_id, role, is_active)
-           VALUES ($1::uuid, $2, 'owner', true)`,
-          [groupId, userId],
+          `INSERT INTO lms.peer_study_group_members (tenant_id, group_id, learner_user_id, role, is_active)
+           VALUES ($1::uuid, $2::uuid, $3, 'facilitator', true)`,
+          [TENANT_ID(), groupId, userId],
         );
         return noStore({ ok: true, groupId });
       }
@@ -1918,9 +1919,9 @@ export async function POST(req: NextRequest) {
         );
         if (existing.length) return noStore({ ok: true, already: true });
         await pgQuery(
-          `INSERT INTO lms.peer_study_group_members (group_id, learner_user_id, role, is_active)
-           VALUES ($1::uuid, $2, 'member', true)`,
-          [groupId, inviteeUserId],
+          `INSERT INTO lms.peer_study_group_members (tenant_id, group_id, learner_user_id, role, is_active)
+           VALUES ($1::uuid, $2::uuid, $3, 'member', true)`,
+          [TENANT_ID(), groupId, inviteeUserId],
         );
         // §6.16.14.3 — the invite also goes out by email: the invitee
         // hears about the group outside the portal too. Best-effort
@@ -1981,19 +1982,19 @@ export async function POST(req: NextRequest) {
           [userId],
         );
         const inserted = await pgQuery<Record<string, any>>(
-          `INSERT INTO lms.notebook_sections (user_id, name, section_type, sort_order)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO lms.notebook_sections (tenant_id, user_id, name, section_type, sort_order)
+           VALUES ($1::uuid, $2, $3, $4, $5)
            RETURNING id`,
-          [userId, name, template ? (str(template.template_type) ?? "custom") : "custom", num(orderRows[0]?.next_order) || 1],
+          [TENANT_ID(), userId, name, template ? (str(template.template_type) ?? "general") : "general", num(orderRows[0]?.next_order) || 1],
         );
         const sectionId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!sectionId) return noStore({ error: "Failed to create the notebook" }, 500);
         const templateContent = template ? str(template.content) : null;
         if (template && templateContent) {
           await pgQuery(
-            `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
-             VALUES ($1, $2::uuid, $3, $4, $4, 'note')`,
-            [userId, sectionId, name, templateContent],
+            `INSERT INTO lms.notebook_pages (tenant_id, user_id, section_id, title, content, content_text, page_type)
+             VALUES ($1::uuid, $2, $3::uuid, $4, $5, $5, 'note')`,
+            [TENANT_ID(), userId, sectionId, name, templateContent],
           ).catch(() => []);
         }
         return noStore({ ok: true, sectionId });
@@ -2032,10 +2033,10 @@ export async function POST(req: NextRequest) {
         const firstLine = draft.split("\n")[0].replace(/^#+\s*/, "").trim();
         const title = (firstLine || prompt).slice(0, 200);
         const inserted = await pgQuery<Record<string, any>>(
-          `INSERT INTO lms.notebook_pages (user_id, section_id, title, content, content_text, page_type)
-           VALUES ($1, $2::uuid, $3, $4, $4, 'note')
+          `INSERT INTO lms.notebook_pages (tenant_id, user_id, section_id, title, content, content_text, page_type)
+           VALUES ($1::uuid, $2, $3::uuid, $4, $5, $5, 'note')
            RETURNING id`,
-          [userId, sectionId, title, draft],
+          [TENANT_ID(), userId, sectionId, title, draft],
         );
         const pageId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!pageId) return noStore({ error: "Failed to save the draft" }, 500);
@@ -2055,10 +2056,10 @@ export async function POST(req: NextRequest) {
         );
         if (!owned.length) return noStore({ error: "section_not_found" }, 404);
         const inserted = await pgQuery<Record<string, any>>(
-          `INSERT INTO lms.notebook_pages (user_id, section_id, title, page_type)
-           VALUES ($1, $2::uuid, $3, 'note')
+          `INSERT INTO lms.notebook_pages (tenant_id, user_id, section_id, title, page_type)
+           VALUES ($1::uuid, $2, $3::uuid, $4, 'note')
            RETURNING id`,
-          [userId, sectionId, title],
+          [TENANT_ID(), userId, sectionId, title],
         );
         const pageId = inserted[0]?.id ? String(inserted[0].id) : null;
         if (!pageId) return noStore({ error: "Failed to create the page" }, 500);
@@ -2122,10 +2123,10 @@ export async function POST(req: NextRequest) {
         return noStore({ error: "not_a_participant" }, 403);
       }
       const inserted = await pgQuery<Record<string, any>>(
-        `INSERT INTO lms.conversation_messages (conversation_id, sender_id, body)
-         VALUES ($1::uuid, $2, $3)
+        `INSERT INTO lms.conversation_messages (tenant_id, conversation_id, sender_id, body)
+         VALUES ($1::uuid, $2::uuid, $3, $4)
          RETURNING id, created_at`,
-        [conversationId, userId, text],
+        [TENANT_ID(), conversationId, userId, text],
       );
       await pgQuery(
         `UPDATE lms.conversations SET last_message_at = now() WHERE id = $1::uuid`,
@@ -2187,24 +2188,24 @@ export async function POST(req: NextRequest) {
         return noStore({ error: "not_a_contact" }, 403);
       }
       const convo = await pgQuery<Record<string, any>>(
-        `INSERT INTO lms.conversations (title, conversation_type)
-         VALUES ($1, 'direct')
+        `INSERT INTO lms.conversations (tenant_id, title, conversation_type, created_by)
+         VALUES ($1::uuid, $2, 'direct', $3)
          RETURNING id`,
-        [subject || "Conversation"],
+        [TENANT_ID(), subject || "Conversation", userId],
       );
       const conversationId = convo[0]?.id ? String(convo[0].id) : null;
       if (!conversationId) {
         return noStore({ error: "Failed to start the conversation" }, 500);
       }
       await pgQuery(
-        `INSERT INTO lms.conversation_participants (conversation_id, user_id, role)
-         VALUES ($1::uuid, $2, 'member'), ($1::uuid, $3, 'member')`,
-        [conversationId, userId, recipientUserId],
+        `INSERT INTO lms.conversation_participants (tenant_id, conversation_id, user_id, role)
+         VALUES ($1::uuid, $2::uuid, $3, 'member'), ($1::uuid, $2::uuid, $4, 'member')`,
+        [TENANT_ID(), conversationId, userId, recipientUserId],
       );
       await pgQuery(
-        `INSERT INTO lms.conversation_messages (conversation_id, sender_id, body)
-         VALUES ($1::uuid, $2, $3)`,
-        [conversationId, userId, text],
+        `INSERT INTO lms.conversation_messages (tenant_id, conversation_id, sender_id, body)
+         VALUES ($1::uuid, $2::uuid, $3, $4)`,
+        [TENANT_ID(), conversationId, userId, text],
       );
       await pgQuery(
         `UPDATE lms.conversations SET last_message_at = now() WHERE id = $1::uuid`,
