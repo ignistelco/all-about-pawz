@@ -2,7 +2,7 @@
 // lib/livekit.ts — LIVEKIT (owner pivot 2026-10-24): the platform's OWN
 // live video. Mux's free plan blocks live streams and its pair is the
 // only one on file, so live video moves to LiveKit (open-source WebRTC
-// SFU, sub-second latency — HLS's 15–20s delay breaks live Q&A).
+// SFU, sub-second latency — HLS's 15–20s delay breaks auctions/Q&A).
 // SRS is the fallback ONLY if an RTMP/OBS ingest path demands it;
 // this module builds LiveKit first and does not build both.
 //
@@ -13,7 +13,7 @@
 // room name IS the seller_live_streams id — one LiveKit room per live
 // stream, no separate room registry to drift from the live rows.
 //
-// Interaction (chat, viewer presence) is SEPARATE
+// Interaction (chat, bids, countdowns, viewer presence) is SEPARATE
 // from video by design: Supabase Realtime Broadcast/Presence over
 // WebSockets (components/site/live-interaction.tsx), tiny JSON
 // payloads that never ride the video stream.
