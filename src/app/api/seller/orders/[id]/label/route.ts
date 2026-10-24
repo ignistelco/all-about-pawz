@@ -267,14 +267,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           [tenant, label.provider, label.trackingNumber, label.labelUrl || null, label.rateCents / 100],
         )
         .catch((e: any) => console.error("[seller/label] commerce label row insert failed (non-fatal):", e?.message || e))
-      await c
-        .query(
-          `INSERT INTO public.seller_shipping_labels
-             (tenant_id, seller_id, order_id, tracking_number, carrier, provider, label_url, cost, status)
-           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'active')`,
-          [tenant, sellerId, id, label.trackingNumber, label.provider, label.provider, label.labelUrl || null, label.rateCents / 100],
-        )
-        .catch((e: any) => console.error("[seller/label] seller label row insert failed (non-fatal):", e?.message || e))
       await logOrderEvent(c, tenant, id, "label_purchased",
         String(order.fulfillment_status || "pending"), String(order.fulfillment_status || "pending"),
         {
@@ -286,6 +278,29 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             : {}),
         })
     })
+
+    // The seller's own label record, in its OWN transaction: its
+    // order_id FKs to the seller_orders BRIDGE row (not the commerce
+    // order), and a failure here must never roll back the order stamp
+    // above — inside one transaction a caught JS error still leaves
+    // Postgres in an aborted state that discards the whole commit
+    // (the first live purchase proved exactly that).
+    await withPg(async (c) => {
+      const bridge = await c.query(
+        `SELECT id::text AS id FROM public.seller_orders
+          WHERE order_id::text = $1 AND seller_id = $2::uuid AND tenant_id = $3
+          LIMIT 1`,
+        [id, sellerId, tenant],
+      )
+      const bridgeId = bridge.rows[0]?.id
+      if (!bridgeId) return
+      await c.query(
+        `INSERT INTO public.seller_shipping_labels
+           (tenant_id, seller_id, order_id, tracking_number, carrier, provider, label_url, cost, status)
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'active')`,
+        [tenant, sellerId, bridgeId, label.trackingNumber, label.provider, label.provider, label.labelUrl || null, label.rateCents / 100],
+      )
+    }).catch((e: any) => console.error("[seller/label] seller label row insert failed (non-fatal):", e?.message || e))
 
     return NextResponse.json({ ok: true, orderId: id, label })
   } catch (e) {
