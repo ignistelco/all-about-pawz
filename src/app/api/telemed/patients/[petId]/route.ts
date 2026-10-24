@@ -12,9 +12,9 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 // Telemedicine §3.3 — one patient's detail for the attending vet:
-// profile (3.3.1), vaccinations (3.3.2), medications as the pet's
-// prescription record (3.3.3), allergies stated as no-store (3.3.4),
-// history (3.3.5), the VCPR records, and the insurance block — Sunny's
+// profile (3.3.1), vaccinations (3.3.2), the prescription record
+// and the current medication list (3.3.3), the allergy record
+// (3.3.4), history (3.3.5), the VCPR records, and the insurance block — Sunny's
 // ruling (2026-10-14): if a customer has insurance, the vet is
 // entitled to know it and see it; the block shows the coverage as
 // recorded on the pet's insurance claims, the only customer-insurance

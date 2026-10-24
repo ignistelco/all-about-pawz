@@ -70,7 +70,7 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     slug: "patients",
     label: "Patients",
     blurb:
-      "Your patients — pets tied to you by a real clinical link: your consults, handoffs you sent or received, VCPRs you hold, or referrals you authored. Each patient's record (profile, vaccinations, prescriptions, history, VCPRs, insurance claims) is served by /api/telemed/patients, gated by that link in SQL; unrelated pets are never exposed, and every record view is audited. Two honest absences: there is no standalone medication list (the prescription record is the medication record) and no allergy store exists in the platform.",
+      "Your patients — pets tied to you by a real clinical link: your consults, handoffs you sent or received, VCPRs you hold, or referrals you authored. Each patient's record (profile, vaccinations, the current medication list and the prescription record, allergies, history, VCPRs, insurance claims) is served by /api/telemed/patients, gated by that link in SQL; unrelated pets are never exposed, and every record view is audited. The medication list (clinical.pet_medications) and allergy record (clinical.pet_allergies) — migration 20261176 — are written from the record by the attending vet and by the owner for their own pets; each entry carries which side recorded it.",
     roles: ["vet"],
     module: "telemed",
     surfaces: [],
