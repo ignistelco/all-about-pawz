@@ -585,37 +585,41 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
         </div>
       </section>
 
-      {/* PAWSLY PICKS — the spec's three editorial cards */}
-      <section className="section" id="pawsly">
-        <div className="sectionhead">
-          <div>
-            <div className="eyebrow">A little help choosing</div>
-            <h2>Pawsly Picks</h2>
+      {/* PAWSLY PICKS — REAL products (best sellers for this pet
+          kind, backfilled from trending; built in the page). The old
+          hardcoded editorial cards with Unsplash stock photos were
+          removed 2026-10-24. Renders only when at least 2 real picks
+          resolve. */}
+      {record.picks.length >= 2 && (
+        <section className="section" id="pawsly">
+          <div className="sectionhead">
+            <div>
+              <div className="eyebrow">A little help choosing</div>
+              <h2>Pawsly Picks</h2>
+            </div>
+            <p>Thoughtful suggestions built around your pet’s routines, needs, and next adventure.</p>
           </div>
-          <p>Thoughtful suggestions built around your pet’s routines, needs, and next adventure.</p>
-        </div>
-        <div className="picks">
-          {PAWSLY_PICKS.map((pick) => (
-            <article className="pick" key={pick.h}>
-              <div className="pickimg">
-                <img src={pick.img} alt={pick.alt} loading="lazy" referrerPolicy="no-referrer" />
-              </div>
-              <div className="pickbody">
-                <div className="tag">{pick.tag}</div>
-                <h3>{pick.h}</h3>
-                <p>{pick.p}</p>
-                <button
-                  type="button"
-                  className="picklink"
-                  onClick={() => scrollTo(document.getElementById("related"))}
-                >
-                  {pick.a}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+          <div className="picks">
+            {record.picks.map((pick) => (
+              <article className="pick" key={pick.id}>
+                {pick.image && (
+                  <div className="pickimg">
+                    <img src={pick.image} alt={displayTitle(pick.name)} loading="lazy" referrerPolicy="no-referrer" />
+                  </div>
+                )}
+                <div className="pickbody">
+                  <div className="tag">{pick.brand ?? pick.kind}</div>
+                  <h3>{displayTitle(pick.name)}</h3>
+                  <p>{pick.priceCents != null ? money(pick.priceCents) : "Price at checkout"}</p>
+                  <Link className="picklink" href={`/products/${pick.slug}`}>
+                    View product ↗
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* PICKS FOR YOUR PET — personalization band */}
       <section className="section">

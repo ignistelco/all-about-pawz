@@ -136,10 +136,44 @@ export default async function ProductPage({ params }: Params) {
     id: r.id,
     slug: r.slug,
     name: r.name,
+    brand: r.brand,
     image: r.image,
     priceCents: r.priceCents,
     kind: product.petKind ?? "Marketplace",
   }))
+
+  // Pawsly Picks — REAL products, never editorial stock cards: the
+  // catalog's best sellers for this pet kind, backfilled from the
+  // trending rail, deduped against the product itself and the related
+  // rail. The view renders the rail only when at least 2 resolve.
+  const relatedIds = new Set(related.map((r) => r.id))
+  const pickPool = [...product.bestSellersForPet, ...product.trending]
+  const picks = pickPool
+    .filter((r) => r.id !== product.id && !relatedIds.has(r.id))
+    .filter((r, i, arr) => arr.findIndex((x) => x.id === r.id) === i)
+    .slice(0, 3)
+    .map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      brand: r.brand,
+      image: r.image,
+      priceCents: r.priceCents,
+      kind: product.petKind ?? "Marketplace",
+    }))
+
+  // Media slots (restored 2026-10-24): the product's media rows carry
+  // their commerce_product_media type through the loader. A 'video'
+  // row is the seller-video source; 'customer_photo' rows are the
+  // customer-photo source. Every live row today is 'image' (60,825
+  // rows), so both slots stay absent until real media is supplied —
+  // the gallery below keeps the image rows only, so a future video
+  // never renders as a broken <img>.
+  const sellerVideo = product.media.find((m) => m.type === "video")
+  const customerPhotos = product.media
+    .filter((m) => m.type === "customer_photo")
+    .map((m) => ({ url: m.url, alt: m.alt || cleanProductTitle(product.name) }))
+  const galleryMedia = product.media.filter((m) => m.type !== "video" && m.type !== "customer_photo")
 
   const record: PdpRouteRecord = {
     slug: product.slug,
@@ -179,6 +213,7 @@ export default async function ProductPage({ params }: Params) {
     sellerName: soldBy.name,
     sellerHref,
     related,
+    picks,
   }
 
   // JSON-LD — Product schema with the CLEAN name, real price, real ratings
