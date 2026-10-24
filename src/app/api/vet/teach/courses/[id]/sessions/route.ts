@@ -12,6 +12,10 @@ import { TENANT_ID } from "@/lib/crm/enterprise"
 // minted URL that goes nowhere would be a fabrication. A session
 // with no link is listed honestly as having no video room yet; the
 // Learning Canvas video box then shows "No video link yet".
+// Gate shape (fixed 2026-10-24, continuation 11): teachSession()
+// returns a TeachActor or null — the old code read s.ok / s.userId
+// off it, so every call answered 403 with an empty error, and no
+// instructor could ever list or schedule a session through this route.
 // ---------------------------------------------------------------------------
 
 type Params = { params: Promise<{ id: string }> }
@@ -21,9 +25,9 @@ const UUID = /^[0-9a-f-]{36}$/i
 export async function GET(_req: NextRequest, { params }: Params) {
   const { id } = await params
   if (!UUID.test(id)) return NextResponse.json({ error: "Invalid course" }, { status: 400 })
-  const s = await teachSession()
-  if (!s.ok) return NextResponse.json({ error: s.error }, { status: 403 })
-  if (!(await canAuthorCourse(s.userId, id))) {
+  const actor = await teachSession()
+  if (!actor) return NextResponse.json({ error: "Teach access required." }, { status: 403 })
+  if (!(await canAuthorCourse(actor, id))) {
     return NextResponse.json({ error: "Not yours to author" }, { status: 404 })
   }
   const rows = await pgQuery<Record<string, any>>(
@@ -41,9 +45,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params
   if (!UUID.test(id)) return NextResponse.json({ error: "Invalid course" }, { status: 400 })
-  const s = await teachSession()
-  if (!s.ok) return NextResponse.json({ error: s.error }, { status: 403 })
-  if (!(await canAuthorCourse(s.userId, id))) {
+  const actor = await teachSession()
+  if (!actor) return NextResponse.json({ error: "Teach access required." }, { status: 403 })
+  if (!(await canAuthorCourse(actor, id))) {
     return NextResponse.json({ error: "Not yours to author" }, { status: 404 })
   }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
@@ -60,6 +64,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
   // Zoom is the learning live-meeting provider (owner ruling 2026-10-24);
   // the URL the instructor pastes is their Zoom link either way.
+  // 'live_class' is admitted by the live session_type CHECK as widened
+  // by migration 20261178 (the old CHECK rejected it, as it rejected
+  // the learner Meet schedule's 'learner_meeting').
   const provider = "zoom"
   const rows = await pgQuery<Record<string, any>>(
     `INSERT INTO lms.live_sessions
@@ -69,7 +76,7 @@ export async function POST(req: NextRequest, { params }: Params) {
              NULLIF($6, ''), $7, $8::uuid)
      RETURNING id::text AS id, title, status, starts_at::text AS starts_at,
                ends_at::text AS ends_at, meeting_url, meeting_provider`,
-    [TENANT_ID(), id, title, startsAt, endsAt || null, meetingUrl || null, provider, s.userId],
+    [TENANT_ID(), id, title, startsAt, endsAt || null, meetingUrl || null, provider, actor.authUserId],
   )
   return NextResponse.json({ ok: true, session: rows[0] }, { status: 201 })
 }

@@ -9,10 +9,16 @@ export const dynamic = "force-dynamic"
 // Contributor invitations (lms.collaborative_authors):
 //   GET  — the caller's own pending invitations (their contributor inbox).
 //   POST — an author of a course invites a contributor BY EMAIL. The
-//          invitee must already hold an account (portal_users or
-//          customers by email): the row's user_id FK is to auth.users,
-//          so an invitation to a stranger cannot be written honestly —
-//          the route says so instead of inventing a user. Status starts
+//          invitee must already hold an account: the row's user_id FK
+//          is to auth.users, so resolution starts at auth.users itself
+//          (the single login signup creates) and only then falls back
+//          to portal_users / customers by email. Resolving only through
+//          the fallbacks broke the normal case live: a contributor who
+//          signs up gets an auth user plus CRM/portal-customer rows,
+//          but no portal_users or salon customers row, so every invite
+//          to them answered 404 "signs up first" forever. An invitation
+//          to a stranger still cannot be written honestly — the route
+//          says so instead of inventing a user. Status starts
 //          'invited'; nothing about the invite publishes anything — the
 //          contributor drafts, admin publish remains the gate.
 export async function GET() {
@@ -59,28 +65,33 @@ export async function POST(req: NextRequest) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: "Give the contributor's account email." }, { status: 400 })
   }
+  // Role must satisfy the live CHECK (migration 20261178 widens it to
+  // include 'contributor'); anything else would fail the insert with
+  // a 500, so it is a 400 here.
+  const ALLOWED_ROLES = ["contributor", "lead_author", "co_author", "reviewer", "co_instructor"]
+  if (!ALLOWED_ROLES.includes(role)) {
+    return NextResponse.json({ error: "Pick a contributor role: contributor, lead_author, co_author, reviewer, or co_instructor." }, { status: 400 })
+  }
   if (!(await canAuthorCourse(actor, courseId))) {
     return NextResponse.json({ error: "That course isn't yours to author." }, { status: 404 })
   }
-  const existing = await pgQuery<{ id: string; status: string }>(
-    `SELECT ca.id, ca.status FROM lms.collaborative_authors ca
-      WHERE ca.course_id = $1::uuid AND ca.user_id IN (
-        SELECT user_id FROM public.portal_users WHERE lower(email) = $2 AND user_id IS NOT NULL
-        UNION SELECT "userId" FROM public.customers WHERE lower(email) = $2 AND "userId" IS NOT NULL
-      ) LIMIT 1`,
-    [courseId, email],
-  )
-  if (existing[0]) {
-    return NextResponse.json(
-      { error: `That contributor already has a ${existing[0].status} row on this course.` },
-      { status: 409 },
-    )
-  }
-  const invitee = await pgQuery<{ user_id: string }>(
-    `SELECT user_id FROM public.portal_users WHERE lower(email) = $1 AND user_id IS NOT NULL LIMIT 1`,
+  // Resolve the invitee FIRST (auth.users is the login; the fallbacks
+  // cover staff/salon identities), then check for an existing row by
+  // the resolved id — the old order checked duplicates through the
+  // fallback tables only, so it could neither find nor dedupe a
+  // plain signed-up contributor.
+  const authUser = await pgQuery<{ id: string }>(
+    `SELECT id FROM auth.users WHERE lower(email) = $1 LIMIT 1`,
     [email],
   )
-  let inviteeId = invitee[0]?.user_id ? String(invitee[0].user_id) : null
+  let inviteeId = authUser[0]?.id ? String(authUser[0].id) : null
+  if (!inviteeId) {
+    const portalUser = await pgQuery<{ user_id: string }>(
+      `SELECT user_id FROM public.portal_users WHERE lower(email) = $1 AND user_id IS NOT NULL LIMIT 1`,
+      [email],
+    )
+    inviteeId = portalUser[0]?.user_id ? String(portalUser[0].user_id) : null
+  }
   if (!inviteeId) {
     const cust = await pgQuery<{ userId: string }>(
       `SELECT "userId" FROM public.customers WHERE lower(email) = $1 AND "userId" IS NOT NULL LIMIT 1`,
@@ -92,6 +103,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "No account with that email was found — the contributor signs up first, then you invite them." },
       { status: 404 },
+    )
+  }
+  const existing = await pgQuery<{ id: string; status: string }>(
+    `SELECT id, status FROM lms.collaborative_authors
+      WHERE course_id = $1::uuid AND user_id = $2::uuid LIMIT 1`,
+    [courseId, inviteeId],
+  )
+  if (existing[0]) {
+    return NextResponse.json(
+      { error: `That contributor already has a ${existing[0].status} row on this course.` },
+      { status: 409 },
     )
   }
   const rows = await pgQuery<Record<string, any>>(
