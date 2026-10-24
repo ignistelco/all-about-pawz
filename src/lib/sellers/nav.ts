@@ -88,6 +88,186 @@ export const SELLER_SECTION_HREFS: Partial<Record<DawgNavSection, string>> = {
   settings: "/seller/settings/profile",
 };
 
+/** Section children — the sub-pages each section owns, from the real
+ * route tree. The tree IS the navigation (Sunny's law, 2026-10-14):
+ * a parent without its children in the navigation leaves those pages
+ * homeless, however well they are wired. The sidebar renders these
+ * under their parent, always visible; a locked parent locks its
+ * children with the same reason. Only routes that exist appear here —
+ * detail pages ([id]) and wizard steps are flow, not navigation. */
+export const SELLER_NAV_CHILDREN: Partial<
+  Record<DawgNavSection, { label: string; href: string }[]>
+> = {
+  onboarding: [
+    { label: "Overview", href: "/seller/onboarding/overview" },
+    { label: "Business verification", href: "/seller/onboarding/business-verification" },
+    { label: "Tax identity", href: "/seller/onboarding/tax-identity" },
+    { label: "Bank info", href: "/seller/onboarding/bank-info" },
+    { label: "Customer favorites", href: "/seller/onboarding/customer-favorites" },
+    { label: "First listing", href: "/seller/onboarding/first-listing" },
+    { label: "Global markets", href: "/seller/onboarding/global-markets" },
+    { label: "Policy acceptance", href: "/seller/onboarding/policy-acceptance" },
+  ],
+  catalog: [
+    { label: "All products", href: "/seller/products" },
+    { label: "Add a product", href: "/seller/products/new" },
+    { label: "Catalog overview", href: "/seller/catalog/overview" },
+    { label: "Listings", href: "/seller/catalog/listings" },
+    { label: "Bulk edit", href: "/seller/catalog/listings/bulk" },
+    { label: "Imports", href: "/seller/products/imports" },
+    { label: "Media library", href: "/seller/catalog/media" },
+    { label: "Categories", href: "/seller/catalog/categories" },
+    { label: "Bundles", href: "/seller/catalog/bundles" },
+    { label: "Variants", href: "/seller/catalog/variants" },
+    { label: "Listing quality", href: "/seller/catalog/quality" },
+    { label: "Suppression", href: "/seller/catalog/suppression" },
+  ],
+  inventory: [
+    { label: "Overview", href: "/seller/inventory/overview" },
+    { label: "Stock", href: "/seller/inventory/stock" },
+    { label: "Movements", href: "/seller/inventory/movements" },
+    { label: "Low stock", href: "/seller/inventory/low-stock" },
+    { label: "Replenishment", href: "/seller/inventory/replenishment" },
+    { label: "WFS inbound", href: "/seller/inventory/wfs-inbound" },
+  ],
+  orders: [
+    { label: "Inbox", href: "/seller/orders/inbox" },
+    { label: "All orders", href: "/seller/orders" },
+    { label: "Unshipped", href: "/seller/orders/unshipped" },
+    { label: "Late", href: "/seller/orders/late" },
+    { label: "Cancelled", href: "/seller/orders/cancelled" },
+    { label: "Bulk acknowledge", href: "/seller/orders/bulk-acknowledge" },
+    { label: "Bulk ship", href: "/seller/orders/bulk-ship" },
+    { label: "Pause operations", href: "/seller/orders/pause-operations" },
+  ],
+  returns: [
+    { label: "Overview", href: "/seller/returns/overview" },
+    { label: "Requests", href: "/seller/returns/requests" },
+    { label: "Refunds", href: "/seller/returns/refunds" },
+    { label: "Return rules", href: "/seller/returns/rules" },
+    { label: "Insights", href: "/seller/returns/insights" },
+    { label: "Disputes", href: "/seller/returns/disputes" },
+  ],
+  shipping: [
+    { label: "Templates", href: "/seller/shipping/templates" },
+    { label: "Labels", href: "/seller/shipping/labels" },
+    { label: "Carriers", href: "/seller/shipping/carriers" },
+    { label: "Return address", href: "/seller/shipping/return-address" },
+    { label: "Delivery promises", href: "/seller/shipping/delivery-promises" },
+    { label: "Exceptions", href: "/seller/shipping/exceptions" },
+    { label: "Performance", href: "/seller/shipping/performance" },
+  ],
+  payments: [
+    { label: "Overview", href: "/seller/payments/overview" },
+    { label: "Payouts", href: "/seller/payments/payouts" },
+    { label: "Statements", href: "/seller/payments/statements" },
+    { label: "Fees", href: "/seller/payments/fees" },
+    { label: "Payment methods", href: "/seller/payments/methods" },
+    { label: "Wallet", href: "/seller/payments/wallet" },
+    { label: "Tax documents", href: "/seller/payments/tax-docs" },
+  ],
+  tax: [
+    { label: "Tax identity", href: "/seller/tax/identity" },
+    { label: "Classifications", href: "/seller/tax/classifications" },
+    { label: "Sales tax", href: "/seller/tax/sales-tax" },
+    { label: "Form 1099-K", href: "/seller/tax/1099" },
+  ],
+  pricing: [
+    { label: "Overview", href: "/seller/pricing/overview" },
+    { label: "Pricing rules", href: "/seller/pricing/rules" },
+    { label: "AutoPrice", href: "/seller/pricing/autoprice" },
+    { label: "Bulk editor", href: "/seller/pricing/bulk-editor" },
+    { label: "Buy Box", href: "/seller/pricing/buy-box" },
+    { label: "Discounts", href: "/seller/pricing/discounts" },
+    { label: "Pricing insights", href: "/seller/pricing/pricing-insights" },
+  ],
+  promotions: [
+    { label: "Promotional pricing", href: "/seller/promotions/pricing" },
+    { label: "Discounts", href: "/seller/promotions/discounts" },
+    { label: "Flash deals", href: "/seller/promotions/flash-deals" },
+  ],
+  social: [
+    { label: "Push a listing", href: "/seller/social#push" },
+    { label: "Push history", href: "/seller/social#history" },
+    { label: "Accounts", href: "/seller/social#accounts" },
+    { label: "Composer", href: "/seller/social#composer" },
+    { label: "Calendar", href: "/seller/social#calendar" },
+    { label: "Posts", href: "/seller/social#posts" },
+    { label: "Schedule", href: "/seller/social#schedule" },
+  ],
+  advertising: [
+    { label: "Overview", href: "/seller/advertising" },
+    { label: "Business", href: "/seller/advertising/business" },
+    { label: "Campaigns", href: "/seller/advertising/campaigns" },
+    { label: "Manage", href: "/seller/advertising/manage" },
+    { label: "Connect", href: "/seller/advertising/connect" },
+    { label: "Rewards", href: "/seller/advertising/rewards" },
+    { label: "SEM", href: "/seller/advertising/sem" },
+    { label: "Troubleshooting", href: "/seller/advertising/troubleshooting" },
+  ],
+  analytics: [
+    { label: "Sales", href: "/seller/analytics/sales" },
+    { label: "Traffic", href: "/seller/analytics/traffic" },
+    { label: "Conversion", href: "/seller/analytics/conversion" },
+    { label: "Pricing insights", href: "/seller/analytics/pricing-insights" },
+    { label: "Inventory insights", href: "/seller/analytics/inventory-insights" },
+    { label: "Search insights", href: "/seller/analytics/search-insights" },
+    { label: "Reports", href: "/seller/analytics/reports" },
+    { label: "Success Hub", href: "/seller/analytics/success-hub" },
+  ],
+  performance: [
+    { label: "Overview", href: "/seller/performance/overview" },
+    { label: "Return rate", href: "/seller/performance/return-rate" },
+    { label: "Item-not-received rate", href: "/seller/performance/inr-rate" },
+    { label: "Negative feedback", href: "/seller/performance/negative-feedback" },
+    { label: "Late shipment", href: "/seller/performance/late-shipment" },
+    { label: "Carrier performance", href: "/seller/performance/carrier" },
+    { label: "Regional performance", href: "/seller/performance/regional" },
+  ],
+  reports: [
+    { label: "Orders report", href: "/seller/reports/orders" },
+    { label: "Sales report", href: "/seller/reports/sales" },
+    { label: "Catalog report", href: "/seller/reports/catalog" },
+    { label: "Pricing report", href: "/seller/reports/pricing" },
+    { label: "Assortment report", href: "/seller/reports/assortment" },
+    { label: "Fulfillment report", href: "/seller/reports/fulfillment" },
+  ],
+  governance: [
+    { label: "Violations", href: "/seller/governance/violations" },
+    { label: "Policies", href: "/seller/governance/policies" },
+    { label: "Appeals", href: "/seller/governance/appeals" },
+    { label: "Audit log", href: "/seller/governance/audit-log" },
+  ],
+  brands: [
+    { label: "Brand registry", href: "/seller/brands/registry" },
+    { label: "Authorizations", href: "/seller/brands/authorizations" },
+    { label: "Privileges", href: "/seller/brands/privileges" },
+  ],
+  "ai-ops": [
+    { label: "Disclosures", href: "/seller/ai-ops/disclosures" },
+    { label: "Agent registry", href: "/seller/ai-ops/agent-registry" },
+    { label: "Usage", href: "/seller/ai-ops/usage" },
+  ],
+  communication: [
+    { label: "Inbox", href: "/seller/messages/inbox" },
+    { label: "Notifications", href: "/seller/messages/notifications" },
+    { label: "Templates", href: "/seller/communication/templates" },
+    { label: "Forum", href: "/seller/communication/forum" },
+    { label: "Support", href: "/seller/communication/support" },
+  ],
+  account: [
+    { label: "Profile", href: "/seller/settings/profile" },
+    { label: "Company", href: "/seller/settings/company" },
+    { label: "Contact", href: "/seller/settings/contact" },
+    { label: "Notifications", href: "/seller/settings/notifications" },
+    { label: "Team & users", href: "/seller/settings/users" },
+    { label: "Security", href: "/seller/settings/security" },
+    { label: "API access", href: "/seller/settings/api-access" },
+    { label: "Health & compliance", href: "/seller/settings/health-compliance" },
+    { label: "Markets & favorites", href: "/seller/settings/markets-favorites" },
+  ],
+};
+
 /** Every section the full (approved) seller center exposes, in nav order. */
 export const SELLER_ALL_SECTIONS: DawgNavSection[] = [
   "dashboard",

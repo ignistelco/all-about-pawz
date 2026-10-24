@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DawgNavSection, LocationItem } from '@/lib/types';
 import { MASTER_ONLY_SECTION_IDS } from '@/lib/admin/portal-nav';
+import { SELLER_NAV_CHILDREN } from '@/lib/sellers/nav';
 import {
   PawPrint,
   LayoutGrid,
@@ -161,6 +162,10 @@ interface NavGroup {
     badge?: string;
     /** Seller variant only: the section renders locked with this reason. */
     lockedReason?: string;
+    /** Seller variant only: the section's child pages, rendered under
+     * the parent (the tree is the navigation — children always
+     * visible, a locked parent locks its children with it). */
+    children?: { label: string; href: string }[];
   }[];
 }
 
@@ -576,6 +581,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ...item,
                 badge: sectionBadges?.[item.id] ?? item.badge,
                 lockedReason: lockedSections?.[item.id],
+                children: SELLER_NAV_CHILDREN[item.id],
               })),
           }))
           .filter((group) => group.items.length > 0)
@@ -812,6 +818,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </button>
                     );
 
+                    // Seller children: the section's sub-pages live
+                    // under their parent in the rail — always visible
+                    // (never click-to-reveal), indented like the
+                    // customer tree's children. A locked parent renders
+                    // its children inert with the same reason.
+                    const childRows =
+                      variant === 'seller' &&
+                      !isCollapsed &&
+                      item.children &&
+                      item.children.length > 0 ? (
+                        <ul className="mt-0.5 space-y-0.5">
+                          {item.children.map((child) => {
+                            const childActive =
+                              !child.href.includes('#') &&
+                              (pathname === child.href ||
+                                (pathname?.startsWith(child.href + '/') ?? false));
+                            return (
+                              <li key={child.href}>
+                                {lockedReason ? (
+                                  <span
+                                    title={lockedReason}
+                                    aria-disabled="true"
+                                    className="flex w-full cursor-not-allowed items-center rounded-md py-1.5 pr-3 pl-9 text-[12px] leading-none text-sidebar-foreground/40"
+                                  >
+                                    {child.label}
+                                  </span>
+                                ) : (
+                                  <Link
+                                    href={child.href}
+                                    onClick={onCloseMobile}
+                                    aria-current={childActive ? 'page' : undefined}
+                                    className={cn(
+                                      'flex w-full items-center rounded-md py-1.5 pr-3 pl-9 text-[12px] leading-none transition-colors duration-150',
+                                      childActive
+                                        ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+                                        : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground'
+                                    )}
+                                  >
+                                    {child.label}
+                                  </Link>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null;
+
                     return (
                       <li key={item.id} className="relative">
                         {isCollapsed ? (
@@ -824,6 +877,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         ) : (
                           button
                         )}
+                        {childRows}
                       </li>
                     );
                   })}
