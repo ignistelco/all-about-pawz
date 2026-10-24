@@ -179,11 +179,16 @@ export async function createTeachCourse(
   if (!r) return null
   // A brand-new draft by an instructor who is not yet assigned to it is
   // still theirs to author (author_id), but an instructor assignment
-  // row makes the course visible through the instructor predicate too.
+  // row makes the course visible through the instructor predicate too
+  // AND is what the public author card joins on. The role must be a
+  // value in the table's role CHECK ('lead_instructor' for the author):
+  // the old 'instructor' value violated the CHECK, the insert failed,
+  // and the swallowed error meant no Teach draft ever carried an
+  // instructor row — so the author card always rendered empty.
   await pgQuery(
     `INSERT INTO lms.course_instructors
        (tenant_id, course_id, instructor_user_id, role, is_primary, is_active)
-     VALUES ($1, $2::uuid, $3::uuid, 'instructor', true, true)
+     VALUES ($1, $2::uuid, $3::uuid, 'lead_instructor', true, true)
      ON CONFLICT DO NOTHING`,
     [TENANT_ID(), String(r.id), actor.authUserId],
   ).catch(() => {})
