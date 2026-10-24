@@ -11,6 +11,14 @@ import {
   requestIp,
   requestUserAgent,
 } from "@/lib/telemedicine/audit"
+import {
+  listAllergiesForPet,
+  listMedicationsForPet,
+  type PetAllergy,
+  type PetMedication,
+} from "@/lib/telemedicine/care-stores"
+
+export type { PetAllergy, PetMedication }
 
 export { resolveTelemedVet, rxSessionUser }
 export type { TelemedVetActor }
@@ -54,22 +62,26 @@ export type { TelemedVetActor }
 //     Composite FKs (tenant_id, pet_id) → crm_pets. 0 rows live; zero
 //     vet-side readers before this lib.
 //
-//   §3.3.3 Medications — NO pet-medications store exists in any schema,
-//     and the platform's only medication-named column is
+//   §3.3.3 Medications — at census NO pet-medications store existed,
+//     and the platform's only medication-named column was
 //     prescriptions.medication_name (all-schemas column search,
-//     firsthand). A pet's medication record IS its prescription record
-//     (module 4's store, keyed to the pet through its sessions). The
-//     face below returns exactly that, labeled as the prescription
-//     record — nothing is dressed up as a separate medications list.
+//     firsthand); the face below therefore returned the pet's
+//     prescription record, labeled as itself. Migration 20261176
+//     adds the missing store — clinical.pet_medications, the chart's
+//     current medication list — and the detail now returns BOTH:
+//     `medications` (the prescription record, unchanged) and
+//     `currentMedications` (the med list). The list's writes live
+//     in care-stores.ts behind this lib's relationship gate.
 //
-//   §3.3.4 Allergies — NO allergy store and NO allergy column exist
-//     anywhere (behaviorally proven: SELECT of the invented column
-//     fails 42703; the all-schemas %allerg% column search is empty).
-//     The detail shape states the absence (allergies.storeExists =
-//     false) rather than relabeling another field: the nearest real
-//     fields — medical_alert, permanent_alert, medical_notes — ride
-//     the Profile section under their own names. Creating an allergy
-//     record is Sunny's schema call; nothing is invented here.
+//   §3.3.4 Allergies — at census NO allergy store and NO allergy
+//     column existed anywhere (behaviorally proven: SELECT of the
+//     invented column failed 42703; the all-schemas %allerg% column
+//     search was empty) and the detail stated the absence
+//     (allergies.storeExists = false). Migration 20261176 adds
+//     clinical.pet_allergies; the detail now returns the real rows.
+//     The nearest pre-existing fields — medical_alert,
+//     permanent_alert, medical_notes — still ride the Profile
+//     section under their own names.
 //
 //   §3.3.5 History — the pet's own records: consultation_sessions
 //     (pet_id), prescriptions (via sessions), telemed_referrals
@@ -131,8 +143,10 @@ export type { TelemedVetActor }
 //     the pet id, the section in details. The patient LIST is the
 //     vet's own work queue (names + counts of their own patients)
 //     and is not a record materialization; per the §7/§11 list
-//     precedent it writes no row. No other mutation exists in this
-//     lib — §3/§4's vet faces here are readers.
+//     precedent it writes no row. No record mutation exists in
+//     this lib — §3/§4's vet faces here are readers; the §3.3.3 /
+//     §3.3.4 writes ride care-stores.ts behind this lib's gate and
+//     append their own rows via auditPatientRecordEdit below.
 // ============================================================================
 
 const UUID_RE =
@@ -279,8 +293,9 @@ export interface VetPatientDetail {
     status: string | null
     notes: string | null
   }[]
-  /** §3.3.3 — the pet's PRESCRIPTION record (the only medication record
-   *  that exists; see the header). */
+  /** §3.3.3 — the pet's PRESCRIPTION record (module 4's store,
+   *  keyed to the pet through its sessions). Kept under its own
+   *  name alongside the medication list below. */
   medications: {
     prescriptionId: string
     sessionId: string
@@ -294,9 +309,13 @@ export interface VetPatientDetail {
     status: string
     prescribedAt: string
   }[]
-  /** §3.3.4 — no allergy store exists; the absence is stated, and the
-   *  nearest real fields ride the profile under their own names. */
-  allergies: { storeExists: false }
+  /** §3.3.3 — the chart's CURRENT medication list
+   *  (clinical.pet_medications, migration 20261176): what the pet
+   *  is on, recorded by the care team and the owner. */
+  currentMedications: PetMedication[]
+  /** §3.3.4 — the allergy record (clinical.pet_allergies,
+   *  migration 20261176). */
+  allergies: PetAllergy[]
   history: {
     consults: {
       id: string
@@ -380,6 +399,21 @@ async function gatedPetRow(
   return res.rows[0] ?? null
 }
 
+/** The §3.3 gate in the shape the medication/allergy sub-routes
+ *  use: the pet's identity + its owner's CRM id (the client_id the
+ *  care-stores rows carry — derived from the pet's record, never
+ *  supplied by the caller) when this vet holds a real clinical
+ *  link, else null (the routes answer 404). */
+export async function getGatedPatient(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  petId: string,
+): Promise<{ petId: string; petName: string; ownerId: string | null } | null> {
+  const p = await gatedPetRow(client, vet, petId)
+  if (!p) return null
+  return { petId: p.id, petName: p.name, ownerId: p.primary_customer_id ?? null }
+}
+
 /** §3.3 — one patient's full detail for a vet who holds a real clinical
  *  link to the pet; null when no link exists. */
 export async function getVetPatientDetail(
@@ -391,7 +425,7 @@ export async function getVetPatientDetail(
   const p = await gatedPetRow(client, vet, petId)
   if (!p) return null
 
-  const [vaccRes, rxRes, consultRes, refRes, vcprRes, claimRes] =
+  const [vaccRes, rxRes, consultRes, refRes, vcprRes, claimRes, currentMedications, petAllergies] =
     await Promise.all([
       client.query(
         `SELECT pv.id, pv.administered_on, pv.expires_on, pv.lot_number,
@@ -462,6 +496,8 @@ export async function getVetPatientDetail(
           LIMIT 100`,
         [tenant, petId],
       ),
+      listMedicationsForPet(client, petId),
+      listAllergiesForPet(client, petId),
     ])
 
   const claims = claimRes.rows.map((r: any) => ({
@@ -543,7 +579,8 @@ export async function getVetPatientDetail(
       status: r.status,
       prescribedAt: r.created_at,
     })),
-    allergies: { storeExists: false },
+    currentMedications,
+    allergies: petAllergies,
     history: {
       consults: consultRes.rows.map((r: any) => ({
         id: r.id,
@@ -675,7 +712,7 @@ export async function auditPatientRecordView(
   actorAuthUserId: string | null,
   req: Request,
   petId: string,
-  section: "patient_detail" | "visit_notes",
+  section: "patient_detail" | "visit_notes" | "medications" | "allergies",
 ): Promise<void> {
   await writeTelemedAudit(client, {
     tenantId: MASTER_TENANT(),
@@ -685,6 +722,41 @@ export async function auditPatientRecordView(
     consultationSessionId: null,
     patientRef: petId,
     details: { section, vetId: vet.id },
+    ipAddress: requestIp(req),
+    userAgent: requestUserAgent(req),
+  })
+}
+
+/** Append the audit row for a §3.3.3 / §3.3.4 write on a patient's
+ *  record — the write-side companion to the record_viewed
+ *  disclosure rows. Never throws (writeTelemedAudit's discipline). */
+export async function auditPatientRecordEdit(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  petId: string,
+  action:
+    | "patient.medication_recorded"
+    | "patient.medication_updated"
+    | "patient.medication_removed"
+    | "patient.allergy_recorded"
+    | "patient.allergy_updated"
+    | "patient.allergy_removed",
+  entryId: string,
+): Promise<void> {
+  await writeTelemedAudit(client, {
+    tenantId: MASTER_TENANT(),
+    actorId: actorAuthUserId,
+    actorType: "vet",
+    action,
+    consultationSessionId: null,
+    patientRef: petId,
+    details: {
+      section: action.startsWith("patient.medication") ? "medications" : "allergies",
+      entryId,
+      vetId: vet.id,
+    },
     ipAddress: requestIp(req),
     userAgent: requestUserAgent(req),
   })

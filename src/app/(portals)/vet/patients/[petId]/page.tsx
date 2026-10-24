@@ -5,11 +5,35 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
 // Telemedicine §3.3 — one patient's record for a vet who holds a real
-// clinical link to the pet. Renders exactly what
-// GET /api/telemed/patients/:petId (and /notes) return. Two honest
-// absences are stated, never filled in: there is no standalone
-// medication list (the prescription record IS the medication record)
-// and no allergy store exists in the platform.
+// clinical link to the pet. Renders what GET /api/telemed/patients/
+// :petId (and /notes) return. The Medications section shows the
+// chart's current medication list (clinical.pet_medications) above
+// the prescription record, and Allergies shows the allergy record
+// (clinical.pet_allergies) — both stores are migration 20261176,
+// both lists are writable from this page through the
+// /medications and /allergies sub-routes (relationship-gated,
+// audited), and the owner keeps the same lists for their own pets.
+
+type PetMedication = {
+  id: string;
+  medicationName: string;
+  dose: string | null;
+  frequency: string | null;
+  startedOn: string | null;
+  endedOn: string | null;
+  prescriberNote: string | null;
+  isActive: boolean;
+  recordedByType: 'vet' | 'owner';
+};
+
+type PetAllergy = {
+  id: string;
+  allergen: string;
+  reaction: string | null;
+  severity: 'mild' | 'moderate' | 'severe' | 'life_threatening' | null;
+  notedAt: string;
+  recordedByType: 'vet' | 'owner';
+};
 
 type PatientDetail = {
   profile: {
@@ -57,7 +81,8 @@ type PatientDetail = {
     status: string;
     prescribedAt: string;
   }[];
-  allergies: { storeExists: false };
+  currentMedications: PetMedication[];
+  allergies: PetAllergy[];
   history: {
     consults: {
       id: string;
@@ -131,6 +156,13 @@ function money(cents: number | null) {
   return cents == null ? '—' : `$${(cents / 100).toFixed(2)}`;
 }
 
+const inputCls =
+  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+
+function severityLabel(s: PetAllergy['severity']) {
+  return s ? s.replace('_', ' ') : null;
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-8">
@@ -154,6 +186,23 @@ export default function VetPatientDetailPage() {
   const [patient, setPatient] = useState<PatientDetail | null>(null);
   const [notes, setNotes] = useState<VisitNote[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [meds, setMeds] = useState<PetMedication[]>([]);
+  const [allergies, setAllergies] = useState<PetAllergy[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [medForm, setMedForm] = useState({
+    medicationName: '',
+    dose: '',
+    frequency: '',
+    startedOn: '',
+    prescriberNote: '',
+  });
+  const [allergyForm, setAllergyForm] = useState({
+    allergen: '',
+    reaction: '',
+    severity: '',
+  });
+  const [savingMed, setSavingMed] = useState(false);
+  const [savingAllergy, setSavingAllergy] = useState(false);
 
   useEffect(() => {
     if (!petId) return;
@@ -169,6 +218,14 @@ export default function VetPatientDetailPage() {
           return;
         }
         setPatient(detailBody?.patient ?? null);
+        setMeds(
+          Array.isArray(detailBody?.patient?.currentMedications)
+            ? detailBody.patient.currentMedications
+            : [],
+        );
+        setAllergies(
+          Array.isArray(detailBody?.patient?.allergies) ? detailBody.patient.allergies : [],
+        );
         const notesBody = await notesRes.json().catch(() => null);
         setNotes(Array.isArray(notesBody?.notes) ? notesBody.notes : []);
       } catch {
@@ -176,6 +233,113 @@ export default function VetPatientDetailPage() {
       }
     })();
   }, [petId]);
+
+  async function refreshMeds() {
+    const res = await fetch(`/api/telemed/patients/${petId}/medications`);
+    const body = await res.json().catch(() => null);
+    if (res.ok) setMeds(Array.isArray(body?.medications) ? body.medications : []);
+  }
+
+  async function refreshAllergies() {
+    const res = await fetch(`/api/telemed/patients/${petId}/allergies`);
+    const body = await res.json().catch(() => null);
+    if (res.ok) setAllergies(Array.isArray(body?.allergies) ? body.allergies : []);
+  }
+
+  async function addMed(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingMed(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/telemed/patients/${petId}/medications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          medicationName: medForm.medicationName,
+          dose: medForm.dose || null,
+          frequency: medForm.frequency || null,
+          startedOn: medForm.startedOn || null,
+          prescriberNote: medForm.prescriberNote || null,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setActionError(body?.error ?? 'Could not add the medication.');
+        return;
+      }
+      setMedForm({ medicationName: '', dose: '', frequency: '', startedOn: '', prescriberNote: '' });
+      await refreshMeds();
+    } finally {
+      setSavingMed(false);
+    }
+  }
+
+  async function stopMed(m: PetMedication) {
+    setActionError(null);
+    const res = await fetch(`/api/telemed/patients/${petId}/medications/${m.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        isActive: false,
+        endedOn: new Date().toISOString().slice(0, 10),
+      }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setActionError('That medication could not be updated. Please try again.');
+      return;
+    }
+    await refreshMeds();
+  }
+
+  async function removeMed(m: PetMedication) {
+    setActionError(null);
+    const res = await fetch(`/api/telemed/patients/${petId}/medications/${m.id}`, {
+      method: 'DELETE',
+    }).catch(() => null);
+    if (!res?.ok) {
+      setActionError('That medication could not be removed. Please try again.');
+      return;
+    }
+    await refreshMeds();
+  }
+
+  async function addAllergy(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingAllergy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/telemed/patients/${petId}/allergies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          allergen: allergyForm.allergen,
+          reaction: allergyForm.reaction || null,
+          severity: allergyForm.severity || null,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setActionError(body?.error ?? 'Could not add the allergy.');
+        return;
+      }
+      setAllergyForm({ allergen: '', reaction: '', severity: '' });
+      await refreshAllergies();
+    } finally {
+      setSavingAllergy(false);
+    }
+  }
+
+  async function removeAllergy(a: PetAllergy) {
+    setActionError(null);
+    const res = await fetch(`/api/telemed/patients/${petId}/allergies/${a.id}`, {
+      method: 'DELETE',
+    }).catch(() => null);
+    if (!res?.ok) {
+      setActionError('That allergy could not be removed. Please try again.');
+      return;
+    }
+    await refreshAllergies();
+  }
 
   if (error) {
     return (
@@ -264,10 +428,114 @@ export default function VetPatientDetailPage() {
         )}
       </Section>
 
+      {actionError ? (
+        <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {actionError}
+        </div>
+      ) : null}
+
       <Section title="Medications">
-        <p className="mb-3 text-xs text-gray-500">
-          The platform keeps no separate medication list — this is the
-          patient&rsquo;s prescription record, which is the medication record.
+        {meds.length === 0 ? (
+          <Empty text="No medications on this patient's list yet. Add the first one below." />
+        ) : (
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            {meds.map((m) => (
+              <li key={m.id} className="flex items-start justify-between gap-4 px-4 py-3">
+                <div>
+                  <span className="font-medium text-gray-900">
+                    {m.medicationName}
+                    {m.dose ? ` · ${m.dose}` : ''}
+                  </span>
+                  <span className="text-gray-500">
+                    {m.frequency ? ` · ${m.frequency}` : ''}
+                    {m.startedOn ? ` · from ${fmtDate(m.startedOn)}` : ''}
+                    {m.endedOn ? ` · to ${fmtDate(m.endedOn)}` : ''}
+                    {' '}· {m.isActive ? 'active' : 'stopped'}
+                    {' '}· recorded by {m.recordedByType === 'vet' ? 'the care team' : 'the owner'}
+                  </span>
+                  {m.prescriberNote ? <div className="text-gray-600">{m.prescriberNote}</div> : null}
+                </div>
+                <div className="flex shrink-0 gap-2 text-xs">
+                  {m.isActive ? (
+                    <button
+                      onClick={() => stopMed(m)}
+                      className="rounded-md border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50"
+                    >
+                      Mark stopped
+                    </button>
+                  ) : null}
+                  <button
+                    onClick={() => removeMed(m)}
+                    className="rounded-md border border-gray-300 px-2 py-1 text-red-600 hover:bg-red-50"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={addMed} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
+          <h3 className="text-sm font-semibold text-gray-900">Add a medication</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-gray-500">
+              Medication
+              <input
+                className={inputCls}
+                value={medForm.medicationName}
+                onChange={(e) => setMedForm({ ...medForm, medicationName: e.target.value })}
+                required
+              />
+            </label>
+            <label className="block text-xs text-gray-500">
+              Dose
+              <input
+                className={inputCls}
+                value={medForm.dose}
+                onChange={(e) => setMedForm({ ...medForm, dose: e.target.value })}
+                placeholder="e.g. 75 mg, one tablet"
+              />
+            </label>
+            <label className="block text-xs text-gray-500">
+              Frequency
+              <input
+                className={inputCls}
+                value={medForm.frequency}
+                onChange={(e) => setMedForm({ ...medForm, frequency: e.target.value })}
+                placeholder="e.g. twice daily"
+              />
+            </label>
+            <label className="block text-xs text-gray-500">
+              Started on
+              <input
+                type="date"
+                className={inputCls}
+                value={medForm.startedOn}
+                onChange={(e) => setMedForm({ ...medForm, startedOn: e.target.value })}
+              />
+            </label>
+            <label className="block text-xs text-gray-500 sm:col-span-2">
+              Prescriber note
+              <input
+                className={inputCls}
+                value={medForm.prescriberNote}
+                onChange={(e) => setMedForm({ ...medForm, prescriberNote: e.target.value })}
+                placeholder="Why it's prescribed, cautions, administration"
+              />
+            </label>
+          </div>
+          <button
+            type="submit"
+            disabled={savingMed}
+            className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {savingMed ? 'Saving…' : 'Add medication'}
+          </button>
+        </form>
+
+        <h3 className="mt-6 text-sm font-semibold text-gray-900">Prescription record</h3>
+        <p className="mb-3 mt-1 text-xs text-gray-500">
+          Prescriptions this platform has issued for this patient.
         </p>
         {patient.medications.length === 0 ? (
           <Empty text="No prescriptions on record for this patient." />
@@ -294,7 +562,76 @@ export default function VetPatientDetailPage() {
       </Section>
 
       <Section title="Allergies">
-        <Empty text="No allergy record exists for patients in this platform yet — there is no allergy store to read. Medical, handling, and behavioral notes above are the closest record and are shown under their own names." />
+        {allergies.length === 0 ? (
+          <Empty text="No allergies on record for this patient." />
+        ) : (
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            {allergies.map((a) => (
+              <li key={a.id} className="flex items-start justify-between gap-4 px-4 py-3">
+                <div className="text-sm">
+                  <span className="font-medium text-gray-900">{a.allergen}</span>
+                  <span className="text-gray-500">
+                    {a.severity ? ` · ${severityLabel(a.severity)}` : ''}
+                    {' '}· noted {fmtDate(a.notedAt)}
+                    {' '}· recorded by {a.recordedByType === 'vet' ? 'the care team' : 'the owner'}
+                  </span>
+                  {a.reaction ? <div className="text-gray-600">Reaction: {a.reaction}</div> : null}
+                </div>
+                <button
+                  onClick={() => removeAllergy(a)}
+                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={addAllergy} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
+          <h3 className="text-sm font-semibold text-gray-900">Add an allergy</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-gray-500">
+              Allergen
+              <input
+                className={inputCls}
+                value={allergyForm.allergen}
+                onChange={(e) => setAllergyForm({ ...allergyForm, allergen: e.target.value })}
+                placeholder="e.g. chicken, penicillin, bee stings"
+                required
+              />
+            </label>
+            <label className="block text-xs text-gray-500">
+              Severity
+              <select
+                className={inputCls}
+                value={allergyForm.severity}
+                onChange={(e) => setAllergyForm({ ...allergyForm, severity: e.target.value })}
+              >
+                <option value="">Not recorded</option>
+                <option value="mild">Mild</option>
+                <option value="moderate">Moderate</option>
+                <option value="severe">Severe</option>
+                <option value="life_threatening">Life threatening</option>
+              </select>
+            </label>
+            <label className="block text-xs text-gray-500 sm:col-span-2">
+              Reaction
+              <input
+                className={inputCls}
+                value={allergyForm.reaction}
+                onChange={(e) => setAllergyForm({ ...allergyForm, reaction: e.target.value })}
+                placeholder="What happens on exposure — hives, swelling, vomiting…"
+              />
+            </label>
+          </div>
+          <button
+            type="submit"
+            disabled={savingAllergy}
+            className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {savingAllergy ? 'Saving…' : 'Add allergy'}
+          </button>
+        </form>
       </Section>
 
       <Section title="Visit notes">
