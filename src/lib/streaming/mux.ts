@@ -235,8 +235,10 @@ export function parseMuxEvent(json: any): MuxEvent {
  * Failure is a throw with a stable, secret-free code: network error,
  * non-2xx status, or an unparseable/missing id+stream_key response.
  * Callers fail the creation on it — no record is left pretending to
- * be provisioned. The response body is NEVER logged or embedded in
- * the error: it carries the stream key, a credential.
+ * be provisioned. On a failure response only Mux's error.messages
+ * strings are carried in the throw (no stream exists, so no key can
+ * be in them); success bodies are NEVER logged or embedded anywhere,
+ * because they carry the stream key, a credential.
  */
 export async function createMuxLiveStreamLive(
   creds: MuxApiCredentials,
@@ -252,7 +254,33 @@ export async function createMuxLiveStreamLive(
   } catch {
     throw new Error("mux_create_network_error")
   }
-  if (!res.ok) throw new Error(`mux_create_failed:${res.status}`)
+  if (!res.ok) {
+    // Surface Mux's own validation message: a bare status cannot
+    // distinguish "unknown field" from "account cannot create live
+    // streams". The failure body carries NO stream (none was
+    // created), so its error messages are safe to carry — only the
+    // messages array is extracted, never the raw body, and it is
+    // capped. (Success bodies are never read this way: they carry
+    // the stream key.)
+    let detail = ""
+    try {
+      const errJson: any = await res.clone().json().catch(() => null)
+      const messages = errJson?.error?.messages
+      if (Array.isArray(messages)) {
+        detail = messages
+          .filter((m: unknown) => typeof m === "string")
+          .join("; ")
+          .slice(0, 300)
+      } else if (typeof errJson?.error?.message === "string") {
+        detail = errJson.error.message.slice(0, 300)
+      }
+    } catch {
+      /* detail stays empty */
+    }
+    throw new Error(
+      `mux_create_failed:${res.status}${detail ? `: ${detail}` : ""}`,
+    )
+  }
   const json: unknown = await res.json().catch(() => null)
   if (json == null || typeof json !== "object") {
     throw new Error("mux_create_invalid_response")
