@@ -358,6 +358,15 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     surfaces: [],
   },
   {
+    slug: "listings",
+    label: "Listings & packages",
+    blurb:
+      "Your service listings and care packages (§14.2 / §14.4): the consult types you offer with their durations, and your packages & follow-up plans with their prices — managed here (backed by /api/telemed/listings and /api/telemed/packages over clinical.vet_service_listings / clinical.vet_care_packages) and presented on your public storefront (§14.1) while they are active. The consult fee itself stays admin-set; these are your offers beside it.",
+    roles: ["vet"],
+    module: "vet",
+    surfaces: [],
+  },
+  {
     slug: "teach",
     label: "Teach",
     blurb:

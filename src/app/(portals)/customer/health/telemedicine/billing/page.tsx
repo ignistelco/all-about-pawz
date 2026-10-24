@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Wallet, ShieldCheck, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Wallet, ShieldCheck, RotateCcw, TriangleAlert, Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -42,6 +42,20 @@ interface BillingRow {
   }>;
 }
 
+// §8.5 — product orders off the commerce spine (GET
+// /api/customer/telemedicine/product-orders).
+interface ProductOrder {
+  id: string;
+  status: string;
+  paymentStatus: string | null;
+  fulfillmentStatus: string | null;
+  trackingNumber: string | null;
+  carrier: string | null;
+  totalCents: number | null;
+  items: Array<{ name: string; quantity: number; unitPriceCents: number | null }>;
+  createdAt: string;
+}
+
 const money = (cents: number, currency = 'USD') =>
   `${currency === 'USD' ? '$' : ''}${(cents / 100).toFixed(2)}${currency === 'USD' ? '' : ` ${currency}`}`;
 
@@ -66,6 +80,7 @@ const DEAD_SESSION = ['cancelled', 'no_show', 'failed'];
 
 export default function TelemedicineBillingPage() {
   const [rows, setRows] = useState<BillingRow[]>([]);
+  const [orders, setOrders] = useState<ProductOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -85,6 +100,10 @@ export default function TelemedicineBillingPage() {
       .then((d) => setRows(Array.isArray(d.charges) ? d.charges : []))
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
+    fetch('/api/customer/telemedicine/product-orders', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { orders: [] }))
+      .then((d) => setOrders(Array.isArray(d.orders) ? d.orders : []))
+      .catch(() => setOrders([]));
   }, []);
 
   const pay = async (row: BillingRow) => {
@@ -238,6 +257,67 @@ export default function TelemedicineBillingPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+      <div>
+        <h2 className="text-[15px] font-bold flex items-center gap-2">
+          <Package className="size-4" /> Product orders
+        </h2>
+        <p className="text-[12px] text-muted-foreground mt-0.5">
+          Shop orders you placed — including anything you bought from a
+          veterinarian&rsquo;s recommendation.
+        </p>
+      </div>
+      <div className="bg-card border border-border rounded-xl shadow-card">
+        {orders.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <Package className="size-8 mx-auto text-muted-foreground/50" />
+            <p className="text-[14px] font-medium mt-3">No product orders yet</p>
+            <p className="text-[13px] text-muted-foreground mt-1">
+              Products you order from the shop appear here beside your consult charges.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {orders.map((o) => (
+              <div key={o.id} className="px-5 py-4 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[13px] font-medium">
+                    Order · {fmtDate(o.createdAt)}
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {o.totalCents != null ? (
+                      <span className="text-[13px] font-semibold tabular-nums">
+                        {money(o.totalCents)}
+                      </span>
+                    ) : null}
+                    <span className="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase bg-primary/10 text-primary border-primary/20">
+                      {(o.fulfillmentStatus || o.status || '').replace('_', ' ')}
+                    </span>
+                  </div>
+                </div>
+                <ul className="space-y-0.5">
+                  {o.items.map((it, i) => (
+                    <li key={i} className="text-[12px] text-muted-foreground flex flex-wrap justify-between gap-2">
+                      <span>
+                        {it.name}
+                        {it.quantity > 1 ? ` × ${it.quantity}` : ''}
+                      </span>
+                      {it.unitPriceCents != null ? (
+                        <span className="tabular-nums">{money(it.unitPriceCents)}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                {o.trackingNumber ? (
+                  <p className="text-[12px] text-muted-foreground">
+                    Tracking: {o.carrier ? `${o.carrier} ` : ''}
+                    {o.trackingNumber}
+                  </p>
+                ) : null}
+              </div>
+            ))}
           </div>
         )}
       </div>

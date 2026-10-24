@@ -712,7 +712,12 @@ export async function auditPatientRecordView(
   actorAuthUserId: string | null,
   req: Request,
   petId: string,
-  section: "patient_detail" | "visit_notes" | "medications" | "allergies",
+  section:
+    | "patient_detail"
+    | "visit_notes"
+    | "medications"
+    | "allergies"
+    | "recommendations",
 ): Promise<void> {
   await writeTelemedAudit(client, {
     tenantId: MASTER_TENANT(),
@@ -742,7 +747,9 @@ export async function auditPatientRecordEdit(
     | "patient.medication_removed"
     | "patient.allergy_recorded"
     | "patient.allergy_updated"
-    | "patient.allergy_removed",
+    | "patient.allergy_removed"
+    | "patient.recommendation_recorded"
+    | "patient.recommendation_removed",
   entryId: string,
 ): Promise<void> {
   await writeTelemedAudit(client, {
@@ -753,7 +760,11 @@ export async function auditPatientRecordEdit(
     consultationSessionId: null,
     patientRef: petId,
     details: {
-      section: action.startsWith("patient.medication") ? "medications" : "allergies",
+      section: action.startsWith("patient.medication")
+        ? "medications"
+        : action.startsWith("patient.allergy")
+          ? "allergies"
+          : "recommendations",
       entryId,
       vetId: vet.id,
     },

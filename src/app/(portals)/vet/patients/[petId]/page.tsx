@@ -13,6 +13,11 @@ import { useParams } from 'next/navigation';
 // both lists are writable from this page through the
 // /medications and /allergies sub-routes (relationship-gated,
 // audited), and the owner keeps the same lists for their own pets.
+// The Recommended products section is §22.3 (migration 20261177):
+// the vet recommends real sellable catalog products for this patient
+// through the /recommendations sub-route (picker fed by
+// /api/telemed/catalog/search); the owner reads the same rows under
+// "Recommended by your vet".
 
 type PetMedication = {
   id: string;
@@ -33,6 +38,25 @@ type PetAllergy = {
   severity: 'mild' | 'moderate' | 'severe' | 'life_threatening' | null;
   notedAt: string;
   recordedByType: 'vet' | 'owner';
+};
+
+type VetRecommendation = {
+  id: string;
+  productName: string;
+  brand: string | null;
+  slug: string | null;
+  priceCents: number | null;
+  note: string | null;
+  vetName: string | null;
+  createdAt: string;
+};
+
+type CatalogHit = {
+  id: string;
+  name: string;
+  brand: string | null;
+  slug: string | null;
+  priceCents: number | null;
 };
 
 type PatientDetail = {
@@ -203,6 +227,12 @@ export default function VetPatientDetailPage() {
   });
   const [savingMed, setSavingMed] = useState(false);
   const [savingAllergy, setSavingAllergy] = useState(false);
+  const [recs, setRecs] = useState<VetRecommendation[]>([]);
+  const [recQuery, setRecQuery] = useState('');
+  const [recResults, setRecResults] = useState<CatalogHit[]>([]);
+  const [recSelected, setRecSelected] = useState<CatalogHit | null>(null);
+  const [recNote, setRecNote] = useState('');
+  const [savingRec, setSavingRec] = useState(false);
 
   useEffect(() => {
     if (!petId) return;
@@ -226,6 +256,11 @@ export default function VetPatientDetailPage() {
         setAllergies(
           Array.isArray(detailBody?.patient?.allergies) ? detailBody.patient.allergies : [],
         );
+        const recRes = await fetch(`/api/telemed/patients/${petId}/recommendations`);
+        const recBody = await recRes.json().catch(() => null);
+        if (recRes.ok) {
+          setRecs(Array.isArray(recBody?.recommendations) ? recBody.recommendations : []);
+        }
         const notesBody = await notesRes.json().catch(() => null);
         setNotes(Array.isArray(notesBody?.notes) ? notesBody.notes : []);
       } catch {
@@ -244,6 +279,68 @@ export default function VetPatientDetailPage() {
     const res = await fetch(`/api/telemed/patients/${petId}/allergies`);
     const body = await res.json().catch(() => null);
     if (res.ok) setAllergies(Array.isArray(body?.allergies) ? body.allergies : []);
+  }
+
+  async function refreshRecs() {
+    const res = await fetch(`/api/telemed/patients/${petId}/recommendations`);
+    const body = await res.json().catch(() => null);
+    if (res.ok) setRecs(Array.isArray(body?.recommendations) ? body.recommendations : []);
+  }
+
+  async function searchRecProducts(q: string) {
+    setRecQuery(q);
+    setRecSelected(null);
+    if (q.trim().length < 2) {
+      setRecResults([]);
+      return;
+    }
+    const res = await fetch(`/api/telemed/catalog/search?q=${encodeURIComponent(q)}`).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    setRecResults(res?.ok && Array.isArray(body?.results) ? body.results : []);
+  }
+
+  async function addRec(e: React.FormEvent) {
+    e.preventDefault();
+    if (!recSelected) {
+      setActionError('Choose a product from the search results to recommend.');
+      return;
+    }
+    setSavingRec(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/telemed/patients/${petId}/recommendations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          catalogItemId: recSelected.id,
+          note: recNote || null,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setActionError(body?.error ?? 'Could not add the recommendation.');
+        return;
+      }
+      setRecQuery('');
+      setRecResults([]);
+      setRecSelected(null);
+      setRecNote('');
+      await refreshRecs();
+    } finally {
+      setSavingRec(false);
+    }
+  }
+
+  async function removeRec(r: VetRecommendation) {
+    setActionError(null);
+    const res = await fetch(`/api/telemed/patients/${petId}/recommendations/${r.id}`, {
+      method: 'DELETE',
+    }).catch(() => null);
+    if (!res?.ok) {
+      setActionError('That recommendation could not be withdrawn. Please try again.');
+      return;
+    }
+    await refreshRecs();
   }
 
   async function addMed(e: React.FormEvent) {
@@ -630,6 +727,98 @@ export default function VetPatientDetailPage() {
             className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             {savingAllergy ? 'Saving…' : 'Add allergy'}
+          </button>
+        </form>
+      </Section>
+
+      <Section title="Recommended products">
+        <p className="mb-3 text-xs text-gray-500">
+          Over-the-counter and diet products you recommend for this patient (§22.3). The owner
+          sees these under “Recommended by your vet” and buys through the shop.
+        </p>
+        {recs.length === 0 ? (
+          <Empty text="No products recommended for this patient yet. Search the catalog below to add the first one." />
+        ) : (
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            {recs.map((r) => (
+              <li key={r.id} className="flex items-start justify-between gap-4 px-4 py-3">
+                <div>
+                  <span className="font-medium text-gray-900">{r.productName}</span>
+                  <span className="text-gray-500">
+                    {r.brand ? ` · ${r.brand}` : ''}
+                    {r.priceCents != null ? ` · $${(r.priceCents / 100).toFixed(2)}` : ''}
+                    {' '}· recommended {fmtDate(r.createdAt)}
+                    {r.vetName ? ` by ${r.vetName}` : ''}
+                  </span>
+                  {r.note ? <div className="text-gray-600">{r.note}</div> : null}
+                </div>
+                <button
+                  onClick={() => removeRec(r)}
+                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                >
+                  Withdraw
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={addRec} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
+          <h3 className="text-sm font-semibold text-gray-900">Recommend a product</h3>
+          <label className="block text-xs text-gray-500">
+            Search the catalog
+            <input
+              className={inputCls}
+              value={recQuery}
+              onChange={(e) => searchRecProducts(e.target.value)}
+              placeholder="e.g. joint supplement, dental chews, sensitive-stomach food"
+            />
+          </label>
+          {recResults.length > 0 && !recSelected ? (
+            <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+              {recResults.map((h) => (
+                <li key={h.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecSelected(h);
+                      setRecQuery(h.name);
+                      setRecResults([]);
+                    }}
+                    className="w-full px-4 py-2 text-left hover:bg-gray-50"
+                  >
+                    <span className="font-medium text-gray-900">{h.name}</span>
+                    <span className="text-gray-500">
+                      {h.brand ? ` · ${h.brand}` : ''}
+                      {h.priceCents != null ? ` · $${(h.priceCents / 100).toFixed(2)}` : ''}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {recSelected ? (
+            <p className="text-sm text-gray-700">
+              Selected: <span className="font-medium text-gray-900">{recSelected.name}</span>
+              {recSelected.priceCents != null
+                ? ` · $${(recSelected.priceCents / 100).toFixed(2)}`
+                : ''}
+            </p>
+          ) : null}
+          <label className="block text-xs text-gray-500">
+            Note for the owner (optional)
+            <input
+              className={inputCls}
+              value={recNote}
+              onChange={(e) => setRecNote(e.target.value)}
+              placeholder="Why this product, how to use it"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={savingRec || !recSelected}
+            className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {savingRec ? 'Saving…' : 'Add recommendation'}
           </button>
         </form>
       </Section>

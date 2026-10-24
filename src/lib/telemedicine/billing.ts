@@ -174,11 +174,14 @@ export type { TelemedVetActor }
 //   §15.3's pricing store is likewise absent). Nothing is presented
 //   as a schedule that is not a recorded fact.
 //
-//   §8.5 PRODUCT ORDERS — NAMED, not built. No telemed product-order
-//   store exists; product orders bill through the commerce spine and
-//   the marketplace Connect model (the admin lineage's domain), and
-//   the vet-recommendation record §22.3 would attach to is itself
-//   gated (no store). Nothing telemed-shaped exists to read.
+//   §8.5 PRODUCT ORDERS — the READ is built (2026-10-24,
+//   lib/telemedicine/product-orders.ts + GET
+//   /api/customer/telemedicine/product-orders, presented on the
+//   owner's billing page). There is still deliberately NO telemed
+//   product-order store: orders bill through the commerce spine, and
+//   this face reads the owner's records off it (shop customer id /
+//   CRM id / account email), including anything bought off a §22.3
+//   recommendation — whose store now exists (migration 20261177).
 //
 //   AUDIT (writeTelemedAudit, HIPAA standard, actor ID-tagged —
 //   vocabulary registered in audit.ts):
