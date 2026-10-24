@@ -83,12 +83,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const { isPublic, seller } = await resolveShopSeller(slug)
   if (!isPublic || !seller) {
-    // Not a public seller: the page body serves the search home for
-    // the slug's words (owner doctrine 2026-10-22 — no 404 pages).
-    const terms = queryFromSegments([slug])
+    // Not a public seller: no such shop. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
     return {
-      title: `Search: ${terms} | All About Pawz`,
-      robots: { index: false, follow: true },
+      title: "Page not found | All About Pawz",
+      robots: { index: false, follow: false },
     }
   }
   return {

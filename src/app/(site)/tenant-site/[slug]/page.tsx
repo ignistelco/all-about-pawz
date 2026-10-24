@@ -46,10 +46,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   const destination = footerDestination(slug)
   if (!destination) {
-    const terms = queryFromSegments([slug])
+    // No tenant page and no destination: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
     return {
-      title: `Search: ${terms} | All About Pawz`,
-      robots: { index: false, follow: true },
+      title: "Page not found | All About Pawz",
+      robots: { index: false, follow: false },
     }
   }
   return {

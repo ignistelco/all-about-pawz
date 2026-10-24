@@ -38,11 +38,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const city = CITY_LANDINGS.find(c => c.slug === slug)
   const isHub = slug === SHELBY_HUB.slug
 
+  // No such city page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
   if (!city && !isHub) {
-    const terms = queryFromSegments([slug])
     return {
-      title: `Search: ${terms} | All About Pawz`,
-      robots: { index: false, follow: true },
+      title: "Page not found | All About Pawz",
+      robots: { index: false, follow: false },
     }
   }
 

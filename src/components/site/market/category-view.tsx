@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { permanentRedirect } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import type { Metadata } from "next"
 import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 
@@ -354,10 +354,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
 
   if (segments.length === 0) return <SearchHome query={queryFromSegments(segments)} />
 
-  // The old /shop/category/... URL shape is retired. Like every
-  // unmatched path it gets a home in place — the shop search for the
-  // path's words (owner doctrine 2026-10-22: no 404 pages).
-  if (segments[0] === "category") return <SearchHome query={queryFromSegments(segments)} />
+  // The old /shop/category/... URL shape is retired and gone.
+  // Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  if (segments[0] === "category") notFound()
 
   // ---- UNIFIED taxonomy routes (owner directive 2026-10-21) ----
   // /shop/<category> and /shop/<category>/<sub> — the cross-animal hubs of
@@ -433,10 +432,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     // first: a resolution can carry both flags, and the canonical
     // address is the useful destination.
     if (segmentsRedirect(resolved, segments)) permanentRedirect(resolved.canonicalPath as string)
-    // Unknown segment under a known animal: no dead end — the address
-    // serves the shop search for the path's words (owner doctrine
-    // 2026-10-22: no 404 pages).
-    if (resolved.notFound) return <SearchHome query={queryFromSegments(segments)} />
+    // Unknown segment under a known animal: no such page.
+    // Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+    if (resolved.notFound) notFound()
 
     const animalName = resolved.animal.name.replace(" Supplies", "")
     const animalPath = `/shop/${resolved.animal.slug}`
@@ -733,7 +731,6 @@ export async function CategoryView({ params, searchParams }: PageProps) {
       permanentRedirect(`/products/${segments[0]}`)
     }
   }
-  // Nothing resolved: the address serves the shop search for the
-  // path's words in place (owner doctrine 2026-10-22: no 404 pages).
-  return <SearchHome query={queryFromSegments(segments)} />
+  // Nothing resolved: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  notFound()
 }
