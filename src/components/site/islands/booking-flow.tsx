@@ -53,6 +53,21 @@ function customerError(data: any, fallback: string): string {
 const STEP_LABELS = ["Sign in", "Pet", "Service", "Time", "Review"]
 const GOOGLE_HREF = "/api/auth/google?portal=customer&next=%2Fbook%2Fappointment"
 
+// Booking steps must never hang on a server call. Every fetch in this
+// flow carries a hard timeout and fails fast to a usable state: a hung
+// /api/customer/pets or /api/booking/menu used to leave the PET step on
+// two grey skeleton bars forever, with no way forward. Now the step
+// chrome renders immediately, the registry fills in as background
+// enhancement when/if it arrives, and a failed or hung fetch degrades to
+// the add-pet form (PET), an honest retry box (SERVICE), or an empty
+// slot list with a retry (TIME) — never an infinite skeleton.
+const FETCH_TIMEOUT_MS = 8000
+function fetchWithTimeout(input: string, init?: RequestInit, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer))
+}
+
 // The paw slider — 6 levels, small paw to large paw. Users rarely know
 // pounds, so they pick a paw; the level writes the representative weight
 // and the size tier the salon prices by.
@@ -638,6 +653,10 @@ export function BookingFlow() {
   const mounted = useMounted()
 
   const [menu, setMenu] = useState<MenuData | null>(null)
+  // Bounded menu failure: the mount fetch times out (see fetchWithTimeout)
+  // instead of hanging, and a failed menu renders an honest retry box in
+  // the SERVICE step — never infinite skeletons.
+  const [menuFailed, setMenuFailed] = useState(false)
   const [session, setSession] = useState<SessionUser>(null)
   const [sessionChecked, setSessionChecked] = useState(false)
   const [pets, setPets] = useState<PetOption[] | null>(null)
@@ -659,7 +678,7 @@ export function BookingFlow() {
 
   const loadSession = useCallback(async (): Promise<SessionUser> => {
     try {
-      const res = await fetch("/api/auth/portal-session", { cache: "no-store" })
+      const res = await fetchWithTimeout("/api/auth/portal-session", { cache: "no-store" })
       const data = await res.json()
       const user = data?.user || null
       setSession(user)
@@ -673,7 +692,7 @@ export function BookingFlow() {
 
   const reloadPets = useCallback(async (): Promise<PetOption[]> => {
     try {
-      const res = await fetch("/api/customer/pets", { cache: "no-store" })
+      const res = await fetchWithTimeout("/api/customer/pets", { cache: "no-store" })
       if (!res.ok) {
         setPets([])
         return []
@@ -709,6 +728,24 @@ export function BookingFlow() {
     })
   }, [])
 
+  // The menu fetch, retried from the SERVICE step's failure box. Prefill
+  // classification is a mount-time concern only and is not re-applied here.
+  const retryMenu = useCallback(async () => {
+    setMenuFailed(false)
+    try {
+      const res = await fetchWithTimeout("/api/booking/menu")
+      if (!res.ok) {
+        setMenuFailed(true)
+        return
+      }
+      const d = await res.json()
+      if (d && typeof d === "object") setMenu(d as MenuData)
+      else setMenuFailed(true)
+    } catch {
+      setMenuFailed(true)
+    }
+  }, [])
+
   // The magic-link return: Supabase dropped tokens in the hash — install the
   // session client-side, ask the server to finalize, then the flow resumes.
   useEffect(() => {
@@ -735,10 +772,14 @@ export function BookingFlow() {
 
   // Load the menu + session + URL mode on mount
   useEffect(() => {
-    fetch("/api/booking/menu")
+    fetchWithTimeout("/api/booking/menu")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d && typeof d === "object") setMenu(d as MenuData)
+        if (!d || typeof d !== "object") {
+          setMenuFailed(true)
+          return
+        }
+        setMenu(d as MenuData)
         // Pawzsly handoff: ?svc=id,id&date=YYYY-MM-DD&time=9:30 AM&pet=&breed=&weight=
         // lands the flow pre-filled — the store persists, so sign-in round
         // trips keep the prefill. Classified against the live menu here
@@ -765,7 +806,9 @@ export function BookingFlow() {
           window.history.replaceState(null, "", window.location.pathname)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        setMenuFailed(true)
+      })
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot mount: session bootstrap + URL mode detection (repo convention).
     loadSession()
 
@@ -903,7 +946,7 @@ export function BookingFlow() {
     if (!id) return
     let pet: PetOption | null = null
     try {
-      const res = await fetch("/api/customer/pets", { cache: "no-store" })
+      const res = await fetchWithTimeout("/api/customer/pets", { cache: "no-store" })
       if (res.ok) {
         const d = await res.json()
         pet = (Array.isArray(d?.pets) ? (d.pets as PetOption[]) : []).find((p) => p.id === id) || null
@@ -1011,19 +1054,18 @@ export function BookingFlow() {
 
       <div className={cn(flow.step === 0 ? "mt-8" : "mt-6")}>
         {flow.step === 0 && (
-          <StepSignin flow={flow} session={session} sessionChecked={sessionChecked} reloadSession={loadSession} />
+          <StepSignin flow={flow} session={session} reloadSession={loadSession} />
         )}
         {flow.step === 1 && (
           <StepPet
             flow={flow}
-            menu={menu}
             pets={pets}
             selectPet={selectPet}
             openPetModal={(mode, pet) => setPetModal((m) => ({ mode, pet, seq: (m?.seq ?? 0) + 1 }))}
           />
         )}
         {flow.step === 2 && (
-          <StepService flow={flow} menu={menu} cart={cart} tier={tier} pawRange={pawRange} />
+          <StepService flow={flow} menu={menu} menuFailed={menuFailed} onRetryMenu={retryMenu} cart={cart} tier={tier} pawRange={pawRange} />
         )}
         {flow.step === 3 && <StepTime flow={flow} menu={menu} requestReview={requestReview} />}
         {flow.step === 4 && (
@@ -1070,12 +1112,10 @@ function dateLabel(iso: string): string {
 function StepSignin({
   flow,
   session,
-  sessionChecked,
   reloadSession,
 }: {
   flow: FlowStore
   session: SessionUser
-  sessionChecked: boolean
   reloadSession: () => Promise<SessionUser>
 }) {
   const [email, setEmail] = useState(flow.signupEmail)
@@ -1106,7 +1146,7 @@ function StepSignin({
     }
   }
 
-  if (session && sessionChecked) {
+  if (session) {
     const first = (session.name || session.email || "friend").split(" ")[0]
     return (
       <section aria-labelledby="signin-heading">
@@ -1180,50 +1220,43 @@ function StepSignin({
         title="Tell us who you are"
         sub="Sign in with Google or your email — your appointments stay manageable in your portal."
       />
-      {sessionChecked ? (
-        <>
-          <GoogleFlowButton />
-          <Divider label="or" />
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (/.+@.+\..+/.test(email)) submitEmail()
-            }}
-          >
-            <label htmlFor="signup-email" className={LABEL_CLS}>
-              Email
-            </label>
-            <input
-              id="signup-email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={cn(INPUT_CLS, "mt-2")}
-            />
-            {error && (
-              <p className="mt-2.5 text-[13px] font-medium text-red-700" role="alert">
-                {error}
-              </p>
-            )}
-            <PrimaryAction type="submit" disabled={sending || !/.+@.+\..+/.test(email)} className="mt-3">
-              {sending && <SpinnerIcon className="h-4 w-4 animate-spin" />}
-              Email me a sign-in link
-            </PrimaryAction>
-          </form>
-          <p className="mt-3 text-center text-[12px] leading-relaxed text-neutral-400">
-            No password to remember — the link signs you straight in.
+      {/* The sign-in form renders immediately — it never waits on the
+          session check. A hung session fetch used to leave this step on
+          skeletons with no way to sign in at all. */}
+      <GoogleFlowButton />
+      <Divider label="or" />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (/.+@.+\..+/.test(email)) submitEmail()
+        }}
+      >
+        <label htmlFor="signup-email" className={LABEL_CLS}>
+          Email
+        </label>
+        <input
+          id="signup-email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className={cn(INPUT_CLS, "mt-2")}
+        />
+        {error && (
+          <p className="mt-2.5 text-[13px] font-medium text-red-700" role="alert">
+            {error}
           </p>
-        </>
-      ) : (
-        <div className="space-y-3">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-4 w-16" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      )}
+        )}
+        <PrimaryAction type="submit" disabled={sending || !/.+@.+\..+/.test(email)} className="mt-3">
+          {sending && <SpinnerIcon className="h-4 w-4 animate-spin" />}
+          Email me a sign-in link
+        </PrimaryAction>
+      </form>
+      <p className="mt-3 text-center text-[12px] leading-relaxed text-neutral-400">
+        No password to remember — the link signs you straight in.
+      </p>
       <StepActions first nextDisabled={!session} />
     </section>
   )
@@ -1264,13 +1297,11 @@ function GoogleFlowButton() {
 // ---------------------------------------------------------------------------
 function StepPet({
   flow,
-  menu,
   pets,
   selectPet,
   openPetModal,
 }: {
   flow: FlowStore
-  menu: MenuData | null
   pets: PetOption[] | null
   selectPet: (p: PetOption) => void
   openPetModal: (mode: PetModalMode, pet?: PetOption) => void
@@ -1288,12 +1319,14 @@ function StepPet({
         sub="Your pet info saves to your account — size sets the price."
       />
 
-      {pets === null || !menu ? (
-        <div className="space-y-3">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : pets.length > 0 ? (
+      {/* The PET step renders IMMEDIATELY — its body uses no menu data
+          and no registry data to offer the add-pet form, so neither fetch
+          gates it. While the registry is still loading (pets === null) the
+          add-pet card shows with a loading note, and the saved-pet list
+          fills in as background enhancement when/if it arrives. A hung or
+          failed registry fetch degrades to the same add-pet card — the
+          user is never stuck on skeleton bars. */}
+      {pets !== null && pets.length > 0 ? (
         <>
           <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:p-5">
             <label htmlFor="pet-select" className={LABEL_CLS}>
@@ -1360,6 +1393,11 @@ function StepPet({
           <PrimaryAction onClick={() => openPetModal("add")} className="mt-4">
             Add your dog
           </PrimaryAction>
+          {pets === null && (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-neutral-500" aria-live="polite">
+              Loading your saved pets — your list will appear here when it arrives.
+            </p>
+          )}
         </div>
       )}
 
@@ -1420,11 +1458,11 @@ function PetModal({
         weightLbs,
         ...(mode === "edit" && pet ? { id: pet.id } : {}),
       }
-      const res = await fetch("/api/customer/pets", {
+      const res = await fetchWithTimeout("/api/customer/pets", {
         method: mode === "edit" ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-      })
+      }, 15000)
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data?.pet) {
         setError(customerError(data, "Could not save — please try again."))
@@ -1562,17 +1600,46 @@ function PetModal({
 function StepService({
   flow,
   menu,
+  menuFailed,
+  onRetryMenu,
   cart,
   tier,
   pawRange,
 }: {
   flow: FlowStore
   menu: MenuData | null
+  menuFailed: boolean
+  onRetryMenu: () => void
   cart: Cart | null
   tier: SizeTier | null
   pawRange: string
 }) {
   if (!menu) {
+    // The menu fetch is time-bounded (8s), so skeletons here are brief.
+    // A failed menu renders an honest retry box instead of skeletons
+    // forever — the booking details the customer already entered are
+    // still saved in the flow store.
+    if (menuFailed) {
+      return (
+        <section aria-labelledby="service-heading">
+          <StepHeading
+            id="service-heading"
+            title="Select Service"
+            sub="Prices for your dog’s size."
+          />
+          <div className="rounded-lg border border-gold/40 bg-amber-50/60 p-5">
+            <p className="type-body text-[15px] font-bold text-ink">We couldn’t load the service menu</p>
+            <p className="mt-1 text-[13.5px] leading-relaxed text-neutral-500">
+              Your booking details are still saved — try loading the menu again.
+            </p>
+            <PrimaryAction onClick={onRetryMenu} className="mt-4">
+              Try again
+            </PrimaryAction>
+          </div>
+          <StepActions onPrev={() => flow.setStep(1)} onNext={() => flow.setStep(3)} nextDisabled />
+        </section>
+      )
+    }
     return (
       <section aria-busy="true">
         <div className="space-y-3">
@@ -1829,11 +1896,17 @@ function StepTime({
   // synchronously inside the effect (React 19 rule).
   const [resolvedDate, setResolvedDate] = useState("")
   const loadingSlots = !!flow.date && flow.date !== resolvedDate
+  // A failed or timed-out availability fetch is NOT "fully booked" — it
+  // renders its own honest message with a retry, and the calendar stays
+  // usable (picking another day re-fetches).
+  const [slotsFailed, setSlotsFailed] = useState(false)
+  const [slotsNonce, setSlotsNonce] = useState(0)
 
   useEffect(() => {
     if (!flow.date) return
     let alive = true
-    fetch(`/api/availability?date=${flow.date}&duration=120`)
+    setSlotsFailed(false)
+    fetchWithTimeout(`/api/availability?date=${flow.date}&duration=120`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!alive) return
@@ -1844,17 +1917,18 @@ function StepTime({
       .catch(() => {
         if (alive) {
           setSlots([])
+          setSlotsFailed(true)
           setResolvedDate(flow.date)
         }
       })
     return () => {
       alive = false
     }
-  }, [flow.date])
+  }, [flow.date, slotsNonce])
 
   const morning = (slots || []).filter((t) => /AM$/i.test(t))
   const afternoon = (slots || []).filter((t) => /PM$/i.test(t))
-  const noSlots = !!flow.date && flow.date === resolvedDate && slots.length === 0
+  const noSlots = !!flow.date && flow.date === resolvedDate && slots.length === 0 && !slotsFailed
 
   // The collapsible sections (reference design): Morning starts expanded,
   // Afternoon collapsed; the section holding the SELECTED time is always
@@ -1951,6 +2025,13 @@ function StepTime({
                 <div className="mt-4 space-y-3">
                   <Skeleton className="h-14 w-full" />
                   <Skeleton className="h-14 w-full" />
+                </div>
+              ) : slotsFailed ? (
+                <div className="mt-4 rounded-lg border border-gold/40 bg-amber-50/60 p-4">
+                  <p className="text-[13.5px] text-ink">We couldn’t load times for this day — the calendar still works, and your booking details are saved.</p>
+                  <PrimaryAction onClick={() => { setResolvedDate(""); setSlotsNonce((n) => n + 1) }} className="mt-3">
+                    Try again
+                  </PrimaryAction>
                 </div>
               ) : noSlots ? (
                 <div className="mt-4 rounded-lg border border-gold/40 bg-amber-50/60 p-4 text-[13.5px] text-ink">
