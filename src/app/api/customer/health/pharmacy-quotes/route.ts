@@ -24,7 +24,7 @@ async function session() {
   const raw =
     jar.get("pawz_session")?.value || jar.get("pawz-session")?.value || jar.get("session")?.value
   if (!raw) return null
-  const payload = await verifySessionToken(raw).catch(() => null)
+  const payload = verifySessionToken(raw)
   return payload ? sessionFromPayload(payload) : null
 }
 
