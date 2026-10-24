@@ -90,10 +90,75 @@ async function bustSellerShopPage(c: any, sellerId: string) {
 
 export class LiveRefusal extends Error {
   status: number
-  constructor(message: string, status = 400) {
+  /** Stable, secret-free machine code (e.g. "mux_http_401") — the
+   *  route serializes it alongside the message so a failure is
+   *  diagnosable without ever exposing a credential or a response
+   *  body (which carries the stream key). */
+  code?: string
+  constructor(message: string, status = 400, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
+}
+
+/**
+ * Translate a Mux provisioning throw into an honest refusal. The
+ * executor (lib/streaming/mux.ts) already throws stable, secret-free
+ * codes — mux_create_failed:<http-status>, mux_create_network_error,
+ * mux_create_invalid_response, mux_response_missing_id_or_stream_key
+ * — and the previous code DISCARDED all of them behind one generic
+ * 502, which made a credentials failure indistinguishable from a
+ * Mux outage. The Mux HTTP status is not a secret and the response
+ * body is never read into the message (it carries the stream key).
+ */
+function muxProvisioningRefusal(e: unknown): LiveRefusal {
+  const msg = e instanceof Error ? e.message : ""
+  const failed = /^mux_create_failed:(\d+)$/.exec(msg)
+  if (failed) {
+    const status = failed[1]
+    if (status === "401") {
+      return new LiveRefusal(
+        "The streaming service rejected the platform's streaming credentials (Mux HTTP 401). The Mux token pair needs re-plugging — nothing was created.",
+        502,
+        "mux_http_401",
+      )
+    }
+    if (status === "403") {
+      return new LiveRefusal(
+        "The streaming service refused the live creation (Mux HTTP 403) — the token pair lacks permission for live streams. Nothing was created.",
+        502,
+        "mux_http_403",
+      )
+    }
+    return new LiveRefusal(
+      `The streaming service refused the live creation (Mux HTTP ${status}). Nothing was created — please try again.`,
+      502,
+      `mux_http_${status}`,
+    )
+  }
+  if (msg === "mux_create_network_error") {
+    return new LiveRefusal(
+      "The streaming service couldn't be reached (network error). Nothing was created — please try again.",
+      502,
+      "mux_network_error",
+    )
+  }
+  if (
+    msg === "mux_create_invalid_response" ||
+    msg === "mux_response_missing_id_or_stream_key"
+  ) {
+    return new LiveRefusal(
+      "The streaming service answered, but its response was missing the stream details. Nothing was created — please try again.",
+      502,
+      "mux_invalid_response",
+    )
+  }
+  return new LiveRefusal(
+    "Your live couldn't be set up on the streaming service. Nothing was created — please try again.",
+    502,
+    "mux_provision_failed",
+  )
 }
 
 /** Every column a non-ingest read may see — stream_key is NOT here. */
@@ -278,11 +343,11 @@ export async function createLive(
   let provisioned: ProvisionedStream
   try {
     provisioned = await createMuxLiveStreamLive(creds)
-  } catch {
-    throw new LiveRefusal(
-      "Your live couldn't be set up on the streaming service. Nothing was created — please try again.",
-      502,
-    )
+  } catch (e) {
+    // Never a generic 502: the executor's status/code reaches the
+    // seller, so a 401 (bad token pair) is distinguishable from a
+    // Mux outage or a malformed response.
+    throw muxProvisioningRefusal(e)
   }
   // The Mux stream now EXISTS. Every write below either completes
   // the record or the stream is disabled best-effort before the

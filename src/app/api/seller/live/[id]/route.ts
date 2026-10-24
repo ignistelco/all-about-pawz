@@ -83,7 +83,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ ok: true, live })
   } catch (e: any) {
     if (e instanceof LiveRefusal) {
-      return NextResponse.json({ ok: false, error: e.message }, { status: e.status })
+      return NextResponse.json(
+        { ok: false, error: e.message, ...(e.code ? { code: e.code } : {}) },
+        { status: e.status },
+      )
     }
     return NextResponse.json(
       { ok: false, error: e?.message || "Failed to end live" },
