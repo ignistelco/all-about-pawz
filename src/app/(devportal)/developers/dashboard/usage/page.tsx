@@ -30,7 +30,12 @@ type Usage = {
  * No server-side pre-fetch — the dashboard shell is on screen instantly.
  */
 export default function UsagePage() {
-  const { data, loading } = useFetch<Usage>("/api/dashboard/usage");
+  const { data, loading, error } = useFetch<Usage>("/api/dashboard/usage");
+  // Straight-line (owner doctrine, 2026-10-24): a failed read THROWS to
+  // the error boundary. It never renders as a message and never disguises
+  // itself as an empty account. A broken read is an engineering incident
+  // to fix at the source, not a state to design around.
+  if (error) throw new Error(error);
 
   return (
     <div className="mx-auto w-full max-w-[1000px] space-y-6">
