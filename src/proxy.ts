@@ -26,6 +26,70 @@ const RESERVED_SUBDOMAINS = new Set([
   "partners", "seller", "customer", "employee", "vet", "ads", "auth",
 ])
 
+// Top-level route segments the app itself owns (src/app's first-level
+// routes and the (site) group's children). A tenant template page may
+// never shadow one of these: routing precedence gives them to the real
+// route on master and tenant hosts alike, so the template rewrite
+// below skips them. Hand-maintained mirror of the route tree, same
+// rationale as RESERVED_SUBDOMAINS above.
+const RESERVED_ROUTE_SEGMENTS = new Set([
+  "access-customer", "access-seller", "account", "admin", "admin-login",
+  "checkout", "classroom", "create-account", "customer", "employee",
+  "learn", "about", "ads", "advertise", "affiliate",
+  "become-a-grooming-partner", "become-a-pharmacy-partner",
+  "become-a-seller", "become-a-veterinary-partner", "book",
+  "brand-opt-out", "developers", "dmca", "docs", "e-triage", "feedback",
+  "free-shipping", "gallery", "gift-cards", "go-live", "help",
+  "leave-feedback", "legal", "offers", "onboarding", "open-a-ticket",
+  "opt-out", "partner-u", "partners", "pet-education", "pet-insurance",
+  "policies", "pricing", "process", "seller", "services", "shop",
+  "shop-by-animal", "sitemap", "start-a-return", "subscriptions",
+  "support", "telemed", "tenant-site", "veterinary-partners",
+])
+
+// Published custom site templates (key + pages), 60s edge cache — the
+// same TTL the app-side loader (site-templates-db) converges on.
+let templatePagesCache: {
+  at: number
+  rows: Array<{ key: string; pages: unknown }>
+} | null = null
+
+/** True when a PUBLISHED custom template named `templateKey` defines a
+ * page with slug `segment`. This is the edge half of
+ * resolveTenantTemplatePage: it makes the ROUTING decision only. The
+ * (site)/tenant-site/[slug] route re-resolves authoritatively when it
+ * renders, and any failure here answers false (no rewrite) so a tenant
+ * host degrades to the normal route, never to a broken page. */
+async function tenantTemplateHasPage(
+  supabaseUrl: string,
+  supabaseKey: string,
+  templateKey: string,
+  segment: string,
+): Promise<boolean> {
+  try {
+    const now = Date.now()
+    if (!templatePagesCache || now - templatePagesCache.at > 60_000) {
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/site_templates?select=key,pages,status&status=eq.published`,
+        {
+          headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` },
+          signal: AbortSignal.timeout(2000),
+        },
+      )
+      if (!res.ok) return false
+      const rows = await res.json().catch(() => null)
+      templatePagesCache = { at: now, rows: Array.isArray(rows) ? rows : [] }
+    }
+    const tpl = templatePagesCache.rows.find((r) => r.key === templateKey)
+    const pages = Array.isArray(tpl?.pages)
+      ? (tpl.pages as Array<{ slug?: unknown }>)
+      : []
+    return pages.some((p) => p?.slug === segment)
+  } catch {
+    return false
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const host = (request.headers.get("host") || "").toLowerCase()
   const pathname = request.nextUrl.pathname
@@ -52,6 +116,9 @@ export async function proxy(request: NextRequest) {
   //   x-tenant-slug, x-tenant-id, x-tenant-subscription-status,
   //   x-tenant-locked (1 when a subscription is on record and not
   //   active/trialing — the same predicate as the enforcement read).
+  // A slug that names a page of the tenant's published site template
+  // is rewritten to the dynamic (site)/tenant-site/[slug] route — see
+  // tenantTemplateHasPage below.
   // Unknown or reserved slugs fall through to the main site untouched.
   // API routes are outside this proxy's matcher (house pattern): their
   // tenant scope comes from the session, not the host header.
@@ -62,29 +129,64 @@ export async function proxy(request: NextRequest) {
       const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
       if (supabaseUrl && supabaseKey && !supabaseUrl.startsWith("your-")) {
         try {
-          const res = await fetch(
-            `${supabaseUrl}/rest/v1/tenants?select=id,slug,subscription_status,stripe_subscription_id&slug=eq.${encodeURIComponent(sub)}&status=eq.active&limit=1`,
-            { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } },
-          )
-          if (res.ok) {
-            const rows = (await res.json()) as Array<{
-              id: string; slug: string;
-              subscription_status: string | null;
-              stripe_subscription_id: string | null;
-            }>
-            const t = rows?.[0]
-            if (t) {
-              const headers = new Headers(request.headers)
-              headers.set("x-tenant-slug", t.slug)
-              headers.set("x-tenant-id", t.id)
-              headers.set("x-tenant-subscription-status", t.subscription_status || "")
-              const locked =
-                !!t.stripe_subscription_id &&
-                t.subscription_status !== "active" &&
-                t.subscription_status !== "trialing"
-              headers.set("x-tenant-locked", locked ? "1" : "0")
-              return NextResponse.next({ request: { headers } })
+          const restHeaders = { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
+          const readTenant = async (cols: string) => {
+            const res = await fetch(
+              `${supabaseUrl}/rest/v1/tenants?select=${cols}&slug=eq.${encodeURIComponent(sub)}&status=eq.active&limit=1`,
+              { headers: restHeaders, signal: AbortSignal.timeout(2000) },
+            )
+            if (!res.ok) return null
+            const rows = await res.json().catch(() => null)
+            return Array.isArray(rows) ? rows : null
+          }
+          // The template columns ride along when the schema carries
+          // them; on an older database the base read still resolves
+          // the tenant (same fallback shape as site-tenant.ts).
+          type TenantRow = {
+            id: string; slug: string;
+            subscription_status: string | null;
+            stripe_subscription_id: string | null;
+            website_mode?: string | null;
+            template_key?: string | null;
+          }
+          const rows =
+            (await readTenant("id,slug,subscription_status,stripe_subscription_id,website_mode,template_key")) ??
+            (await readTenant("id,slug,subscription_status,stripe_subscription_id"))
+          const t = (rows as TenantRow[] | null)?.[0]
+          if (t) {
+            const headers = new Headers(request.headers)
+            headers.set("x-tenant-slug", t.slug)
+            headers.set("x-tenant-id", t.id)
+            headers.set("x-tenant-subscription-status", t.subscription_status || "")
+            const locked =
+              !!t.stripe_subscription_id &&
+              t.subscription_status !== "active" &&
+              t.subscription_status !== "trialing"
+            headers.set("x-tenant-locked", locked ? "1" : "0")
+
+            // Tenant template pages: when this tenant's website is
+            // platform-templated and its published custom template
+            // defines a page for this single-segment slug, the page is
+            // host-dependent — it renders on the dynamic twin route,
+            // keeping (site)/[slug] host-independent and statically
+            // generatable (the 2026-10-23 root-500 fix). Reserved
+            // segments keep their real routes; any check failure
+            // falls through to the normal route untouched.
+            const segment = /^\/([^/]+)$/.exec(pathname)?.[1]
+            if (
+              segment &&
+              !RESERVED_ROUTE_SEGMENTS.has(segment) &&
+              t.website_mode === "template" &&
+              t.template_key &&
+              (await tenantTemplateHasPage(supabaseUrl, supabaseKey, t.template_key, segment))
+            ) {
+              return NextResponse.rewrite(
+                new URL(`/tenant-site/${segment}`, request.nextUrl.origin),
+                { request: { headers } },
+              )
             }
+
+            return NextResponse.next({ request: { headers } })
           }
         } catch {
           // Resolution failure never breaks the main site: fall through.
