@@ -259,7 +259,14 @@ export async function completeSelfServeGroomerLeads(args: {
   if (!ticketRef) {
     ticketRef = await withPg(async (client) => {
       const t = await fileDeskTicket(client, tenant, {
-        requesterType: "employee",
+        // support_tickets' requester CHECK: 'employee' requires a
+        // crm_staff id (platform staff — a partner is not staff), and
+        // there is no 'groomer' requester type. A leads partner is an
+        // external requester in the desk's vocabulary (name + email,
+        // no internal ids); the partner semantics ride in metadata.
+        // Filing as 'employee' violated the CHECK and the ticket was
+        // silently lost — the door reported completion with no record.
+        requesterType: "external",
         requesterUserId: args.userId,
         requesterName: input.businessName.trim(),
         requesterEmail: email,
