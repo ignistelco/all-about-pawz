@@ -46,7 +46,7 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProd
 
         {/* Sticky table of contents (left rail) */}
         <aside className="hidden lg:block lg:col-span-4">
-          <div className="sticky top-28 border border-[#eceef0] bg-[#fafafa] p-6">
+          <div className="sticky top-[var(--headstack-h,138px)] border border-[#eceef0] bg-[#fafafa] p-6">
             <div className="mb-4 border-b border-[#eceef0] pb-3 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
               Guide outline &amp; sections
             </div>

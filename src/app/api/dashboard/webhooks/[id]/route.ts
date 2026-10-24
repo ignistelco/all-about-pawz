@@ -49,7 +49,8 @@ export async function PATCH(
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[dashboard] request failed:", error);
+    return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json({ webhook: data });
@@ -76,7 +77,8 @@ export async function DELETE(
     .eq("id", id);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[dashboard] request failed:", error);
+    return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true });

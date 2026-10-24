@@ -31,13 +31,12 @@ function SidebarTree({
 }) {
   const pathname = usePathname() ?? "";
 
-  // Small groups stay open; the long API Reference group opens when the
-  // trail is inside it (the reference behavior for its big groups).
+  // Owner ruling (2026-10-24): ALL sidebar groups default OPEN — no group
+  // starts collapsed, API Reference included. The reader can still close
+  // any group manually.
   const initial: Record<string, boolean> = {};
   for (const g of groups) {
-    initial[g.label] =
-      g.label !== "API Reference" ||
-      g.items.some((it) => pathname === it.href);
+    initial[g.label] = true;
   }
   const [open, setOpen] = useState<Record<string, boolean>>(initial);
 
@@ -271,7 +270,7 @@ export function DocsShell({
         Linear / Vercel docs pattern.
       */}
       <div className="flex w-full flex-1">
-        <aside className="no-scrollbar sticky top-28 hidden h-[calc(100vh-7rem)] w-[296px] shrink-0 overflow-y-auto border-r border-border px-5 py-8 lg:block">
+        <aside className="no-scrollbar sticky top-[var(--headstack-h,138px)] hidden h-[calc(100vh-var(--headstack-h,138px))] w-[296px] shrink-0 overflow-y-auto border-r border-border px-5 py-8 lg:block">
           <div className="mb-7 space-y-3">
             <SearchDialog index={index} />
             <div className="flex items-center justify-between px-0.5">
