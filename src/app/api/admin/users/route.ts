@@ -365,7 +365,7 @@ export async function POST(req: NextRequest) {
     if (targetScope === "admin" || targetScope === "employee") {
       const validRole = ["owner", "admin", "manager", "staff", "viewer", "groomer", "seller"].includes(role) ? role : "staff";
       if (authUserId) {
-        await supabaseAdmin.from("tenant_memberships").upsert({
+        const { error: membershipErr } = await supabaseAdmin.from("tenant_memberships").upsert({
           tenant_id: targetTenant,
           user_id: authUserId,
           role: validRole,
@@ -373,8 +373,9 @@ export async function POST(req: NextRequest) {
           status: "active",
           mfa_enabled: !!enforce2FA,
         }, { onConflict: "tenant_id,user_id" });
+        if (membershipErr) return NextResponse.json({ error: `Membership could not be written: ${membershipErr.message}` }, { status: 500 });
       }
-      await supabaseAdmin.from("staff").insert({
+      const { error: staffErr } = await supabaseAdmin.from("staff").insert({
         name: name || email.split("@")[0],
         email,
         phone: phone || null,
@@ -383,11 +384,12 @@ export async function POST(req: NextRequest) {
         userId: authUserId,
         tenant_id: targetTenant,
       });
+      if (staffErr) return NextResponse.json({ error: `Staff record could not be created: ${staffErr.message}` }, { status: 500 });
     }
 
     if (targetScope === "customer") {
       const parts = (name || "Customer").split(" ");
-      await supabaseAdmin.from("customers").insert({
+      const { error: customerErr } = await supabaseAdmin.from("customers").insert({
         firstName: parts[0],
         lastName: parts.slice(1).join(" ") || "",
         email,
@@ -396,6 +398,7 @@ export async function POST(req: NextRequest) {
         userId: authUserId,
         tenant_id: targetTenant,
       });
+      if (customerErr) return NextResponse.json({ error: `Customer record could not be created: ${customerErr.message}` }, { status: 500 });
     }
 
     const inviteNote = inviteSent

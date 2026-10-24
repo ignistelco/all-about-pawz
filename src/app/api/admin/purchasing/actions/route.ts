@@ -103,6 +103,7 @@ export async function POST(req: NextRequest) {
         const lineById = new Map(lineRows.map(l => [l.id, l]));
         const lineBySku = new Map(lineRows.map(l => [l.sku_id, l]));
         let movementCount = 0;
+        const failedLines: Array<{ sku_id: string; reason: string }> = [];
         for (const ri of usable) {
           const skuId = String(ri.sku_id);
           const line = (ri.line_id ? lineById.get(String(ri.line_id)) : undefined) || lineBySku.get(skuId);
@@ -117,7 +118,7 @@ export async function POST(req: NextRequest) {
                 WHERE id = $2::uuid AND tenant_id = $3 AND purchase_order_id = $4::uuid`,
               [appliedQty, line.id, tenantId, id],
             );
-            if (!upd) continue;
+            if (!upd) { failedLines.push({ sku_id: skuId, reason: "line quantity update did not land" }); continue; }
             line.quantity_received = String(Number(line.quantity_received) + appliedQty);
           }
           const moved = await pgExec(
@@ -129,6 +130,7 @@ export async function POST(req: NextRequest) {
             [tenantId, skuId, appliedQty, Number(ri.unit_cost ?? (line ? Number(line.unit_cost) : 0) ?? 0), id],
           );
           if (moved) movementCount++;
+          else failedLines.push({ sku_id: skuId, reason: "inventory movement insert did not land" });
         }
         if (movementCount === 0) {
           return NextResponse.json({ error: "Nothing was received — every requested line is already fully received on this PO" }, { status: 400 });
@@ -147,6 +149,9 @@ export async function POST(req: NextRequest) {
             `UPDATE public.erp_purchase_orders SET status = $1, updated_at = now() WHERE id = $2::uuid AND tenant_id = $3`,
             [newStatus, id, tenantId],
           );
+        }
+        if (failedLines.length > 0) {
+          return NextResponse.json({ ok: false, poId: id, status: newStatus, movementCount, failedLines, error: `${failedLines.length} requested line(s) could not be received` }, { status: 500 });
         }
         return NextResponse.json({ ok: true, poId: id, status: newStatus, movementCount });
       }

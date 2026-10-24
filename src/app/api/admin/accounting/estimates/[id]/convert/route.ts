@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgQuery, pgExec } from "@/lib/pg";
+import { pgQuery, pgExec, pgQueryStrict } from "@/lib/pg";
 import {
   ensureAcctCustomer,
   resolveEntityId,
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const subtotal = Number(e.subtotal || 0);
     const total = Number(e.total || 0);
-    const inv = await pgQuery<{ id: string }>(
+    const inv = await pgQueryStrict<{ id: string }>(
       `INSERT INTO public.acct_ar_invoices
          (tenant_id, entity_id, customer_id, source_customer_id,
           invoice_number, status, invoice_date, due_date,
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const invoiceId = inv[0]?.id;
     if (!invoiceId) return NextResponse.json({ error: "Invoice insert did not land" }, { status: 500 });
 
-    const copied = await pgExec(
+    let copied = await pgExec(
       `INSERT INTO public.acct_ar_invoice_lines
          (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
        SELECT $1::uuid, line_number, description, quantity, unit_price, discount_amount, line_total, tax_amount, $2::uuid
@@ -118,20 +118,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       // Totals-only estimate (the create form carries no line editor):
       // one line carrying the subtotal so the invoice's lines sum to it.
       const lineAmount = subtotal > 0 ? subtotal : total;
-      await pgExec(
+      const fallback = await pgExec(
         `INSERT INTO public.acct_ar_invoice_lines
            (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
          VALUES ($1::uuid, 1, $2, 1, $3, 0, $3, 0, $4::uuid)`,
         [invoiceId, `Estimate ${e.estimate_number}`, lineAmount, revenueAccountId],
       );
+      // A failed fallback insert must surface as an error, never a 201
+      // for an invoice with no lines (pgExec returns 0 on failure).
+      if (!fallback) return NextResponse.json({ error: "Invoice line insert did not land" }, { status: 500 });
+      copied = fallback;
     }
 
-    await pgExec(
+    const updated = await pgExec(
       `UPDATE public.acct_estimates
           SET status = 'converted', converted_invoice_id = $1::uuid, updated_at = now()
         WHERE id = $2::uuid AND tenant_id = $3`,
       [invoiceId, id, tenant],
     );
+    // A failed status stamp must surface as an error, never a 201
+    // claiming the estimate was converted.
+    if (!updated) return NextResponse.json({ error: "Estimate status update did not land" }, { status: 500 });
 
     const actorId = await getActorIdFromRequest(req).catch(() => null);
     await auditAction({

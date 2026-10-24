@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { AI_FUNCTIONS, aiFunction } from "@/lib/ai-ops/functions";
@@ -175,7 +175,7 @@ export async function POST(req: NextRequest) {
   const promptId = b.prompt_id ? String(b.prompt_id) : null;
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_tasks
            (tenant_id, function, subject_type, subject_id, model_id, prompt_id, input, output, output_text, state)
@@ -183,6 +183,7 @@ export async function POST(req: NextRequest) {
          RETURNING id`,
         [tenant, def.key, subjectType, subjectId, modelId, promptId, JSON.stringify(input), JSON.stringify(output), outputText],
       );
+      if (!rows[0]) throw new Error("AI task insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

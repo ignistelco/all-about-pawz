@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
@@ -108,12 +108,13 @@ export async function POST(req: NextRequest) {
   const datasetRef = b.dataset_ref ? String(b.dataset_ref).trim() : null;
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_evals (tenant_id, model_id, prompt_id, eval_name, dataset_ref, score, status, results)
          VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::jsonb) RETURNING id`,
         [tenant, modelId, promptId, evalName, datasetRef, score, status, JSON.stringify(passRate !== null ? { pass_rate: passRate } : {})]
       );
+      if (!rows[0]) throw new Error("AI eval insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

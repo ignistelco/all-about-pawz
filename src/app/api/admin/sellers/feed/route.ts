@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
        RETURNING id::text AS id, status`,
       [tenant, sellerId, sku, productName],
     )
+    if (!rows[0]) throw new Error("Feed item insert did not land");
     return { ok: true, item: rows[0] }
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })

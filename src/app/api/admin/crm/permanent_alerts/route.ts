@@ -43,6 +43,8 @@ export async function POST(req: NextRequest) {
        RETURNING id::text, customer_id::text, pet_id::text, severity, title, body, is_active, created_at`,
       [resolveTenantId(req), customerId, petId, severity, title, text]
     );
+    // Failed-insert honesty: an empty RETURNING result must never reach 201.
+    if (!r.rows[0]) return NextResponse.json({ error: "Alert could not be created" }, { status: 500 });
     return NextResponse.json({ alert: r.rows[0] }, { status: 201 });
   }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 })).catch((e) => NextResponse.json({ error: e?.message }, { status: 500 }));
 }

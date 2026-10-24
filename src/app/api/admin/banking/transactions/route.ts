@@ -68,7 +68,9 @@ export async function POST(req: NextRequest) {
   if (!body.bank_account_id) return NextResponse.json({ error: "bank_account_id required" }, { status: 400 });
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount === 0) return NextResponse.json({ error: "non-zero amount required" }, { status: 400 });
-  const row = await withPg(async (c) => {
+  let row: any;
+  try {
+    row = await withPg(async (c) => {
     const { rows } = await c.query(
       `INSERT INTO public.acct_bank_transactions
          (tenant_id, bank_account_id, transaction_date, posted_date, amount, currency, description, payee, reference, match_status)
@@ -77,7 +79,12 @@ export async function POST(req: NextRequest) {
       [tenant, body.bank_account_id, body.transaction_date || null, body.posted_date || null,
        amount, body.currency || "USD", body.description || null, body.payee || null, body.reference || null]
     );
+    if (!rows[0]) throw new Error("Bank transaction insert did not land");
     return rows[0];
   });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "Bank transaction insert failed" }, { status: 500 });
+  }
+  if (!row) return NextResponse.json({ error: "Bank transaction insert did not land" }, { status: 500 });
   return NextResponse.json({ transaction: row }, { status: 201 });
 }

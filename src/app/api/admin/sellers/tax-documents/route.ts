@@ -221,6 +221,7 @@ export async function POST(req: NextRequest) {
          RETURNING id`,
         [tenant, sellerId, docType, taxYear, documentUrl, status]
       );
+      if (!rows[0]) throw new Error("Tax document insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         sellerId,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   const sellerId = b.seller_id ? String(b.seller_id) : null;
 
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_invocations
            (tenant_id, seller_id, feature, model_id, prompt_id, input_tokens, output_tokens, cost, latency_ms, status, metadata)
@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
          RETURNING id, feature, status, cost::float AS cost, created_at`,
         [tenant, sellerId, feature, modelId, promptId, inputTokens ?? 0, outputTokens ?? 0, cost ?? 0, latencyMs, status]
       );
+      if (!rows[0]) throw new Error("AI invocation insert did not land");
       return { invocation: rows[0] };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

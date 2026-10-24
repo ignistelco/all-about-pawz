@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!Number.isFinite(rate) || rate < 0 || rate > 100)
     return NextResponse.json({ error: "rate must be 0–100" }, { status: 400 });
   try {
-    const row = await withPg(async (c) => {
+    const row = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.acct_tax_rules
            (tenant_id, jurisdiction, tax_type, state_code, rate, tax_code, classification, auto_calc)
@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
          body.tax_code || null, body.classification || "ALL_SALES",
          body.auto_calc === undefined ? true : !!body.auto_calc]
       );
+      if (!rows[0]) throw new Error("tax rule insert did not land");
       return rows[0];
     });
     return NextResponse.json({ rule: row }, { status: 201 });

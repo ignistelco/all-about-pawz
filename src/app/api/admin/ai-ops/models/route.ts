@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
@@ -78,12 +78,13 @@ export async function POST(req: NextRequest) {
   const purpose = b.purpose ? String(b.purpose).trim() : null;
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_models (tenant_id, name, provider, model_ref, version, status, config)
          VALUES ($1, $2, $3, $4, $5, 'active', $6::jsonb) RETURNING id`,
         [tenant, name, provider, modelRef, version, JSON.stringify(purpose ? { purpose } : {})]
       );
+      if (!rows[0]) throw new Error("AI model insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

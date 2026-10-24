@@ -35,12 +35,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!vaccineTypeId && body.vaccineName) {
       const found = await client.query(`SELECT id FROM public.crm_vaccine_types WHERE tenant_id = $1 AND lower(name) = lower($2) LIMIT 1`, [tenant, String(body.vaccineName)]);
       if (found.rows[0]) vaccineTypeId = found.rows[0].id;
-      else { const ins = await client.query(`INSERT INTO public.crm_vaccine_types (tenant_id, name) VALUES ($1, $2) RETURNING id`, [tenant, String(body.vaccineName)]); vaccineTypeId = ins.rows[0].id; }
+      else { const ins = await client.query(`INSERT INTO public.crm_vaccine_types (tenant_id, name) VALUES ($1, $2) RETURNING id`, [tenant, String(body.vaccineName)]); if (!ins.rows[0]) return NextResponse.json({ error: "Vaccine type could not be created" }, { status: 500 }); vaccineTypeId = ins.rows[0].id; }
     }
     await client.query("BEGIN");
     try {
       const ins = await client.query(`INSERT INTO public.crm_pet_vaccinations (tenant_id, pet_id, vaccine_type_id, administered_on, expires_on, lot_number, veterinarian_name, document_id, status, notes) VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`, [tenant, petId, vaccineTypeId, body.administeredOn || null, body.expiresOn || null, body.lotNumber || null, body.veterinarianName || null, body.documentId || null, status, body.notes || null]);
       const row = ins.rows[0];
+      if (!row) { await client.query("ROLLBACK").catch(() => {}); return NextResponse.json({ error: "Vaccination could not be created" }, { status: 500 }); }
       try { await client.query("SAVEPOINT audit_sp"); await platformAudit(client, { action: "crm.pet.vaccination.created", targetType: "crm_pet_vaccination", targetId: String(row.id), actorRole: "admin", metadata: { petId, vaccineName: body.vaccineName, status } }); await client.query("RELEASE SAVEPOINT audit_sp"); } catch { await client.query("ROLLBACK TO SAVEPOINT audit_sp").catch(() => {}); }
       await client.query("COMMIT");
       return NextResponse.json({ vaccination: { id: String(row.id), vaccineName: body.vaccineName, expiresOn: body.expiresOn, status } }, { status: 201 });

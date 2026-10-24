@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminList, adminQuery, resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgQuery } from "@/lib/pg";
+import { pgQuery, pgQueryStrict } from "@/lib/pg";
 
 const TABLE = "acct_customer_statements";
 const SCHEMA = "public";
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
       Math.round((openingBalance + chargesTotal - paymentsTotal) * 100) / 100;
     const statementNumber = `STMT-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
 
-    const inserted = await pgQuery<{ id: string }>(
+    const inserted = await pgQueryStrict<{ id: string }>(
       `INSERT INTO public.acct_customer_statements
          (tenant_id, customer_id, statement_number, period_start, period_end,
           opening_balance, charges_total, payments_total, credits_total, closing_balance,
@@ -130,6 +130,7 @@ export async function POST(req: NextRequest) {
       ],
     );
 
+    if (!inserted[0]?.id) return NextResponse.json({ error: "Statement insert did not land" }, { status: 500 });
     return NextResponse.json(
       {
         data: {

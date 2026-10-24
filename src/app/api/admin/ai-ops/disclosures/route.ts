@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
@@ -112,12 +112,13 @@ export async function POST(req: NextRequest) {
   const body = b.body ? String(b.body) : null;
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_disclosures (tenant_id, tag, audience, title, body, version, status)
          VALUES (NULL, $1, $2, $3, $4, 1, 'active') RETURNING ${COLS}`,
         [tag, audience, title, body],
       );
+      if (!rows[0]) throw new Error("AI disclosure insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

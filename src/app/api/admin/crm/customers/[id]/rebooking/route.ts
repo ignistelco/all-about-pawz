@@ -42,6 +42,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
          RETURNING id::text AS id`,
         [tenant, customerId, petId, recommendedDate, reason],
       );
+      if (!ins.rows[0]) { await client.query("ROLLBACK").catch(() => {}); return NextResponse.json({ error: "Rebooking recommendation could not be created" }, { status: 500 }); }
       try {
         await client.query("SAVEPOINT audit_sp");
         await platformAudit(client, { action: "crm.rebooking.recommended", targetType: "crm_customer", targetId: customerId, actorRole: "admin", metadata: { recommendedDate, petId } });

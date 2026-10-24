@@ -164,10 +164,13 @@ export async function POST(req: NextRequest) {
     results.push({ code: "user_access", name: "User Access", category: "platform", status: "down", latencyMs: null, error: e instanceof Error ? e.message : String(e) });
   }
 
-  // record
+  // record — pgExec returns 0 on failure, so an ignored result used to
+  // report ok:true while nothing was recorded. Capture every write.
+  const writeErrors: string[] = [];
+  let recorded = 0;
   for (const r of results) {
     const ok = r.status === "operational";
-    await pgExec(
+    const written = await pgExec(
       `INSERT INTO public.platform_integration_health_registry
          (integration_code, display_name, category, tenant_id, status,
           last_checked_at, last_success_at, last_error, latency_ms, consecutive_failures)
@@ -183,14 +186,29 @@ export async function POST(req: NextRequest) {
           consecutive_failures = CASE WHEN $5 THEN 0 ELSE platform_integration_health_registry.consecutive_failures + 1 END`,
       [r.code, r.name, r.category, r.status, ok, r.error, r.latencyMs],
     );
+    if (written > 0) recorded++;
+    else writeErrors.push(r.code);
   }
 
   const down = results.filter((r) => r.status === "down").length;
   const degraded = results.filter((r) => r.status === "degraded" || r.status === "not_configured").length;
+  if (results.length > 0 && recorded === 0) {
+    return NextResponse.json({
+      ok: false,
+      probedAt: new Date().toISOString(),
+      overall: down > 0 ? "down" : degraded > 0 ? "degraded" : "operational",
+      results,
+      recorded,
+      writeErrors,
+      error: "No probe results were recorded",
+    }, { status: 500 });
+  }
   return NextResponse.json({
-    ok: true,
+    ok: writeErrors.length === 0,
     probedAt: new Date().toISOString(),
     overall: down > 0 ? "down" : degraded > 0 ? "degraded" : "operational",
     results,
+    recorded,
+    writeErrors,
   });
 }

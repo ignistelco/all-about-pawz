@@ -108,6 +108,7 @@ export async function POST(req: NextRequest) {
          RETURNING id, investigation_type, status, priority, created_at`,
         [tenant, sellerId, violationId, investigationType, priority, notes]
       );
+      if (!rows[0]) throw new Error("Investigation insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant, sellerId, actorId, ipAddress,
         action: "investigation.opened", entityType: "seller_investigation", entityId: rows[0].id,

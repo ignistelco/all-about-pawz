@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { AB_TEST_STATUSES } from "@/lib/ai/ab-tests";
 
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
   }
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_ab_tests
            (tenant_id, name, prompt_id, control_prompt, variant_prompt, traffic_split, created_by)
@@ -82,6 +82,7 @@ export async function POST(req: NextRequest) {
          RETURNING ${COLS}`,
         [tenant, name, promptId, controlPrompt, variantPrompt, trafficSplit, actorId]
       );
+      if (!rows[0]) throw new Error("A/B test insert did not land");
       return { test: { ...rows[0], assignment_counts: { control: 0, variant: 0 } } };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

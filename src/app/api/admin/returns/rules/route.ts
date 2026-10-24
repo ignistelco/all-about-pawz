@@ -227,6 +227,7 @@ export async function POST(req: NextRequest) {
          LEFT JOIN public.sellers s ON s.id = g.seller_id WHERE g.id = $1::uuid`,
       [rows[0].id]
     );
+    if (!full[0]) return NextResponse.json({ error: "Seller rule re-read did not land" }, { status: 503 });
     return NextResponse.json({ ok: true, rule: full[0] }, { status: 201 });
   }
 

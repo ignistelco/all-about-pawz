@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { FEE_TYPES } from "@/lib/sellers/accrual";
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
   const ipAddress = requestIp(req);
 
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.seller_fee_schedules
            (tenant_id, seller_id, category_id, fee_type, rate, flat_amount, effective_from, effective_to)
@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
           effective_from: from, effective_to: to, category_id: categoryId,
         },
       });
+      if (!full[0]) throw new Error("fee schedule re-read did not land");
       return { schedule: full[0] };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

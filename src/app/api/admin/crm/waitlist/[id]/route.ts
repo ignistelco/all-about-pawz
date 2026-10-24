@@ -90,6 +90,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         [tenant, row.customer_id, row.location_id, row.preferred_groomer_id,
          startsAt.toISOString(), endsAt.toISOString(), unitPrice, row.notes || null],
       );
+      if (!appt.rows[0]) { await c.query("ROLLBACK").catch(() => {}); return NextResponse.json({ error: "Appointment could not be created" }, { status: 500 }); }
       const appointmentId = appt.rows[0].id;
 
       if (row.pet_id) {

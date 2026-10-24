@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
@@ -45,12 +45,13 @@ export async function POST(req: NextRequest) {
   const status = ["draft", "active", "archived"].includes(String(b.status)) ? String(b.status) : "draft";
   const actorId = await getActorIdFromRequest(req);
   try {
-    const out = await withPg(async (c) => {
+    const out = await withPgStrict(async (c) => {
       const { rows } = await c.query(
         `INSERT INTO public.ai_prompts (tenant_id, name, feature, prompt_text, version, status)
          VALUES ($1, $2, $3, $4, 1, $5) RETURNING ${COLS}`,
         [tenant, name, feature, promptText, status]
       );
+      if (!rows[0]) throw new Error("AI prompt insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,

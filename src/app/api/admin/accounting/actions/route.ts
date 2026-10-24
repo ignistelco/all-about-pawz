@@ -295,8 +295,8 @@ export async function POST(req: NextRequest) {
               await client.query(
                 `INSERT INTO public.acct_ar_invoice_lines
                    (id, invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_code_id, tax_amount, revenue_account_id, item_ref, service_date, dimensions)
-                 VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-                [newId, l.line_no, l.description, l.quantity, l.unit_price, l.discount_amount, l.line_subtotal, l.tax_code_id, l.tax_amount, l.revenue_account_id, l.item_ref, l.service_date],
+                 VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                [newId, l.line_no, l.description, l.quantity, l.unit_price, l.discount_amount, l.line_subtotal, l.tax_code_id, l.tax_amount, l.revenue_account_id, l.item_ref, l.service_date, l.dimensions],
               );
               copiedItems++;
             }
@@ -305,6 +305,10 @@ export async function POST(req: NextRequest) {
           }
         } catch (e) {
           console.error("[accounting/actions] invoice_duplicate line copy failed:", e instanceof Error ? e.message : e);
+          // Failed-insert honesty: a failed line copy must surface as an
+          // error (outer catch -> 500), never a 201 claiming the
+          // duplicate is complete.
+          throw e;
         }
         return NextResponse.json({ data: cj.data, copiedItems }, { status: 201 });
       }
@@ -912,6 +916,7 @@ export async function POST(req: NextRequest) {
              p.role ? String(p.role).trim() : "Staff", !!p.is_groomer,
              p.hire_date ? String(p.hire_date) : null, payType, hourlyRate, salaryAmount, commissionRate, salaryPeriod],
           );
+          if (!r.rows[0]) return NextResponse.json({ error: "Payroll employee insert did not land" }, { status: 500 });
           return NextResponse.json({ ok: true, data: r.rows[0] }, { status: 201 });
         } finally {
           client.release();

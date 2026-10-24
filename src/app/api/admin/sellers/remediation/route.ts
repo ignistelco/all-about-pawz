@@ -160,6 +160,7 @@ export async function POST(req: NextRequest) {
         [tenant, sellerId, triggerType, triggerRef, kpiKey, violationId, title,
          requirements.slice(0, 8000), deadlineRaw, notes, actorId]
       );
+      if (!rows[0]) throw new Error("Remediation plan insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant, sellerId, actorId, ipAddress,
         action: "remediation_plan.created", entityType: "seller_remediation_plan",

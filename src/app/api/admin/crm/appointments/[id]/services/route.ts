@@ -43,6 +43,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
          RETURNING id::text AS id`,
         [tenant, appointmentId, serviceId, svc.rows[0].default_duration_minutes ?? null, price],
       );
+      if (!ins.rows[0]) { await client.query("ROLLBACK").catch(() => {}); return NextResponse.json({ error: "Service link could not be created" }, { status: 500 }); }
       const newSubtotal = Number(appt.rows[0].subtotal || 0) + price;
       const newTotal = Number(appt.rows[0].total || 0) + price;
       const newOutstanding = Math.max(0, newTotal - Number(appt.rows[0].amount_paid || 0));

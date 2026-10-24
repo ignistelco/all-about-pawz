@@ -219,7 +219,8 @@ export async function POST(req: NextRequest) {
       const refund = await stripe.refunds.create(refundParams);
       // Record in commerce_payments AND commerce_refunds (so it appears in the refunds table)
       let paymentRowId: string | null = null;
-      await withPg(async (client) => {
+      let ledgerFailed = false;
+      const ledgerOut = await withPg(async (client) => {
         const tenant = resolveTenantId(req);
         try {
           await client.query("SAVEPOINT refund_sp");
@@ -248,10 +249,18 @@ export async function POST(req: NextRequest) {
           });
           await client.query("RELEASE SAVEPOINT refund_sp");
         } catch (dbErr) {
-          console.warn("[api/admin/refunds POST] refund ledger insert failed (non-fatal):", dbErr instanceof Error ? dbErr.message : dbErr);
+          console.warn("[api/admin/refunds POST] refund ledger insert failed:", dbErr instanceof Error ? dbErr.message : dbErr);
           await client.query("ROLLBACK TO SAVEPOINT refund_sp").catch(() => {});
+          ledgerFailed = true;
         }
-      }).catch(() => {});
+      });
+      if (ledgerOut === null) ledgerFailed = true;
+      if (ledgerFailed) {
+        return NextResponse.json({
+          error: `Stripe refund ${refund.id} succeeded, but the ledger rows were not recorded — reconcile this refund before reporting it as complete.`,
+          refundId: refund.id, amount, status: refund.status, ledgerRecorded: false,
+        }, { status: 500 });
+      }
       // GL: reverse the sale — debit revenue (4000), credit cash (1000). Best-effort.
       const stripeJe = await postRefundGl(resolveTenantId(req), amount, `Stripe refund ${refund.id} — $${amount.toFixed(2)} (${reason})`, refund.id);
       return NextResponse.json({ ok: true, refundId: refund.id, amount, status: refund.status, journalEntryId: stripeJe });

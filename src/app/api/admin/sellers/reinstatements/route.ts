@@ -144,6 +144,7 @@ export async function POST(req: NextRequest) {
          RETURNING id::text AS id, status, created_at::text AS created_at`,
         [tenant, sellerId, appealText],
       )
+      if (!ins[0]) throw new Error("Reinstatement request insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant, sellerId, actorId, ipAddress,
         action: "seller_reinstatement.requested", entityType: "seller_appeal", entityId: ins[0].id,

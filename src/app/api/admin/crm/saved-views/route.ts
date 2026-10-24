@@ -41,6 +41,8 @@ export async function POST(req: NextRequest) {
        RETURNING id::text AS id, name, entity_type, filters, created_at`,
       [tenant, name, entity, JSON.stringify(body?.filters ?? {})],
     );
+    // Failed-insert honesty: an empty RETURNING result must never reach 201.
+    if (!rows[0]) return NextResponse.json({ error: "View could not be saved" }, { status: 500 });
     return NextResponse.json({ data: rows[0] }, { status: 201 });
   });
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });

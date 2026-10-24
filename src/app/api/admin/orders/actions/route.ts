@@ -112,6 +112,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: "Order could not be created — the order was not saved" }, { status: 500 });
         }
         const createdItems: any[] = [];
+        const failedItems: any[] = [];
         for (const it of items) {
           const landed = await pgExec(
             `INSERT INTO public.commerce_order_items
@@ -120,9 +121,13 @@ export async function POST(req: NextRequest) {
             [tenant, orderId, it.productId, it.name, it.quantity, money(it.unitPrice)],
           );
           if (landed) createdItems.push(it);
+          else failedItems.push(it);
         }
         if (items.length > 0 && createdItems.length === 0) {
           return NextResponse.json({ error: `Order ${orderId} was created but none of its line items could be saved`, order_id: orderId }, { status: 500 });
+        }
+        if (failedItems.length > 0) {
+          return NextResponse.json({ error: `Order ${orderId} was created but ${failedItems.length} of ${items.length} line items could not be saved`, order_id: orderId, items: createdItems, failedItems }, { status: 500 });
         }
         // Seller attribution (tree §5) — manual orders join the same
         // contract as shop checkout: when the saved lines carry catalog
@@ -393,7 +398,13 @@ export async function POST(req: NextRequest) {
           [tenant, label.provider, label.trackingNumber, label.labelUrl || null, label.rateCents / 100],
         );
         if (labelRowSaved === 0) {
-          console.error("[orders/actions shipping_label] label row insert failed (non-fatal)");
+          return NextResponse.json({
+            error: "label_row_not_saved",
+            message: `A ${label.provider} label was purchased (tracking ${label.trackingNumber}) but its label row could not be saved. Do NOT buy another label — record this tracking number manually.`,
+            trackingNumber: label.trackingNumber,
+            provider: label.provider,
+            labelUrl: label.labelUrl,
+          }, { status: 500 });
         }
         await logOrderEvent(pgLifecycleClient, tenant, orderId, "label_purchased",
           String(od.fulfillment_status || "pending"), String(od.fulfillment_status || "pending"),

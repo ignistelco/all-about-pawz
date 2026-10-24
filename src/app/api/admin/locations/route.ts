@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 
 /* /api/admin/locations — Location Management (replaces the mock INITIAL_LOCATIONS).
  *
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
   if (!name) return NextResponse.json({ error: "name is required" }, { status: 400 });
 
   try {
-    const data = await withPg(async (client) => {
+    const data = await withPgStrict(async (client) => {
       if (!(await tableExists(client, "tenant_locations"))) {
         return { error: "tenant_locations table missing" };
       }
@@ -125,6 +125,7 @@ export async function POST(req: NextRequest) {
           body?.is_active !== false,
         ],
       );
+      if (!r.rows[0]) throw new Error("location insert did not land");
       // Only one primary per tenant.
       if (body?.is_primary) {
         await client.query(

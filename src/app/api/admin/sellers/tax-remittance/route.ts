@@ -158,6 +158,7 @@ export async function POST(req: NextRequest) {
         [tenant, jurisdiction, periodStart, periodEnd, collected, amount, filedAt, confirmation, status, notes,
          actorId && UUID_RE.test(actorId) ? actorId : null]
       );
+      if (!rows[0]) throw new Error("Tax remittance filing insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant, actorId, ipAddress,
         action: "tax_remittance.recorded", entityType: "seller_tax_remittance_filing",

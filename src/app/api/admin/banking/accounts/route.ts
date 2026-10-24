@@ -97,9 +97,11 @@ export async function POST(req: NextRequest) {
         JSON.stringify({ notes: body.notes || null }),
       ]
     );
+    if (!rows[0]) return { error: "Bank account insert did not land", insertFailed: true };
     return { account: rows[0] };
   });
   if (!out) return NextResponse.json({ error: "Failed to add bank account" }, { status: 500 });
+  if ((out as any).insertFailed) return NextResponse.json({ error: (out as any).error }, { status: 500 });
   if ((out as any).error) return NextResponse.json({ error: (out as any).error }, { status: 422 });
   return NextResponse.json({ account: (out as any).account }, { status: 201 });
 }

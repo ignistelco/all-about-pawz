@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
        RETURNING id::text AS id, violation_type, severity, status`,
       [tenant, sellerId, violationType, severity, description],
     )
+    if (!rows[0]) throw new Error("Violation insert did not land");
     await writeSellerAudit(c, {
       tenantId: tenant, sellerId, actorId, ipAddress,
       action: "violation.flagged", entityType: "seller_violation", entityId: rows[0]?.id,

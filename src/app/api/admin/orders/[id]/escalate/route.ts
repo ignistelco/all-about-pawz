@@ -134,6 +134,7 @@ export async function POST(
       investigation = r.rows[0];
     }
 
+    if (!investigation) throw new Error("Investigation insert did not land");
     // 2) The order case, linked to the investigation both in its column
     // (when 20261080 has applied) and in its note text (always).
     const caseNote = [
@@ -149,6 +150,7 @@ export async function POST(
        `Escalated to Trust & Safety: ${reason.slice(0, 220)}`, reason.slice(0, 120),
        caseNote, actorId]
     );
+    if (!caseRes.rows[0]) throw new Error("Order case insert did not land");
     const orderCase = caseRes.rows[0];
     await client.query(
       `UPDATE public.order_cases

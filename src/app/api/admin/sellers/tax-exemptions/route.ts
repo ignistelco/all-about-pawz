@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
          b.notes ? String(b.notes).slice(0, 2000) : null,
          actorId && UUID_RE.test(actorId) ? actorId : null]
       );
+      if (!rows[0]) throw new Error("Tax exemption insert did not land");
       await writeSellerAudit(c, {
         tenantId: tenant, sellerId, actorId, ipAddress,
         action: "tax_exemption.recorded", entityType: "seller_tax_exemption", entityId: rows[0].id,

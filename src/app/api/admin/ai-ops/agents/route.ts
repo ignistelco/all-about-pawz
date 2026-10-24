@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { withPg, withPgStrict } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const dynamic = "force-dynamic";
@@ -66,12 +66,13 @@ export async function POST(req: NextRequest) {
       }
       if (!name) return NextResponse.json({ error: "name is required" }, { status: 400 });
       const capabilities = Array.isArray(b.capabilities) ? b.capabilities.map((x: unknown) => String(x)) : [];
-      const out = await withPg(async (c) => {
+      const out = await withPgStrict(async (c) => {
         const { rows } = await c.query(
           `INSERT INTO public.ai_agents (tenant_id, key, name, description, capabilities, created_by)
            VALUES (NULL, $1, $2, $3, $4::jsonb, $5) RETURNING ${AGENT_COLS}`,
           [key, name, b.description ? String(b.description) : null, JSON.stringify(capabilities), actorId]
         );
+      if (!rows[0]) throw new Error("AI agent insert did not land");
         return { agent: rows[0] };
       });
       if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
@@ -106,12 +107,13 @@ export async function POST(req: NextRequest) {
       if (transport !== "stdio" && !/^https?:\/\//i.test(endpoint)) {
         return NextResponse.json({ error: "endpoint_url must be an http(s) URL for http/sse transports" }, { status: 400 });
       }
-      const out = await withPg(async (c) => {
+      const out = await withPgStrict(async (c) => {
         const { rows } = await c.query(
           `INSERT INTO public.ai_mcp_connections (tenant_id, name, endpoint_url, transport, created_by)
            VALUES ($1, $2, $3, $4, $5) RETURNING ${MCP_COLS}`,
           [tenant, name, endpoint, transport, actorId]
         );
+      if (!rows[0]) throw new Error("MCP connection insert did not land");
         return { connection: rows[0] };
       });
       if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
