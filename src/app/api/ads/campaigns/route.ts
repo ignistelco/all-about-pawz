@@ -48,7 +48,8 @@ export async function GET() {
               c.category_match_mode, c.starts_at, c.ends_at,
               c.daily_budget_cents::text AS daily_budget_cents,
               c.lifetime_budget_cents::text AS lifetime_budget_cents,
-              c.lifetime_spend_cents::text AS lifetime_spend_cents,
+              c.lifetime_spend_millicents::text AS lifetime_spend_millicents,
+              ROUND(c.lifetime_spend_millicents / 1000.0)::text AS lifetime_spend_cents,
               t.code AS tier_code,
               (SELECT count(*)::int FROM public.ad_creatives cr
                 WHERE cr.campaign_id = c.id) AS creative_count,
