@@ -472,7 +472,7 @@ export function MarketFooter({
           </div>
 
           <div className="footcol">
-            <h3>Support</h3>
+            <p className="footcol-title">Support</p>
             <Link href="/open-a-ticket">Open a Ticket</Link>
             <Link href="/start-a-return">Start a Return</Link>
             <Link href="/leave-feedback">Leave Feedback</Link>
@@ -482,14 +482,14 @@ export function MarketFooter({
           </div>
 
           <div className="footcol">
-            <h3>Services</h3>
+            <p className="footcol-title">Services</p>
             <Link href="/book/appointment">Book Grooming</Link>
             <Link href="/book/vet">Book Veterinary Care</Link>
             <Link href="/e-triage/onboard">E triage</Link>
           </div>
 
           <div className="footcol">
-            <h3>Shop</h3>
+            <p className="footcol-title">Shop</p>
             <Link href="/subscriptions">Subscription Perks</Link>
             <Link href="/shop-by-animal">Shop by Animal</Link>
             <Link href="/gift-cards">Gift Cards</Link>
@@ -498,9 +498,9 @@ export function MarketFooter({
           </div>
 
           <div className="footcol">
-            <h3>Partners</h3>
+            <p className="footcol-title">Partners</p>
             <Link href="/partners">Partner Hub</Link>
-            <Link href="/go-live">Go Live</Link>
+            <Link href="/partners/directory">Go Live</Link>
             <Link href="/become-a-seller">Become a Seller</Link>
             <Link href="/become-a-veterinary-partner">Become a Veterinary Partner</Link>
             <Link href="/become-a-grooming-partner">Become a Grooming Partner</Link>
@@ -508,13 +508,13 @@ export function MarketFooter({
           </div>
 
           <div className="footcol">
-            <h3>Education</h3>
+            <p className="footcol-title">Education</p>
             <Link href="/learn">Enroll in Pawzsly U</Link>
             <Link href="/pet-education">Pet Education Center</Link>
           </div>
 
           <div className="footcol">
-            <h3>Corporate</h3>
+            <p className="footcol-title">Corporate</p>
             <Link href="/about">About Us</Link>
             <Link href="/advertise">Advertise With Us</Link>
             <Link href="/developers">Developers</Link>
@@ -522,7 +522,7 @@ export function MarketFooter({
           </div>
 
           <div className="footcol">
-            <h3>Legal</h3>
+            <p className="footcol-title">Legal</p>
             <Link href="/legal">Legal Center</Link>
             <Link href="/legal/everyone/terms-of-use">Terms of Service</Link>
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>

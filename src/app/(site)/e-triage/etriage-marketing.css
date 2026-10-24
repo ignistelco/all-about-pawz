@@ -70,7 +70,7 @@
 .etriage-mkt .footgrid{display:grid;grid-template-columns:1.5fr repeat(5,1fr);gap:35px}
 .etriage-mkt .footbrand .brand{margin-bottom:20px}
 .etriage-mkt .footbrand p{max-width:230px;color:#aeb2aa;font-size:13px}
-.etriage-mkt .footcol h4{margin:0 0 17px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.etriage-mkt .footcol .footcol-title{margin:0 0 17px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .etriage-mkt .footcol a{display:block;color:#aeb2aa;font-size:12px;margin:9px 0}
 .etriage-mkt .footcol a:hover{color:#fff}
 .etriage-mkt .footbottom{display:flex;justify-content:space-between;gap:20px;border-top:1px solid #33362f;margin-top:55px;padding-top:22px;color:#858a82;font:10px var(--mono)}

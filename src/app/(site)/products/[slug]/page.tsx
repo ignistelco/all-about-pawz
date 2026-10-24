@@ -178,15 +178,22 @@ export default async function ProductPage({ params }: Params) {
     description: description ?? undefined,
     sku: product.id,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
-    offers: {
-      "@type": "Offer",
-      url: `${SITE_URL}/products/${product.slug}`,
-      priceCurrency: "USD",
-      ...(product.priceCents != null ? { price: (product.priceCents / 100).toFixed(2) } : {}),
-      availability: product.inStock
-        ? "https://schema.org/InStock"
-        : "https://schema.org/BackOrder",
-    },
+    // An Offer without a positive price is INVALID structured data
+    // (Google flags the item in the Product snippets report) — emit
+    // offers only when a real price exists; the Product itself stays.
+    ...(product.priceCents != null && product.priceCents > 0
+      ? {
+          offers: {
+            "@type": "Offer",
+            url: `${SITE_URL}/products/${product.slug}`,
+            priceCurrency: "USD",
+            price: (product.priceCents / 100).toFixed(2),
+            availability: product.inStock
+              ? "https://schema.org/InStock"
+              : "https://schema.org/BackOrder",
+          },
+        }
+      : {}),
     ...(product.ratingAvg != null && product.ratingCount > 0
       ? {
           aggregateRating: {

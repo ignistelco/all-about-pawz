@@ -1249,7 +1249,7 @@ body.lock {
   line-height: 2;
   color: var(--muted);
 }
-.pawz-landing .footcol h3 {
+.pawz-landing .footcol .footcol-title {
   font: 9px var(--mono);
   letter-spacing: .1em;
   text-transform: uppercase;

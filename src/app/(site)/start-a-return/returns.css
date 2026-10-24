@@ -116,7 +116,7 @@
 .returns-scope .footgrid {display:grid;grid-template-columns:1.5fr repeat(5,1fr);gap:35px}
 .returns-scope .footbrand .brand {margin-bottom:20px}
 .returns-scope .footbrand p {max-width:230px;color:#aeb2aa;font-size:13px}
-.returns-scope .footcol h4 {margin:0 0 17px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#fff}
+.returns-scope .footcol .footcol-title {margin:0 0 17px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#fff}
 .returns-scope .footcol a {display:block;color:#aeb2aa;font-size:12px;margin:9px 0}
 .returns-scope .footcol a:hover {color:#fff}
 .returns-scope .footbottom {
