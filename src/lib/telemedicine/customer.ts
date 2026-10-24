@@ -103,9 +103,18 @@ export async function resolveTelemedIdentity(user: {
   if (!email) return null
   const tenant = MASTER_TENANT()
   return withPg(async (client) => {
+    // The shop customers/dogs tables predate tenant stamping: in
+    // production most customers rows and every dogs row carry
+    // tenant_id NULL (verified 2026-10-24: 15/23 customers, 15/15
+    // dogs). Filtering them on the master tenant made the shop record
+    // invisible here, so shopCustomerId came back null and every
+    // downstream pet/consult lookup failed ("That pet isn't on your
+    // account" for a pet the customer had just added). A NULL tenant
+    // on these two legacy tables is the platform's own row, so it is
+    // in scope alongside the master tenant.
     const shop = await client.query(
       `SELECT id, state FROM public.customers
-        WHERE tenant_id = $1 AND (lower(email) = $2 OR "userId" = $3)
+        WHERE (tenant_id = $1 OR tenant_id IS NULL) AND (lower(email) = $2 OR "userId" = $3)
         LIMIT 1`,
       [tenant, email, String(user?.authUserId || "")],
     )
@@ -167,7 +176,7 @@ export async function listTelemedPets(
     const linked = new Set(pets.map((p) => p.dogId).filter(Boolean))
     const res = await client.query(
       `SELECT id, name, "breedName", breed FROM public.dogs
-        WHERE tenant_id = $1 AND "customerId" = $2
+        WHERE (tenant_id = $1 OR tenant_id IS NULL) AND "customerId" = $2
         ORDER BY name ASC`,
       [tenant, identity.shopCustomerId],
     )
@@ -202,7 +211,7 @@ export async function ensureCrmPetForDog(
   const dog = await client.query(
     `SELECT id, name, breed, "breedName", sex, color, "weightLbs"
        FROM public.dogs
-      WHERE tenant_id = $1 AND id = $2 AND "customerId" = $3 LIMIT 1`,
+      WHERE (tenant_id = $1 OR tenant_id IS NULL) AND id = $2 AND "customerId" = $3 LIMIT 1`,
     [tenant, dogId, identity.shopCustomerId],
   )
   const d = dog.rows[0]
