@@ -100,13 +100,14 @@ export function BagClient({
     loadSession()
   }, [loadSession])
 
-  // CHECKOUT (owner directive 2026-10-21): the bag's checkout button goes
-  // to the CUSTOM on-site /checkout page — no hosted Stripe page, and no
-  // sign-in gate: /checkout accepts guests with an email (the intent
-  // route is the authority; a session, when present, drives attribution).
-  // The bag persists in the shared cart store either way.
+  // CHECKOUT (owner directive 2026-10-24, reversing the 2026-10-21
+  // custom-page directive): the bag hands off to the shop checkout
+  // wizard (/shop?checkout=1), which collects contact + shipping and
+  // redirects to the branded Stripe-hosted Checkout page. The hosted
+  // route enforces the sign-in gate server-side (401 → /access-customer),
+  // and the bag persists in the shared cart store either way.
   const proceedToCheckout = () => {
-    router.push("/checkout")
+    router.push("/shop?checkout=1")
   }
 
   const byId = useMemo(() => {

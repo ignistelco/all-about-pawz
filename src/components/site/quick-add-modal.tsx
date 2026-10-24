@@ -68,6 +68,9 @@ const QA_CSS = `
 .qa-field{width:100%;border:1px solid #d8dfdb;border-radius:8px;padding:12px;font:13px Inter,system-ui,sans-serif;color:#111;margin-bottom:11px;background:#fff}
 .qa-field:focus{outline:2px solid #b8d9d2;border-color:#087f80}
 .qa-pay-now{width:100%;padding:15px;border:0;border-radius:5px;background:#f05a24;color:#fff;font-weight:800;cursor:pointer;font-size:14px}
+.qa-paypal-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:48px;margin-top:12px;border:0;border-radius:8px;background:#FFC439;color:#003087;font-size:15px;font-weight:600;cursor:pointer}
+.qa-paypal-btn:disabled{opacity:.6;cursor:wait}
+.qa-paypal-btn strong{font-weight:800;font-style:italic}
 .qa-modal .qa-add-btn{color:#fff}
 .qa-modal .qa-pay-now{color:#fff}
 .qa-pay-now:disabled{opacity:.65;cursor:wait}
@@ -256,6 +259,7 @@ export function QuickAddModal() {
   const [intentBusy, setIntentBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [noWallets, setNoWallets] = useState(false)
+  const [paypalBusy, setPaypalBusy] = useState(false)
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null)
 
   // Reset every time a new product opens the modal.
@@ -298,6 +302,37 @@ export function QuickAddModal() {
   const unitCents = selectedOption?.priceCents ?? product?.priceCents ?? null
   const totalCents = unitCents != null ? unitCents * qty : null
   const buyProductId = selectedOption?.id ?? product?.id ?? ""
+
+  // PayPal checkout (owner directive 2026-10-24): a buyer who wants
+  // PayPal does it from this modal — it runs the regular hosted Stripe
+  // flow restricted to PayPal (/api/shop/checkout with paypalOnly),
+  // which goes through the user authentication process: a signed-out
+  // buyer is handed to sign-in first and returns to finish.
+  const payWithPayPal = async () => {
+    setError(null)
+    setPaypalBusy(true)
+    try {
+      const res = await fetch("/api/shop/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          items: [{ productId: buyProductId, quantity: qty }],
+          paypalOnly: true,
+        }),
+      })
+      if (res.status === 401) {
+        window.location.href = `/access-customer?redirect=${encodeURIComponent(window.location.pathname)}`
+        return
+      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.url) throw new Error(data.error || "PayPal checkout is unavailable right now.")
+      window.location.href = data.url
+    } catch (e: any) {
+      setError(e?.message || "PayPal checkout is unavailable right now.")
+      setPaypalBusy(false)
+    }
+  }
   const emailValid = EMAIL_RE.test(email.trim())
   const stripePromise = useMemo(() => getStripePromise(), [])
 
@@ -501,6 +536,21 @@ export function QuickAddModal() {
                 onChange={(e) => setEmail(e.target.value)}
                 aria-label="Email address"
               />
+
+              <button
+                type="button"
+                className="qa-paypal-btn"
+                disabled={paypalBusy}
+                onClick={() => void payWithPayPal()}
+              >
+                {paypalBusy ? (
+                  "Taking you to PayPal…"
+                ) : (
+                  <>
+                    Checkout with <strong>PayPal</strong>
+                  </>
+                )}
+              </button>
 
               {!stripePromise ? (
                 <div className="qa-status err">Payments are unavailable right now.</div>
