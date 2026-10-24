@@ -44,17 +44,9 @@ const CSS = `
 .aap-sitemap *,.aap-sitemap *::before,.aap-sitemap *::after{box-sizing:border-box}
 .aap-sitemap a{color:inherit;text-decoration:none}
 .aap-sitemap main{max-width:1380px;margin:auto;padding:0 clamp(20px,5vw,72px)}
-.aap-sitemap .hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(250px,.85fr);gap:40px;align-items:center;padding:78px 0 45px}
-.aap-sitemap .eyebrow{font:700 10px var(--mono);text-transform:uppercase;letter-spacing:.16em;color:var(--orange);margin-bottom:20px}
+.aap-sitemap .page-head{padding:42px 0 2px}
 .aap-sitemap h1,.aap-sitemap h2,.aap-sitemap h3{font-family:var(--serif);font-weight:400;letter-spacing:-.055em;margin:0}
-.aap-sitemap h1{font-size:clamp(56px,7.2vw,100px);line-height:.9;max-width:800px}
-.aap-sitemap h1 em{font-style:normal;color:var(--teal)}
-.aap-sitemap .intro{font-size:17px;line-height:1.6;color:var(--muted);max-width:600px;margin:24px 0 0}
-.aap-sitemap .hero-art{min-height:265px;border-radius:30px;background:var(--sage);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
-.aap-sitemap .hero-art:before{content:"";position:absolute;width:300px;height:300px;border-radius:50%;background:var(--teal);opacity:.1;right:-80px;bottom:-140px}
-.aap-sitemap .orbit{position:absolute;border:1px solid rgba(8,127,120,.28);border-radius:50%;width:260px;height:170px;transform:rotate(-25deg)}
-.aap-sitemap .orb{position:relative;display:grid;place-items:center;width:148px;height:148px;border-radius:50%;background:var(--orange);color:white;box-shadow:0 20px 45px #f05a2433;font-size:62px}
-.aap-sitemap .art-label{position:absolute;left:22px;bottom:20px;font:700 9px var(--mono);letter-spacing:.13em;color:var(--muted)}
+.aap-sitemap h1{font-size:clamp(34px,4.5vw,52px);line-height:1.05}
 .aap-sitemap .search-row{display:flex;align-items:center;gap:12px;margin:15px 0 30px}
 .aap-sitemap .searchbox{flex:1;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;padding:0 18px;background:#fff;min-height:62px;box-shadow:0 8px 30px #111108}
 .aap-sitemap .searchbox:focus-within{border-color:var(--teal);box-shadow:0 0 0 4px #087f7814}
@@ -94,8 +86,8 @@ const CSS = `
 .aap-sitemap .tree-panel .tree-panel{margin-left:8px}
 .aap-sitemap .tree-destination{font-weight:700!important;color:var(--teal-dark)!important}
 .aap-sitemap .empty{padding:28px;border:1px dashed var(--line);border-radius:18px;color:var(--muted);text-align:center;margin-bottom:50px}
-@media(max-width:850px){.aap-sitemap .hero{grid-template-columns:1fr .7fr;gap:20px;padding-top:60px}.aap-sitemap .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:580px){.aap-sitemap .hero{grid-template-columns:1fr;padding-top:48px;gap:26px}.aap-sitemap .hero-art{min-height:190px}.aap-sitemap .hero-art .orb{width:118px;height:118px;font-size:50px}.aap-sitemap .intro{font-size:15px}.aap-sitemap .search-row{display:block}.aap-sitemap .count{display:block;margin:11px 3px}.aap-sitemap .grid{grid-template-columns:1fr;gap:11px;padding-bottom:48px}.aap-sitemap .card-trigger{padding:17px}.aap-sitemap .card-panel{padding:0 17px 17px}.aap-sitemap .section-head{display:block}.aap-sitemap .section-head p{margin-top:10px}}
+@media(max-width:850px){.aap-sitemap .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.aap-sitemap .search-row{display:block}.aap-sitemap .count{display:block;margin:11px 3px}.aap-sitemap .grid{grid-template-columns:1fr;gap:11px;padding-bottom:48px}.aap-sitemap .card-trigger{padding:17px}.aap-sitemap .card-panel{padding:0 17px 17px}.aap-sitemap .section-head{display:block}.aap-sitemap .section-head p{margin-top:10px}}
 @media(prefers-reduced-motion:reduce){.aap-sitemap *,.aap-sitemap *::before,.aap-sitemap *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `
 
@@ -237,21 +229,9 @@ export default function SitemapExplorer({ cards }: { cards: SitemapCard[] }) {
     <div className="aap-sitemap">
       <style>{CSS}</style>
       <main>
-        <section className="hero">
-          <div>
-            <div className="eyebrow">The All About Pawz directory</div>
-            <h1>
-              Every page.
-              <br />
-              <em>One place.</em>
-            </h1>
-          </div>
-          <div className="hero-art" aria-hidden="true">
-            <div className="orbit"></div>
-            <div className="orb">✣</div>
-            <div className="art-label">MADE FOR THE WHOLE PAWZ JOURNEY</div>
-          </div>
-        </section>
+        <header className="page-head">
+          <h1>Sitemap</h1>
+        </header>
 
         <form className="search-row" role="search" onSubmit={onSubmit}>
           <label className="searchbox">
@@ -265,9 +245,11 @@ export default function SitemapExplorer({ cards }: { cards: SitemapCard[] }) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <div className="count" aria-live="polite">
-            {filtering ? `${matchCount} MATCH${matchCount === 1 ? "" : "ES"}` : `${cards.length} COLLECTIONS`}
-          </div>
+          {filtering ? (
+            <div className="count" aria-live="polite">
+              {`${matchCount} MATCH${matchCount === 1 ? "" : "ES"}`}
+            </div>
+          ) : null}
         </form>
 
         <div className="section-head">
