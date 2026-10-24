@@ -237,7 +237,11 @@ export async function provisionBusinessTenant(input: BusinessTenantInput): Promi
     if (!tenantId) {
       const cols = ["parent_tenant_id", "tenant_type", "name", "slug", "status"]
       const vals: unknown[] = [MASTER_TENANT_ID, "franchise", businessName, slug, "active"]
-      if (hasKind) { cols.push("tenant_kind"); vals.push("business") }
+      // tenants_tenant_kind_check allows 'individual' | 'organization'
+      // only — a Leashed business tenant is an organization. Writing
+      // 'business' violated the CHECK and every Leashed provisioning
+      // died inside withPg, surfacing as DB_UNAVAILABLE.
+      if (hasKind) { cols.push("tenant_kind"); vals.push("organization") }
       if (hasPlan) { cols.push("plan_tier"); vals.push("leashed") }
       if (hasConnect && connectAccountId) { cols.push("stripe_connect_account_id"); vals.push(connectAccountId) }
       const ph = vals.map((_, i) => `$${i + 1}`).join(", ")
@@ -261,7 +265,7 @@ export async function provisionBusinessTenant(input: BusinessTenantInput): Promi
       }
     } else {
       // Reuse: fill only what is missing, never overwrite live values.
-      if (hasKind) await client.query(`UPDATE public.tenants SET tenant_kind = COALESCE(tenant_kind, 'business') WHERE id=$1::uuid`, [tenantId])
+      if (hasKind) await client.query(`UPDATE public.tenants SET tenant_kind = COALESCE(tenant_kind, 'organization') WHERE id=$1::uuid`, [tenantId])
       if (hasPlan) await client.query(`UPDATE public.tenants SET plan_tier = COALESCE(plan_tier, 'leashed') WHERE id=$1::uuid`, [tenantId])
       if (hasConnect && connectAccountId) {
         await client.query(`UPDATE public.tenants SET stripe_connect_account_id = COALESCE(stripe_connect_account_id, $2) WHERE id=$1::uuid`, [tenantId, connectAccountId])
