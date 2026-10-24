@@ -45,13 +45,14 @@ export type { TelemedVetActor }
 //   Built below: the vet's own presentation read + write, and the
 //   public storefront read (§14.1's face) over the same record.
 //
-//   14.2 — GATED (NO STORE). consultation_sessions (firsthand, 41
-//   columns) carries NO consult-type column; durations exist only as
-//   realized duration_minutes on held sessions. A platform-wide name
-//   search finds no telemed services/offerings store (the services
-//   tables belong to the CRM/grooming and seller domains). Consult
-//   types + their durations have no home — Sunny's schema call. NOT
-//   built; nothing is invented to stand in for the store.
+//   14.2 — BUILT 2026-10-24 (owner build order superseding the
+//   earlier schema-call gate). clinical.vet_service_listings
+//   (migration 20261177): the vet's own consult types with their
+//   durations — name, description, duration_minutes, active flag,
+//   sort order — written and read below, managed on the vet's
+//   Listings & packages page, and presented on the §14.1 storefront.
+//   A listing is descriptive: the consult fee itself stays the
+//   admin-set setting (§14.4 note) stamped at booking.
 //
 //   14.3 — MISSING, BUILT HERE. vet_shifts exists (firsthand): id,
 //   vet_id (FK → veterinarians(id) ON DELETE CASCADE), state_code,
@@ -61,20 +62,24 @@ export type { TelemedVetActor }
 //   anywhere in the codebase. Built below: the vet's own availability
 //   writer/reader (declare / list / remove an unbooked window).
 //
-//   14.4 — MONEY-GATED BY ITS TAG (⚡ M3). Pricing, packages &
-//   follow-up plans wait on the money-model ruling (vets keep the fee
-//   + platform commission vs platform sets the fee — the addendum's
-//   early-decision flag, gates §17.1/§1.8). The consult fee itself was
-//   settled by the owner's 2026-10-16 ruling: it is an ADMIN-SET
-//   setting (telemedicine/pricing.ts), stamped onto the session at
-//   booking and read back by §19. Packages and follow-up plans have
-//   no store at all and remain the owner's call. Named, NOT built.
+//   14.4 — BUILT 2026-10-24 (owner build order). The consult fee
+//   itself stays as settled by the owner's 2026-10-16 ruling: an
+//   ADMIN-SET setting (telemedicine/pricing.ts), stamped onto the
+//   session at booking. Packages & follow-up plans — the part that
+//   had no store — now live in clinical.vet_care_packages
+//   (migration 20261177): name, description, what's included, price,
+//   follow-up count, validity window, active flag. A package is a
+//   vet-authored offer presented on the storefront; selling one
+//   still runs through the consult money spine (no second charge
+//   path is invented here).
 //
-//   14.5 — GATED (NO STORE). Ratings & reviews is M14-only (not a
-//   money leaf), but the platform's only reviews store is the shop's
-//   (reviews, firsthand: product_id NOT NULL — product-keyed), and
-//   consultation_sessions carries no rating column. No vet-rating
-//   store exists — Sunny's schema call. NOT built.
+//   14.5 — BUILT 2026-10-24 (owner build order). clinical.vet_reviews
+//   (migration 20261177): one review per COMPLETED consultation
+//   session (UNIQUE per session), written only by that session's own
+//   client, rating 1–5 plus free text. The public face is the
+//   storefront's summary + recent reviews — reviewer identity never
+//   rides the public shape. Distinct from the shop's product-keyed
+//   reviews store, which cannot carry a vet rating.
 //
 //   14.6 — MONEY-GATED BY ITS TAG (⚡ M3). The earnings dashboard
 //   reads the money spine (consultation_sessions.vet_payout_cents /
@@ -414,6 +419,13 @@ export interface PublicVetPresentation extends VetPresentation {
     startTime: string
     endTime: string
   }>
+  /** §14.2's public face: the vet's active consult types + durations. */
+  listings: VetServiceListing[]
+  /** §14.4's public face: the vet's active packages & follow-up plans. */
+  packages: VetCarePackage[]
+  /** §14.5's public face: the rating summary + recent published reviews. */
+  rating: VetRatingSummary
+  reviews: PublicVetReview[]
 }
 
 /**
@@ -443,6 +455,12 @@ export async function getPublicVetPresentation(
       ORDER BY start_time ASC LIMIT 50`,
     [vetId],
   )
+  const [listings, packages, rating, reviews] = await Promise.all([
+    listPublicListings(client, vetId),
+    listPublicPackages(client, vetId),
+    getVetRatingSummary(client, vetId),
+    listPublicVetReviews(client, vetId),
+  ])
   return {
     ...presentation,
     upcomingWindows: windows.rows.map((w: any) => ({
@@ -451,5 +469,547 @@ export async function getPublicVetPresentation(
       startTime: new Date(w.start_time).toISOString(),
       endTime: new Date(w.end_time).toISOString(),
     })),
+    listings,
+    packages,
+    rating,
+    reviews,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// §14.2 — service listings (clinical.vet_service_listings, migration
+// 20261177): the consult types a vet offers, with their durations.
+// ---------------------------------------------------------------------------
+
+export interface VetServiceListing {
+  id: string
+  name: string
+  description: string | null
+  durationMinutes: number
+  isActive: boolean
+  sortOrder: number
+}
+
+function shapeListing(r: any): VetServiceListing {
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description ?? null,
+    durationMinutes: Number(r.duration_minutes),
+    isActive: r.is_active === true,
+    sortOrder: Number(r.sort_order ?? 0),
+  }
+}
+
+const LISTING_COLS = `id, name, description, duration_minutes, is_active, sort_order`
+
+/** §14.2 — the vet's own listings, active first, in their sort order. */
+export async function listOwnListings(
+  client: pg.Client,
+  vet: TelemedVetActor,
+): Promise<VetServiceListing[]> {
+  const res = await client.query(
+    `SELECT ${LISTING_COLS} FROM clinical.vet_service_listings
+      WHERE tenant_id = $1 AND vet_id = $2::uuid
+      ORDER BY is_active DESC, sort_order ASC, name ASC LIMIT 100`,
+    [MASTER_TENANT(), vet.id],
+  )
+  return res.rows.map(shapeListing)
+}
+
+/** §14.2 — the ACTIVE listings a storefront presents for a vet. */
+export async function listPublicListings(
+  client: pg.Client,
+  vetId: string,
+): Promise<VetServiceListing[]> {
+  const res = await client.query(
+    `SELECT ${LISTING_COLS} FROM clinical.vet_service_listings
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND is_active = true
+      ORDER BY sort_order ASC, name ASC LIMIT 50`,
+    [MASTER_TENANT(), vetId],
+  )
+  return res.rows.map(shapeListing)
+}
+
+export interface ListingInput {
+  name: string
+  description?: string | null
+  durationMinutes: number
+  sortOrder?: number
+}
+
+export type ListingWriteResult =
+  | { ok: true; listing: VetServiceListing }
+  | { ok: false; error: "duplicate" | "not_found" }
+
+export async function createListing(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  input: ListingInput,
+): Promise<ListingWriteResult> {
+  try {
+    const res = await client.query(
+      `INSERT INTO clinical.vet_service_listings
+         (tenant_id, vet_id, name, description, duration_minutes, sort_order)
+       VALUES ($1, $2::uuid, $3, $4, $5, $6)
+       RETURNING ${LISTING_COLS}`,
+      [
+        MASTER_TENANT(),
+        vet.id,
+        input.name,
+        input.description ?? null,
+        input.durationMinutes,
+        input.sortOrder ?? 0,
+      ],
+    )
+    const listing = shapeListing(res.rows[0])
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: actorAuthUserId,
+      actorType: "vet",
+      action: "listing.created",
+      details: { vetId: vet.id, listingId: listing.id, name: listing.name, durationMinutes: listing.durationMinutes },
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+    })
+    return { ok: true, listing }
+  } catch (e: any) {
+    if (e?.code === "23505") return { ok: false, error: "duplicate" }
+    throw e
+  }
+}
+
+export async function updateListing(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  listingId: string,
+  patch: Partial<ListingInput> & { isActive?: boolean },
+): Promise<ListingWriteResult> {
+  const sets: string[] = []
+  const params: unknown[] = [MASTER_TENANT(), vet.id, listingId]
+  const changed: string[] = []
+  const add = (col: string, val: unknown, field: string, cast = "") => {
+    params.push(val)
+    sets.push(`${col} = $${params.length}${cast}`)
+    changed.push(field)
+  }
+  if (patch.name !== undefined) add("name", patch.name, "name")
+  if (patch.description !== undefined) add("description", patch.description, "description")
+  if (patch.durationMinutes !== undefined) add("duration_minutes", patch.durationMinutes, "durationMinutes")
+  if (patch.sortOrder !== undefined) add("sort_order", patch.sortOrder, "sortOrder")
+  if (patch.isActive !== undefined) add("is_active", patch.isActive, "isActive")
+  if (!sets.length) return { ok: false, error: "not_found" }
+  try {
+    const res = await client.query(
+      `UPDATE clinical.vet_service_listings SET ${sets.join(", ")}, updated_at = now()
+        WHERE tenant_id = $1 AND vet_id = $2::uuid AND id = $3::uuid
+        RETURNING ${LISTING_COLS}`,
+      params,
+    )
+    if (!res.rows[0]) return { ok: false, error: "not_found" }
+    const listing = shapeListing(res.rows[0])
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: actorAuthUserId,
+      actorType: "vet",
+      action: "listing.updated",
+      details: { vetId: vet.id, listingId, fields: changed },
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+    })
+    return { ok: true, listing }
+  } catch (e: any) {
+    if (e?.code === "23505") return { ok: false, error: "duplicate" }
+    throw e
+  }
+}
+
+export async function deleteListing(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  listingId: string,
+): Promise<{ ok: boolean }> {
+  const res = await client.query(
+    `DELETE FROM clinical.vet_service_listings
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND id = $3::uuid
+      RETURNING id`,
+    [MASTER_TENANT(), vet.id, listingId],
+  )
+  if (!res.rows[0]) return { ok: false }
+  await writeTelemedAudit(client, {
+    tenantId: MASTER_TENANT(),
+    actorId: actorAuthUserId,
+    actorType: "vet",
+    action: "listing.removed",
+    details: { vetId: vet.id, listingId },
+    ipAddress: requestIp(req),
+    userAgent: requestUserAgent(req),
+  })
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// §14.4 — pricing, packages & follow-up plans (clinical.vet_care_packages,
+// migration 20261177). The consult fee stays admin-set (pricing.ts);
+// these are the vet's own authored offers presented beside it.
+// ---------------------------------------------------------------------------
+
+export interface VetCarePackage {
+  id: string
+  name: string
+  description: string | null
+  includes: string | null
+  priceCents: number
+  followUpCount: number
+  validityDays: number | null
+  isActive: boolean
+}
+
+function shapePackage(r: any): VetCarePackage {
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description ?? null,
+    includes: r.includes ?? null,
+    priceCents: Number(r.price_cents),
+    followUpCount: Number(r.follow_up_count ?? 0),
+    validityDays: r.validity_days == null ? null : Number(r.validity_days),
+    isActive: r.is_active === true,
+  }
+}
+
+const PACKAGE_COLS = `id, name, description, includes, price_cents,
+  follow_up_count, validity_days, is_active`
+
+export async function listOwnPackages(
+  client: pg.Client,
+  vet: TelemedVetActor,
+): Promise<VetCarePackage[]> {
+  const res = await client.query(
+    `SELECT ${PACKAGE_COLS} FROM clinical.vet_care_packages
+      WHERE tenant_id = $1 AND vet_id = $2::uuid
+      ORDER BY is_active DESC, name ASC LIMIT 100`,
+    [MASTER_TENANT(), vet.id],
+  )
+  return res.rows.map(shapePackage)
+}
+
+export async function listPublicPackages(
+  client: pg.Client,
+  vetId: string,
+): Promise<VetCarePackage[]> {
+  const res = await client.query(
+    `SELECT ${PACKAGE_COLS} FROM clinical.vet_care_packages
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND is_active = true
+      ORDER BY name ASC LIMIT 50`,
+    [MASTER_TENANT(), vetId],
+  )
+  return res.rows.map(shapePackage)
+}
+
+export interface PackageInput {
+  name: string
+  description?: string | null
+  includes?: string | null
+  priceCents: number
+  followUpCount?: number
+  validityDays?: number | null
+}
+
+export type PackageWriteResult =
+  | { ok: true; pkg: VetCarePackage }
+  | { ok: false; error: "duplicate" | "not_found" }
+
+export async function createPackage(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  input: PackageInput,
+): Promise<PackageWriteResult> {
+  try {
+    const res = await client.query(
+      `INSERT INTO clinical.vet_care_packages
+         (tenant_id, vet_id, name, description, includes, price_cents,
+          follow_up_count, validity_days)
+       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)
+       RETURNING ${PACKAGE_COLS}`,
+      [
+        MASTER_TENANT(),
+        vet.id,
+        input.name,
+        input.description ?? null,
+        input.includes ?? null,
+        input.priceCents,
+        input.followUpCount ?? 0,
+        input.validityDays ?? null,
+      ],
+    )
+    const pkg = shapePackage(res.rows[0])
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: actorAuthUserId,
+      actorType: "vet",
+      action: "package.created",
+      details: { vetId: vet.id, packageId: pkg.id, name: pkg.name, priceCents: pkg.priceCents },
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+    })
+    return { ok: true, pkg }
+  } catch (e: any) {
+    if (e?.code === "23505") return { ok: false, error: "duplicate" }
+    throw e
+  }
+}
+
+export async function updatePackage(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  packageId: string,
+  patch: Partial<PackageInput> & { isActive?: boolean },
+): Promise<PackageWriteResult> {
+  const sets: string[] = []
+  const params: unknown[] = [MASTER_TENANT(), vet.id, packageId]
+  const changed: string[] = []
+  const add = (col: string, val: unknown, field: string) => {
+    params.push(val)
+    sets.push(`${col} = $${params.length}`)
+    changed.push(field)
+  }
+  if (patch.name !== undefined) add("name", patch.name, "name")
+  if (patch.description !== undefined) add("description", patch.description, "description")
+  if (patch.includes !== undefined) add("includes", patch.includes, "includes")
+  if (patch.priceCents !== undefined) add("price_cents", patch.priceCents, "priceCents")
+  if (patch.followUpCount !== undefined) add("follow_up_count", patch.followUpCount, "followUpCount")
+  if (patch.validityDays !== undefined) add("validity_days", patch.validityDays, "validityDays")
+  if (patch.isActive !== undefined) add("is_active", patch.isActive, "isActive")
+  if (!sets.length) return { ok: false, error: "not_found" }
+  try {
+    const res = await client.query(
+      `UPDATE clinical.vet_care_packages SET ${sets.join(", ")}, updated_at = now()
+        WHERE tenant_id = $1 AND vet_id = $2::uuid AND id = $3::uuid
+        RETURNING ${PACKAGE_COLS}`,
+      params,
+    )
+    if (!res.rows[0]) return { ok: false, error: "not_found" }
+    const pkg = shapePackage(res.rows[0])
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: actorAuthUserId,
+      actorType: "vet",
+      action: "package.updated",
+      details: { vetId: vet.id, packageId, fields: changed },
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+    })
+    return { ok: true, pkg }
+  } catch (e: any) {
+    if (e?.code === "23505") return { ok: false, error: "duplicate" }
+    throw e
+  }
+}
+
+export async function deletePackage(
+  client: pg.Client,
+  vet: TelemedVetActor,
+  actorAuthUserId: string | null,
+  req: Request,
+  packageId: string,
+): Promise<{ ok: boolean }> {
+  const res = await client.query(
+    `DELETE FROM clinical.vet_care_packages
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND id = $3::uuid
+      RETURNING id`,
+    [MASTER_TENANT(), vet.id, packageId],
+  )
+  if (!res.rows[0]) return { ok: false }
+  await writeTelemedAudit(client, {
+    tenantId: MASTER_TENANT(),
+    actorId: actorAuthUserId,
+    actorType: "vet",
+    action: "package.removed",
+    details: { vetId: vet.id, packageId },
+    ipAddress: requestIp(req),
+    userAgent: requestUserAgent(req),
+  })
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// §14.5 — ratings & reviews (clinical.vet_reviews, migration 20261177).
+// One review per completed consultation session, written by that
+// session's own client. The public shape carries no reviewer identity.
+// ---------------------------------------------------------------------------
+
+export interface VetRatingSummary {
+  average: number | null
+  count: number
+}
+
+export interface PublicVetReview {
+  id: string
+  rating: number
+  reviewText: string | null
+  createdAt: string
+}
+
+export async function getVetRatingSummary(
+  client: pg.Client,
+  vetId: string,
+): Promise<VetRatingSummary> {
+  const res = await client.query(
+    `SELECT COUNT(*)::int AS n, AVG(rating)::numeric(3,2) AS avg
+       FROM clinical.vet_reviews
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND is_published = true`,
+    [MASTER_TENANT(), vetId],
+  )
+  const n = Number(res.rows[0]?.n ?? 0)
+  return {
+    average: n > 0 && res.rows[0]?.avg != null ? Number(res.rows[0].avg) : null,
+    count: n,
+  }
+}
+
+export async function listPublicVetReviews(
+  client: pg.Client,
+  vetId: string,
+  limit = 10,
+): Promise<PublicVetReview[]> {
+  const res = await client.query(
+    `SELECT id, rating, review_text, created_at FROM clinical.vet_reviews
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND is_published = true
+      ORDER BY created_at DESC LIMIT $3`,
+    [MASTER_TENANT(), vetId, limit],
+  )
+  return res.rows.map((r: any) => ({
+    id: r.id,
+    rating: Number(r.rating),
+    reviewText: r.review_text ?? null,
+    createdAt:
+      r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  }))
+}
+
+/** The owner's own latest review of a vet, if they have written one. */
+export async function getOwnVetReview(
+  client: pg.Client,
+  crmCustomerId: string,
+  vetId: string,
+): Promise<PublicVetReview | null> {
+  const res = await client.query(
+    `SELECT id, rating, review_text, created_at FROM clinical.vet_reviews
+      WHERE tenant_id = $1 AND vet_id = $2::uuid AND client_id = $3::uuid
+      ORDER BY created_at DESC LIMIT 1`,
+    [MASTER_TENANT(), vetId, crmCustomerId],
+  )
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    id: r.id,
+    rating: Number(r.rating),
+    reviewText: r.review_text ?? null,
+    createdAt:
+      r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  }
+}
+
+/**
+ * The newest COMPLETED session this client holds with this vet that
+ * carries no review yet — the one a new review attaches to. Null when
+ * the client has nothing reviewable (no completed consult, or every
+ * completed consult already reviewed).
+ */
+export async function findReviewableSession(
+  client: pg.Client,
+  crmCustomerId: string,
+  vetId: string,
+): Promise<{ sessionId: string } | null> {
+  const res = await client.query(
+    `SELECT s.id FROM clinical.consultation_sessions s
+      WHERE s.tenant_id = $1 AND s.client_id = $2::uuid AND s.vet_id = $3::uuid
+        AND s.status = 'completed'
+        AND NOT EXISTS (
+          SELECT 1 FROM clinical.vet_reviews r
+           WHERE r.tenant_id = $1 AND r.session_id = s.id
+        )
+      ORDER BY s.ended_at DESC NULLS LAST, s.created_at DESC
+      LIMIT 1`,
+    [MASTER_TENANT(), crmCustomerId, vetId],
+  )
+  return res.rows[0] ? { sessionId: res.rows[0].id } : null
+}
+
+export type SubmitReviewResult =
+  | { ok: true; review: PublicVetReview }
+  | { ok: false; error: "no_reviewable_session" | "already_reviewed" }
+
+/**
+ * §14.5 — record one client's review of a vet. The session is
+ * re-verified inside the write (this client, this vet, completed),
+ * and the store's UNIQUE (tenant, session) is the duplicate guard.
+ */
+export async function submitVetReview(
+  client: pg.Client,
+  input: {
+    vetId: string
+    crmCustomerId: string
+    sessionId: string
+    rating: number
+    reviewText: string | null
+    actorAuthUserId: string | null
+  },
+  req: Request,
+): Promise<SubmitReviewResult> {
+  const gate = await client.query(
+    `SELECT id FROM clinical.consultation_sessions
+      WHERE tenant_id = $1 AND id = $2::uuid AND client_id = $3::uuid
+        AND vet_id = $4::uuid AND status = 'completed' LIMIT 1`,
+    [MASTER_TENANT(), input.sessionId, input.crmCustomerId, input.vetId],
+  )
+  if (!gate.rows[0]) return { ok: false, error: "no_reviewable_session" }
+  try {
+    const res = await client.query(
+      `INSERT INTO clinical.vet_reviews
+         (tenant_id, vet_id, client_id, session_id, rating, review_text)
+       VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6)
+       RETURNING id, rating, review_text, created_at`,
+      [
+        MASTER_TENANT(),
+        input.vetId,
+        input.crmCustomerId,
+        input.sessionId,
+        input.rating,
+        input.reviewText,
+      ],
+    )
+    const r = res.rows[0]
+    const review: PublicVetReview = {
+      id: r.id,
+      rating: Number(r.rating),
+      reviewText: r.review_text ?? null,
+      createdAt:
+        r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    }
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: input.actorAuthUserId,
+      actorType: "customer",
+      action: "review.submitted",
+      details: { vetId: input.vetId, reviewId: review.id, rating: review.rating },
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+    })
+    return { ok: true, review }
+  } catch (e: any) {
+    if (e?.code === "23505") return { ok: false, error: "already_reviewed" }
+    throw e
   }
 }
