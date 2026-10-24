@@ -1708,9 +1708,11 @@ export async function POST(req: NextRequest) {
       // provider the platform does not run). With a link the row is
       // joinable on both the Meet page and the canvas video box;
       // without one it lists honestly as a room-less study session.
-      // meeting_provider is written explicitly (never left to the
-      // table default): 'zoom' for a Zoom link, NULL otherwise, so
-      // a room-less meeting never claims a provider it has not got.
+      // meeting_provider is written explicitly: 'zoom' for a Zoom
+      // link, otherwise the table's own default marker 'internal'.
+      // NULL is not an option — the column rejects it, and writing
+      // NULL for a room-less meeting 500s the whole schedule (found
+      // live post-deploy of the first version of this fix).
       if (action === "schedule") {
         const courseId = String(body.courseId || "");
         const title = String(body.title || "").trim().slice(0, 200);
@@ -1722,10 +1724,10 @@ export async function POST(req: NextRequest) {
         if (meetingUrl && !/^https:\/\/[^\s]+$/i.test(meetingUrl)) {
           return noStore({ error: "invalid_meeting_url" }, 400);
         }
-        let meetingProvider: string | null = null;
+        let meetingProvider = "internal";
         if (meetingUrl) {
           try {
-            meetingProvider = new URL(meetingUrl).hostname.includes("zoom.us") ? "zoom" : null;
+            meetingProvider = new URL(meetingUrl).hostname.includes("zoom.us") ? "zoom" : "internal";
           } catch {
             return noStore({ error: "invalid_meeting_url" }, 400);
           }
