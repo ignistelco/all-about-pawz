@@ -109,10 +109,27 @@ export async function loadOrder(client: PgClient, tenant: string, id: string): P
   )
   if (!rows.length) return null
   const o = rows[0]
+  // Name resolution: the shop customer record, then the CRM customer,
+  // then the name the buyer themselves gave at checkout — the shipping
+  // address's recipient. An order whose customer_id matches neither
+  // customer table (guest checkout, an unmerged record) still names
+  // its customer from its own record instead of rendering blank.
+  let shipName: string | null = null
+  try {
+    const addr =
+      typeof o.shipping_address === "string"
+        ? JSON.parse(o.shipping_address)
+        : o.shipping_address
+    if (addr && typeof addr === "object" && typeof addr.name === "string" && addr.name.trim()) {
+      shipName = addr.name.trim()
+    }
+  } catch {
+    /* an unparseable address simply contributes no name */
+  }
   const customerName =
     [o.shop_first, o.shop_last].filter(Boolean).join(" ") ||
     [o.crm_first, o.crm_last].filter(Boolean).join(" ") ||
-    null
+    shipName
   return {
     ...o,
     customer_name: customerName,

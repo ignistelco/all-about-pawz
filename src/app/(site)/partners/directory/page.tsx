@@ -38,19 +38,26 @@ import "./partner-directory.css"
 //              holds them until one is on the record.
 //   VETS     — clinical.vet_referrals, the referral directory (the
 //              customer telemedicine directory reads the same table).
-//              vet_referrals stores NO email column today, so the rule
-//              currently yields no vet cards; the moment a practice's
-//              record carries a full email (a claimed profile, partner
-//              onboarding) it lists here with no code change. The view
-//              keeps its honest join/book card on the vet tab meanwhile.
+//              Referral listings run on the CLAIM model (Sunny's
+//              vet-acquisition ruling): a practice lists on the
+//              contact facts the record itself carries (name, phone,
+//              website, full address) — the table stores no email
+//              column, so the email leg of the partner rule does not
+//              apply here — and the card leads to the practice's
+//              profile page, where the practice claims its listing
+//              into onboarding (claimed_at stamps when the claim
+//              completes). Contact with an unclaimed practice is the
+//              printed phone/website from its own record.
 // Every read is fail-soft: a failed read empties its kind, never the
 // page.
 // ---------------------------------------------------------------------------
 
-/** The card contact block, built only from a COMPLETE record. */
+/** The card contact block, built only from a COMPLETE record. (Email
+ * is nullable on referral records — the claim model has no email leg;
+ * an absent email stays an empty string and the view omits the mailto.) */
 function cardContact(contact: PartnerContact): DirectoryContact {
   return {
-    email: String(contact.email).trim(),
+    email: (contact.email ?? "").trim(),
     website: String(contact.website).trim(),
     phone: String(contact.phone).trim(),
     address: formatPartnerAddress(contact.address ?? {}),
@@ -301,12 +308,8 @@ async function groomerCards(): Promise<DirectoryCard[]> {
 
 async function vetCards(): Promise<DirectoryCard[]> {
   // clinical.vet_referrals — the referral directory. The SQL prefilter
-  // bounds the read to records that could pass on phone / website /
-  // address (the phone leg is a cheap length superset — any 10+-digit
-  // number is 10+ raw characters; the shared predicate then enforces
-  // the exact digit count in code). The table stores no email column,
-  // so the email leg of the rule is NULL here and no practice lists
-  // until its record carries one.
+  // IS the listing rule for this source (claim model, see header):
+  // name, phone, website, and a full address on the record itself.
   const rows = await pgQuery<{
     id: string
     practice_name: string
@@ -319,12 +322,15 @@ async function vetCards(): Promise<DirectoryCard[]> {
     specialties_text: string | null
     is_emergency: boolean
     is_24hr: boolean
+    claimed_at: string | null
   }>(
     `SELECT id::text AS id, practice_name, address_street, address_city,
             address_state, address_zip, phone, website,
-            specialties::text AS specialties_text, is_emergency, is_24hr
+            specialties::text AS specialties_text, is_emergency, is_24hr,
+            claimed_at::text AS claimed_at
        FROM clinical.vet_referrals
       WHERE tenant_id = $1 AND is_active = true
+        AND COALESCE(TRIM(practice_name), '') <> ''
         AND phone IS NOT NULL AND length(phone) >= 10
         AND COALESCE(TRIM(website), '') <> ''
         AND COALESCE(TRIM(address_street), '') <> ''
@@ -338,7 +344,7 @@ async function vetCards(): Promise<DirectoryCard[]> {
   const cards: DirectoryCard[] = []
   for (const r of rows) {
     const contact: PartnerContact = {
-      email: null, // vet_referrals stores no email today — see header.
+      email: null, // referral records carry no email — claim model, see header.
       website: r.website,
       phone: r.phone,
       address: {
@@ -348,7 +354,6 @@ async function vetCards(): Promise<DirectoryCard[]> {
         zip: r.address_zip,
       },
     }
-    if (!isPartnerContactComplete(contact)) continue
     const specialties: string[] = (() => {
       const raw = (r.specialties_text ?? "").trim()
       if (!raw) return []
@@ -375,11 +380,11 @@ async function vetCards(): Promise<DirectoryCard[]> {
       live: false,
       rating: null,
       ratingCount: 0,
-      footNote: "Referral directory",
-      cta: "Book a vet visit ↗",
-      href: "/book/vet",
+      footNote: r.claimed_at ? "Referral directory · Claimed" : "Referral directory",
+      cta: r.claimed_at ? "View practice" : "View & claim this listing",
+      href: `/partners/directory/vet/${r.id}`,
       coverImage: null,
-      verified: false,
+      verified: Boolean(r.claimed_at),
       contact: cardContact(contact),
     })
   }

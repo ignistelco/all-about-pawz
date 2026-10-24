@@ -309,7 +309,9 @@ export function PartnerDirectoryView({ cards }: { cards: DirectoryCard[] }) {
                           <a href={`tel:${c.contact.phone.replace(/[^+\d]/g, "")}`}>
                             {c.contact.phone}
                           </a>
-                          <a href={`mailto:${c.contact.email}`}>{c.contact.email}</a>
+                          {c.contact.email && (
+                            <a href={`mailto:${c.contact.email}`}>{c.contact.email}</a>
+                          )}
                           <a
                             href={
                               /^https?:\/\//i.test(c.contact.website)

@@ -31,7 +31,7 @@ export const SELLER_ONBOARDING_STEPS: SellerOnboardingStepDef[] = [
   { n: 7, slug: "step-7", label: "Global markets", description: "The regions you sell in (§1.6).", namedRoute: "global-markets" },
   { n: 8, slug: "step-8", label: "Policy acceptance", description: "The marketplace policies and fee schedule, accepted on the record (§1.5).", namedRoute: "policy-acceptance" },
   { n: 9, slug: "step-9", label: "Tax identity", description: "Your tax identity on file — last four only — and its verification filing (§1.3).", namedRoute: "tax-identity" },
-  { n: 10, slug: "step-10", label: "Review & complete", description: "Review the whole application and submit it for platform review (§1.9). Submitting never activates the store — activation is the platform's decision." },
+  { n: 10, slug: "step-10", label: "Review & complete", description: "Review the whole application and complete it (§1.9). Completing activates your store right away — onboarding is self-serve and there is no approval wait." },
 ];
 
 export const SELLER_ONBOARDING_TOTAL = SELLER_ONBOARDING_STEPS.length;

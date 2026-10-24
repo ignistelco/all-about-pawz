@@ -161,6 +161,21 @@ export async function completeSelfServeVet(args: {
     ],
   ).catch(() => {});
 
+  // -- 2b. directory claim stamp: when this application began as a
+  //        claim-your-profile claim (POST /api/directory/claim), the
+  //        completed, license-attested application IS the claim — the
+  //        referral listing stamps claimed, first completion wins. ---
+  await pgQuery(
+    `UPDATE clinical.vet_referrals vr
+        SET claimed_at = now(), claimed_application_id = $1::uuid
+       FROM public.onboarding_cases oc
+      WHERE oc.id = $1::uuid
+        AND vr.tenant_id = $2
+        AND vr.id = (oc.metadata ->> 'referral_id')::uuid
+        AND vr.claimed_at IS NULL`,
+    [args.caseId, tenant],
+  ).catch(() => {});
+
   // -- 3. per-state capability classification (never blocks) ---------
   let eligibility: VetEligibilityResult | null = null;
   if (states.length > 0) {
