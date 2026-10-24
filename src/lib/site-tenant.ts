@@ -109,6 +109,15 @@ async function fetchTenantRows(path: string): Promise<Record<string, any>[] | nu
   try {
     const res = await fetch(`${url}/rest/v1/${path}`, {
       headers: { apikey: key, Authorization: `Bearer ${key}` },
+      // Bounded (2026-10-23): an unbounded PostgREST read can HANG
+      // under database saturation instead of failing. The route's
+      // time-box race then resolves without it — but the dangling
+      // fetch keeps the serverless invocation alive until the
+      // platform kills it, which is exactly the bare-500 symptom on
+      // every fresh (site)/[slug] generation. The abort makes the
+      // promise settle: the catch below returns null and the route
+      // answers from its fallback.
+      signal: AbortSignal.timeout(2000),
     })
     if (!res.ok) return null
     const rows = await res.json().catch(() => null)
