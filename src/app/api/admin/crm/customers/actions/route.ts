@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, resolveTenantId} from "@/lib/admin-api";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { sendEmail } from "@/lib/email";
 import { esc } from "@/lib/email/design";
@@ -33,6 +34,8 @@ const T = {
 };
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   let body: Record<string, any> = {};
   try {
     body = await req.json();

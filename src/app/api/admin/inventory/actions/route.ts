@@ -14,6 +14,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { adminGet, adminCreate, adminUpdate, adminList, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
@@ -27,6 +28,8 @@ const T = {
 };
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   let body: Record<string, any> = {};
   try {
     body = await req.json();

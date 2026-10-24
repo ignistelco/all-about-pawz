@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
 import { pgExec, pgQuery, pgQueryStrict } from "@/lib/pg";
@@ -46,6 +47,8 @@ const pgLifecycleClient = {
 };
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   let body: Record<string, any> = {};
   try {
     body = await req.json();

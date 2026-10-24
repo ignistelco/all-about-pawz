@@ -20,6 +20,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
 import { pgExec, pgQuery } from "@/lib/pg";
 
@@ -30,6 +31,8 @@ const PO = "erp_purchase_orders";
 const VENDOR = "erp_vendors";
 
 export async function POST(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   let body: Record<string, any> = {};
   try {
     body = await req.json();

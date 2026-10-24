@@ -21,6 +21,7 @@
  */
 import { NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
 import { resolveTenantId as resolveEnvTenantId } from "@/lib/tenant-id";
@@ -416,6 +417,13 @@ export async function adminGet(table: string, id: string, opts: AdminRowOpts = {
 }
 
 export async function adminCreate(table: string, body: any, opts: AdminRowOpts = {}) {
+  // Admin gate (same as /api/admin/lms/publish): every generic admin
+  // write route funnels through here, and until now none of them had a
+  // code gate — layout-level gating only. A non-admin caller must be
+  // refused before any row is written, including on the lms-schema
+  // pg-native path below.
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsCreate(table, body, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
@@ -442,6 +450,8 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
 }
 
 export async function adminUpdate(table: string, id: string, body: any, opts: AdminRowOpts = {}) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsUpdate(table, id, body, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
@@ -473,6 +483,8 @@ export async function adminUpdate(table: string, id: string, body: any, opts: Ad
 }
 
 export async function adminDelete(table: string, id: string, opts: AdminRowOpts = {}) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { schema = "public", noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsDelete(table, id, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });

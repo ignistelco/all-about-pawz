@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
+import { requireAdminApi } from "@/lib/admin/gate"
 import { resolveTenantId } from "@/lib/admin-api"
 
 // GET /api/admin/leads — list CRM leads (partner applications feed the pipeline).
@@ -101,6 +102,8 @@ export async function GET(req: NextRequest) {
 // last_activity_at and appends a crm_lead_activities row; and a transition
 // into converted/booked stamps conversion_date (first conversion wins).
 export async function PATCH(req: NextRequest) {
+  const gate = await requireAdminApi()
+  if (gate) return gate
   const tenantId = await resolveTenantId(req)
   const b = await req.json().catch(() => null)
   const id = typeof b?.id === "string" ? b.id : ""

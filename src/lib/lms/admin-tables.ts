@@ -2,6 +2,7 @@ import "server-only"
 import { NextRequest, NextResponse } from "next/server"
 import { pgQuery } from "@/lib/pg"
 import { resolveTenantId } from "@/lib/admin-api"
+import { requireAdminApi } from "@/lib/admin/gate"
 
 // ============================================================================
 // lib/lms/admin-tables.ts — the pg-backed admin CRUD for the LMS
@@ -26,8 +27,9 @@ import { resolveTenantId } from "@/lib/admin-api"
 // (table, filter column, order column, body key) is validated against
 // the live information_schema catalog before it reaches SQL, and
 // every value is a bound parameter. Rows are tenant-scoped whenever
-// the table carries tenant_id. Auth posture matches the LMS route
-// family it replaces (portal-session gated at the layout level).
+// the table carries tenant_id. Auth posture: the write helpers enforce
+// requireAdminApi (lib/admin/gate) in code — the layout-level gating
+// the family used to rely on is no longer the check.
 // ============================================================================
 
 export const LMS_CHAIN_TABLES = {
@@ -135,6 +137,12 @@ export async function lmsTableList(req: NextRequest, table: LmsChainTable) {
 }
 
 export async function lmsTableCreate(req: NextRequest, table: LmsChainTable) {
+  // Admin gate (same as /api/admin/lms/publish): the chain routes
+  // (courses/modules/lessons/content_blocks/quizzes/...) were
+  // layout-gated only — this helper is their only write path, so the
+  // gate here covers the whole family.
+  const gate = await requireAdminApi()
+  if (gate) return gate
   try {
     const body = await req.json().catch(() => null)
     if (!body || typeof body !== "object") {
@@ -188,6 +196,8 @@ export async function lmsTableGet(req: NextRequest, table: LmsChainTable, id: st
 }
 
 export async function lmsTableUpdate(req: NextRequest, table: LmsChainTable, id: string) {
+  const gate = await requireAdminApi()
+  if (gate) return gate
   try {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 })
     const body = await req.json().catch(() => null)
@@ -224,6 +234,8 @@ export async function lmsTableUpdate(req: NextRequest, table: LmsChainTable, id:
 }
 
 export async function lmsTableDelete(req: NextRequest, table: LmsChainTable, id: string) {
+  const gate = await requireAdminApi()
+  if (gate) return gate
   try {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 })
     const cols = await tableColumns(table)
