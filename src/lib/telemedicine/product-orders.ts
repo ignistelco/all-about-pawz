@@ -56,6 +56,8 @@ export async function listOwnerProductOrders(
   )
   const email = identity.email.trim().toLowerCase()
   if (ids.length === 0 && !email) return []
+  // NOTE: commerce_orders.customer_id is TEXT on the live schema
+  // (verified firsthand 2026-10-24) — the id match compares as text.
   const res = await client.query(
     `SELECT o.id, o.status, o.payment_status, o.fulfillment_status,
             o.fulfillment_method, o.tracking_number, o.carrier,
@@ -63,7 +65,7 @@ export async function listOwnerProductOrders(
        FROM public.commerce_orders o
       WHERE o.tenant_id = $1
         AND (
-          (cardinality($2::uuid[]) > 0 AND o.customer_id = ANY($2::uuid[]))
+          (cardinality($2::text[]) > 0 AND o.customer_id = ANY($2::text[]))
           OR ($3 <> '' AND (lower(o.customer_email) = $3 OR lower(o.email) = $3))
         )
       ORDER BY o.created_at DESC
