@@ -6,6 +6,7 @@
 // gated by the can_advertise capability — so "connected" is the
 // grant itself, read live from /api/seller/shell.
 
+import Link from "next/link"
 import { Plug } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLoadError, SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
@@ -36,14 +37,17 @@ export default function AdvertisingConnectPage() {
             third-party login is involved. Campaigns, sponsored placement, and rewards all run on your
             seller record.
           </p>
+          <p className="mt-3 text-sm">
+            <Link href="/ads" className="font-medium underline">Open the Ad Center</Link>
+          </p>
         </div>
       ) : (
         <SellerEmptyState
           icon={Plug}
           title="Not connected yet"
-          description="Connection is the platform's advertising grant on your seller account. Once it's granted, this page confirms the connection and the advertising surfaces open. There's no separate account to link."
-          actionLabel="Ask about advertising"
-          actionHref="/seller/communication/support"
+          description="Connection is your advertiser account, and it's self-serve: activate in the Ad Center and this page confirms the connection — the advertising surfaces open immediately. No request, no approval queue, no separate account to link."
+          actionLabel="Activate in the Ad Center"
+          actionHref="/ads/onboarding"
         />
       )}
     </div>

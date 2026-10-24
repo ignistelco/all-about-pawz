@@ -47,7 +47,7 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
     const user = await getCurrentUser();
     const out = await withPg(async (c) => {
-      const cap = await advertisingCapability(c, tenant, sellerId);
+      const cap = await advertisingCapability(c, tenant, sellerId, user?.id);
       const [enrollmentRes, campaignsRes, rewardsRes] = await Promise.all([
         c.query(
           `SELECT id, status, note, created_at, updated_at

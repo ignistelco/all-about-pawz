@@ -29,10 +29,10 @@ export default function AdvertisingCampaignsPage() {
       ) : !data.canAdvertise ? (
         <SellerEmptyState
           icon={Megaphone}
-          title="Advertising isn't enabled for your account yet"
-          description="Advertising is a granted capability. When the platform enables it for your seller account, this section opens with your campaigns, sponsored placement, and rewards. Nothing is missing — the grant simply hasn't been made yet."
-          actionLabel="Go to Business to enroll"
-          actionHref="/seller/advertising/business"
+          title="Advertising isn't active for your account yet"
+          description="Advertising opens the moment your advertiser account exists, and activation is self-serve: one account per user in the Ad Center, created in a minute — no enrollment review, no approval queue, no one to contact."
+          actionLabel="Activate in the Ad Center"
+          actionHref="/ads/onboarding"
         />
       ) : (
         <>

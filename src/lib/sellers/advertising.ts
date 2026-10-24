@@ -9,9 +9,12 @@
 
 import { NextResponse } from "next/server";
 
-/** The honest gate message the advertising/business page uses. */
+/** The gate message for a seller with no advertising unlock yet.
+ * Advertising is SELF-SERVE (the owner's ruling): the advertiser
+ * account is the unlock, created by the user in the Ad Center —
+ * there is no enrollment review and no one to contact. */
 export const ADVERTISING_NOT_GRANTED =
-  "Advertising isn't enabled for your account yet — advertising is a granted capability, and the grant hasn't been made yet. Enroll from the advertising business page to request it.";
+  "Advertising isn't active for your account yet. Activate it in the Ad Center — one advertiser account per user, created self-serve at /ads/onboarding; the account itself is the unlock. A suspended advertiser can't launch until reinstated.";
 
 export const CAMPAIGN_TYPES = ["sponsored", "sem", "flash"] as const;
 export const CAMPAIGN_STATUSES = ["draft", "active", "paused", "ended"] as const;
@@ -33,9 +36,17 @@ export function advertisingStoreMissing() {
   );
 }
 
-/** The seller's live advertising capability, from seller_capabilities. */
+/** The seller's live advertising capability — ONE definition for
+ * every surface (this helper is what the shell, the overview, and
+ * the campaigns door all read): the seller_capabilities flag (the
+ * admin-granted path) OR an active advertiser account held by the
+ * signed-in user (K1: the ad_advertisers row IS the upgrade, created
+ * self-serve in the Ad Center). The two sources disagreed before —
+ * the shell OR'd them while these routes read the flag alone, so an
+ * Ad Center advertiser was told in the seller portal to "ask about
+ * advertising". Never again: one function, one answer. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function advertisingCapability(c: any, tenant: string, sellerId: string) {
+export async function advertisingCapability(c: any, tenant: string, sellerId: string, userId?: string | null) {
   const res = await c.query(
     `SELECT is_pro, pro_tier, can_advertise, can_bulk_import, status
        FROM public.seller_capabilities
@@ -44,8 +55,17 @@ export async function advertisingCapability(c: any, tenant: string, sellerId: st
     [tenant, sellerId],
   );
   const row = (res.rows[0] as Record<string, unknown>) || null;
+  let canAdvertise = Boolean(row?.can_advertise);
+  if (!canAdvertise && userId) {
+    const adv = await c.query(
+      `SELECT 1 FROM public.ad_advertisers
+        WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+      [userId],
+    );
+    canAdvertise = Boolean(adv.rows[0]);
+  }
   return {
     row,
-    canAdvertise: Boolean(row?.can_advertise),
+    canAdvertise,
   };
 }

@@ -94,7 +94,7 @@ export async function GET() {
     if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     const { tenant, sellerId } = sc.ctx;
     const out = await withPg(async (c) => {
-      const cap = await advertisingCapability(c, tenant, sellerId);
+      const cap = await advertisingCapability(c, tenant, sellerId, user.id);
       if (!cap.canAdvertise) return { campaigns: [], canAdvertise: false, capability: cap.row };
       const advertiser = await ensureAdvertiser(
         c,
@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
     if (body.listing_id && !listingId) return NextResponse.json({ error: "listing_id is not a valid id" }, { status: 400 });
 
     const out = await withPg(async (c) => {
-      const cap = await advertisingCapability(c, tenant, sellerId);
+      const cap = await advertisingCapability(c, tenant, sellerId, user.id);
       if (!cap.canAdvertise) return { denied: true as const };
       if (listingId && !(await listingBelongsToSeller(c, tenant, sellerId, listingId))) {
         return { badListing: true as const };
@@ -253,7 +253,7 @@ export async function PATCH(req: NextRequest) {
     if (!sets.length && !statusMove) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
 
     const out = await withPg(async (c) => {
-      const cap = await advertisingCapability(c, tenant, sellerId);
+      const cap = await advertisingCapability(c, tenant, sellerId, user.id);
       if (!cap.canAdvertise) return { denied: true as const };
       const advertiser = await ensureAdvertiser(
         c,

@@ -1,18 +1,18 @@
 'use client'
 
-// Advertising — business (§15.2): the seller's advertising standing
-// and the enrollment action. Access is a granted capability
-// (seller_capabilities.can_advertise), read live from /api/seller/shell.
-// When the grant hasn't been made, the seller can ENROLL — POST
-// {action:"enroll"} to /api/seller/advertising creates their
-// seller_advertising_enrollments row (the request for the grant);
-// a pending enrollment shows its status and request date here.
+// Advertising — business (§15.2): the seller's advertising standing.
+// Access is the advertising unlock — the seller_capabilities flag OR
+// an active advertiser account (K1), read live from /api/seller/shell.
+// Advertising is SELF-SERVE (the owner's ruling): there is no
+// enrollment review and no grant decision to wait for. A seller
+// without the unlock activates in the Ad Center (/ads/onboarding);
+// a legacy enrollment row, when one exists, is shown as a record —
+// it is not a gate and never was the path in.
 
-import { useState } from "react"
 import Link from "next/link"
 import { Megaphone } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { SellerLoadError, SellerLoading, field, fmtDate, sellerPost, useSellerApi } from "@/components/pawz/seller/SellerData"
+import { SellerLoadError, SellerLoading, field, fmtDate, useSellerApi } from "@/components/pawz/seller/SellerData"
 import type { AdvertisingData } from "../_components/AdvertisingShared"
 
 type ShellData = {
@@ -22,67 +22,51 @@ type ShellData = {
 
 function EnrollmentPanel() {
   const adv = useSellerApi<AdvertisingData>("/api/seller/advertising")
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function enroll() {
-    setBusy(true)
-    setError(null)
-    try {
-      await sellerPost("/api/seller/advertising", { action: "enroll" })
-      adv.reload()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Enrollment failed")
-    } finally {
-      setBusy(false)
-    }
-  }
 
   if (adv.loading) return <SellerLoading />
   if (adv.error || !adv.data) {
     return (
       <div className="rounded-xl border bg-card p-5">
-        <p className="font-semibold">Enrollment</p>
+        <p className="font-semibold">Activation</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {adv.error || "Enrollment status couldn't be loaded."} You can still ask about advertising through support.
+          {adv.error || "Your advertising standing couldn't be loaded."}
         </p>
-        <Link href="/seller/communication/support" className="mt-3 inline-block text-sm font-medium underline">Ask about advertising</Link>
+        <Link href="/ads/onboarding" className="mt-3 inline-block text-sm font-medium underline">Activate in the Ad Center</Link>
+      </div>
+    )
+  }
+  if (adv.data.canAdvertise) {
+    return (
+      <div className="rounded-xl border bg-card p-5">
+        <p className="font-semibold">Advertising is active</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Your advertiser account is the unlock — campaigns, sponsored placement, and rewards are open.
+        </p>
+        <Link href="/ads" className="mt-3 inline-block text-sm font-medium underline">Open the Ad Center</Link>
       </div>
     )
   }
   const enrollment = adv.data.enrollment
-  if (!enrollment) {
-    return (
-      <div className="rounded-xl border bg-card p-5">
-        <p className="font-semibold">Enroll in Pawz Shop Business</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Enrollment is your request for the advertising grant. The platform reviews enrollment requests;
-          when the grant is made, campaigns, sponsored placement, and rewards open on your account.
-        </p>
-        {error && <p className="mt-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={enroll}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-        >
-          {busy ? "Enrolling…" : "Enroll in Pawz Shop Business"}
-        </button>
-      </div>
-    )
-  }
-  const status = field(enrollment, "status")
   return (
     <div className="rounded-xl border bg-card p-5">
-      <p className="font-semibold">Enrollment {status}</p>
+      <p className="font-semibold">Activate advertising</p>
       <p className="mt-1 text-sm text-muted-foreground">
-        {status === "pending"
-          ? `Your enrollment request was received on ${fmtDate(enrollment.created_at)} and is awaiting the platform's grant decision. This page updates when the decision is made.`
-          : status === "approved"
-            ? `Your enrollment was approved on ${fmtDate(enrollment.updated_at ?? enrollment.created_at)}.`
-            : `Your enrollment was declined on ${fmtDate(enrollment.updated_at ?? enrollment.created_at)}. Contact support if you'd like the decision reviewed.`}
+        Advertising is self-serve — your advertiser account is created in the Ad Center in about a
+        minute, and this section opens the moment it exists. There is no enrollment review and no
+        grant decision to wait for.
       </p>
-      <Link href="/seller/communication/support" className="mt-3 inline-block text-sm font-medium underline">Ask about advertising</Link>
+      {enrollment && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          An enrollment from {fmtDate(enrollment.created_at)} (status: {field(enrollment, "status")}) is on
+          file — it&apos;s a record, not a gate.
+        </p>
+      )}
+      <Link
+        href="/ads/onboarding"
+        className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+      >
+        Activate in the Ad Center
+      </Link>
     </div>
   )
 }
@@ -104,8 +88,10 @@ export default function AdvertisingBusinessPage() {
         <div className="space-y-6">
           <SellerEmptyState
             icon={Megaphone}
-            title="Advertising isn't enabled for your account yet"
-            description="Advertising is a granted capability. When the platform enables it for your seller account, this section opens with your campaigns, sponsored placement, and rewards. Nothing is missing — the grant simply hasn't been made yet."
+            title="Advertising isn't active for your account yet"
+            description="Advertising opens the moment your advertiser account exists, and activation is self-serve: one account per user in the Ad Center, created in a minute — no enrollment review, no approval queue, no one to contact."
+            actionLabel="Activate in the Ad Center"
+            actionHref="/ads/onboarding"
           />
           <EnrollmentPanel />
         </div>
