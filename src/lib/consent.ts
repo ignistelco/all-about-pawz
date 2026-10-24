@@ -11,7 +11,7 @@
 
 export const CONSENT_COOKIE = "pawz_cookie_consent";
 export const CONSENT_COOKIE_MAX_AGE = 60 * 60 * 24 * 180; // 180 days
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 
 /** The three categories shown in the Consent Management Center. */
 export type ConsentCategories = {
@@ -21,9 +21,13 @@ export type ConsentCategories = {
   /** Functional (§3.3) — preferences and enhanced features. */
   functional: boolean;
   /** Analytics (§3.4) — Google Analytics 4, PostHog, Microsoft
-   *  Clarity. (No Advertising (§3.5) technologies run on the site;
-   *  ad consent states are hard-denied in toConsentMode.) */
+   *  Clarity. */
   analytics: boolean;
+  /** Advertising (§3.5) — cross-context behavioral advertising.
+   *  Loads only within the consent state the User has selected;
+   *  the Tag Manager gateway and the platform's advertising
+   *  technologies stand on this category. */
+  advertising: boolean;
 };
 
 export type ConsentRecord = ConsentCategories & {
@@ -39,12 +43,14 @@ export const ESSENTIAL_ONLY: ConsentCategories = {
   essential: true,
   functional: false,
   analytics: false,
+  advertising: false,
 };
 
 export const ALL_GRANTED: ConsentCategories = {
   essential: true,
   functional: true,
   analytics: true,
+  advertising: true,
 };
 
 /** Defaults the Consent Management Center opens with (from the design mock). */
@@ -52,6 +58,7 @@ export const CUSTOMIZE_DEFAULTS: ConsentCategories = {
   essential: true,
   functional: true,
   analytics: false,
+  advertising: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -71,6 +78,9 @@ export function decodeConsentCookie(raw: string): ConsentRecord | null {
       essential: true,
       functional: parsed.functional,
       analytics: parsed.analytics,
+      // v1 records predate the Advertising category — they carry no
+      // grant, so the honest migration is false, never an upgrade.
+      advertising: typeof parsed.advertising === "boolean" ? parsed.advertising : false,
       ts: typeof parsed.ts === "number" ? parsed.ts : Date.now(),
       cid: typeof parsed.cid === "string" ? parsed.cid : makeConsentId(),
     };
@@ -121,8 +131,10 @@ export function makeConsentId(): string {
 // choice show up in the Google console (GA4 Realtime / DebugView, Google Ads
 // consent reporting, and Cookie/Tag coverage in Tag Assistant).
 //
-// No marketing/ad category is presented in the UI yet, so ad_* signals stay
-// denied — the site runs no ad pixels today and false is the honest value.
+// The Advertising category (§3.5) drives the ad_* signals: granted only
+// when the visitor has granted Advertising, denied in every other state
+// — an Advertising Technology loads only within the consent state the
+// User has selected.
 // ---------------------------------------------------------------------------
 
 export type ConsentModeState = {
@@ -138,9 +150,9 @@ export type ConsentModeState = {
 export function toConsentMode(c: ConsentCategories): ConsentModeState {
   const b = (x: boolean): "granted" | "denied" => (x ? "granted" : "denied");
   return {
-    ad_storage: "denied",
-    ad_user_data: "denied",
-    ad_personalization: "denied",
+    ad_storage: b(c.advertising),
+    ad_user_data: b(c.advertising),
+    ad_personalization: b(c.advertising),
     analytics_storage: b(c.analytics),
     functionality_storage: b(c.functional),
     personalization_storage: b(c.functional),

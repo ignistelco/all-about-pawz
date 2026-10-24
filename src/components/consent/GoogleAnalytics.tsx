@@ -104,6 +104,7 @@ function pushCookieInventory(cats: ConsentCategories, trigger: string) {
       essential: true,
       functional: cats.functional,
       analytics: cats.analytics,
+      advertising: cats.advertising,
     },
     cookie_count: cookies.length,
     cookie_names: cookies.map((c) => c.name),
@@ -175,6 +176,7 @@ export function GoogleAnalytics() {
         essential: true,
         functional: initial.functional,
         analytics: initial.analytics,
+        advertising: initial.advertising === true,
       };
       applyConsent(cats, "restore");
       // Collect inventory once per session even when consent is unchanged.
@@ -225,6 +227,7 @@ export function GoogleAnalytics() {
           essential: true,
           functional: prior.functional,
           analytics: prior.analytics,
+          advertising: prior.advertising,
         };
         window.__pawzConsent = cats;
         window.dispatchEvent(new CustomEvent("pawz:consent-changed", { detail: cats }));

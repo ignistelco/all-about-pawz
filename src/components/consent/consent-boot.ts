@@ -43,7 +43,7 @@ if(onPortal)return;
 var m=document.cookie.match(/(?:^|;\\s*)pawz_cookie_consent=([^;]*)/);\nvar raw=m?m[1]:null;\ntry{if(!raw){raw=window.localStorage.getItem('pawz_cookie_consent');}}catch(e){}\nif(raw){\n  try{\n    var c=JSON.parse(decodeURIComponent(raw));
     if(typeof c.functional==='boolean'&&typeof c.analytics==='boolean'){
       gtag('consent','update',{
-        ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',
+        ad_storage:c.advertising?'granted':'denied',ad_user_data:c.advertising?'granted':'denied',ad_personalization:c.advertising?'granted':'denied',
         analytics_storage:c.analytics?'granted':'denied',
         functionality_storage:c.functional?'granted':'denied',
         personalization_storage:c.functional?'granted':'denied',
@@ -51,7 +51,7 @@ var m=document.cookie.match(/(?:^|;\\s*)pawz_cookie_consent=([^;]*)/);\nvar raw=
       });
       window.__pawzConsent=c;
       dataLayer.push({event:'pawz_consent_restored',consent:{
-        essential:true,functional:c.functional,analytics:c.analytics
+        essential:true,functional:c.functional,analytics:c.analytics,advertising:c.advertising===true
       }});
     }
   }catch(e){}

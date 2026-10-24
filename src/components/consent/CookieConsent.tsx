@@ -18,11 +18,13 @@
 // `pawz:consent-changed` for the Consent Mode v2 loaders. The language
 // of this interface is the Cookie & Tracking Policy's (Article 3):
 // Strictly Necessary (§3.2, locked on), Functional (§3.3), Analytics
-// (§3.4) — the policy's names and its plain-language-by-function
-// descriptions (§5.4), in the policy's order. The site runs no
-// Advertising Technologies (§3.5), so no toggle is shown for that
-// category; the model's internal fields stay essential/functional/
-// analytics so saved consent records keep working unchanged.
+// (§3.4), Advertising (§3.5) — the policy's names and its
+// plain-language-by-function descriptions (§5.4), in the policy's
+// order. Advertising is a first-class category because the platform
+// runs advertising technologies (the Advertising Portal stands on
+// it): it loads only within the consent state the visitor selects.
+// The model's internal fields stay essential/functional/analytics/
+// advertising, and v1 records migrate with advertising = false.
 //
 // PORTALS: admin / groomer / customer portals run on strictly-necessary
 // cookies only — no banner is rendered there (src/lib/portal-paths.ts).
@@ -72,6 +74,7 @@ function persistConsent(cats: ConsentCategories, preferredId?: string): ConsentR
     essential: true,
     functional: cats.functional,
     analytics: cats.analytics,
+    advertising: cats.advertising,
   };
   window.dispatchEvent(new CustomEvent("pawz:consent-changed", { detail: cats }));
   return record;
@@ -86,6 +89,7 @@ export function CookieConsent() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [analytics, setAnalytics] = useState(CUSTOMIZE_DEFAULTS.analytics);
   const [personalization, setPersonalization] = useState(CUSTOMIZE_DEFAULTS.functional);
+  const [advertising, setAdvertising] = useState(CUSTOMIZE_DEFAULTS.advertising);
 
   // Footer / any external "Cookie Preferences" control.
   useEffect(() => {
@@ -93,6 +97,7 @@ export function CookieConsent() {
       const p = readConsentCookie();
       setAnalytics(p ? p.analytics : CUSTOMIZE_DEFAULTS.analytics);
       setPersonalization(p ? p.functional : CUSTOMIZE_DEFAULTS.functional);
+      setAdvertising(p ? p.advertising : CUSTOMIZE_DEFAULTS.advertising);
       setSettingsOpen(true);
       setReopened(true);
     };
@@ -139,9 +144,10 @@ export function CookieConsent() {
           <h2 className="pawz-cookie-title" id="pawzCookieTitle">A little help from cookies.</h2>
           <p className="pawz-cookie-text">
             Strictly Necessary technologies keep All About Pawz working — they are
-            always active. With your consent, we also use Functional and Analytics
-            technologies to remember your preferences and understand how the site
-            is used. Nothing beyond Strictly Necessary loads until you choose.{" "}
+            always active. With your consent, we also use Functional, Analytics,
+            and Advertising technologies — to remember your preferences, understand
+            how the site is used, and serve and measure advertising. Nothing beyond
+            Strictly Necessary loads until you choose.{" "}
             <Link href="/legal">Learn more in our Legal Center.</Link>
           </p>
         </div>
@@ -169,12 +175,17 @@ export function CookieConsent() {
               <strong>Analytics</strong>
               <small>Collects aggregated usage data so we can measure site performance, diagnose technical failures, and improve the platform. Used only for our internal measurement.</small>
             </div>
+            <div className="pawz-cookie-choice">
+              <button type="button" aria-label="Toggle advertising technologies" className={`pawz-cookie-toggle${advertising ? " on" : ""}`} onClick={() => setAdvertising((v) => !v)} />
+              <strong>Advertising</strong>
+              <small>Used for cross-context behavioral advertising: identifiers that follow behavior across sites to serve targeted advertisements and measure advertising performance. Loads only within the consent state you select.</small>
+            </div>
           </div>
           <div className="pawz-cookie-save">
             <button
               type="button"
               className="pawz-cookie-btn primary"
-              onClick={() => save({ essential: true, functional: personalization, analytics })}
+              onClick={() => save({ essential: true, functional: personalization, analytics, advertising })}
             >
               Save Preferences
             </button>

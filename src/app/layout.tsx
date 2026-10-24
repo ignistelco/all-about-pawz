@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { CONSENT_BOOT_SCRIPT } from "@/components/consent/consent-boot";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
+import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
 import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import ImpersonationBanner from "@/components/pawz/admin/ImpersonationBanner";
@@ -246,6 +247,9 @@ export default function RootLayout({
         <CookieConsent />
         {/* Consent Mode v2 forwarder, cookie collector + GA4 page_view hits */}
         <GoogleAnalytics />
+        {/* Tag Manager gateway — the consent-gated container through
+            which Analytics and Advertising technologies are delivered */}
+        <GtmContainer />
         {/* Microsoft Clarity (session recordings + heatmaps) — consent-gated */}
         <Clarity />
         {/* Organization + WebSite structured data */}
