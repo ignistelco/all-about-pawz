@@ -154,10 +154,24 @@ export default async function ProductPage({ params }: Params) {
     specifications: prose(product.specifications),
     ingredients: prose(product.ingredients),
     directions: prose(product.directions),
-    media: product.media.slice(0, 6).map((m) => ({ url: m.url, alt: m.alt || cleanProductTitle(product.name) })),
+    media: galleryMedia.slice(0, 6).map((m) => ({ url: m.url, alt: m.alt || cleanProductTitle(product.name) })),
     breadcrumb,
     ratingAvg: product.ratingAvg,
     ratingCount: product.ratingCount,
+    // The product's REAL published reviews (the loader's visible-only,
+    // newest-first set) — the review panel renders these, not a
+    // placeholder.
+    reviews: product.reviews.map((r) => ({
+      id: r.id,
+      author: r.author,
+      rating: r.rating,
+      title: r.title,
+      body: r.body,
+      createdAt: r.createdAt,
+      verified: r.verified,
+    })),
+    sellerVideoUrl: sellerVideo?.url ?? null,
+    customerPhotos,
     inStock: product.inStock,
     options: [...product.ownVariants, ...product.siblingOptions]
       .slice(0, 8)

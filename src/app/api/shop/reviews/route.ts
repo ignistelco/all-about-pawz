@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { resolveTenantId } from "@/lib/admin-api"
+import { pgQuery } from "@/lib/pg"
 
 // /api/shop/reviews — public product reviews.
 //
@@ -9,7 +10,9 @@ import { resolveTenantId } from "@/lib/admin-api"
 //        → creates a review with visible:false (pending moderation) → 201 + row.
 //
 // Validation: author ≥ 2 chars, rating integer 1–5, body ≥ 10 chars,
-// productId must exist AND belong to a visible product.
+// productId must exist AND belong to a visible product — in either
+// product id space (commerce_products or commerce_catalog_items;
+// the PDP carries the catalog id).
 
 const asString = (v: unknown) => (typeof v === "string" ? v.trim() : "")
 
@@ -68,8 +71,21 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    // Product must exist and be publicly visible.
-    const product = await repo.get("products", productId)
+    // Product must exist and be publicly visible. Two id spaces are
+    // legitimate here (2026-10-24): commerce_products (the salon-era
+    // table this route was written against) AND commerce_catalog_items
+    // — the PDP's record carries the CATALOG id, and a submission
+    // keyed to it must not 404 for every catalog product. The PDP
+    // loader merges both spaces' reviews by slug, so a review stored
+    // under either id surfaces on the product.
+    let product = await repo.get("products", productId)
+    if (!product) {
+      const rows = await pgQuery<{ id: string }>(
+        `SELECT id FROM public.commerce_catalog_items WHERE id = $1::uuid LIMIT 1`,
+        [productId],
+      ).catch(() => [])
+      if (rows.length > 0) product = { id: productId }
+    }
     if (!product || product.visible === false) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 })
     }
