@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
+import { resolveTenantId } from "@/lib/tenant-id";
 import { sessionForPortal } from "@/lib/portal-session-scope";
 import { supabaseConfig, supabaseReady } from "@/lib/repo";
 
@@ -87,12 +88,16 @@ export async function POST(req: NextRequest) {
       return noStore({ error: "upload_failed" }, 502);
     }
     const mime = file.type || "application/octet-stream";
+    // tenant_id is NOT NULL with no default: omitting it made every upload
+    // die on the INSERT (caught as a generic 500) even after the bytes
+    // reached storage. storage_bucket is set explicitly so the row names
+    // the bucket the bytes actually live in.
     const inserted = await pgQuery<Record<string, any>>(
       `INSERT INTO lms.file_uploads
-         (user_id, file_name, file_type, mime_type, file_size_bytes, storage_path)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (tenant_id, user_id, file_name, file_type, mime_type, file_size_bytes, storage_path, storage_bucket)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id`,
-      [userId, file.name.slice(0, 255), categoryFor(mime, file.name), mime, file.size, path],
+      [resolveTenantId(), userId, file.name.slice(0, 255), categoryFor(mime, file.name), mime, file.size, path, BUCKET],
     );
     const id = inserted[0]?.id ? String(inserted[0].id) : null;
     if (!id) return noStore({ error: "upload_failed" }, 500);
