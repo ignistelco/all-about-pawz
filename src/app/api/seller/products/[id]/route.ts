@@ -4,6 +4,13 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
 import { validateTaxonomyNodeIds } from "@/lib/sellers/taxonomy"
+import {
+  prefilledBrandGate,
+  sellerHasVerifiedBrandAuthorization,
+  brandHoldMarker,
+  hardBanMessage,
+  brandHoldMessage,
+} from "@/lib/sellers/brand-registry"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
 
@@ -193,23 +200,43 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
 
       if (body.description !== undefined) meta.description = body.description
+      // Prefilled brand registry (2026-10-22): moving a listing under
+      // a hard-ban brand is refused; moving it under an authorized-only
+      // brand without a verified authorization applies the edit but
+      // parks the listing as a held draft (stamped after the governed
+      // sync below).
+      let brandHold: string | null = null
       if (body.brand !== undefined) {
-        // Brand gate (same rule as listing creation): moving a listing
-        // under a registered brand requires an approved authorization.
-        const gate = await brandGate(c, tenant, String(sellerId), String(body.brand || ""))
-        if (gate.optOut && !gate.allowed) {
-          // Brand opt-out refusal — overrides any seller authorization.
-          return {
-            error: gate.optOut.strength === "ever"
-              ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
-              : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
-            status: 403,
+        const tier = await prefilledBrandGate(c, String(body.brand || ""))
+        if (tier?.tier === "hard_ban") {
+          return { error: hardBanMessage(tier.brand), status: 403, code: "brand_hard_ban" }
+        }
+        let tierHeld = false
+        if (tier?.tier === "authorized_only") {
+          const verified = await sellerHasVerifiedBrandAuthorization(c, tenant, String(sellerId), tier.brand)
+          if (!verified) {
+            tierHeld = true
+            brandHold = tier.brand
           }
         }
-        if (gate.governed && !gate.allowed) {
-          return {
-            error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
-            status: 403,
+        if (!tierHeld) {
+          // Brand gate (same rule as listing creation): moving a listing
+          // under a registered brand requires an approved authorization.
+          const gate = await brandGate(c, tenant, String(sellerId), String(body.brand || ""))
+          if (gate.optOut && !gate.allowed) {
+            // Brand opt-out refusal — overrides any seller authorization.
+            return {
+              error: gate.optOut.strength === "ever"
+                ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
+                : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
+              status: 403,
+            }
+          }
+          if (gate.governed && !gate.allowed) {
+            return {
+              error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
+              status: 403,
+            }
           }
         }
         meta.brand = body.brand
@@ -291,6 +318,31 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
               SET ${govSets.join(", ")}, updated_at = now()
             WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid`,
           govParams
+        )
+      }
+      if (brandHold) {
+        // The edit stands; the listing is parked until the desk
+        // verifies the seller's authorization for this brand.
+        await c.query(
+          `UPDATE public.seller_listings
+              SET status = 'pending_review', suppression_reason = $4, updated_at = now()
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid`,
+          [tenant, sellerId, id, brandHoldMarker(brandHold)]
+        )
+        return { ok: true, held: true, brand: brandHold, message: brandHoldMessage(brandHold) }
+      }
+      if (body.brand !== undefined) {
+        // Brand moved away from a held brand: the hold's reason is
+        // gone with the brand — clear the stale marker (the listing's
+        // review status itself is left exactly as it stands).
+        await c.query(
+          `UPDATE public.seller_listings
+              SET suppression_reason = NULL, updated_at = now()
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid
+              AND suppression_reason LIKE 'brand_hold:%'
+              AND regexp_replace(lower(substring(suppression_reason from 12)), '[^a-z0-9]', '', 'g')
+                  <> regexp_replace(lower($4), '[^a-z0-9]', '', 'g')`,
+          [tenant, sellerId, id, String(body.brand || "")]
         )
       }
       return { ok: true }

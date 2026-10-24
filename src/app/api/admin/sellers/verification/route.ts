@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
     const brands = (
       await c.query(
         `SELECT a.id, a.brand_id, a.authorization_type, a.evidence_url, a.status,
+                a.proof_type, a.ticket_ref,
                 a.created_at, b.name AS brand_name, ${SELLER_SNIPPET}
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id
@@ -96,6 +97,7 @@ export async function GET(req: NextRequest) {
     const decidedBrands = (
       await c.query(
         `SELECT a.id, a.brand_id, a.authorization_type, a.status, a.reviewed_at,
+                a.proof_type, a.ticket_ref,
                 a.created_at, b.name AS brand_name, ${SELLER_SNIPPET}
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id
@@ -216,6 +218,7 @@ export async function POST(req: NextRequest) {
     const result = await withPg(async (c) => {
       const { rows } = await c.query(
         `SELECT a.id, a.seller_id, a.brand_id, a.authorization_type, a.status,
+                a.proof_type, a.ticket_ref,
                 b.name AS brand_name
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id
@@ -286,7 +289,46 @@ export async function POST(req: NextRequest) {
           c,
         )
       }
-      return { ok: true, authorization: updated[0] }
+      // Self-serve brand gate (2026-10-22): an approval here VERIFIES
+      // the authorization — the seller's listings held under this
+      // brand release through the listing writers' own publish path,
+      // the proof ticket's thread records the decision, and the
+      // seller is told. A denial leaves the holds in place; the
+      // seller can submit new proof (a fresh pending record).
+      let released = { released: 0, skipped: 0 }
+      if (decision === "approve") {
+        const { releaseHeldBrandListings } = await import("@/lib/sellers/brand-registry")
+        released = await releaseHeldBrandListings(c, tenant, String(auth.seller_id), String(auth.brand_name))
+          .catch(() => ({ released: 0, skipped: 0 }))
+        if (auth.ticket_ref || released.released > 0) {
+          await notifySeller(
+            {
+              tenantId: tenant,
+              sellerId: String(auth.seller_id),
+              event: "governance",
+              type: "brand_authorization",
+              title: `Brand authorization verified: ${auth.brand_name}`,
+              body: released.released > 0
+                ? `Your authorization to sell ${auth.brand_name} is verified. ${released.released} held listing${released.released === 1 ? "" : "s"} released and now live.`
+                : `Your authorization to sell ${auth.brand_name} is verified — you can list under this brand now.`,
+              link: "/seller/brands/authorizations",
+            },
+            c,
+          ).catch(() => null)
+        }
+      }
+      if (auth.ticket_ref) {
+        const { appendToTicketByRef } = await import("@/lib/onboarding/desk-ticket")
+        await appendToTicketByRef(
+          c,
+          tenant,
+          String(auth.ticket_ref),
+          decision === "approve"
+            ? `Authorization VERIFIED at the desk for ${auth.brand_name}. ${released.released} held listing(s) released${released.skipped ? `, ${released.skipped} could not be released and remain held` : ""}. The seller has been notified.`
+            : `Authorization DENIED at the desk for ${auth.brand_name}${reason ? `: ${reason}` : ""}. Held listings for this brand remain on hold; the seller can submit new proof.`,
+        ).catch(() => false)
+      }
+      return { ok: true, authorization: updated[0], released }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     return NextResponse.json(result, {
