@@ -126,6 +126,10 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   { id: 'apt-confirm', domain: 'appointment', label: 'Confirm Appointment', icon: 'CheckCircle', actionType: 'mutation', mutationKey: 'appointment:actions', requiresPayload: true, payloadFields: [
     { name: 'appointment_id', label: 'Appointment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
+  { id: 'apt-assign-groomer', domain: 'appointment', label: 'Assign Groomer', icon: 'UserCheck', actionType: 'mutation', mutationKey: 'appointment:actions', requiresPayload: true, payloadFields: [
+    { name: 'appointment_id', label: 'Appointment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+    { name: 'staff_id', label: 'Groomer (Staff ID)', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+  ] },
   { id: 'apt-send-reminder', domain: 'appointment', label: 'Send Reminder', icon: 'Bell', actionType: 'mutation', mutationKey: 'appointment:actions', requiresPayload: true, payloadFields: [
     { name: 'appointment_id', label: 'Appointment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
