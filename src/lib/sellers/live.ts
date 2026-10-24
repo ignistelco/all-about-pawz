@@ -142,7 +142,8 @@ export async function checkPromotionEligibility(
 ): Promise<Eligibility> {
   const res = await c.query(
     `SELECT sl.seller_id::text AS seller_id, sl.status, sl.suppression_reason,
-            sl.brand AS listing_brand, ci.brand AS item_brand
+            sl.product_id::text AS product_id, sl.brand AS listing_brand,
+            ci.brand AS item_brand, ci.metadata->>'slug' AS item_slug
        FROM public.seller_listings sl
        LEFT JOIN public.commerce_catalog_items ci ON ci.id = sl.product_id
       WHERE sl.tenant_id = $1 AND sl.id = $2::uuid
@@ -164,6 +165,18 @@ export async function checkPromotionEligibility(
     return {
       eligible: false,
       reason: `Listing is suppressed (${String(row.suppression_reason)}). Suppressed products cannot be promoted.`,
+    }
+  }
+  // Renderability: the buyer watch page joins promotions to the catalog
+  // item and drops anything unlinked or slug-less, so a listing with no
+  // shop product would promote into an empty shelf — the seller would
+  // think buyers see it and they never would. Refuse it here, with the
+  // reason surfaced in the console picker, instead of silently showing
+  // nothing on the watch page.
+  if (!row.product_id || !String(row.item_slug ?? "").trim()) {
+    return {
+      eligible: false,
+      reason: "That listing isn't linked to a shop product yet, so it can't be shown on a live.",
     }
   }
   const brandName = String(row.listing_brand ?? row.item_brand ?? "").trim()
