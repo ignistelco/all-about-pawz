@@ -280,7 +280,10 @@ export async function createMuxAssetFromUrl(input: {
     method: "POST",
     body: {
       input: [{ url: input.url }],
-      playback_policy: ["signed"],
+      // Mux's field is playback_policies (plural); the singular form
+      // is rejected with HTTP 400 (same bug as the live-stream
+      // descriptor had).
+      playback_policies: ["signed"],
       passthrough: input.passthrough,
       mp4_support: "standard",
     },
@@ -302,7 +305,7 @@ export async function createMuxDirectUpload(input: {
     body: {
       cors_origin: input.corsOrigin,
       new_asset_settings: {
-        playback_policy: [input.playbackPolicy ?? "signed"],
+        playback_policies: [input.playbackPolicy ?? "signed"],
         passthrough: input.passthrough,
         mp4_support: "standard",
       },

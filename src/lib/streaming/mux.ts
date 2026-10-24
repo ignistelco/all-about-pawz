@@ -20,9 +20,9 @@
 // MUX'S DOCUMENTED MODEL, as built against:
 //   · Create: POST https://api.mux.com/video/v1/live-streams, HTTP
 //     Basic (Token ID : Token Secret). Body carries
-//     playback_policy ["public"] (a public live: anyone with the
+//     playback_policies ["public"] (a public live: anyone with the
 //     playback id can watch — the storefront is public) and
-//     new_asset_settings.playback_policy ["public"] so the recording
+//     new_asset_settings.playback_policies ["public"] so the recording
 //     becomes a public replay asset when the stream ends.
 //     Response data: { id, stream_key, status, playback_ids: [{ id,
 //     policy }] }. The stream_key is a CREDENTIAL — it provisions the
@@ -75,8 +75,11 @@ export function buildMuxCreateLiveStreamRequest(
       "Content-Type": "application/json",
     },
     body: {
-      playback_policy: ["public"],
-      new_asset_settings: { playback_policy: ["public"] },
+      // Mux's field is playback_policies (plural) — the singular
+      // playback_policy was rejected by Mux with HTTP 400, which is
+      // why live creation failed even with a valid token pair.
+      playback_policies: ["public"],
+      new_asset_settings: { playback_policies: ["public"] },
       reconnect_window: 60,
       test: false,
     },
@@ -225,7 +228,7 @@ export function parseMuxEvent(json: any): MuxEvent {
  * THE LIVE EXECUTOR — create a real Mux live stream, server-side
  * only. Sends buildMuxCreateLiveStreamRequest() verbatim (POST
  * https://api.mux.com/video/v1/live-streams, HTTP Basic token
- * id/secret, playback_policy ["public"] for the live AND its
+ * id/secret, playback_policies ["public"] for the live AND its
  * recording asset) and parses the response into a ProvisionedStream
  * for recordProvisioning() in lib/sellers/live.ts.
  *
