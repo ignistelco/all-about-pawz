@@ -10,15 +10,18 @@
 // The reference's private announcement bar, header, and footer were
 // removed: the global chrome wins. Palette: white / ink / orange only.
 //
-// The reference's `#` placeholder hrefs route to the app's real targets —
-// the primary CTAs go to the ACTUAL AD PORTAL (/ads).
+// PURE STATIC (owner ruling 2026-10-24): this page makes NO database
+// call and awaits NOTHING. The previous version awaited getCurrentUser()
+// + getAdvertiserForUser() before any HTML, which held the whole
+// navigation hostage on the session/advertiser lookups. That
+// personalization is gone from the server render: both primary CTAs
+// point at /ads, and the existing Ad Center gate + portal landing sort
+// signed-out vs newcomer vs advertiser downstream.
 // ---------------------------------------------------------------------------
 
 import type { Metadata } from "next"
 import Link from "next/link"
 import { SITE_URL } from "@/lib/site-url"
-import { getCurrentUser } from "@/lib/auth/server"
-import { getAdvertiserForUser } from "@/lib/ads/advertiser"
 import "./advertise.css"
 
 export const metadata: Metadata = {
@@ -28,17 +31,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/advertise` },
 }
 
-export default async function AdvertisePage() {
-  // A signed-in visitor never sees a sign-in door: an existing
-  // advertiser goes straight to the Ad Center, a signed-in newcomer to
-  // onboarding (K1 activation), and only a signed-out visitor is asked
-  // to sign in. (The journey walk found the CTAs bounced signed-in
-  // users into a redundant second sign-in.)
-  const user = await getCurrentUser()
-  const advertiser = user
-    ? await getAdvertiserForUser(user.id).catch(() => null)
-    : null
-  const ctaHref = !user ? "/ads/signin" : advertiser ? "/ads" : "/ads/onboarding"
+export default function AdvertisePage() {
   return (
     <main className="advertise-page">
       <section className="hero">
@@ -50,8 +43,8 @@ export default async function AdvertisePage() {
             across an ecosystem built around better everyday care.
           </p>
           <div className="buttons">
-            <Link className="btn primary" href={ctaHref}>
-              Start a conversation
+            <Link className="btn primary" href="/ads">
+              Open the Ad Center
             </Link>
             <a className="btn secondary" href="#opportunities">
               Explore opportunities
@@ -225,8 +218,8 @@ export default async function AdvertisePage() {
               Tell us about your brand, audience, campaign goals, and timing. Our
               advertising team can help shape the next step.
             </p>
-            <Link className="btn" href={ctaHref}>
-              Contact Advertising
+            <Link className="btn" href="/ads">
+              Go to the advertising portal
             </Link>
           </div>
         </div>
