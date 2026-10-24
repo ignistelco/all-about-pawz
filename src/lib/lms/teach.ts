@@ -99,7 +99,7 @@ export async function canAuthorCourse(
   return ids.includes(courseId)
 }
 
-function slugify(s: string): string {
+export function slugify(s: string): string {
   return s
     .toLowerCase()
     .trim()

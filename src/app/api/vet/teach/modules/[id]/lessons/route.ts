@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID } from "@/lib/crm/enterprise"
-import { teachSession, canAuthorCourse, courseIdForModule, nextSortOrder } from "@/lib/lms/teach"
+import { teachSession, canAuthorCourse, courseIdForModule, nextSortOrder, slugify } from "@/lib/lms/teach"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -45,22 +45,37 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const courseId = await gate(actor, id)
   if (!courseId) return NextResponse.json({ error: "That module isn't yours to author." }, { status: 404 })
+  if (!actor) return NextResponse.json({ error: "That module isn't yours to author." }, { status: 404 })
   const body = await req.json().catch(() => ({}))
   const title = String(body?.title || "").trim().slice(0, 200)
   if (!title) return NextResponse.json({ error: "Give the lesson a title." }, { status: 400 })
   const sortOrder = await nextSortOrder("lessons", "module_id", id)
-  const rows = await pgQuery<Record<string, any>>(
-    `INSERT INTO lms.lessons
-       (tenant_id, module_id, course_id, title, lesson_type, estimated_minutes, content_body)
-     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7)
-     RETURNING id, title, lesson_type, estimated_minutes, content_body, sort_order`,
-    [
-      TENANT_ID(), id, courseId, title,
-      typeof body?.lessonType === "string" ? body.lessonType.slice(0, 50) : "reading",
-      Number.isFinite(Number(body?.estimatedMinutes)) ? Number(body.estimatedMinutes) : null,
-      typeof body?.contentBody === "string" ? body.contentBody.slice(0, 20000) : null,
-    ],
-  )
+  // lms.lessons.slug is NOT NULL with no default, unique per
+  // (tenant_id, module_id) — same mint-or-500 defect as modules.
+  // And the old default lesson_type 'reading' is not in the table's
+  // lesson_type CHECK — it must be 'text' (or another CHECK value).
+  const baseSlug = slugify(title) || `lesson-${Date.now()}`
+  let rows: Record<string, any>[] = []
+  for (let attempt = 0; attempt < 10 && !rows[0]; attempt++) {
+    const slug = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 1}`
+    try {
+      rows = await pgQuery<Record<string, any>>(
+        `INSERT INTO lms.lessons
+           (tenant_id, module_id, course_id, title, slug, lesson_type, estimated_minutes, content_body, created_by)
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid)
+         RETURNING id, title, lesson_type, estimated_minutes, content_body, sort_order`,
+        [
+          TENANT_ID(), id, courseId, title, slug,
+          ["text", "video", "video_pdf_mashup", "article", "quiz", "assignment", "practice_test", "coding_exercise", "roleplay", "lab", "discussion"].includes(String(body?.lessonType)) ? String(body.lessonType) : "text",
+          Number.isFinite(Number(body?.estimatedMinutes)) ? Number(body.estimatedMinutes) : null,
+          typeof body?.contentBody === "string" ? body.contentBody.slice(0, 20000) : null,
+          actor.authUserId,
+        ],
+      )
+    } catch (err) {
+      if ((err as { code?: string }).code !== "23505") throw err
+    }
+  }
   if (!rows[0]) return NextResponse.json({ error: "That lesson couldn't be created." }, { status: 500 })
   return NextResponse.json(
     { lesson: { id: String(rows[0].id), title: String(rows[0].title) } },
