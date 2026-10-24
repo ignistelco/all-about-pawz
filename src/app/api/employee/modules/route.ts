@@ -56,11 +56,21 @@ export async function GET(req: NextRequest) {
       const tenant = resolveTenantId(req);
 
       const s = await client.query(
-        `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+        `SELECT id::text AS id, role FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
         [tenant, userId],
       );
       const staffId: string | null = s.rows[0]?.id || null;
-      if (!staffId) return NextResponse.json({ modules: [] });
+      const isOwner = s.rows[0]?.role === "owner";
+      if (!staffId) {
+        // Not staff in this tenant: the tree still renders (owner's
+        // full-tree doctrine) with every module unassigned/locked.
+        return NextResponse.json({
+          modules: [],
+          allModules: EMPLOYEE_MODULES.map((m) => ({
+            code: m.code, label: m.label, assigned: false, accessLevel: "none",
+          })),
+        });
+      }
 
       const codes = EMPLOYEE_MODULES.map((m) => m.code);
       const r = await client.query(
@@ -72,9 +82,22 @@ export async function GET(req: NextRequest) {
       );
       const byCode = new Map(r.rows.map((row: any) => [String(row.module_code), String(row.access_level)]));
       const modules = EMPLOYEE_MODULES
-        .filter((m) => byCode.has(m.code))
-        .map((m) => ({ code: m.code, label: m.label, accessLevel: byCode.get(m.code) }));
-      return NextResponse.json({ modules });
+        .filter((m) => byCode.has(m.code) || isOwner)
+        .map((m) => ({ code: m.code, label: m.label, accessLevel: isOwner ? "full" : byCode.get(m.code) }));
+      // Full tree (owner doctrine 2026-10-24, portals.md §7): every module
+      // is listed always; a grant controls whether it OPENS, never whether
+      // it shows. Ungranted modules carry assigned:false + level 'none' and
+      // render locked in the portal.
+      const allModules = EMPLOYEE_MODULES.map((m) => {
+        const granted = byCode.has(m.code);
+        return {
+          code: m.code,
+          label: m.label,
+          assigned: granted || isOwner,
+          accessLevel: isOwner ? "full" : granted ? byCode.get(m.code) : "none",
+        };
+      });
+      return NextResponse.json({ modules, allModules });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
   } catch (e: any) {
