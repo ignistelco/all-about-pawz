@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-api";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { withPg } from "@/lib/crm/enterprise";
 
 const TABLE = "crm_appointments";
@@ -12,6 +13,10 @@ const SEARCH_COLS = ["status", "service_name"];
 // names (e.g. the admin customer profile) opt in here; the default list
 // behavior above is unchanged.
 async function enrichedList(req: NextRequest) {
+  // Admin gate: the default list path is gated in adminList, but this
+  // enriched path reads crm rows directly, so it carries its own gate.
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const customerId = searchParams.get("customer_id");
   const tenant = resolveTenantId(req);

@@ -19,6 +19,8 @@ const BOOKING_OUTCOMES = new Set(["booked", "pending", "cancelled", "lost", "no_
 const LOST_REASONS = new Set(["price", "schedule", "location", "no_availability", "found_another_groomer", "other"])
 
 export async function GET(req: NextRequest) {
+  const gate = await requireAdminApi()
+  if (gate) return gate
   const tenantId = await resolveTenantId(req)
   const { searchParams } = new URL(req.url)
   const status = searchParams.get("status") || ""

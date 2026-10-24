@@ -412,6 +412,12 @@ async function lmsDelete(table: string, id: string, opts: AdminRowOpts) {
 }
 
 export async function adminList(table: string, opts: AdminListOpts = {}) {
+  // Admin gate (same as the write helpers below): every generic admin
+  // read route funnels through here, and until now none of them had a
+  // code gate — layout-level gating only. A non-admin caller must be
+  // refused before any row is read.
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const {
     schema = "public",
     search = "",
@@ -466,6 +472,10 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
 }
 
 export async function adminGet(table: string, id: string, opts: AdminRowOpts = {}) {
+  // Admin gate (same as adminList above): every generic admin single-row
+  // read funnels through here.
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsGet(table, id, opts);
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });

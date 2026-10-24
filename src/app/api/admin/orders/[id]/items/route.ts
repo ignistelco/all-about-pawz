@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { pgQuery } from "@/lib/pg";
 
 export const runtime = "nodejs";
@@ -15,6 +16,8 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const { id: orderId } = await params;
   if (!orderId) return NextResponse.json({ error: "order id required" }, { status: 400 });
   try {

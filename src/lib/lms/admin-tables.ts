@@ -27,9 +27,9 @@ import { requireAdminApi } from "@/lib/admin/gate"
 // (table, filter column, order column, body key) is validated against
 // the live information_schema catalog before it reaches SQL, and
 // every value is a bound parameter. Rows are tenant-scoped whenever
-// the table carries tenant_id. Auth posture: the write helpers enforce
-// requireAdminApi (lib/admin/gate) in code — the layout-level gating
-// the family used to rely on is no longer the check.
+// the table carries tenant_id. Auth posture: the read AND write helpers
+// enforce requireAdminApi (lib/admin/gate) in code — the layout-level
+// gating the family used to rely on is no longer the check.
 // ============================================================================
 
 export const LMS_CHAIN_TABLES = {
@@ -101,6 +101,11 @@ function parseListParams(req: NextRequest) {
 }
 
 export async function lmsTableList(req: NextRequest, table: LmsChainTable) {
+  // Admin gate (same as the write helpers below): the chain list routes
+  // were layout-gated only — this helper is their only read path, so the
+  // gate here covers the whole family.
+  const gate = await requireAdminApi()
+  if (gate) return gate
   try {
     const cols = await tableColumns(table)
     if (!cols.size) {
@@ -202,6 +207,9 @@ export async function lmsTableCreate(req: NextRequest, table: LmsChainTable) {
 }
 
 export async function lmsTableGet(req: NextRequest, table: LmsChainTable, id: string) {
+  // Admin gate (same as lmsTableList above): the chain single-row read.
+  const gate = await requireAdminApi()
+  if (gate) return gate
   try {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 })
     const cols = await tableColumns(table)

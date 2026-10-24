@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
+import { requireAdminApi } from "@/lib/admin/gate";
 import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
@@ -42,6 +43,8 @@ export const dynamic = "force-dynamic";
 //                   current rows — a location filter then truthfully
 //                   matches nothing until locations are assigned).
 export async function GET(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const tenant = resolveTenantId(req);
   const out = await withPg(async (client) => {
     const { rows } = await client.query(

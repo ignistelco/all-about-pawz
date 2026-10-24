@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 // real row — the Customers "Save View" button writes here and only
 // reports success when the insert returns a row.
 export async function GET(req: NextRequest) {
+  const gate = await requireAdminApi();
+  if (gate) return gate;
   const tenant = resolveTenantId(req);
   const entity = req.nextUrl.searchParams.get("entity") || "customers";
   const out = await withPg(async (client) => {
