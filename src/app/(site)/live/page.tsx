@@ -108,6 +108,9 @@ export default async function LiveFeedPage() {
                     <Link className="live-watch" href={watchHref}>
                       Watch live <span aria-hidden="true">↗</span>
                     </Link>
+                    <Link className="live-watch" href={`/seller/${item.seller.slug}`}>
+                      Visit {item.seller.displayName}&apos;s store <span aria-hidden="true">↗</span>
+                    </Link>
                   </div>
                 </article>
               )
