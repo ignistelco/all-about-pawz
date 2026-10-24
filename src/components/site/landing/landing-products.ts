@@ -47,6 +47,19 @@ export type LandingProduct = {
   sellerHref: string | null
 }
 
+// Owner ruling (Sunny, 2026-10-24): Warren London lives on its OWN
+// brand page — it is never merchandised in the home grid, no matter
+// how it ranks in a department. Matched on the item's brand, with the
+// product name as fallback (some feed rows carry the brand only in
+// the name).
+const HOME_EXCLUDED_BRANDS = ["warren london"]
+function isHomeExcluded(p: { brand?: string | null; name: string }): boolean {
+  const brand = (p.brand || "").trim().toLowerCase()
+  if (brand && HOME_EXCLUDED_BRANDS.includes(brand)) return true
+  const name = p.name.trim().toLowerCase()
+  return HOME_EXCLUDED_BRANDS.some((b) => name.startsWith(b))
+}
+
 // The grid is EXACTLY 8 products (owner directive: "the grid is only 8")
 // — the comp's own count. 2 dog · 2 cat · 2 bird · 1 reptile · 1 small.
 const ANIMAL_TARGETS: { slug: string; label: LandingProduct["animal"]; per: number }[] = [
@@ -132,13 +145,15 @@ async function getLandingProductsFresh(): Promise<LandingProduct[]> {
       const res = await queryEnterpriseTaxProducts({
         nodeIds,
         sort: "best-selling",
-        perPage: Math.max(per, 4),
+        // Fetch deeper than the quota so the home-excluded brands
+        // below can never starve a department's slots.
+        perPage: per + 6,
       }).catch(() => {
         readFailed = true
         return null
       })
       const items = (res?.items ?? [])
-        .filter((p) => p.image && p.priceCents > 0)
+        .filter((p) => p.image && p.priceCents > 0 && !isHomeExcluded(p))
         .slice(0, per)
       // REAL seller attribution + REAL multi-image media — house shop
       // (ALL About Pawz) today, each seller's own designation the moment
