@@ -114,25 +114,27 @@ export class LiveRefusal extends Error {
  */
 function muxProvisioningRefusal(e: unknown): LiveRefusal {
   const msg = e instanceof Error ? e.message : ""
-  const failed = /^mux_create_failed:(\d+)$/.exec(msg)
+  const failed = /^mux_create_failed:(\d+)(?::\s*(.*))?$/.exec(msg)
   if (failed) {
     const status = failed[1]
+    const detail = (failed[2] ?? "").trim()
+    const suffix = detail ? ` Mux says: ${detail}` : ""
     if (status === "401") {
       return new LiveRefusal(
-        "The streaming service rejected the platform's streaming credentials (Mux HTTP 401). The Mux token pair needs re-plugging — nothing was created.",
+        `The streaming service rejected the platform's streaming credentials (Mux HTTP 401). The Mux token pair needs re-plugging — nothing was created.${suffix}`,
         502,
         "mux_http_401",
       )
     }
     if (status === "403") {
       return new LiveRefusal(
-        "The streaming service refused the live creation (Mux HTTP 403) — the token pair lacks permission for live streams. Nothing was created.",
+        `The streaming service refused the live creation (Mux HTTP 403) — the token pair lacks permission for live streams. Nothing was created.${suffix}`,
         502,
         "mux_http_403",
       )
     }
     return new LiveRefusal(
-      `The streaming service refused the live creation (Mux HTTP ${status}). Nothing was created — please try again.`,
+      `The streaming service refused the live creation (Mux HTTP ${status}). Nothing was created — please try again.${suffix}`,
       502,
       `mux_http_${status}`,
     )
