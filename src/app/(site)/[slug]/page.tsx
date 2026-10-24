@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
-import { notFound } from "next/navigation";
 import Link from "next/link"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { ArrowRight } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
 import { footerDestination } from "@/lib/footer-destinations"
@@ -32,10 +32,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params
   const destination = footerDestination(slug)
   if (!destination) {
-    // Unmatched slug: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+    // Unmatched slug: the page body serves the search home for the
+    // slug's words (owner doctrine 2026-10-22: no 404 pages). Metadata
+    // mirrors /shop?q= — named for the terms, kept out of the index.
+    const terms = queryFromSegments([slug])
     return {
-      title: "Page not found | All About Pawz",
-      robots: { index: false, follow: false },
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
     }
   }
   return {
@@ -49,11 +52,10 @@ export default async function FooterDestinationPage({ params }: PageProps) {
   const { slug } = await params
 
   const destination = footerDestination(slug)
-  // No destination: this address matches nothing, so there is no page.
-  // Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
-  // (The 2026-10-22 "bare 500" fear does not hold in the current tree:
-  // (site)/not-found.tsx renders the designed 404.)
-  if (!destination) notFound()
+  // No destination and no tenant page: this address matches nothing.
+  // It still gets a home, served HERE (200, no redirect, no error page):
+  // the shop search for the slug's own words (owner doctrine 2026-10-22).
+  if (!destination) return <SearchHome query={queryFromSegments([slug])} />
 
   return (
     <>

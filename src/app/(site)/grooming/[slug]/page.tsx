@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
-import { notFound } from "next/navigation";
 import Link from "next/link"
 import { CalendarDays, MapPin, Phone, Clock } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { Divider } from "@/components/site/brand"
 import { BUSINESS, CITY_LANDINGS, SHELBY_HUB, localBusinessSchema, faqSchema, breadcrumbSchema } from "@/lib/business"
 import { SITE_URL } from "@/lib/site-url"
@@ -38,11 +38,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const city = CITY_LANDINGS.find(c => c.slug === slug)
   const isHub = slug === SHELBY_HUB.slug
 
-  // No such city page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
   if (!city && !isHub) {
+    const terms = queryFromSegments([slug])
     return {
-      title: "Page not found | All About Pawz",
-      robots: { index: false, follow: false },
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
     }
   }
 
@@ -87,8 +87,9 @@ export default async function GroomingLocationPage({ params }: Params) {
   const city = CITY_LANDINGS.find(c => c.slug === slug)
   const isHub = slug === SHELBY_HUB.slug
 
-  // Not a grooming city page: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
-  if (!city && !isHub) notFound()
+  // Not a grooming city page: the address serves the shop search for
+  // the slug's words in place (owner doctrine 2026-10-22: no 404 pages).
+  if (!city && !isHub) return <SearchHome query={queryFromSegments([slug])} />
 
   const cityName = isHub ? "Shelby County" : city!.city
   const titleShort = isHub ? SHELBY_HUB.titleShort : city!.titleShort

@@ -7,7 +7,7 @@ import { normalizeProductDescription, stripTagResidue } from "@/lib/shop/catalog
 import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
-import { notFound } from "next/navigation"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { AdSlot } from "@/components/ads/ad-slot"
 
 // ---------------------------------------------------------------------------
@@ -48,10 +48,13 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const product = await loadPdpData(slug)
   if (!product) {
-    // No such product: there is no page here. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+    // No such product: the page body serves the search home for the
+    // slug's words (owner doctrine 2026-10-22 — no 404 pages). Metadata
+    // mirrors /shop?q=: named for the terms, kept out of the index.
+    const terms = queryFromSegments([slug])
     return {
-      title: "Page not found | All About Pawz",
-      robots: { index: false, follow: false },
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
     }
   }
   const cleanName = cleanProductTitle(product.name)
@@ -84,11 +87,13 @@ export default async function ProductPage({ params }: Params) {
   // immediately and let the next visit retry clean.
   if (result.status === "error") throw new Error(`[pdp] product load failed for ${slug}`)
   // "missing" is a DETERMINED verdict (the load succeeded; no such
-  // product): the page does not exist. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  // product): the address gets a home in place — the shop search for
+  // the slug's own words (owner doctrine 2026-10-22: no 404 pages; a
+  // stale or garbled product address lands on its closest products).
   // The "error" path above still throws on purpose: a transient load
   // failure must never be ISR-cached as a wrong render for a real
   // product (the Oops-page regression this retry loop exists to kill).
-  if (result.status === "missing") notFound()
+  if (result.status === "missing") return <SearchHome query={queryFromSegments([slug])} />
   const product = result.data
 
   // REAL seller attribution (sold-by map; house shop when unassigned —

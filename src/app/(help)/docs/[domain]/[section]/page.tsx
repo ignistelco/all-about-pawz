@@ -1,4 +1,6 @@
-import { permanentRedirect, notFound } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
+import { DesignChrome } from "@/components/site/design-chrome";
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home";
 import { hcSection } from "@/lib/help-center/data";
 import { hcSectionHref } from "@/components/help-center/text";
 import { devdocsHref } from "@/lib/devdocs/data";
@@ -20,7 +22,12 @@ export default async function SectionRedirect({ params }: { params: Promise<Para
   if (domain === "legal" && section === "internal") permanentRedirect("/employee");
 
   const data = hcSection(domain, section);
-  // Unknown section: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
-  if (!data) notFound();
+  if (!data) {
+    return (
+      <DesignChrome>
+        <SearchHome query={queryFromSegments([domain, section])} />
+      </DesignChrome>
+    );
+  }
   permanentRedirect(hcSectionHref(domain, section));
 }

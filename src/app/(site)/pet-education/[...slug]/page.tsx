@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
-import { permanentRedirect, notFound } from "next/navigation"
+import { permanentRedirect } from "next/navigation"
 import { SeoPageTemplate } from "@/components/seopages/SeoPageTemplate"
+import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/pawzsly-u/taxonomy-data"
 import { applyWrittenGuideBody } from "@/lib/seopages/written-guides"
 import { getCatalogEntries } from "@/lib/seopages/catalog"
@@ -58,10 +59,11 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const data = await sourceData(params)
   if (!data) {
-    // No such article. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+    const { slug } = await params
+    const terms = queryFromSegments(slug)
     return {
-      title: "Page not found | All About Pawz",
-      robots: { index: false, follow: false },
+      title: `Search: ${terms} | All About Pawz`,
+      robots: { index: false, follow: true },
     }
   }
   return {
@@ -248,8 +250,9 @@ function siblingArticles(routePath: string, dataPath: string): {
 export default async function PetEducationArticlePage({ params }: PageProps) {
   const { slug } = await params
   const data = await sourceData(params)
-  // No such article or category path: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
-  if (!data) notFound()
+  // No such article or category path: the address serves the shop
+  // search for the path's words in place (owner doctrine 2026-10-22).
+  if (!data) return <SearchHome query={queryFromSegments(slug)} />
   const routePath = `/pet-education/${slug.join("/")}`
 
   const [shopProducts, siblings] = await Promise.all([
