@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useRef, useState, useSyncExternalStore } from "react"
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
@@ -9,6 +9,7 @@ import { displayTitle, money } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
 import { AdSlot } from "@/components/ads/ad-slot"
+import { portalSessionUserFrom, type PortalSessionUser } from "@/components/site/account-nav"
 
 // ---------------------------------------------------------------------------
 // ProductRouteView — the /products/[slug] ROUTE page body (owner spec
@@ -20,9 +21,12 @@ import { AdSlot } from "@/components/ads/ad-slot"
 //
 //   crumbs → .pdp grid (.gallery | .pdpinfo)
 //     LEFT  .gallery — .mainimage (1:1) + .thumbs + .galleryhint +
-//            .review-panel (the old video/community .media-slots were
-//            removed 2026-10-22: no media source exists for them, and
-//            empty placeholder boxes are scaffolding — owner's rule)
+//            .media-slots (seller video / customer photos — restored
+//            2026-10-24 data-gated: each slot renders ONLY when the
+//            record carries real media of its type; the placeholder
+//            boxes removed 2026-10-22 stay gone) + .review-panel
+//            (the product's REAL published reviews + a signed-in
+//            submission form posting to /api/shop/reviews)
 //     RIGHT .pdpinfo — eyebrow · h1 (bold Inter clamp(32px,3.5vw,45px)) ·
 //            price · REAL description only · .social · .seller · REAL
 //            variants · qty + Add to bag (real cart) · Checkout as guest →
@@ -47,9 +51,20 @@ export interface PdpRouteRelated {
   id: string
   slug: string
   name: string
+  brand: string | null
   image: string | null
   priceCents: number | null
   kind: string
+}
+
+export interface PdpRouteReview {
+  id: string
+  author: string
+  rating: number
+  title: string | null
+  body: string | null
+  createdAt: string | null
+  verified: boolean
 }
 
 export interface PdpRouteRecord {
@@ -69,39 +84,24 @@ export interface PdpRouteRecord {
   breadcrumb: { name: string; path: string }[]
   ratingAvg: number | null
   ratingCount: number
+  /** The product's published reviews (visible-only, newest first). */
+  reviews: PdpRouteReview[]
+  /** Seller video URL from a commerce_product_media 'video' row, or
+   *  null — the slot renders only when a real video exists. */
+  sellerVideoUrl: string | null
+  /** Customer photos from 'customer_photo' media rows (none exist in
+   *  the catalog today — the slot renders only when some do). */
+  customerPhotos: { url: string; alt: string | null }[]
   inStock: boolean
   options: PdpRouteOption[]
   sellerName: string
   sellerHref: string | null
   related: PdpRouteRelated[]
+  /** REAL Pawsly Picks: best sellers for the pet kind, backfilled
+   *  from trending, deduped against related (built in the page). The
+   *  rail renders only when at least 2 resolve. */
+  picks: PdpRouteRelated[]
 }
-
-const PAWSLY_PICKS = [
-  {
-    tag: "Pawsly’s pick · On the go",
-    h: "Build a better walk kit",
-    p: "Pair everyday essentials for walks, travel, and spontaneous stops along the way.",
-    a: "Explore walk essentials ↗",
-    img: "https://images.unsplash.com/photo-1551717743-49959800b1f6?auto=format&fit=crop&w=900&q=85",
-    alt: "Dog enjoying an outdoor walk",
-  },
-  {
-    tag: "Routine match",
-    h: "For active companions",
-    p: "Useful picks for pet parents who spend more time outside.",
-    a: "See the edit ↗",
-    img: "https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=900&q=85",
-    alt: "Dogs outdoors together",
-  },
-  {
-    tag: "Care essentials",
-    h: "Small things that help",
-    p: "Discover simple additions that make everyday care easier.",
-    a: "Browse care essentials ↗",
-    img: "https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=900&q=85",
-    alt: "Dog receiving gentle grooming",
-  },
-]
 
 export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const router = useRouter()
@@ -117,6 +117,64 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const [commentText, setCommentText] = useState("")
   const [commentStatus, setCommentStatus] = useState("")
   const communityRef = useRef<HTMLElement | null>(null)
+
+  // Review submission — signed-in customers only (the same
+  // portal-session fetch the site chrome uses). The form posts to the
+  // REAL write path, /api/shop/reviews, which stores the review as
+  // visible:false (pending moderation) — it appears in this panel
+  // only after a moderator approves it.
+  const [sessionUser, setSessionUser] = useState<PortalSessionUser | null>(null)
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewTitle, setReviewTitle] = useState("")
+  const [reviewBody, setReviewBody] = useState("")
+  const [reviewStatus, setReviewStatus] = useState("")
+  const [reviewBusy, setReviewBusy] = useState(false)
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSessionUser(portalSessionUserFrom(d)))
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [])
+
+  const handleSubmitReview = async () => {
+    const body = reviewBody.trim()
+    if (body.length < 10) {
+      setReviewStatus("Please write a few words (at least 10 characters).")
+      return
+    }
+    if (!sessionUser) {
+      setReviewStatus("Sign in to write a review.")
+      return
+    }
+    setReviewBusy(true)
+    setReviewStatus("Sending…")
+    try {
+      const res = await fetch("/api/shop/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: record.id,
+          author: sessionUser.name,
+          rating: reviewRating,
+          title: reviewTitle.trim() || undefined,
+          body,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Your review couldn't be saved.")
+      setReviewTitle("")
+      setReviewBody("")
+      setReviewRating(5)
+      setReviewStatus("Thanks — your review is awaiting moderation and will appear here once approved.")
+    } catch (err: any) {
+      setReviewStatus(err?.message || "Your review couldn't be saved — it's still in the box above.")
+    } finally {
+      setReviewBusy(false)
+    }
+  }
 
   const shippingAccordRef = useRef<HTMLDetailsElement | null>(null)
 
@@ -286,16 +344,39 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           )}
           <div className="galleryhint">Product photography · Select a thumbnail to explore more</div>
 
-          {/* No media slots: the record carries no seller-video or
-              community-media source, so the old placeholder boxes
-              ("Product video slot / Seller video appears here when
-              supplied", "Customer photos and clips / Community media
-              appears here when customers upload") rendered on EVERY
-              product as pure scaffolding. Removed per the owner's
-              no-scaffolding rule — a slot returns only with a real
-              media source behind it. */}
+          {/* Media slots — restored 2026-10-24, data-gated. The
+              placeholder boxes removed 2026-10-22 (toast-only, on
+              every product) stay gone; each slot renders ONLY when
+              the record carries
+              real media of its type: a commerce_product_media 'video'
+              row for the seller video, 'customer_photo' rows for
+              customer photos. Every live media row today is 'image',
+              so the block is absent until real media is supplied. */}
+          {(record.sellerVideoUrl || record.customerPhotos.length > 0) && (
+            <div className="media-slots" aria-label="Product video and customer photos">
+              {record.sellerVideoUrl && (
+                <div className="media-slot">
+                  <video controls preload="none" poster={mainImage ?? undefined} src={record.sellerVideoUrl} />
+                  <span className="media-label">Seller video</span>
+                </div>
+              )}
+              {record.customerPhotos.length > 0 && (
+                <div className="media-slot">
+                  <div className="thumbs">
+                    {record.customerPhotos.slice(0, 6).map((p) => (
+                      <img key={p.url} src={p.url} alt={p.alt ?? "Customer photo"} loading="lazy" referrerPolicy="no-referrer" />
+                    ))}
+                  </div>
+                  <span className="media-label">Customer photos</span>
+                </div>
+              )}
+            </div>
+          )}
 
-          {/* Review panel — "No reviews yet" is allowed HERE */}
+          {/* Review panel — the product's REAL published reviews
+              (visible-only, newest first, from the loader), plus the
+              signed-in submission form. "No reviews yet" is allowed
+              HERE as the honest empty state. */}
           <div className="review-panel" id="reviews">
             <div className="review-head">
               <div>
@@ -308,10 +389,70 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
               </div>
               <span className="tag">Customer feedback</span>
             </div>
-            <p>Verified-purchase status and customer-submitted ratings will appear here when available.</p>
-            <div className="review-media-note">
-              Customer photos, verified purchases, seller replies, and review filters
-            </div>
+            {record.reviews.length > 0 && (
+              <div className="review-list">
+                {record.reviews.map((r) => (
+                  <article className="review" key={r.id}>
+                    <p className="review-stars" aria-label={`Rated ${r.rating} out of 5`}>
+                      {"★".repeat(Math.max(0, Math.min(5, Math.round(r.rating))))}
+                      {"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(r.rating))))}
+                    </p>
+                    {r.title && <p className="review-headline"><strong>{r.title}</strong></p>}
+                    {r.body && <p>{r.body}</p>}
+                    <p className="review-meta">
+                      {r.author}
+                      {r.verified ? " · Verified buyer" : ""}
+                      {r.createdAt
+                        ? ` · ${new Date(r.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}`
+                        : ""}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )}
+            {sessionUser ? (
+              <div className="review-form">
+                <p className="review-form-title">Write a review</p>
+                <div className="review-stars-input" role="radiogroup" aria-label="Your rating">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={reviewRating === n}
+                      className={reviewRating >= n ? "star active" : "star"}
+                      onClick={() => setReviewRating(n)}
+                    >
+                      {reviewRating >= n ? "★" : "☆"}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={reviewTitle}
+                  onChange={(e) => setReviewTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="Headline (optional)"
+                  aria-label="Review headline"
+                />
+                <textarea
+                  value={reviewBody}
+                  onChange={(e) => setReviewBody(e.target.value)}
+                  maxLength={2000}
+                  placeholder="How did this work for your pet?"
+                  aria-label="Your review"
+                />
+                <div className="composer-actions">
+                  <p aria-live="polite">{reviewStatus}</p>
+                  <button type="button" onClick={handleSubmitReview} disabled={reviewBusy}>
+                    Submit review
+                  </button>
+                </div>
+                <p className="review-note">Reviews are published after moderation.</p>
+              </div>
+            ) : (
+              <p className="review-note">Sign in to write a review.</p>
+            )}
           </div>
         </div>
 
@@ -421,9 +562,11 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           <div className="accord" id="details">
             <details open>
               <summary>Product details</summary>
-              {record.description && <p>{record.description}</p>}
+              {/* The description renders ONCE, in the buy column under
+                  the price — it is deliberately NOT repeated here
+                  (the duplicate render was removed 2026-10-24). */}
               {record.specifications?.trim() && <p>{record.specifications.trim()}</p>}
-              {!record.description && !record.specifications?.trim() && (
+              {!record.specifications?.trim() && (
                 <p>Confirm dimensions and product specifications with the seller before purchase.</p>
               )}
             </details>
@@ -468,37 +611,41 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
         </div>
       </section>
 
-      {/* PAWSLY PICKS — the spec's three editorial cards */}
-      <section className="section" id="pawsly">
-        <div className="sectionhead">
-          <div>
-            <div className="eyebrow">A little help choosing</div>
-            <h2>Pawsly Picks</h2>
+      {/* PAWSLY PICKS — REAL products (best sellers for this pet
+          kind, backfilled from trending; built in the page). The old
+          hardcoded editorial cards with Unsplash stock photos were
+          removed 2026-10-24. Renders only when at least 2 real picks
+          resolve. */}
+      {record.picks.length >= 2 && (
+        <section className="section" id="pawsly">
+          <div className="sectionhead">
+            <div>
+              <div className="eyebrow">A little help choosing</div>
+              <h2>Pawsly Picks</h2>
+            </div>
+            <p>Thoughtful suggestions built around your pet’s routines, needs, and next adventure.</p>
           </div>
-          <p>Thoughtful suggestions built around your pet’s routines, needs, and next adventure.</p>
-        </div>
-        <div className="picks">
-          {PAWSLY_PICKS.map((pick) => (
-            <article className="pick" key={pick.h}>
-              <div className="pickimg">
-                <img src={pick.img} alt={pick.alt} loading="lazy" referrerPolicy="no-referrer" />
-              </div>
-              <div className="pickbody">
-                <div className="tag">{pick.tag}</div>
-                <h3>{pick.h}</h3>
-                <p>{pick.p}</p>
-                <button
-                  type="button"
-                  className="picklink"
-                  onClick={() => scrollTo(document.getElementById("related"))}
-                >
-                  {pick.a}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+          <div className="picks">
+            {record.picks.map((pick) => (
+              <article className="pick" key={pick.id}>
+                {pick.image && (
+                  <div className="pickimg">
+                    <img src={pick.image} alt={displayTitle(pick.name)} loading="lazy" referrerPolicy="no-referrer" />
+                  </div>
+                )}
+                <div className="pickbody">
+                  <div className="tag">{pick.brand ?? pick.kind}</div>
+                  <h3>{displayTitle(pick.name)}</h3>
+                  <p>{pick.priceCents != null ? money(pick.priceCents) : "Price at checkout"}</p>
+                  <Link className="picklink" href={`/products/${pick.slug}`}>
+                    View product ↗
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* PICKS FOR YOUR PET — personalization band */}
       <section className="section">

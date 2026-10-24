@@ -1503,7 +1503,7 @@ export type PdpData = {
   ratingAvg: number | null
   ratingCount: number
   reviews: PdpReview[]
-  media: { url: string; alt: string | null }[]
+  media: { url: string; alt: string | null; type: string | null }[]
   breadcrumb: PdpBreadcrumb[]
   /** "Dog" | "Cat" | … — powers pet-scoped rails and article matching. */
   petKind: string | null

@@ -299,7 +299,7 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
   // shape awaited them strictly in sequence (scoped reviews fetch, then
   // merchandising, then variants), stacking every round trip onto the
   // cold-render critical path.
-  const [allReviews, merch, variantRows] = await Promise.all([
+  const [ownReviews, merch, variantRows] = await Promise.all([
     // Scoped to THIS product in the database. The old code listed the
     // WHOLE product_reviews table and filtered in JS on every render.
     // No catch: a failed reviews read must surface through the tracked
@@ -312,7 +312,34 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
       ? getProductVariantsByCjPid(legacy.cjPid)
       : Promise.resolve([]),
   ])
-  const reviews: PdpReview[] = (allReviews as Record<string, unknown>[])
+  // ID-SPACE BRIDGE (2026-10-24): the published review corpus hangs on
+  // commerce_products ids — the table /api/shop/reviews validates and
+  // the moderation queue works — while this loader keys reviews by
+  // the catalog item id. The same product exists in both tables under
+  // the same slug (verified live for all 8 reviewed products), so the
+  // twin's reviews merge in here; without the bridge the PDP review
+  // panel renders empty for exactly the products that have reviews.
+  // The twin leg is additive: its failure degrades to the catalog-id
+  // set, never to a failed product load.
+  let twinReviews: Record<string, unknown>[] = []
+  try {
+    const twins = await repo.listWhere(
+      "products",
+      `slug=eq.${encodeURIComponent(String(legacy.slug ?? slug))}`,
+    )
+    const twinId = twins[0]?.id ? String(twins[0].id) : null
+    if (twinId && twinId !== String(legacy.id)) {
+      twinReviews = (await repo.listWhere(
+        "product_reviews",
+        `productId=eq.${twinId}`,
+      )) as Record<string, unknown>[]
+    }
+  } catch (err) {
+    console.error("[pdp] review twin merge failed:", err instanceof Error ? err.message : String(err))
+  }
+  const allReviews = [...(ownReviews as Record<string, unknown>[]), ...twinReviews]
+  const reviews: PdpReview[] = allReviews
+    .filter((r, i, arr) => arr.findIndex((x) => String(x.id) === String(r.id)) === i)
     .filter((r) => r.visible)
     .sort((a, b) => new Date(String(b.createdAt ?? 0)).getTime() - new Date(String(a.createdAt ?? 0)).getTime())
     .slice(0, 6)
@@ -382,7 +409,11 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     ratingAvg: avg != null ? Math.round(avg * 10) / 10 : null,
     ratingCount: reviews.length,
     reviews,
-    media: (legacy.media ?? []).map((m) => ({ url: String(m.url), alt: (m as { altText?: string | null }).altText ?? null })),
+    media: (legacy.media ?? []).map((m) => ({
+      url: String(m.url),
+      alt: (m as { altText?: string | null }).altText ?? null,
+      type: (m as { mediaType?: string | null }).mediaType ?? null,
+    })),
     breadcrumb: merch.breadcrumb,
     petKind: merch.petKind,
     ownVariants,
