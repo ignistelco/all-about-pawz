@@ -23,10 +23,23 @@
 //      dataLayer, visible in Google Tag Assistant Preview + GA4 DebugView.
 //
 //   3. PAGE VIEWS — the head config uses `send_page_view: false`, so this
-//      component is the single source of page_view hits: one is sent the
-//      moment analytics consent is granted (returning visitors: right after
-//      restore) and one on every app-router navigation while granted. Never
-//      doubled.
+//      component is the single source of page_view hits: one is dispatched
+//      for every PUBLIC view (landing + every app-router navigation), in
+//      EVERY consent state. Consent Mode governs what gtag may STORE —
+//      while denied, the hit leaves as a cookieless ping (Google's
+//      standard behavioral-modeling pattern); once granted, hits are
+//      full. Never doubled, and never re-sent on grant (the view was
+//      already counted once, as a ping).
+//
+//      HISTORY (owner decision 2026-10-23): page_views used to be
+//      withheld until grant — and this file read the measurement ID
+//      from the env var with no fallback while Vercel never had the
+//      var set, so the dispatcher returned early for EVERY visitor and
+//      GA4 recorded zero page views in production. Withholding is
+//      retired; the ID now falls back exactly as the root layout's
+//      does. The salon's OWN funnel beacon (trackPageViewBeacon)
+//      keeps its grant-only rule — that is a first-party pipeline,
+//      separate from GA4.
 //
 //   4. PORTALS — the admin / groomer / customer portals are internal tools:
 //      no page_view is ever sent for a portal path, and a landing on a portal
@@ -50,7 +63,7 @@ declare global {
   }
 }
 
-const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID;
+const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID || "G-7EVNS33CKD";
 
 /** Cookie names whose VALUES must never leave the browser. */
 const SENSITIVE_COOKIE = /session|csrf|oauth|token|secret|nonce|__host/i;
@@ -142,30 +155,29 @@ export function GoogleAnalytics() {
       // Collect inventory once per session even when consent is unchanged.
       pushCookieInventory(cats, "page_load");
       analyticsOn.current = initial.analytics;
-      // Returning visitor with analytics granted — GA4 has been live since
-      // the head config processed the boot script's restored consent; send
-      // this view's page_view now.
-      if (initial.analytics) sendPageView(window.location.pathname);
+      // No page_view is sent here: the navigation effect below owns
+      // every dispatch (it runs for the landing view too), in every
+      // consent state.
     }
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent<ConsentCategories>).detail;
       if (!detail) return;
       applyConsent(detail, "user_choice");
-      if (detail.analytics && !analyticsOn.current) {
-        // First grant of this visit — nothing has reached GA4 yet. Send the
-        // current page immediately so GA4 Realtime lights up on opt-in.
-        sendPageView(window.location.pathname);
-      }
+      // No catch-up page_view on grant: the current view was already
+      // dispatched (as a cookieless ping while denied). Re-sending
+      // would double-count the view; the grant upgrades FUTURE hits.
       analyticsOn.current = detail.analytics;
     };
     window.addEventListener("pawz:consent-changed", onChange);
     return () => window.removeEventListener("pawz:consent-changed", onChange);
   }, []);
 
-  // SPA page_view hits for app-router navigation (GA4 only receives them
-  // while analytics consent is granted; send_page_view is false in the head
-  // config, so these are the only page_view hits — never doubled). Portal
-  // paths are NEVER tracked: they are internal tools, not marketing pages.
+  // SPA page_view hits for app-router navigation — dispatched for EVERY
+  // public view in EVERY consent state (send_page_view is false in the
+  // head config, so these are the only page_view hits — never doubled).
+  // Consent Mode decides what the hit may store; while denied it leaves
+  // as a cookieless ping. Portal paths are NEVER tracked: they are
+  // internal tools, not marketing pages.
   useEffect(() => {
     if (isPortalPath(pathname)) return;
     if (lastPath.current === pathname) return;
@@ -173,8 +185,8 @@ export function GoogleAnalytics() {
     // Landing view was a portal page — the boot script skips the consent
     // restore there so no tag ever fires on a portal. Entering the public
     // site re-applies the visitor's saved choice: the dispatch below runs
-    // the consent-changed listener above (applyConsent + the first
-    // page_view) synchronously and wakes PostHog / Clarity as well.
+    // the consent-changed listener above (applyConsent) synchronously and
+    // wakes PostHog / Clarity as well.
     if (!analyticsOn.current && !window.__pawzConsent) {
       const prior = readConsentCookie();
       if (prior) {
@@ -188,15 +200,8 @@ export function GoogleAnalytics() {
       }
     }
 
-    // The listener above may have just sent this view's page_view.
     if (lastPath.current === pathname) return;
     if (!GA4_ID) return;
-    if (!analyticsOn.current) {
-      // Not granted yet — remember the path so the grant handler above
-      // sends exactly one page_view for the current view.
-      lastPath.current = pathname;
-      return;
-    }
     sendPageView(pathname);
   }, [pathname]);
 

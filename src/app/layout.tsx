@@ -5,7 +5,6 @@ import { CONSENT_BOOT_SCRIPT } from "@/components/consent/consent-boot";
 import { ga4ConfigScript } from "@/components/consent/google-tags";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { GoogleAnalytics } from "@/components/consent/GoogleAnalytics";
-import { GtmContainer } from "@/components/consent/GtmContainer";
 import { PostHogProvider } from "./providers";
 import PawzslyDrawer from "@/components/site/pawzsly-drawer";
 import ImpersonationBanner from "@/components/pawz/admin/ImpersonationBanner";
@@ -27,8 +26,10 @@ import { localBusinessSchema, BUSINESS } from "@/lib/business";
 // environment configuration. Env vars still override if the owner ever
 // re-points them.
 // ---------------------------------------------------------------------------
-// GTM_ID lives in the consent-gated <GtmContainer /> (client-side) — the
-// container must not load before the visitor grants Analytics.
+// GTM REMOVED (owner decision 2026-10-23): the GTM-WT35373V container
+// was empty (no tags configured) and consent-gated into uselessness —
+// dead weight on every page. GA4 direct (below) is the measurement
+// path. If a real tag plan appears, GTM returns as a normal install.
 const GA4_ID = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID || "G-7EVNS33CKD";
 
 // Organization + WebSite + LocalBusiness structured data (server-rendered
@@ -211,21 +212,19 @@ export default function RootLayout({
             pawz_cookie_consent cookie so returning visitors see no banner. */}
         <script dangerouslySetInnerHTML={{ __html: CONSENT_BOOT_SCRIPT }} />
         {/* 2. GA4 Google tag (official install: gtag.js + config as high in
-            <head> as possible). Consent Mode keeps it cookie-less / hit-less
-            until the visitor opts in. page_view hits are sent deliberately by
-            <GoogleAnalytics /> (send_page_view: false here → never doubled). */}
+            <head> as possible). Consent Mode keeps it cookie-less while
+            consent is denied. page_view hits are sent deliberately by
+            <GoogleAnalytics /> for every public view in every consent
+            state (send_page_view: false here → never doubled). */}
         {GA4_ID ? (
           <>
             <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`} />
             <script dangerouslySetInnerHTML={{ __html: ga4ConfigScript(GA4_ID) }} />
           </>
         ) : null}
-        {/* 3. Google Tag Manager container — CONSENT-GATED (client-side
-            <GtmContainer />): the container fires every tag inside it,
-            including non-Google pixels (Clarity) that ignore Consent Mode,
-            so it must not exist until the visitor grants Analytics through
-            the blocking consent gate. gtag.js above stays in <head> per
-            Google's install contract (consent-denied = cookie-less). */}
+        {/* 3. Google Tag Manager REMOVED (owner decision 2026-10-23): the
+            container was empty and consent-gated into uselessness. GA4
+            direct above is the measurement path. */}
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_MODE_PHONE_SCRIPT }} />
         {/* Google Fonts stylesheet REMOVED (owner ruling 2026-10-22,
             build-critical): the Playfair Display / Lato / Great Vibes
@@ -235,17 +234,6 @@ export default function RootLayout({
             system fallbacks); no font stylesheet is loaded here. */}
       </head>
       <body className="antialiased">
-        {/* Google Tag Manager (noscript) — the standard no-JS fallback from
-            the owner's GTM install (GTM-WT35373V), immediately after the
-            opening <body> tag exactly as Google's snippet requires. */}
-        <noscript>
-          <iframe
-            src="https://www.googletagmanager.com/ns.html?id=GTM-WT35373V"
-            height="0"
-            width="0"
-            style={{ display: "none", visibility: "hidden" }}
-          />
-        </noscript>
         {/* PostHog (product analytics) — initialized client-side only after
             analytics consent; autocapture + $pageview + the shared track()
             fan-out all flow through it. */}
@@ -263,9 +251,6 @@ export default function RootLayout({
         <CookieConsent />
         {/* Consent Mode v2 forwarder, cookie collector + GA4 page_view hits */}
         <GoogleAnalytics />
-        {/* GTM container — injected only after Analytics consent (legal:
-            no tracking scripts before the choice) */}
-        <GtmContainer />
         {/* Microsoft Clarity (session recordings + heatmaps) — consent-gated */}
         <Clarity />
         {/* Organization + WebSite structured data */}
