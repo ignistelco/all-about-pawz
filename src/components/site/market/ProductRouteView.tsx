@@ -421,9 +421,11 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           <div className="accord" id="details">
             <details open>
               <summary>Product details</summary>
-              {record.description && <p>{record.description}</p>}
+              {/* The description renders ONCE, in the buy column under
+                  the price — it is deliberately NOT repeated here
+                  (the duplicate render was removed 2026-10-24). */}
               {record.specifications?.trim() && <p>{record.specifications.trim()}</p>}
-              {!record.description && !record.specifications?.trim() && (
+              {!record.specifications?.trim() && (
                 <p>Confirm dimensions and product specifications with the seller before purchase.</p>
               )}
             </details>
