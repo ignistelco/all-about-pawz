@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
-import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
+import { bustProductFaces } from "@/lib/sellers/public-bust";
 
 export const dynamic = "force-dynamic";
 
@@ -295,7 +295,7 @@ export async function POST(req: NextRequest) {
     // freshness contract instead of the daily ISR TTL.
     const repricer = (out as { repricer?: { applied?: unknown[] } }).repricer;
     if (repricer && Array.isArray(repricer.applied) && repricer.applied.length > 0) {
-      bustPublicShopFaces();
+      bustProductFaces();
     }
     return NextResponse.json({ ok: true, ...out }, { status: 201 });
   } catch (e) {

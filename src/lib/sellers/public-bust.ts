@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 
 import { revalidatePath } from "next/cache"
+import { invalidate } from "@/lib/cache"
 
 export function bustPublicShopFaces(): void {
   try {
@@ -32,6 +33,27 @@ export function bustPublicShopFaces(): void {
   } catch {
     /* non-fatal — the shared caches expire on their own TTLs */
   }
+}
+
+/**
+ * Product-write bust: the PDP's data loader (lib/shop/pdp) parks each
+ * product in the process TTL cache (lib/cache, key `pdp:<slug>`, SWR)
+ * UNDER the ISR page. revalidatePath alone purges the page, but the
+ * regeneration then re-reads the loader's still-fresh entry and bakes
+ * the OLD price into a new 24h ISR page — a seller's price edit stayed
+ * invisible for a day (live-proven 2026-10-24: price 24.99 → 19.99 in
+ * commerce_prices, PDP served 24.99 through two busts). A product write
+ * must drop the loader entry FIRST, then bust the faces, so the
+ * regeneration reads the database. Pass the product's slug for a
+ * targeted drop; omit it (bulk repricing) to drop every PDP entry.
+ */
+export function bustProductFaces(slug?: string | null): void {
+  try {
+    invalidate(slug ? `pdp:${slug.toLowerCase()}` : "pdp:")
+  } catch {
+    /* non-fatal — the loader cache expires on its own TTL */
+  }
+  bustPublicShopFaces()
 }
 
 /** One seller's shop faces, by slug — the targeted form for writes

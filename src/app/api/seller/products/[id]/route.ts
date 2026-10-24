@@ -12,7 +12,7 @@ import {
   brandHoldMessage,
 } from "@/lib/sellers/brand-registry"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
-import { bustPublicShopFaces } from "@/lib/sellers/public-bust";
+import { bustProductFaces } from "@/lib/sellers/public-bust";
 
 export const dynamic = "force-dynamic"
 
@@ -88,17 +88,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const tenant = TENANT_ID()
     const body = await req.json().catch(() => ({}))
 
+    let itemSlug: string | null = null
     const out = await withPg(async (c) => {
       const sellerId = await getSellerId(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
       // Verify ownership
       const own = await c.query(
-        `SELECT id, metadata FROM public.commerce_catalog_items
+        `SELECT id, metadata, slug FROM public.commerce_catalog_items
           WHERE id = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
         [id, sellerId]
       )
       if (!own.rows[0]) return { error: "Product not found", status: 404 }
+      itemSlug = own.rows[0].slug ?? null
 
       const meta = { ...(own.rows[0].metadata || {}) }
 
@@ -353,7 +355,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // the new price / retire / category shows on the public store and
     // this seller's shop page on the platform's freshness contract,
     // not on the daily ISR TTL.
-    bustPublicShopFaces()
+    bustProductFaces(itemSlug)
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json({ error: "Failed to update product" }, { status: 500 })
@@ -375,16 +377,18 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const { id } = await params
     const tenant = TENANT_ID()
 
+    let itemSlug: string | null = null
     const out = await withPg(async (c) => {
       const sellerId = await getSellerId(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
       const own = await c.query(
-        `SELECT id FROM public.commerce_catalog_items
+        `SELECT id, slug FROM public.commerce_catalog_items
           WHERE id = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
         [id, sellerId]
       )
       if (!own.rows[0]) return { error: "Product not found", status: 404 }
+      itemSlug = own.rows[0].slug ?? null
 
       // Governed record first (its children key off seller_listings.id).
       const gov = await c.query(
@@ -412,7 +416,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ((out as any).error) return NextResponse.json(out, { status: (out as any).status || 500 })
-    bustPublicShopFaces()
+    bustProductFaces(itemSlug)
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
