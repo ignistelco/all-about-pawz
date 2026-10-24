@@ -96,6 +96,8 @@ export function GlobalCommandPalette() {
     }
     else if (result.type === 'invoice') router.push(`/admin/invoices`);
     else if (result.type === 'payment') router.push(`/admin/payments`);
+    else if (result.type === 'product') router.push(`/admin/products`);
+    else if (result.type === 'seller') router.push(`/admin/sellers/${result.id}`);
     else if (result.type === 'document' || result.type === 'message') {
       if (result.customerId) router.push(`/admin/customers?customer_id=${result.customerId}`);
       else router.push(`/admin/customers`);

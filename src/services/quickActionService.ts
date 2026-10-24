@@ -26,7 +26,8 @@ export const quickActionService = {
     const singular: Record<string, string> = {
       customers: 'customer', pets: 'pet', appointments: 'appointment',
       invoices: 'invoice', payments: 'payment', messages: 'message',
-      documents: 'document',
+      documents: 'document', orders: 'order', products: 'product',
+      sellers: 'seller',
     };
     const label = (type: string, h: any): string => {
       switch (type) {
@@ -37,6 +38,9 @@ export const quickActionService = {
         case 'payments': return `${h.payment_number || 'Payment'} — $${h.amount ?? '?'}`;
         case 'messages': return h.subject || 'Message';
         case 'documents': return h.name || 'Document';
+        case 'orders': return h.customer_email || h.email || 'Order';
+        case 'products': return h.name || 'Product';
+        case 'sellers': return h.display_name || h.email || 'Seller';
         default: return h.name || 'Result';
       }
     };
@@ -49,6 +53,9 @@ export const quickActionService = {
         case 'payments': return h.status || '';
         case 'messages': return h.from_address || '';
         case 'documents': return h.status || '';
+        case 'orders': return [h.status, h.total_amount != null ? `$${h.total_amount}` : ''].filter(Boolean).join(' · ');
+        case 'products': return h.brand || '';
+        case 'sellers': return [h.email, h.status].filter(Boolean).join(' · ');
         default: return '';
       }
     };
