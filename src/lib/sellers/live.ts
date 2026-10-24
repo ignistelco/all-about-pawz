@@ -133,6 +133,140 @@ export interface LiveStreamRow {
 }
 
 // ---------------------------------------------------------------------------
+// Video provider — owner ruling 2026-10-24: LiveKit is an OPTION, not
+// the only path. The seller picks one provider for her own lives:
+//   livekit — the platform's LiveKit rooms (the shipped path; also the
+//     default for every seller who never picks, so nothing regresses).
+//   webrtc  — standard browser WebRTC, NO SFU: the seller publishes
+//     from her own browser via getUserMedia. This is NOT LiveKit
+//     relabelled — LiveKit IS a WebRTC SFU, this path has no relay,
+//     so viewers cannot be handed a relayed stream; the watch/feed
+//     surfaces say so instead of faking one.
+//   bitmovin — the Bitmovin player over a seller-supplied HLS/DASH
+//     stream URL. The URL is the seller's own origin; when none is
+//     configured the surfaces show a not-configured state, never a
+//     fake stream and never a placeholder URL.
+// The choice lives in seller_live_settings (migration 20261180), one
+// row per seller, read at render time by the feed + watch page (LEFT
+// JOIN — no row means 'livekit'). A seller's choice governs her
+// lives; there is no per-live provider column to drift from it.
+// ---------------------------------------------------------------------------
+
+export const VIDEO_PROVIDERS = ["livekit", "webrtc", "bitmovin"] as const
+export type VideoProvider = (typeof VIDEO_PROVIDERS)[number]
+
+export const VIDEO_PROVIDER_LABELS: Record<VideoProvider, string> = {
+  livekit: "LiveKit",
+  webrtc: "Standard WebRTC (no relay server)",
+  bitmovin: "Bitmovin player (your own stream URL)",
+}
+
+export function parseVideoProvider(v: unknown): VideoProvider | null {
+  return typeof v === "string" && (VIDEO_PROVIDERS as readonly string[]).includes(v)
+    ? (v as VideoProvider)
+    : null
+}
+
+/** A seller-supplied stream URL, or null. Bitmovin only: must be an
+ *  https URL the seller herself entered — the app never invents one,
+ *  and a stored value that fails this check reads as "not configured"
+ *  rather than rendering as a stream. */
+export function parseStreamUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  const url = v.trim()
+  if (!url || url.length > 2048 || /\s/.test(url)) return null
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== "https:") return null
+  return url
+}
+
+export interface LiveSettings {
+  videoProvider: VideoProvider
+  /** The seller's Bitmovin stream URL, or null when none is set. */
+  streamUrl: string | null
+}
+
+export const DEFAULT_LIVE_SETTINGS: LiveSettings = {
+  videoProvider: "livekit",
+  streamUrl: null,
+}
+
+/** The seller's live settings, or the default when she never picked
+ *  (no row = LiveKit — the shipped path, unchanged). */
+export async function getLiveSettings(
+  c: any,
+  tenant: string,
+  sellerId: string,
+): Promise<LiveSettings> {
+  const res = await c.query(
+    `SELECT video_provider, stream_url FROM public.seller_live_settings
+      WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
+    [tenant, sellerId],
+  )
+  const row = res.rows[0] as any
+  if (!row) return { ...DEFAULT_LIVE_SETTINGS }
+  return {
+    videoProvider: parseVideoProvider(row.video_provider) ?? "livekit",
+    streamUrl: parseStreamUrl(row.stream_url),
+  }
+}
+
+/** Upsert the seller's choice. A stream URL is stored ONLY for the
+ *  Bitmovin provider (a stale URL under another provider must never
+ *  render); any other provider clears it. */
+export async function setLiveSettings(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  input: { videoProvider: VideoProvider; streamUrl: string | null },
+): Promise<LiveSettings> {
+  const streamUrl = input.videoProvider === "bitmovin" ? parseStreamUrl(input.streamUrl) : null
+  const res = await c.query(
+    `INSERT INTO public.seller_live_settings (tenant_id, seller_id, video_provider, stream_url, updated_at)
+     VALUES ($1, $2::uuid, $3, $4, now())
+     ON CONFLICT (seller_id) DO UPDATE
+       SET tenant_id = EXCLUDED.tenant_id, video_provider = EXCLUDED.video_provider,
+           stream_url = EXCLUDED.stream_url, updated_at = now()
+     RETURNING video_provider, stream_url`,
+    [tenant, sellerId, input.videoProvider, streamUrl],
+  )
+  const row = res.rows[0] as any
+  return {
+    videoProvider: parseVideoProvider(row?.video_provider) ?? "livekit",
+    streamUrl: parseStreamUrl(row?.stream_url),
+  }
+}
+
+/** The provider governing one live stream (its seller's settings),
+ *  for the LiveKit token endpoint: a LiveKit token must never be
+ *  minted for a live whose seller chose another provider. Returns
+ *  null when the live does not exist. */
+export async function getLiveVideoProvider(
+  c: any,
+  liveId: string,
+): Promise<(LiveSettings & { sellerId: string }) | null> {
+  const res = await c.query(
+    `SELECT s.seller_id::text AS seller_id, ls.video_provider, ls.stream_url
+       FROM public.seller_live_streams s
+       LEFT JOIN public.seller_live_settings ls ON ls.seller_id = s.seller_id
+      WHERE s.id = $1::uuid LIMIT 1`,
+    [liveId],
+  )
+  const row = res.rows[0] as any
+  if (!row) return null
+  return {
+    sellerId: String(row.seller_id),
+    videoProvider: parseVideoProvider(row.video_provider) ?? "livekit",
+    streamUrl: parseStreamUrl(row.stream_url),
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Promotion eligibility — the storefront's predicates + the opt-out layer.
 // ---------------------------------------------------------------------------
 
@@ -375,7 +509,10 @@ export async function createLive(
       title,
       promotedListings: listingIds.length,
       status: stream.status,
-      videoProvider: provisioned ? "mux" : "livekit",
+      // The seller's chosen provider governs the live; a legacy Mux
+      // seat, when one was provisioned, is a recording seat only.
+      videoProvider: (await getLiveSettings(c, tenant, sellerId).catch(() => DEFAULT_LIVE_SETTINGS))
+        .videoProvider,
     },
   })
   return stream
@@ -406,6 +543,10 @@ export async function startLive(
   )
   const stream = (res.rows[0] as LiveStreamRow) ?? null
   if (stream) {
+    // The audit names the provider the seller actually chose, not a
+    // hardcoded one — a WebRTC/Bitmovin go-live must not be logged
+    // as a LiveKit start.
+    const settings = await getLiveSettings(c, tenant, sellerId).catch(() => DEFAULT_LIVE_SETTINGS)
     await writeSellerAudit(c, {
       tenantId: tenant,
       sellerId,
@@ -413,7 +554,7 @@ export async function startLive(
       action: "live.started",
       entityType: "seller_live_stream",
       entityId: stream.id,
-      afterState: { status: "active", videoProvider: "livekit" },
+      afterState: { status: "active", videoProvider: settings.videoProvider },
     })
     await bustSellerShopPage(c, sellerId)
   }
@@ -666,6 +807,11 @@ export interface PublicLive {
   playbackId: string | null
   startedAt: string | null
   endedAt: string | null
+  /** The seller's chosen video provider (livekit when she never
+   *  picked) + her Bitmovin stream URL, if any. The watch page
+   *  renders its stage from these, never from a guess. */
+  videoProvider: VideoProvider
+  streamUrl: string | null
   products: StorefrontProduct[]
 }
 
@@ -757,11 +903,13 @@ export async function loadSellerLiveFace(
   sellerId: string,
 ): Promise<SellerLiveFace> {
   const activeRes = await c.query(
-    `SELECT id::text AS id, title, mux_playback_id, started_at::text AS started_at
-       FROM public.seller_live_streams
-      WHERE tenant_id = $1 AND seller_id = $2::uuid
-        AND status = 'active'
-      ORDER BY started_at DESC NULLS LAST, created_at DESC
+    `SELECT s.id::text AS id, s.title, s.mux_playback_id, s.started_at::text AS started_at,
+            ls.video_provider, ls.stream_url
+       FROM public.seller_live_streams s
+       LEFT JOIN public.seller_live_settings ls ON ls.seller_id = s.seller_id
+      WHERE s.tenant_id = $1 AND s.seller_id = $2::uuid
+        AND s.status = 'active'
+      ORDER BY s.started_at DESC NULLS LAST, s.created_at DESC
       LIMIT 1`,
     [tenant, sellerId],
   )
@@ -774,6 +922,8 @@ export async function loadSellerLiveFace(
       playbackId: a.mux_playback_id ? String(a.mux_playback_id) : null,
       startedAt: a.started_at ? String(a.started_at) : null,
       endedAt: null,
+      videoProvider: parseVideoProvider(a.video_provider) ?? "livekit",
+      streamUrl: parseStreamUrl(a.stream_url),
       products: await promotedProducts(c, tenant, String(a.id)),
     }
   }
@@ -791,14 +941,16 @@ export async function loadSellerLiveFace(
   const next = nx ? { id: String(nx.id), title: String(nx.title) } : null
 
   const replayRes = await c.query(
-    `SELECT id::text AS id, title, recording_playback_id,
-            started_at::text AS started_at, ended_at::text AS ended_at
-       FROM public.seller_live_streams
-      WHERE tenant_id = $1 AND seller_id = $2::uuid
-        AND status = 'ended' AND recording_playback_id IS NOT NULL
-        AND ($3::uuid IS NULL OR id <> $3::uuid)
-        AND COALESCE(ended_at, created_at) >= now() - make_interval(days => $4::int)
-      ORDER BY ended_at DESC NULLS LAST, created_at DESC
+    `SELECT s.id::text AS id, s.title, s.recording_playback_id,
+            s.started_at::text AS started_at, s.ended_at::text AS ended_at,
+            ls.video_provider, ls.stream_url
+       FROM public.seller_live_streams s
+       LEFT JOIN public.seller_live_settings ls ON ls.seller_id = s.seller_id
+      WHERE s.tenant_id = $1 AND s.seller_id = $2::uuid
+        AND s.status = 'ended' AND s.recording_playback_id IS NOT NULL
+        AND ($3::uuid IS NULL OR s.id <> $3::uuid)
+        AND COALESCE(s.ended_at, s.created_at) >= now() - make_interval(days => $4::int)
+      ORDER BY s.ended_at DESC NULLS LAST, s.created_at DESC
       LIMIT 2`,
     [tenant, sellerId, active?.id ?? null, REPLAY_VISIBILITY_DAYS],
   )
@@ -810,6 +962,10 @@ export async function loadSellerLiveFace(
       playbackId: String(r.recording_playback_id),
       startedAt: r.started_at ? String(r.started_at) : null,
       endedAt: r.ended_at ? String(r.ended_at) : null,
+      // Replays play their recording, not the live provider — but the
+      // fields ride along so the watch page never has to guess.
+      videoProvider: parseVideoProvider(r.video_provider) ?? "livekit",
+      streamUrl: parseStreamUrl(r.stream_url),
       products: await promotedProducts(c, tenant, String(r.id)),
     })
   }
@@ -834,6 +990,11 @@ export interface LiveFeedItem {
   /** Mux playback id, or null for a LiveKit-only live. */
   playbackId: string | null
   startedAt: string | null
+  /** The seller's chosen video provider (livekit when she never
+   *  picked) + her Bitmovin stream URL, if any — the feed card
+   *  renders its video from these. */
+  videoProvider: VideoProvider
+  streamUrl: string | null
   seller: { id: string; slug: string; displayName: string }
   featuredProduct: StorefrontProduct | null
   products: StorefrontProduct[]
@@ -844,9 +1005,11 @@ export async function listLiveFeed(c: any, tenant: string): Promise<LiveFeedItem
     `SELECT s.id::text AS live_id, s.title, s.mux_playback_id,
             s.started_at::text AS started_at,
             s.seller_id::text AS seller_id, sel.slug AS seller_slug,
-            sel.display_name AS seller_display_name
+            sel.display_name AS seller_display_name,
+            ls.video_provider, ls.stream_url
        FROM public.seller_live_streams s
        JOIN public.sellers sel ON sel.id = s.seller_id
+       LEFT JOIN public.seller_live_settings ls ON ls.seller_id = s.seller_id
       WHERE s.tenant_id = $1 AND sel.tenant_id = $1
         AND s.status = 'active' AND sel.status = 'approved'
       ORDER BY s.started_at DESC NULLS LAST, s.created_at DESC
@@ -861,6 +1024,8 @@ export async function listLiveFeed(c: any, tenant: string): Promise<LiveFeedItem
       title: String(r.title),
       playbackId: r.mux_playback_id ? String(r.mux_playback_id) : null,
       startedAt: r.started_at ? String(r.started_at) : null,
+      videoProvider: parseVideoProvider(r.video_provider) ?? "livekit",
+      streamUrl: parseStreamUrl(r.stream_url),
       seller: {
         id: String(r.seller_id),
         slug: String(r.seller_slug),

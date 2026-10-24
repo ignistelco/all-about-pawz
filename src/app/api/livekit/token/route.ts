@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import { withPgStrict } from "@/lib/crm/enterprise"
 import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context"
-import { getLive, startLive } from "@/lib/sellers/live"
+import { getLive, getLiveVideoProvider, startLive } from "@/lib/sellers/live"
 import { isLiveKitConfigured, mintLiveKitToken, LIVEKIT_ENV_DOC } from "@/lib/livekit"
 
 export const dynamic = "force-dynamic"
@@ -54,6 +54,21 @@ export async function POST(req: NextRequest) {
       if (live.status === "ended") {
         return NextResponse.json({ ok: false, error: "That live has ended." }, { status: 409 })
       }
+      // Provider honor: a LiveKit token must never be minted for a
+      // live whose seller chose WebRTC or Bitmovin — those providers
+      // have their own go-live acts and no LiveKit room.
+      const provider = await withPgStrict((c) => getLiveVideoProvider(c, liveId))
+      if (provider && provider.videoProvider !== "livekit") {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `This live uses ${provider.videoProvider}, not LiveKit — no LiveKit room token is issued for it.`,
+            code: "provider_mismatch",
+            videoProvider: provider.videoProvider,
+          },
+          { status: 409 },
+        )
+      }
       // Go-live act: idle → active (a re-join on an already-active
       // row is a no-op that still mints, so a dropped connection can
       // rejoin without flipping state).
@@ -74,6 +89,18 @@ export async function POST(req: NextRequest) {
       return (res.rows[0] as { id: string } | undefined) ?? null
     })
     if (!found) return NextResponse.json({ ok: false, error: "Live not found" }, { status: 404 })
+    const provider = await withPgStrict((c) => getLiveVideoProvider(c, liveId))
+    if (provider && provider.videoProvider !== "livekit") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `This live uses ${provider.videoProvider}, not LiveKit — viewers watch it through that provider, not a LiveKit room.`,
+          code: "provider_mismatch",
+          videoProvider: provider.videoProvider,
+        },
+        { status: 409 },
+      )
+    }
     const minted = await mintLiveKitToken(liveId, `viewer-${randomUUID()}`, "viewer")
     return NextResponse.json({ ok: true, ...minted, role: "viewer" })
   } catch (e: unknown) {

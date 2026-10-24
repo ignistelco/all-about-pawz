@@ -2,11 +2,15 @@ import Link from "next/link"
 import type { Metadata } from "next"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { listLiveFeed } from "@/lib/sellers/live"
-import { LiveViewer } from "@/components/site/live-video"
+import { LiveStage } from "@/components/site/live-provider-video"
 import { LiveViewerCount } from "@/components/site/live-interaction"
-import { WatchPlayer } from "@/components/site/watch-player"
-import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import "./live-feed.css"
+
+// Bitmovin's player license key is a domain-restricted PUBLIC player
+// key by Bitmovin's own design (it ships in client player config);
+// it is not an API secret. Absent → Bitmovin cards render the honest
+// not-connected state instead of a player that cannot start.
+const BITMOVIN_LICENSE_KEY = process.env.BITMOVIN_LICENSE_KEY?.trim() || null
 
 export const dynamic = "force-dynamic"
 
@@ -66,16 +70,14 @@ export default async function LiveFeedPage() {
               return (
                 <article key={item.liveId} className="live-card">
                   <Link href={watchHref} className="live-card-video">
-                    {item.playbackId ? (
-                      <WatchPlayer
-                        playbackId={item.playbackId}
-                        streamType="live"
-                        posterUrl={muxThumbnailUrl(item.playbackId)}
-                        title={item.title}
-                      />
-                    ) : (
-                      <LiveViewer liveId={item.liveId} title={item.title} />
-                    )}
+                    <LiveStage
+                      liveId={item.liveId}
+                      title={item.title}
+                      videoProvider={item.videoProvider}
+                      streamUrl={item.streamUrl}
+                      bitmovinLicenseKey={BITMOVIN_LICENSE_KEY}
+                      playbackId={item.playbackId}
+                    />
                     <span className="live-badge"><span className="dot" /> Live</span>
                   </Link>
                   <div className="live-card-body">

@@ -22,7 +22,7 @@ import {
   SellerPageHeader,
 } from "@/components/pawz/seller/SellerShared"
 import { WatchPlayer } from "@/components/site/watch-player"
-import { LivePublisher } from "@/components/site/live-video"
+import { LivePublisherStage, type VideoProvider } from "@/components/site/live-provider-video"
 import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import {
   SellerLoadError,
@@ -70,6 +70,33 @@ type ConsoleData = {
   promotable: Promotable[]
 }
 
+type LiveSettings = {
+  videoProvider: VideoProvider
+  streamUrl: string | null
+}
+
+const PROVIDER_OPTIONS: Array<{
+  value: VideoProvider
+  label: string
+  blurb: string
+}> = [
+  {
+    value: "livekit",
+    label: "LiveKit",
+    blurb: "The platform's own rooms — buyers watch a relayed stream on the feed and your live page. This is the default when you never pick.",
+  },
+  {
+    value: "webrtc",
+    label: "Standard WebRTC (no relay server)",
+    blurb: "Plain browser WebRTC from your own browser, no LiveKit room and no relay. Buyers see your live listed with a direct-stream note — there is no relayed video for them to receive.",
+  },
+  {
+    value: "bitmovin",
+    label: "Bitmovin player (your own stream URL)",
+    blurb: "Buyers watch through the Bitmovin player, playing the HLS/DASH stream URL you set below from your own origin. No URL, no stream — the page says so instead of showing a fake one.",
+  },
+]
+
 const STATUS_COPY: Record<Live["status"], string> = {
   provisioning:
     "Setting up streaming — this clears to Ready as soon as provisioning lands.",
@@ -96,6 +123,13 @@ export default function SellerLivePage() {
   const [endError, setEndError] = useState<string | null>(null)
   const [featuring, setFeaturing] = useState<string | null>(null)
   const [featureError, setFeatureError] = useState<string | null>(null)
+
+  const [settings, setSettings] = useState<LiveSettings | null>(null)
+  const [draftProvider, setDraftProvider] = useState<VideoProvider>("livekit")
+  const [draftStreamUrl, setDraftStreamUrl] = useState("")
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [settingsSaved, setSettingsSaved] = useState(false)
 
   const featureProduct = async (liveId: string, listingId: string | null) => {
     setFeaturing(listingId ?? "clear")
@@ -136,6 +170,48 @@ export default function SellerLivePage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/seller/live/settings")
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled || !j.ok || !j.settings) return
+        const s = j.settings as LiveSettings
+        setSettings(s)
+        setDraftProvider(s.videoProvider)
+        setDraftStreamUrl(s.streamUrl ?? "")
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const saveSettings = async () => {
+    setSavingSettings(true)
+    setSettingsError(null)
+    setSettingsSaved(false)
+    try {
+      const r = await fetch("/api/seller/live/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          videoProvider: draftProvider,
+          streamUrl: draftProvider === "bitmovin" ? draftStreamUrl.trim() : "",
+        }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.ok) throw new Error(j.error || "Failed to save video settings")
+      setSettings(j.settings as LiveSettings)
+      setDraftStreamUrl((j.settings as LiveSettings).streamUrl ?? "")
+      setSettingsSaved(true)
+    } catch (e: any) {
+      setSettingsError(e?.message || "Failed to save video settings")
+    } finally {
+      setSavingSettings(false)
+    }
+  }
 
   const togglePick = (id: string) =>
     setPicked((prev) => {
@@ -251,8 +327,8 @@ export default function SellerLivePage() {
       ) : (
         <>
           <p className="rounded-lg border border-border bg-stone-50 px-4 py-3 text-sm text-muted-foreground">
-            Live video runs on the platform&apos;s own LiveKit rooms now — a
-            live no longer waits on the old streaming account. Create a
+            Live video runs on the provider you pick below — LiveKit by
+            default, so a live no longer waits on the old streaming account. Create a
             live, broadcast from your browser, and buyers find you on{" "}
             <Link href="/live" className="underline">
               the live discovery feed
@@ -261,6 +337,69 @@ export default function SellerLivePage() {
               ? " The legacy streaming account is still connected for older lives and replays."
               : ""}
           </p>
+
+          {/* ---- Video provider settings: the seller picks her own
+              provider for her lives. This is HER choice, not a platform
+              default imposed per live — the feed and watch page read
+              it at render time. ---- */}
+          <section className="space-y-3 rounded-xl border border-border bg-card p-5">
+            <h3 className="font-semibold">Video provider — how your lives stream</h3>
+            <p className="text-sm text-muted-foreground">
+              Pick one provider for your lives. LiveKit is the default until you
+              pick something else — changing this flips how your lives render on
+              the discovery feed and your live page.
+            </p>
+            <div className="space-y-2">
+              {PROVIDER_OPTIONS.map((opt) => (
+                <label key={opt.value} className="flex items-start gap-2 rounded-lg border border-border p-3 text-sm">
+                  <input
+                    type="radio"
+                    name="video-provider"
+                    className="mt-0.5"
+                    checked={draftProvider === opt.value}
+                    onChange={() => setDraftProvider(opt.value)}
+                  />
+                  <span>
+                    <span className="font-semibold">{opt.label}</span>
+                    <span className="block text-xs text-muted-foreground">{opt.blurb}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {draftProvider === "bitmovin" && (
+              <div>
+                <label className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  Your stream URL (HLS or DASH, https)
+                </label>
+                <input
+                  value={draftStreamUrl}
+                  onChange={(e) => setDraftStreamUrl(e.target.value)}
+                  placeholder="https://…"
+                  className="mt-1 w-full rounded border border-border bg-background p-2 font-mono text-sm"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  This is your own origin&apos;s URL — the platform never invents one.
+                  Leave it blank and buyers see a not-configured state instead of a stream.
+                </p>
+              </div>
+            )}
+            {settingsError && <p className="text-sm text-red-700">{settingsError}</p>}
+            {settingsSaved && <p className="text-sm text-green-800">Video provider saved.</p>}
+            <button
+              onClick={saveSettings}
+              disabled={savingSettings}
+              className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {savingSettings ? "Saving…" : "Save video provider"}
+            </button>
+            {settings && (
+              <p className="text-xs text-muted-foreground">
+                Currently: {PROVIDER_OPTIONS.find((o) => o.value === settings.videoProvider)?.label ?? settings.videoProvider}
+                {settings.videoProvider === "bitmovin" && settings.streamUrl ? " — stream URL set." : ""}
+                {settings.videoProvider === "bitmovin" && !settings.streamUrl ? " — no stream URL set yet." : ""}
+              </p>
+            )}
+          </section>
 
           {/* ---- Create ---- */}
           <section className="space-y-3 rounded-xl border border-border bg-card p-5">
@@ -410,18 +549,23 @@ export default function SellerLivePage() {
                     )}
                     {openId === live.id && detail && (
                       <div className="mt-4 space-y-4">
-                        {/* Browser broadcast: publish camera + mic over
-                            WebRTC into the LiveKit room named by this
-                            live. Minting the publisher token is the
-                            go-live act — the row flips to 'active'
-                            and the live appears on /live. */}
+                        {/* Broadcast, by the seller's chosen provider:
+                            LiveKit (publisher token is the go-live
+                            act — the row flips to 'active' and the
+                            live appears on /live), standard WebRTC
+                            (getUserMedia, no relay), or Bitmovin
+                            (the seller's own encoder + stream URL). */}
                         {live.status !== "ended" && (
                           <div>
                             <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                              Broadcast from browser (LiveKit)
+                              Broadcast — {settings?.videoProvider === "webrtc" ? "standard WebRTC" : settings?.videoProvider === "bitmovin" ? "Bitmovin (your own stream)" : "LiveKit"}
                             </p>
                             <div className="mt-2">
-                              <LivePublisher liveId={live.id} />
+                              <LivePublisherStage
+                                liveId={live.id}
+                                videoProvider={settings?.videoProvider ?? "livekit"}
+                                streamUrl={settings?.streamUrl ?? null}
+                              />
                             </div>
                             <p className="mt-1 text-xs text-muted-foreground">
                               When you go live here, buyers find you on{" "}
