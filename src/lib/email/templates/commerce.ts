@@ -386,6 +386,53 @@ export function orderDeliveredHtml(d: OrderDeliveredData): string {
   })
 }
 
+// ---- Groomer lead notice (partner directory) -------------------------------------
+
+export interface GroomerLeadData {
+  businessName: string
+  buyerName: string
+  buyerEmail: string
+  buyerPhone?: string
+  petName?: string
+  serviceName?: string
+  preferredDate?: string
+  message?: string
+}
+
+export const SAMPLE_GROOMER_LEAD: GroomerLeadData = {
+  businessName: "Journey Grooming Co",
+  buyerName: "Alex Rivera",
+  buyerEmail: "alex@example.com",
+  buyerPhone: "555-010-7788",
+  petName: "Biscuit",
+  serviceName: "Full Groom",
+  preferredDate: "Saturday",
+  message: "He's a 30 lb spaniel, good with baths.",
+}
+
+export function groomerLeadHtml(d: GroomerLeadData): string {
+  return frame({
+    preheader: `New grooming lead for ${esc(d.businessName)} — reply to the customer directly.`,
+    body: [
+      eyebrow("New lead"),
+      h1(`You have a new grooming lead, ${esc(d.businessName)}`),
+      taglineFlourish(),
+      p(`A customer found you in the All About Pawz partner directory and asked for grooming. Reply straight to them — this lead is yours.`),
+      detailsCard("Lead", [
+        { label: "Customer", value: esc(d.buyerName) },
+        { label: "Email", value: esc(d.buyerEmail) },
+        ...(d.buyerPhone ? [{ label: "Phone", value: esc(d.buyerPhone) }] : []),
+        ...(d.petName ? [{ label: "Pet", value: esc(d.petName) }] : []),
+        ...(d.serviceName ? [{ label: "Service", value: esc(d.serviceName) }] : []),
+        ...(d.preferredDate ? [{ label: "Preferred timing", value: esc(d.preferredDate) }] : []),
+      ]),
+      ...(d.message ? [p(esc(d.message))] : []),
+      button(`mailto:${encodeURIComponent(d.buyerEmail)}`, "Reply to the customer"),
+    ].join(""),
+    reason: `You're receiving this because your grooming business is listed in the All About Pawz partner directory.`,
+  })
+}
+
 // ---- Abandoned cart recovery (daily sweep) -------------------------------------
 
 export interface AbandonedCartData {

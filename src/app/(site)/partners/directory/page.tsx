@@ -179,6 +179,70 @@ async function sellerCards(): Promise<DirectoryCard[]> {
   return cards
 }
 
+/** Completed self-serve LEADS grooming partners — the door's packet IS
+ *  a directory record (business name, services + rates, service area,
+ *  location, phone, website, account email), gated by the same
+ *  completeness rule as every other source. Contact with a leads
+ *  partner is lead-only: the card carries no raw email/phone block —
+ *  its action is the lead form on the partner's directory profile,
+ *  and the lead reaches the partner by email. */
+async function groomerPartnerCards(): Promise<DirectoryCard[]> {
+  const rows = await pgQuery<{
+    id: string
+    business_name: string
+    email: string | null
+    phone: string | null
+    website: string | null
+    mobile: boolean
+    services: unknown
+    service_area: unknown
+    location: unknown
+  }>(
+    `SELECT id::text AS id, business_name, email, phone, website, mobile,
+            services, service_area, location
+       FROM public.groomer_self_serve_profiles
+      WHERE tenant_id = $1 AND model = 'leads' AND completion_ticket_ref IS NOT NULL
+      ORDER BY business_name ASC`,
+    [TENANT_ID()],
+  ).catch(() => [])
+  const cards: DirectoryCard[] = []
+  for (const r of rows) {
+    const loc = (r.location ?? {}) as { line1?: string; city?: string; state?: string; postalCode?: string }
+    const area = (r.service_area ?? {}) as { zips?: string[]; cities?: string[] }
+    const services = (Array.isArray(r.services) ? r.services : []) as { name: string; priceDollars?: number | null }[]
+    const contact: PartnerContact = {
+      email: r.email,
+      website: r.website,
+      phone: r.phone,
+      address: { street: loc.line1, city: loc.city, state: loc.state, zip: loc.postalCode },
+    }
+    if (!isPartnerContactComplete(contact)) continue
+    const zips = (area.zips ?? []).filter(Boolean)
+    const cityLabel = [loc.city, loc.state].filter(Boolean).join(", ")
+    const serviceNames = services.map((s) => s.name).filter(Boolean)
+    cards.push({
+      id: `groomer-partner-${r.id}`,
+      kind: "groomer" as const,
+      name: String(r.business_name),
+      sub: `Grooming partner${cityLabel ? ` · ${cityLabel}` : ""}`,
+      city: `${[loc.city, loc.state].filter(Boolean).join(" ")}${zips.length ? ` · serves ${zips.join(" ")}` : ""}`,
+      desc: `Independent grooming partner — ${serviceNames.length ? serviceNames.join(", ") : "grooming services"}${r.mobile ? " · mobile grooming available" : ""}. Send a request and the groomer replies by email.`,
+      tags: [...serviceNames.slice(0, 3), ...(r.mobile ? ["Mobile grooming"] : [])],
+      pill: "Grooming partner",
+      live: false,
+      rating: null,
+      ratingCount: 0,
+      footNote: "Lead partner — replies by email",
+      cta: "Request this groomer ↗",
+      href: `/partners/directory/groomer/${r.id}`,
+      coverImage: null,
+      verified: true,
+      contact: null,
+    })
+  }
+  return cards
+}
+
 async function groomerCards(): Promise<DirectoryCard[]> {
   const rows = await pgQuery<{
     name: string
@@ -323,15 +387,17 @@ async function vetCards(): Promise<DirectoryCard[]> {
 }
 
 export default async function PartnerDirectoryPage() {
-  const [sellers, groomers, vets] = await Promise.all([
+  const [sellers, groomers, groomerPartners, vets] = await Promise.all([
     sellerCards(),
     groomerCards(),
+    groomerPartnerCards(),
     vetCards(),
   ])
   const cards = [
     ...sellers.filter((c) => c.live),
     ...sellers.filter((c) => !c.live),
     ...groomers,
+    ...groomerPartners,
     ...vets,
   ]
   return <PartnerDirectoryView cards={cards} />
