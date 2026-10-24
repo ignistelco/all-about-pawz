@@ -54,7 +54,14 @@ async function fetchCustomRows(): Promise<SiteTemplate[]> {
   const read = async (cols: string) => {
     const res = await fetch(
       `${url}/rest/v1/site_templates?select=${cols}&order=created_at.asc`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` } },
+      {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        // Bounded, same reason as site-tenant's read (2026-10-23): a
+        // hung read must settle (and land in the catch below), never
+        // dangle past the route's time-box and hold the invocation
+        // open until the platform kills it with a bare 500.
+        signal: AbortSignal.timeout(2000),
+      },
     )
     if (!res.ok) return null
     const rows = await res.json().catch(() => null)

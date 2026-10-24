@@ -1,4 +1,5 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
+// Owner routing doctrine 2026-10-22: a true move forwards PERMANENTLY (308), never 307.
 import { devdocsHref } from "@/lib/devdocs/data";
 
 type Params = { rest: string[] };
@@ -11,20 +12,20 @@ export default async function DevelopersPathRedirect({ params }: { params: Promi
   const { rest } = await params;
   const segs = rest ?? [];
 
-  if (!segs.length) redirect("/developers");
+  if (!segs.length) permanentRedirect("/developers");
 
   const [domain, section, ...more] = segs;
 
   // Article deep link.
   if (more.length > 0) {
-    redirect(devdocsHref(domain, section, more[more.length - 1]));
+    permanentRedirect(devdocsHref(domain, section, more[more.length - 1]));
   }
 
   // Section landing.
-  if (section === "api-reference") redirect("/developers/api-reference");
-  if (section === "developers-partners") redirect("/developers/legal");
-  if (section === "developer-guide") redirect("/developers/guides");
-  if (domain === "api") redirect("/developers/guides");
-  if (domain === "legal") redirect("/developers/legal");
-  redirect("/developers");
+  if (section === "api-reference") permanentRedirect("/developers/api-reference");
+  if (section === "developers-partners") permanentRedirect("/developers/legal");
+  if (section === "developer-guide") permanentRedirect("/developers/guides");
+  if (domain === "api") permanentRedirect("/developers/guides");
+  if (domain === "legal") permanentRedirect("/developers/legal");
+  permanentRedirect("/developers");
 }

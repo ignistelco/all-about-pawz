@@ -52,6 +52,7 @@ type DeskData = {
 };
 type ProgramSettings = {
   commission_rate_bps: number | null;
+  promo_discount_percent: number | null;
   cookie_days: number;
   payout_threshold_cents: number;
   payout_day_of_month: number;
@@ -75,6 +76,7 @@ export default function AdminAffiliatesPage() {
   const [threshold, setThreshold] = useState('');
   const [payoutDay, setPayoutDay] = useState('');
   const [tiersJson, setTiersJson] = useState('');
+  const [promoPct, setPromoPct] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,6 +93,7 @@ export default function AdminAffiliatesPage() {
       setDesk(d);
       setSettings(s);
       setRatePct(s.commission_rate_bps === null ? '' : String(s.commission_rate_bps / 100));
+      setPromoPct(s.promo_discount_percent == null ? '' : String(s.promo_discount_percent));
       setCookieDays(String(s.cookie_days));
       setThreshold(String((s.payout_threshold_cents ?? 0) / 100));
       setPayoutDay(String(s.payout_day_of_month));
@@ -142,6 +145,8 @@ export default function AdminAffiliatesPage() {
         ),
         'affiliate.payout_day_of_month': Number.parseInt(payoutDay, 10),
         'affiliate.tier_thresholds': tiersJson.trim() === '' ? null : tiersJson.trim(),
+        'affiliate.promo_discount_percent':
+          promoPct.trim() === '' ? null : Number.parseInt(promoPct, 10),
       };
       const r = await fetch('/api/admin/settings/affiliate', {
         method: 'PUT',
@@ -198,6 +203,20 @@ export default function AdminAffiliatesPage() {
                 placeholder="Not set"
                 inputMode="decimal"
               />
+            </label>
+            <label className="block text-sm">
+              Promo code discount (%)
+              <input
+                className="mt-1 w-full rounded border px-2 py-1.5"
+                value={promoPct}
+                onChange={(e) => setPromoPct(e.target.value)}
+                placeholder="Off"
+                inputMode="numeric"
+              />
+              <span className="mt-1 block text-xs text-neutral-500">
+                When set, each affiliate can issue one personal promo code at this discount.
+                Blank turns promo codes off.
+              </span>
             </label>
             <label className="block text-sm">
               Attribution cookie (days)

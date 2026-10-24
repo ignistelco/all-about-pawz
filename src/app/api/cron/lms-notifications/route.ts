@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
   let failed = 0;
   const failures: { id: string; error: string }[] = [];
 
-  for (const row of due.rows) {
+  for (const row of due) {
     const title = row.subject ?? row.notification_type;
     try {
       await pgQuery(
@@ -114,5 +114,5 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, scanned: due.rows.length, delivered, failed, failures });
+  return NextResponse.json({ ok: true, scanned: due.length, delivered, failed, failures });
 }

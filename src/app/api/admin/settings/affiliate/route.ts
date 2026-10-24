@@ -24,6 +24,7 @@ export async function GET(_req: NextRequest) {
       payout_threshold_cents: s.payoutThresholdCents,
       payout_day_of_month: s.payoutDayOfMonth,
       tier_thresholds: s.tierThresholds,
+      promo_discount_percent: s.promoDiscountPercent,
     });
   } catch (e: any) {
     return NextResponse.json(
@@ -39,6 +40,7 @@ const LABELS: Record<string, string> = {
   "affiliate.payout_threshold_cents": "Affiliate payout request threshold (cents)",
   "affiliate.payout_day_of_month": "Affiliate monthly payout run day",
   "affiliate.tier_thresholds": "Affiliate tier thresholds (tier -> lifetime earned cents)",
+  "affiliate.promo_discount_percent": "Affiliate promo-code discount (percent; empty = promo codes disabled)",
 };
 
 function intInRange(v: unknown, min: number, max: number): number | null {
@@ -71,6 +73,21 @@ export async function PUT(req: NextRequest) {
           );
         }
         writes.push({ key: "affiliate.commission_rate_bps", value: n });
+      }
+    }
+    if ("affiliate.promo_discount_percent" in body) {
+      const raw = body["affiliate.promo_discount_percent"];
+      if (raw === null || raw === "") {
+        writes.push({ key: "affiliate.promo_discount_percent", value: "" });
+      } else {
+        const n = intInRange(raw, 1, 90);
+        if (n === null) {
+          return NextResponse.json(
+            { ok: false, error: "promo_discount_percent must be an integer 1..90 or null" },
+            { status: 400 },
+          );
+        }
+        writes.push({ key: "affiliate.promo_discount_percent", value: n });
       }
     }
     if ("affiliate.cookie_days" in body) {

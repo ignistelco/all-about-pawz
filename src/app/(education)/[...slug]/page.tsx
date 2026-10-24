@@ -1,15 +1,24 @@
-import { notFound, permanentRedirect } from 'next/navigation';
+import { permanentRedirect } from 'next/navigation';
+import { DesignChrome } from '@/components/site/design-chrome';
+import { SearchHome, queryFromSegments } from '@/components/site/shop/search-home';
 import { getAllSlugs, getProductCategoryPaths } from '@/lib/pawzsly-u/taxonomy-data';
 
 // ---------------------------------------------------------------------------
-// Legacy root-level learning URLs — REDIRECTOR ONLY (Pawzsly U unification).
+// Legacy root-level learning URLs — REDIRECTOR + LAST-RESORT HOME
+// (Pawzsly U unification; owner doctrine 2026-10-22).
 //
 // This catch-all used to RENDER the whole article library at root URLs
 // (/<slug>, /<category>/<subcategory>) — a second full copy of the library
 // alongside /guides/* and /pawzsly-u/memphis/*. The library now lives in one
 // place: /pawzsly-u. Every URL this route ever served 308s to the article's
-// canonical home there (matched by slug / category path); anything that was
-// never a learning page still 404s, exactly as the old allowlist behaved.
+// canonical home there (matched by slug / category path).
+//
+// As the root-level catch-all it is also where every path that matches
+// NO route at all lands. Those used to 404; under the owner's doctrine
+// (no 404 pages — everything routes and has a home) they now serve the
+// shop search for the path's own words, in place, inside the global
+// chrome — the same fallback the root not-found boundary used to
+// render an error for.
 // ---------------------------------------------------------------------------
 
 const KNOWN_SINGLE_SLUGS = new Set(getAllSlugs());
@@ -35,19 +44,24 @@ export default async function LegacyEducationRedirect({
   params: Promise<{ slug: string[] }>;
 }) {
   const { slug } = await params;
-  if (!slug.length) notFound();
 
   if (slug.length === 1) {
     const single = slug[0] === BOWLS_DISHES_ALIAS ? 'bowls-and-dishes' : slug[0];
     if (KNOWN_SINGLE_SLUGS.has(single)) {
       permanentRedirect(`/pet-education/${single}`);
     }
-    notFound();
+  } else {
+    const path = `/${slug.join('/')}`;
+    if (KNOWN_CATEGORY_PATHS.has(path)) {
+      permanentRedirect(`/pet-education${path}`);
+    }
   }
 
-  const path = `/${slug.join('/')}`;
-  if (KNOWN_CATEGORY_PATHS.has(path)) {
-    permanentRedirect(`/pet-education${path}`);
-  }
-  notFound();
+  // Never a learning page (or no route anywhere matched): the search
+  // home, served at this address — 200, no redirect, no error page.
+  return (
+    <DesignChrome>
+      <SearchHome query={queryFromSegments(slug)} />
+    </DesignChrome>
+  );
 }

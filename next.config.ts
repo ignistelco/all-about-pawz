@@ -110,7 +110,11 @@ const nextConfig: NextConfig = {
       // a stale permanent redirect once sent it to /shop/checkout, a route
       // that does not exist, 404ing every bag checkout (found live
       // 2026-10-21 evening). The inverse heal below rescues the dead URL.
-      { source: "/shop/checkout", destination: "/checkout", permanent: false },
+      // Owner routing doctrine 2026-10-22: a route that truly moved
+      // forwards PERMANENTLY (308) — never a 307. /checkout is this
+      // address's canonical home (the heal above stands; only its
+      // status class changes).
+      { source: "/shop/checkout", destination: "/checkout", permanent: true },
       { source: "/booking", destination: "/book", permanent: true },
       { source: "/grooming", destination: "/services", permanent: true },
       // The training department's live hub slug is training-behavior
