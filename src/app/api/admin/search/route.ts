@@ -2,9 +2,13 @@
 // /api/admin/search/route.ts
 //
 // Global admin search — queries across customers, pets, appointments,
-// invoices, payments, messages, and documents.
+// invoices, payments, messages, documents, orders, products, and sellers.
+// Orders/products/sellers complete the §2.4 search contract (search by
+// seller, SKU, product name, or buyer): buyers resolve through customers
+// and through commerce_orders.customer_email; products and sellers are
+// searchable here and in depth on the Inventory surface.
 //
-// GET ?q=query&type=customers|pets|appointments|invoices|payments|messages|documents|all
+// GET ?q=query&type=customers|pets|appointments|invoices|payments|messages|documents|orders|products|sellers|all
 // Returns: { data: [...], type, total }
 //
 // Uses adminList from @/lib/admin-api — missing tables return honest empty.
@@ -63,6 +67,28 @@ const SEARCH_CONFIG: Record<
   documents: {
     table: "crm_documents",
     searchCols: ["name"],
+    order: "created_at.desc",
+  },
+  // §2.4 search contract — by seller, product, or buyer. Buyers are found
+  // by the email on their orders (guest checkout writes customer_email;
+  // the account email lands in `email`); commerce_orders has no order
+  // number column, so tracking + processor ids are the other handles.
+  orders: {
+    table: "commerce_orders",
+    searchCols: ["customer_email", "email", "tracking_number", "stripe_payment_intent_id", "stripe_checkout_id"],
+    order: "created_at.desc",
+  },
+  // Product name/brand live on erp_products; SKU text lives on
+  // erp_product_skus and seller_listings.sku — those are searched in
+  // depth on the Inventory surface (/api/admin/inventory), which joins.
+  products: {
+    table: "erp_products",
+    searchCols: ["name", "brand"],
+    order: "created_at.desc",
+  },
+  sellers: {
+    table: "sellers",
+    searchCols: ["display_name", "email"],
     order: "created_at.desc",
   },
 };
