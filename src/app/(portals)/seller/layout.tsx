@@ -126,19 +126,50 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (!session.isResolved || !session.user || !(isSeller(session.user) || (session.user as any).role === 'admin')) return;
     let cancelled = false;
-    fetch('/api/seller/shell', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled) {
+    // The shell payload is the ONLY source the lock map may derive
+    // from. A failed fetch (a database timeout under load returned
+    // 503 and the old code latched shell=null for the whole page
+    // session — the owner watched an approved, fully-granted seller
+    // portal render every section locked while its pages worked)
+    // retries with backoff instead of settling as a verdict.
+    const load = async (attempt: number) => {
+      try {
+        const r = await fetch('/api/seller/shell', { cache: 'no-store' });
+        const d = r.ok ? await r.json() : null;
+        if (cancelled) return;
+        if (d) {
           setShell(d);
           setShellLoaded(true);
+          return;
         }
-      })
-      .catch(() => {
-        if (!cancelled) setShellLoaded(true);
-      });
+        throw new Error('shell unavailable');
+      } catch {
+        if (cancelled) return;
+        if (attempt < 3) {
+          setTimeout(() => { if (!cancelled) void load(attempt + 1); }, 1500 * (attempt + 1));
+        } else {
+          // Retries exhausted: resolve loaded with the null shell —
+          // the restricted map is then a real derived state, and the
+          // focus listener below keeps trying to heal it.
+          setShellLoaded(true);
+        }
+      }
+    };
+    void load(0);
+    // Self-heal: a shell that failed under transient load refetches
+    // when the seller comes back to the tab, no page reload needed.
+    const heal = () => {
+      if (!cancelled) {
+        setShell((prev) => {
+          if (!prev) void load(0);
+          return prev;
+        });
+      }
+    };
+    window.addEventListener('focus', heal);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', heal);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.isResolved, session.user]);
@@ -162,12 +193,16 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   const effectiveSection: DawgNavSection =
     pathSection && SELLER_SECTION_HREFS[pathSection] ? pathSection : activeSection;
 
+  // Until the shell payload actually arrives there is NO lock map —
+  // presenting every section as locked-with-a-reason while the data
+  // is still loading (or failed) states a verdict the platform never
+  // reached. Navigation simply waits (see navigate) instead.
   const lockedSections: Partial<Record<DawgNavSection, string>> = shellLoaded
     ? sellerLockedSections(shell)
-    : Object.fromEntries(SELLER_NAV_SECTIONS.map((s) => [s, 'Loading your account…']));
+    : {};
 
   const navigate = (section: DawgNavSection) => {
-    if (lockedSections[section]) return; // locked sections never navigate
+    if (!shellLoaded || lockedSections[section]) return; // locked sections never navigate
     setActiveSection(section);
     router.push(SELLER_SECTION_HREFS[section] || `/seller/${section}`);
   };
