@@ -7,8 +7,13 @@ import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { WatchPlayer } from "@/components/site/watch-player"
-import { LiveViewer } from "@/components/site/live-video"
+import { LiveStage, type VideoProvider } from "@/components/site/live-provider-video"
 import { LiveInteraction } from "@/components/site/live-interaction"
+
+// See /live: Bitmovin's player license key is a domain-restricted
+// public player key, not an API secret. Absent → Bitmovin lives show
+// the honest not-connected state.
+const BITMOVIN_LICENSE_KEY = process.env.BITMOVIN_LICENSE_KEY?.trim() || null
 import "./seller-live.css"
 
 // Chrome: the (site) layout wraps this page in DesignChrome, exactly
@@ -38,6 +43,8 @@ type Feature = {
   playbackId: string | null
   startedAt: string | null
   endedAt: string | null
+  videoProvider: VideoProvider
+  streamUrl: string | null
   products: PublicLive["products"]
 }
 
@@ -93,7 +100,7 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
   let feature: Feature | null = null
   if (sp.pv) {
     const vid = videos.find((v) => v.playbackId === sp.pv)
-    if (vid) feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
+    if (vid) feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, videoProvider: "livekit", streamUrl: null, products: [] }
   }
   if (!feature && sp.v) {
     const sess = [active, ...replays].find((s): s is PublicLive => !!s && s.id === sp.v)
@@ -105,20 +112,22 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
         playbackId: sess.playbackId,
         startedAt: sess.startedAt,
         endedAt: sess.endedAt,
+        videoProvider: sess.videoProvider,
+        streamUrl: sess.streamUrl,
         products: sess.products,
       }
     }
   }
   if (!feature && active) {
-    feature = { kind: "live", id: active.id, title: active.title, playbackId: active.playbackId, startedAt: active.startedAt, endedAt: active.endedAt, products: active.products }
+    feature = { kind: "live", id: active.id, title: active.title, playbackId: active.playbackId, startedAt: active.startedAt, endedAt: active.endedAt, videoProvider: active.videoProvider, streamUrl: active.streamUrl, products: active.products }
   }
   if (!feature && replays.length > 0) {
     const r = replays[0]
-    feature = { kind: "replay", id: r.id, title: r.title, playbackId: r.playbackId, startedAt: r.startedAt, endedAt: r.endedAt, products: r.products }
+    feature = { kind: "replay", id: r.id, title: r.title, playbackId: r.playbackId, startedAt: r.startedAt, endedAt: r.endedAt, videoProvider: r.videoProvider, streamUrl: r.streamUrl, products: r.products }
   }
   if (!feature && videos.length > 0) {
     const vid = videos[0]
-    feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
+    feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, videoProvider: "livekit", streamUrl: null, products: [] }
   }
 
   const shopHref = `/seller/${slug}`
@@ -137,14 +146,26 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
 
           <div className="watch-stage">
             {feature ? (
-              feature.kind === "live" && !feature.playbackId ? (
-                // LiveKit-only live: WebRTC viewer subscription to the
-                // room named by the live id (no Mux playback id exists).
-                <LiveViewer liveId={feature.id} title={feature.title} />
+              feature.kind === "live" ? (
+                // The seller's chosen provider decides the stage:
+                // LiveKit room, Bitmovin player over her stream URL,
+                // or the direct-WebRTC note. Legacy Mux playback only
+                // wins for a LiveKit live that carries one.
+                <LiveStage
+                  liveId={feature.id}
+                  title={feature.title}
+                  videoProvider={feature.videoProvider}
+                  streamUrl={feature.streamUrl}
+                  bitmovinLicenseKey={BITMOVIN_LICENSE_KEY}
+                  playbackId={feature.playbackId}
+                />
               ) : feature.playbackId ? (
                 <WatchPlayer
                   playbackId={feature.playbackId}
-                  streamType={feature.kind === "live" ? "live" : "on-demand"}
+                  // A live stage never reaches this branch (LiveStage
+                  // handles kind === "live" above), so this is always a
+                  // replay or an uploaded video.
+                  streamType="on-demand"
                   posterUrl={muxThumbnailUrl(feature.playbackId)}
                   title={feature.title}
                 />

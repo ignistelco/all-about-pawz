@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context"
-import { endLive, getLive, setFeaturedLiveProduct, LiveRefusal } from "@/lib/sellers/live"
+import { endLive, getLive, setFeaturedLiveProduct, startLive, LiveRefusal } from "@/lib/sellers/live"
 import { disableMuxLiveStreamLive } from "@/lib/streaming/mux"
 import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
 
@@ -55,6 +55,21 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params
   try {
     const body = (await req.json().catch(() => ({}))) as { action?: unknown; listingId?: unknown }
+    if (body.action === "start") {
+      // The go-live act for non-LiveKit providers (WebRTC + Bitmovin):
+      // 'idle' → 'active' so the feed lists the live. LiveKit lives
+      // flip through the publisher-token endpoint instead; calling
+      // this for one is a harmless no-op on an already-active row.
+      // An ended live cannot be restarted through here.
+      const existing = await withPg((c) => getLive(c, sc.ctx.tenant, sc.ctx.sellerId, id))
+      if (!existing) return NextResponse.json({ error: "Live not found" }, { status: 404 })
+      if (existing.status === "ended") {
+        return NextResponse.json({ error: "That live has ended." }, { status: 409 })
+      }
+      const live = await withPg((c) => startLive(c, sc.ctx.tenant, sc.ctx.sellerId, id))
+      if (!live) return NextResponse.json({ error: "Live not found" }, { status: 404 })
+      return NextResponse.json({ ok: true, live })
+    }
     if (body.action === "feature") {
       const listingId =
         typeof body.listingId === "string" && body.listingId.trim() ? body.listingId.trim() : null

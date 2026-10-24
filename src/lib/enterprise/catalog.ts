@@ -798,6 +798,37 @@ async function queryEnterpriseTaxProductsUncached(opts: {
   return cached(cacheKey, 5 * 60 * 1000, () => buildGridResult(opts.nodeIds, sort, page, perPage, filters))
 }
 
+/** Shared row shape: the live grid tail and the materialized
+ *  shop_grid_cards read both select these aliases (id, slug, name,
+ *  brand, short_description, created_at, price, compare_at, image,
+ *  in_stock, is_new, is_best_seller, is_salon_favorite, review_avg,
+ *  review_n), so one mapper serves both paths and the two can never
+ *  drift apart on card semantics. */
+function toEntGridItems(rows: any[]): EntGridItem[] {
+  return rows.map((r: any) => {
+    const priceCents = Math.round(Number(r.price) * 100)
+    const compareCents = r.compare_at != null ? Math.round(Number(r.compare_at) * 100) : null
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      name: String(r.name || ""),
+      brand: r.brand || null,
+      image: r.image || null,
+      shortDescription: r.short_description || null,
+      priceCents,
+      compareAtPriceCents: compareCents,
+      isOnSale: compareCents != null && compareCents > priceCents,
+      isNew: r.is_new === true,
+      isBestseller: r.is_best_seller === true,
+      isSalonFavorite: r.is_salon_favorite === true,
+      inStock: r.in_stock !== false,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+      ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
+      ratingCount: Number(r.review_n) || 0,
+    }
+  })
+}
+
 async function buildGridResult(
   nodeIds: string[],
   sort: string,
@@ -816,8 +847,54 @@ async function buildGridResult(
     // $1 then carries the whole pre-expanded subtree. Null → cold path:
     // $1 carries the root ids and gridCoreSql keeps the recursive CTE.
     const scopeIds = await expandScopeIds(client, nodeIds)
-    const coreSql = gridCoreSql(scopeIds != null)
     const rowsParams = [scopeIds ?? nodeIds, tenant, ...paramsRows]
+
+    // MATERIALIZED GRID FIRST (shop_grid_cards, 20261181): rows + count
+    // from one small indexed table instead of the full-catalog core.
+    // Fallback rule — the table must be BOTH present and non-empty, and
+    // the scope must be pre-expanded (the table's ?| filter takes the
+    // finished subtree; the recursive-CTE cold path stays on the live
+    // grid). Any probe failure (table not yet migrated, empty after a
+    // failed refresh) falls through to the live path below, so a
+    // missing/stale table can never serve an empty shelf or an error.
+    let tableReady = false
+    if (scopeIds != null) {
+      try {
+        const { rows: probe } = await client.query(
+          `SELECT EXISTS (SELECT 1 FROM public.shop_grid_cards LIMIT 1) AS has`,
+        )
+        tableReady = probe[0]?.has === true
+      } catch {
+        tableReady = false
+      }
+    }
+    if (tableReady) {
+      const { rows } = await client.query(
+        `SELECT item_id AS id, slug, name, brand, short_description, created_at,
+                price, compare_at, image, in_stock, is_new, is_best_seller,
+                is_salon_favorite, rating_avg AS review_avg, rating_count AS review_n
+           FROM public.shop_grid_cards
+          WHERE taxonomy_node_ids ?| $1::text[]
+            AND price IS NOT NULL${where}
+          ORDER BY ${orderBy}
+          LIMIT ${perPage} OFFSET ${offset}`,
+        // rowsParams verbatim: gridFilterWhere numbered its $n from the
+        // live layout ($1 scope, $2 tenant, $3+ filters), so the table
+        // queries keep the same array ($2 is simply unused here) and
+        // the filter indices stay aligned.
+        rowsParams,
+      )
+      const { rows: countRows } = await client.query(
+        `SELECT COUNT(*)::int AS n FROM public.shop_grid_cards
+          WHERE taxonomy_node_ids ?| $1::text[]
+            AND price IS NOT NULL${where}`,
+        rowsParams,
+      )
+      const total = Number(countRows[0]?.n) || 0
+      return { items: toEntGridItems(rows), total, page, pages: Math.max(1, Math.ceil(total / perPage)) }
+    }
+
+    const coreSql = gridCoreSql(scopeIds != null)
     const { rows } = await client.query(
       coreSql + gridRowsTail(where, orderBy, perPage, offset),
       rowsParams,
@@ -830,28 +907,7 @@ async function buildGridResult(
     )
 
     const total = Number(countRows[0]?.n) || 0
-    const items: EntGridItem[] = rows.map((r: any) => {
-      const priceCents = Math.round(Number(r.price) * 100)
-      const compareCents = r.compare_at != null ? Math.round(Number(r.compare_at) * 100) : null
-      return {
-        id: String(r.id),
-        slug: String(r.slug),
-        name: String(r.name || ""),
-        brand: r.brand || null,
-        image: r.image || null,
-        shortDescription: r.short_description || null,
-        priceCents,
-        compareAtPriceCents: compareCents,
-        isOnSale: compareCents != null && compareCents > priceCents,
-        isNew: r.is_new === true,
-        isBestseller: r.is_best_seller === true,
-        isSalonFavorite: r.is_salon_favorite === true,
-        inStock: r.in_stock !== false,
-        createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
-        ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
-        ratingCount: Number(r.review_n) || 0,
-      }
-    })
+    const items = toEntGridItems(rows)
     return { items, total, page, pages: Math.max(1, Math.ceil(total / perPage)) }
   })
   // withPg swallows query errors into null (throttle cancels, pooler 504s…).
@@ -1016,6 +1072,41 @@ async function queryEnterpriseFacetRowsUncached(nodeIds: string[]): Promise<
   const tenant = DEFAULT_TENANT()
   return (await withPg(async (client) => {
     const scopeIds = await expandScopeIds(client, nodeIds)
+    // MATERIALIZED FACETS FIRST (shop_grid_cards, 20261181): brand /
+    // price / stock counts for the scoped set come from the indexed
+    // table — the third full-scope execution on the category path
+    // (rows + count + this scan) and the one that pushed /shop/dog
+    // past the 8s statement ceiling into 500s. Same fallback rule as
+    // the grid: table present AND non-empty AND scope pre-expanded,
+    // else the live ranked-CTE scan below. Shape is unchanged
+    // (brand / priceCents / inStock), so getTaxFacets' bucket math is
+    // identical on either path.
+    if (scopeIds != null) {
+      let tableReady = false
+      try {
+        const { rows: probe } = await client.query(
+          `SELECT EXISTS (SELECT 1 FROM public.shop_grid_cards LIMIT 1) AS has`,
+        )
+        tableReady = probe[0]?.has === true
+      } catch {
+        tableReady = false
+      }
+      if (tableReady) {
+        const { rows } = await client.query(
+          `SELECT brand, price, in_stock
+             FROM public.shop_grid_cards
+            WHERE taxonomy_node_ids ?| $1::text[]
+              AND price IS NOT NULL
+            LIMIT 20000`,
+          [scopeIds],
+        )
+        return rows.map((r: any) => ({
+          brand: r.brand || null,
+          priceCents: Math.round(Number(r.price) * 100),
+          inStock: r.in_stock !== false,
+        }))
+      }
+    }
     const { rows } = await client.query(
       gridCoreSql(scopeIds != null) +
       ` SELECT brand, price, in_stock
