@@ -5,6 +5,9 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth"
 import { pgQuery } from "@/lib/pg"
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard"
 import SelfServeSellerFlow from "@/components/onboarding/SelfServeSellerFlow"
+import SelfServeVetFlow from "@/components/onboarding/SelfServeVetFlow"
+import SelfServePharmacyFlow from "@/components/onboarding/SelfServePharmacyFlow"
+import { SelfServeGroomerFlow, SelfServeLeashedFlow } from "@/components/onboarding/SelfServeGroomerFlows"
 
 export const metadata: Metadata = {
   title: "Your Application | All About Pawz",
@@ -41,9 +44,52 @@ export default async function OnboardingWizardPage({
     (kase.type === "individual_seller" || kase.type === "business_seller") &&
     session &&
     String(kase.user_id) === String(session.sub)
+  // Veterinarian cases run the SELF-SERVE vet flow (owner rulings
+  // 2026-10-23: DONE = IN; signup never blocked; state coverage grays
+  // activities, never entry).
+  const isOwnVetCase =
+    kase &&
+    kase.type === "veterinarian" &&
+    session &&
+    String(kase.user_id) === String(session.sub)
+  // Pharmacy cases run the SELF-SERVE pharmacy flow (owner ruling
+  // 2026-10-23: four doors, DONE = IN — supersedes the Phase-1
+  // manual posture).
+  const isOwnPharmacyCase =
+    kase &&
+    kase.type === "pharmacy" &&
+    session &&
+    String(kase.user_id) === String(session.sub)
+  // Grooming cases run the SELF-SERVE flows (owner rulings
+  // 2026-10-23: partners are lead purchasers or Leashed subscribers,
+  // never under review). Type "groomer" = the leads partner; type
+  // "franchise" (internal key; the customer-facing label is "Leashed
+  // software partner") = the Leashed subscription.
+  const isOwnGroomerCase =
+    kase &&
+    kase.type === "groomer" &&
+    session &&
+    String(kase.user_id) === String(session.sub)
+  const isOwnLeashedCase =
+    kase &&
+    kase.type === "franchise" &&
+    session &&
+    String(kase.user_id) === String(session.sub)
   return (
     <div className="min-h-[70vh] bg-white">
-      {isOwnSellerCase ? <SelfServeSellerFlow caseId={caseId} /> : <OnboardingWizard caseId={caseId} />}
+      {isOwnSellerCase ? (
+        <SelfServeSellerFlow caseId={caseId} />
+      ) : isOwnVetCase ? (
+        <SelfServeVetFlow caseId={caseId} />
+      ) : isOwnPharmacyCase ? (
+        <SelfServePharmacyFlow caseId={caseId} />
+      ) : isOwnGroomerCase ? (
+        <SelfServeGroomerFlow caseId={caseId} />
+      ) : isOwnLeashedCase ? (
+        <SelfServeLeashedFlow caseId={caseId} />
+      ) : (
+        <OnboardingWizard caseId={caseId} />
+      )}
     </div>
   )
 }
