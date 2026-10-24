@@ -15,12 +15,14 @@ export const CONSENT_VERSION = 1;
 
 /** The three categories shown in the Consent Management Center. */
 export type ConsentCategories = {
-  /** Strictly Necessary & Essential — always active, cannot be disabled. */
+  /** Strictly Necessary (Cookie & Tracking Policy §3.2) — always
+   *  active, cannot be disabled. Field name kept for record compat. */
   essential: true;
-  /** Functional & User Preferences — pet profile prefs, locale, theme. */
+  /** Functional (§3.3) — preferences and enhanced features. */
   functional: boolean;
-  /** Performance & Analytics — Google Analytics 4, Google Tag Manager,
-   *  PostHog, Microsoft Clarity. */
+  /** Analytics (§3.4) — Google Analytics 4, PostHog, Microsoft
+   *  Clarity. (No Advertising (§3.5) technologies run on the site;
+   *  ad consent states are hard-denied in toConsentMode.) */
   analytics: boolean;
 };
 

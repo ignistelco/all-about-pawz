@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // All About Pawz — Cookie Notice (Jaizon's cookie-notice.html design,
 // 2026-10-21). His bottom-bar panel — Customize (granular toggles
-// inline) / Essential Only / Accept All — presented with the system's
+// inline) / Strictly Necessary Only / Accept All — presented with the system's
 // BLOCKING behavior intact: while no choice is stored, the page behind
 // is grayed out and body scroll is LOCKED (the page freezes) until the
 // visitor chooses. There is no dismiss-without-choosing: no close
@@ -15,10 +15,14 @@
 //
 // The PERSISTENCE is unchanged: one `pawz_cookie_consent` cookie mirrored
 // to localStorage via src/lib/consent.ts, dispatched on window as
-// `pawz:consent-changed` for the Consent Mode v2 loaders. Category map:
-// his Analytics → analytics; his Personalization → functional (the
-// model's "Functional & User Preferences" — preferences remembered
-// across visits). Essential is locked on, as before.
+// `pawz:consent-changed` for the Consent Mode v2 loaders. The language
+// of this interface is the Cookie & Tracking Policy's (Article 3):
+// Strictly Necessary (§3.2, locked on), Functional (§3.3), Analytics
+// (§3.4) — the policy's names and its plain-language-by-function
+// descriptions (§5.4), in the policy's order. The site runs no
+// Advertising Technologies (§3.5), so no toggle is shown for that
+// category; the model's internal fields stay essential/functional/
+// analytics so saved consent records keep working unchanged.
 //
 // PORTALS: admin / groomer / customer portals run on strictly-necessary
 // cookies only — no banner is rendered there (src/lib/portal-paths.ts).
@@ -134,15 +138,17 @@ export function CookieConsent() {
           <p className="pawz-cookie-eyebrow">Your privacy matters</p>
           <h2 className="pawz-cookie-title" id="pawzCookieTitle">A little help from cookies.</h2>
           <p className="pawz-cookie-text">
-            We use cookies and similar technologies to keep All About Pawz working,
-            understand how the site is used, and improve your experience.{" "}
+            Strictly Necessary technologies keep All About Pawz working — they are
+            always active. With your consent, we also use Functional and Analytics
+            technologies to remember your preferences and understand how the site
+            is used. Nothing beyond Strictly Necessary loads until you choose.{" "}
             <Link href="/legal">Learn more in our Legal Center.</Link>
           </p>
         </div>
 
         <div className="pawz-cookie-actions">
           <button type="button" className="pawz-cookie-btn" onClick={() => setSettingsOpen((v) => !v)}>Customize</button>
-          <button type="button" className="pawz-cookie-btn" onClick={() => save({ ...ESSENTIAL_ONLY })}>Essential Only</button>
+          <button type="button" className="pawz-cookie-btn" onClick={() => save({ ...ESSENTIAL_ONLY })}>Strictly Necessary Only</button>
           <button type="button" className="pawz-cookie-btn primary" onClick={() => save({ ...ALL_GRANTED })}>Accept All</button>
         </div>
 
@@ -150,18 +156,18 @@ export function CookieConsent() {
           <div className="pawz-cookie-choices">
             <div className="pawz-cookie-choice">
               <span className="pawz-cookie-toggle on" aria-hidden="true" />
-              <strong>Essential</strong>
-              <small>Required for security, navigation, accounts, and core site functions.</small>
+              <strong>Strictly Necessary</strong>
+              <small>Required for the basic operation of the site: authentication, session security, load balancing, shopping cart and checkout, fraud prevention, and recording your consent choices. Always active — the site cannot run without these, and no consent is required.</small>
             </div>
             <div className="pawz-cookie-choice">
-              <button type="button" aria-label="Toggle analytics cookies" className={`pawz-cookie-toggle${analytics ? " on" : ""}`} onClick={() => setAnalytics((v) => !v)} />
+              <button type="button" aria-label="Toggle functional technologies" className={`pawz-cookie-toggle${personalization ? " on" : ""}`} onClick={() => setPersonalization((v) => !v)} />
+              <strong>Functional</strong>
+              <small>Remembers your preferences and provides enhanced features: language, currency, regional settings, recently viewed items, and interface state. First-party only — never used for advertising profiles.</small>
+            </div>
+            <div className="pawz-cookie-choice">
+              <button type="button" aria-label="Toggle analytics technologies" className={`pawz-cookie-toggle${analytics ? " on" : ""}`} onClick={() => setAnalytics((v) => !v)} />
               <strong>Analytics</strong>
-              <small>Helps us understand site usage and improve the experience.</small>
-            </div>
-            <div className="pawz-cookie-choice">
-              <button type="button" aria-label="Toggle personalization cookies" className={`pawz-cookie-toggle${personalization ? " on" : ""}`} onClick={() => setPersonalization((v) => !v)} />
-              <strong>Personalization</strong>
-              <small>Allows preferences and experiences to be remembered across visits.</small>
+              <small>Collects aggregated usage data so we can measure site performance, diagnose technical failures, and improve the platform. Used only for our internal measurement.</small>
             </div>
           </div>
           <div className="pawz-cookie-save">
