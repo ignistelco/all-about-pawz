@@ -170,6 +170,17 @@ export async function POST(req: NextRequest) {
   let recorded = 0;
   for (const r of results) {
     const ok = r.status === "operational";
+    // The registry's status CHECK only allows healthy/degraded/down/
+    // unknown/disabled, while probe results speak operational/
+    // not_configured. Writing the probe vocabulary verbatim violated the
+    // CHECK on every row, so nothing was ever recorded (previously hidden
+    // behind ok:true). Map to the registry vocabulary for the WRITE only;
+    // results[] and overall keep the probe vocabulary.
+    const registryStatus =
+      r.status === "operational" ? "healthy"
+      : r.status === "not_configured" ? "unknown"
+      : ["healthy", "degraded", "down", "unknown", "disabled"].includes(r.status) ? r.status
+      : "unknown";
     const written = await pgExec(
       `INSERT INTO public.platform_integration_health_registry
          (integration_code, display_name, category, tenant_id, status,
@@ -184,7 +195,7 @@ export async function POST(req: NextRequest) {
           last_error = $6,
           latency_ms = $7,
           consecutive_failures = CASE WHEN $5 THEN 0 ELSE platform_integration_health_registry.consecutive_failures + 1 END`,
-      [r.code, r.name, r.category, r.status, ok, r.error, r.latencyMs],
+      [r.code, r.name, r.category, registryStatus, ok, r.error, r.latencyMs],
     );
     if (written > 0) recorded++;
     else writeErrors.push(r.code);
