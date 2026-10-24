@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
+import { notFound } from "next/navigation";
 import { resolveShopSeller, loadShopGridPage } from "@/lib/sellers/shop-grid"
 import { loadSellerLiveFace, type PublicLive } from "@/lib/sellers/live"
 import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { SITE_URL } from "@/lib/site-url"
-import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { unstable_cache } from "next/cache"
 import {
   SellerShopExact,
@@ -293,10 +293,8 @@ function toLive(live: PublicLive | null, isActive: boolean): ExactLive | null {
 export default async function SellerShopPage({ params }: Params) {
   const { slug } = await params
   const { isPublic, seller } = await resolveShopSeller(slug)
-  // Unknown or non-public seller: no dead end — the address serves the
-  // shop search for the slug's words in place (owner doctrine
-  // 2026-10-22: everything routes and has a home; no 404 pages).
-  if (!isPublic || !seller) return <SearchHome query={queryFromSegments([slug])} />
+  // Unknown or non-public seller: no such shop. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  if (!isPublic || !seller) notFound()
 
   const isHouse = seller.sellerType === "first_party"
 

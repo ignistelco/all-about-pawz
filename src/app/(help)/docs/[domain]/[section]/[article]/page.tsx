@@ -1,6 +1,4 @@
-import { permanentRedirect } from "next/navigation";
-import { DesignChrome } from "@/components/site/design-chrome";
-import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home";
+import { permanentRedirect, notFound } from "next/navigation";
 import { hcArticle } from "@/lib/help-center/data";
 import { docHref } from "@/lib/library/references";
 import { devdocsHref } from "@/lib/devdocs/data";
@@ -17,13 +15,8 @@ type Params = { domain: string; section: string; article: string };
 export default async function ArticleRedirect({ params }: { params: Promise<Params> }) {
   const { domain, section, article } = await params;
   const found = hcArticle(domain, article);
-  if (!found) {
-    return (
-      <DesignChrome>
-        <SearchHome query={queryFromSegments([domain, section, article])} />
-      </DesignChrome>
-    );
-  }
+  // No such article: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  if (!found) notFound();
   if (found.audience === "developer" && found.domainSlug !== "legal") {
     permanentRedirect(devdocsHref(found.domainSlug, found.sectionSlug, found.slug));
   }

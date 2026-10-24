@@ -1,6 +1,4 @@
-import { permanentRedirect } from "next/navigation";
-import { DesignChrome } from "@/components/site/design-chrome";
-import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home";
+import { permanentRedirect, notFound } from "next/navigation";
 
 type Params = { domain: string };
 
@@ -20,9 +18,6 @@ export default async function DomainRedirect({ params }: { params: Promise<Param
   const { domain } = await params;
   const home = DOMAIN_HOME[domain];
   if (home) permanentRedirect(home);
-  return (
-    <DesignChrome>
-      <SearchHome query={queryFromSegments([domain])} />
-    </DesignChrome>
-  );
+  // Unknown docs domain: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  notFound();
 }

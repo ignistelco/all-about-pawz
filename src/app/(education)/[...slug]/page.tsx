@@ -1,6 +1,4 @@
-import { permanentRedirect } from 'next/navigation';
-import { DesignChrome } from '@/components/site/design-chrome';
-import { SearchHome, queryFromSegments } from '@/components/site/shop/search-home';
+import { permanentRedirect, notFound } from 'next/navigation';
 import { getAllSlugs, getProductCategoryPaths } from '@/lib/pawzsly-u/taxonomy-data';
 
 // ---------------------------------------------------------------------------
@@ -57,11 +55,7 @@ export default async function LegacyEducationRedirect({
     }
   }
 
-  // Never a learning page (or no route anywhere matched): the search
-  // home, served at this address — 200, no redirect, no error page.
-  return (
-    <DesignChrome>
-      <SearchHome query={queryFromSegments(slug)} />
-    </DesignChrome>
-  );
+  // Never a learning page (or no route anywhere matched): no such
+  // page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  notFound();
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import { notFound } from "next/navigation";
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
-import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { PageHeader } from "@/components/site/site-chrome"
 import { footerDestination } from "@/lib/footer-destinations"
 import { SITE_URL } from "@/lib/site-url"
@@ -53,13 +53,11 @@ export default async function FooterDestinationPage({ params }: PageProps) {
   const { slug } = await params
 
   const destination = footerDestination(slug)
-  // No destination: this address matches nothing. It still gets a home,
-  // served HERE (200, no redirect, no error page): the shop search for
-  // the slug's own words (owner doctrine 2026-10-22). The previous
-  // behavior — notFound() — rendered as a bare 500 for every unknown
-  // top-level slug (observed live 2026-10-22 and again 2026-10-23:
-  // /foo, /nonexistent-xyz-test).
-  if (!destination) return <SearchHome query={queryFromSegments([slug])} />
+  // No destination: this address matches nothing, so there is no page.
+  // Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  // (The 2026-10-22 "bare 500" fear does not hold in the current tree:
+  // (site)/not-found.tsx renders the designed 404.)
+  if (!destination) notFound()
 
   return (
     <>

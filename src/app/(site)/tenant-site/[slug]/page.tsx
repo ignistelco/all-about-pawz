@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import { notFound } from "next/navigation";
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
-import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
 import { PageHeader } from "@/components/site/site-chrome"
 import TemplateComposition from "@/components/site/template-composition"
 import { footerDestination } from "@/lib/footer-destinations"
@@ -74,7 +74,8 @@ export default async function TenantTemplatePage({ params }: PageProps) {
   }
 
   const destination = footerDestination(slug)
-  if (!destination) return <SearchHome query={queryFromSegments([slug])} />
+  // No tenant page and no destination: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  if (!destination) notFound()
 
   return (
     <>

@@ -1,7 +1,7 @@
 import { getProgramBySlug, COURSES_PROGRAMS } from '@/lib/courses-data';
+import { notFound } from "next/navigation";
 import { CoursePageBody } from '@/components/site/CoursePageBody';
 import { DesignChrome } from '@/components/site/design-chrome';
-import { SearchHome, queryFromSegments } from '@/components/site/shop/search-home';
 import '../course.css';
 
 export function generateStaticParams() {
@@ -16,15 +16,8 @@ export function generateStaticParams() {
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const program = getProgramBySlug(slug);
-  // No such course: the address serves the shop search for the slug's
-  // words in place (owner doctrine 2026-10-22: no 404 pages).
-  if (!program) {
-    return (
-      <DesignChrome>
-        <SearchHome query={queryFromSegments([slug])} />
-      </DesignChrome>
-    );
-  }
+  // No such course: no such page. Owner ruling 2026-10-23 (revokes the 2026-10-22 no-404 doctrine): an address that matches nothing is GONE - a true 404. No search page served in its place, no redirect.
+  if (!program) notFound();
   return (
     <DesignChrome>
       <CoursePageBody program={program} />
