@@ -4,6 +4,7 @@ import { repo } from "@/lib/repo"
 import { AFFILIATE_COOKIE } from "@/lib/affiliate"
 import { cartItemsMetadata } from "@/lib/checkout/cart-metadata"
 import { getCheckoutBranding } from "@/lib/checkout/stripe-branding"
+import { resolveCheckoutPaymentConfig } from "@/lib/checkout/payment-methods"
 import { callbackBase } from "@/lib/site-url"
 import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
@@ -671,65 +672,81 @@ export async function POST(req: NextRequest) {
     }
 
     // ------------------------------------------------------------------
-    // Session create ladder (owner directive 2026-10-24): every payment
-    // method enabled on the account must be VISIBLE on the hosted page —
-    // card (Apple Pay / Google Pay ride the card rail), Link, PayPal,
-    // Amazon Pay, Klarna. Stripe rejects the WHOLE create when one
-    // requested type is not activated, so a rejection drops just that
-    // type and retries; the ladder always ends at the dashboard-default
-    // shape, and automatic tax falls away exactly as it did before —
-    // neither a dormant method nor a tax error can ever block checkout.
+    // Session create ladder (owner directive 2026-10-24, mechanism
+    // corrected the same day): every payment method the account can
+    // actually offer must be VISIBLE on the hosted page. The methods
+    // come from the account's own payment method CONFIGURATION
+    // (lib/checkout/payment-methods) — never a hardcoded type list.
+    // The hardcoded list is what killed checkout platform-wide: the
+    // account's default configuration doesn't offer amazon_pay /
+    // klarna, naming them in payment_method_types made Stripe reject
+    // every create with "Invalid object", and the rejection matched
+    // none of the old string matchers, so all attempts failed alike.
+    // (The session's branding logo file id was rejected the same way;
+    // branding no longer carries a logo — see stripe-branding.ts.)
+    // The ladder degrades configuration → dashboard default and
+    // tax → no tax; a branding-shaped rejection drops branding. A
+    // dormant method or a tax error can never block checkout.
+    // customer_update rides only when a Stripe customer is attached —
+    // Stripe rejects it next to customer_email.
     // ------------------------------------------------------------------
     let session: Stripe.Checkout.Session | undefined
     {
-      let types: string[] | null = paypalOnly
-        ? ["paypal"]
-        : ["card", "link", "paypal", "amazon_pay", "klarna"]
-      let withTax = true
+      const pmc = await resolveCheckoutPaymentConfig(getStripe()).catch(() => null)
+      // PayPal-only entry: attempted only when PayPal's availability
+      // is unknown (no configuration resolved) or the resolved
+      // configuration actually offers it — otherwise the entry
+      // degrades to the full session, exactly as its contract states.
+      const paypalAttempt = paypalOnly && (!pmc || pmc.availableTypes.includes("paypal"))
+      type Attempt = { pmc: boolean; tax: boolean; paypalOnly: boolean }
+      const attempts: Attempt[] = [
+        ...(paypalAttempt ? [{ pmc: false, tax: true, paypalOnly: true } as Attempt] : []),
+        { pmc: true, tax: true, paypalOnly: false },
+        { pmc: true, tax: false, paypalOnly: false },
+        { pmc: false, tax: true, paypalOnly: false },
+        { pmc: false, tax: false, paypalOnly: false },
+      ]
+      let withBranding = true
       let lastErr: unknown = null
-      for (let attempt = 0; attempt < 10 && !session; attempt++) {
+      for (let i = 0; i < attempts.length && !session; i++) {
+        const att = attempts[i]
         try {
           session = await getStripe().checkout.sessions.create({
             ...sessionBase,
-            ...(branding ?? {}),
-            ...(types
-              ? { payment_method_types: types as Stripe.Checkout.SessionCreateParams.PaymentMethodType[] }
-              : {}),
-            ...(withTax
+            ...(withBranding ? (branding ?? {}) : {}),
+            ...(att.paypalOnly
+              ? {
+                  payment_method_types: [
+                    "paypal",
+                  ] as Stripe.Checkout.SessionCreateParams.PaymentMethodType[],
+                }
+              : att.pmc && pmc
+                ? { payment_method_configuration: pmc.configurationId }
+                : {}),
+            ...(att.tax
               ? {
                   automatic_tax: { enabled: true },
-                  customer_update: stripeCustomerId
-                    ? { address: "auto", shipping: "auto" }
-                    : { shipping: "auto" },
+                  ...(stripeCustomerId
+                    ? { customer_update: { address: "auto", shipping: "auto" } }
+                    : {}),
                 }
               : {}),
           } as Stripe.Checkout.SessionCreateParams)
         } catch (e: any) {
           lastErr = e
-          const msg = String(e?.message || "")
-          const badType = types?.find((t) => msg.includes(`'${t}'`) || msg.includes(`"${t}"`))
-          if (badType && types && types.length > 1) {
-            console.error(`[shop/checkout] payment method '${badType}' is not active on this account — retrying without it:`, msg)
-            types = types.filter((t) => t !== badType)
+          const param = String(e?.param || "")
+          if (withBranding && param.startsWith("branding_settings")) {
+            // Branding must never break a create: drop it and retry
+            // this same attempt shape without it.
+            withBranding = false
+            i--
+            console.error("[shop/checkout] branding rejected — retrying without it:", e?.message)
             continue
           }
-          if (types && /payment_method/i.test(msg)) {
-            console.error("[shop/checkout] explicit payment_method_types rejected — falling back to the account's enabled methods:", msg)
-            types = null
-            continue
-          }
-          if (withTax) {
-            // Never let a Tax-side failure block checkout — fall back to
-            // the pre-tax session shape (prices stay final for the buyer).
-            console.error("[shop/checkout] automatic_tax create failed, retrying without tax:", msg)
-            withTax = false
-            continue
-          }
-          if (types) {
-            types = null
-            continue
-          }
-          throw e
+          console.error(
+            `[shop/checkout] session create failed (pmc=${att.pmc && !!pmc}, tax=${att.tax}, paypalOnly=${att.paypalOnly}) — next rung:`,
+            e?.message,
+          )
         }
       }
       if (!session) {
