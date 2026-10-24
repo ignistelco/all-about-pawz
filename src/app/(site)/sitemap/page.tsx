@@ -211,11 +211,17 @@ export default async function SitemapPage() {
   const careNodes: SitemapTreeNode[] = []
   for (const e of sections.booking) careNodes.push(leaf(e.label, e.path))
   careNodes.push(entry("/services", "Grooming services"), entry("/pricing", "Pricing"))
-  // One location — Memphis. The /grooming/<city> entries are city
-  // landing pages, not locations; the sitemap does not present them
-  // as a locations list (owner correction 2026-10-23).
-  const memphis = sections.serving.find((e) => e.path === "/grooming/memphis-tn")
-  if (memphis) careNodes.push(leaf("Grooming — Memphis, TN", memphis.path))
+  // City pages belong to the MARKETPLACE, not to a single tenant
+  // (owner ruling 2026-10-23) — they list here as marketplace pages.
+  // They are not a locations list: locations follow tenants (one
+  // today), and nothing here presents a city page as a location.
+  if (sections.serving.length > 0) {
+    careNodes.push(
+      tree("city-pages", "City pages", sections.serving.map((e) => leaf(e.label, e.path)), {
+        note: `${sections.serving.length} marketplace city pages`,
+      }),
+    )
+  }
   careNodes.push(entry("/partners", "Find a partner"))
 
   // ── Learn: Pawzsly U guides (same four-level wiring) + Academy ───────
