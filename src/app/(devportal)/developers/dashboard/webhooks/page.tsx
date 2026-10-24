@@ -31,6 +31,7 @@ type CreatedWebhook = {
  */
 export default function WebhooksPage() {
   const [hooks, setHooks] = useState<Webhook[] | null>(null);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [creating, setCreating] = useState(false);
   const [revealed, setRevealed] = useState<CreatedWebhook | null>(null);
   const [busy, start] = useTransition();
@@ -46,10 +47,10 @@ export default function WebhooksPage() {
       }
       const data = await res.json();
       setHooks(data.webhooks as Webhook[]);
-    } catch {
-      // Reads never surface failures to the user (owner ruling 2026-10-24);
-      // the route logs server-side and the list shows its empty state.
-      setHooks([]);
+    } catch (err) {
+      // Straight-line (owner doctrine, 2026-10-24): a failed read is thrown
+      // to the error boundary below — never a message, never a fake empty.
+      setLoadError(err instanceof Error ? err : new Error("Failed to load webhooks"));
     }
   }
 
@@ -103,6 +104,8 @@ export default function WebhooksPage() {
       if (res.ok) reload();
     });
   }
+
+  if (loadError) throw loadError;
 
   return (
     <div className="mx-auto w-full max-w-[1000px] space-y-6">

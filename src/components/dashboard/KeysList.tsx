@@ -38,6 +38,7 @@ type CreatedKey = {
  */
 export function KeysList() {
   const [keys, setKeys] = useState<ApiKeyRow[] | null>(null);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [creating, setCreating] = useState(false);
   const [revealed, setRevealed] = useState<CreatedKey | null>(null);
   const [busy, start] = useTransition();
@@ -53,11 +54,11 @@ export function KeysList() {
       }
       const data = await res.json();
       setKeys(data.keys as ApiKeyRow[]);
-    } catch {
-      // A failed load is not a user-facing event (owner ruling 2026-10-24:
-      // users never see failure messages on reads). The route logs the real
-      // error server-side; here the list simply shows its empty state.
-      setKeys([]);
+    } catch (err) {
+      // Straight-line (owner doctrine, 2026-10-24): a failed read is thrown
+      // to the error boundary below — never shown as a message, never
+      // disguised as an empty account.
+      setLoadError(err instanceof Error ? err : new Error("Failed to load keys"));
     }
   }
 
@@ -105,6 +106,8 @@ export function KeysList() {
       }
     });
   }
+
+  if (loadError) throw loadError;
 
   return (
     <>

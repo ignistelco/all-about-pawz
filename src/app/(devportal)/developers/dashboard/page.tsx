@@ -27,9 +27,14 @@ type Stats = {
  */
 export default function DashboardHomePage() {
   const { user, loading: userLoading } = useCurrentUser();
-  const { data, loading } = useFetch<Stats>(
+  const { data, loading, error } = useFetch<Stats>(
     "/api/dashboard/stats",
   );
+  // Straight-line (owner doctrine, 2026-10-24): a failed read THROWS to
+  // the error boundary. It never renders as a message and never disguises
+  // itself as an empty account. A broken read is an engineering incident
+  // to fix at the source, not a state to design around.
+  if (error) throw new Error(error);
 
   const greeting = user?.email?.split("@")[0] ?? "developer";
 
