@@ -100,7 +100,7 @@ export async function inviteTenantEmployee(input: {
     if (!input.inviterIsPlatformAdmin) {
       const inv = await client.query(
         `SELECT role_type, is_owner FROM public.portal_users
-          WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active' LIMIT 1`,
+          WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND is_active = true LIMIT 1`,
         [tenantId, input.inviterAuthUserId],
       )
       const row = inv.rows[0]
@@ -186,14 +186,15 @@ export async function listTenantTeam(tenantId: string, inviterAuthUserId: string
   const rows = await withPg(async (client) => {
     if (!inviterIsPlatformAdmin) {
       const inv = await client.query(
-        `SELECT 1 FROM public.portal_users WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active' LIMIT 1`,
+        `SELECT 1 FROM public.portal_users WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND is_active = true LIMIT 1`,
         [tenantId, inviterAuthUserId],
       )
       if (!(inv.rowCount ?? 0)) return null
     }
     const r = await client.query(
       `SELECT pu.id::text AS portal_user_id, pu.user_id::text AS user_id, pu.display_name,
-              pu.email, pu.role_type, pu.portal, pu.is_owner, pu.status,
+              pu.email, pu.role_type, pu.portal, pu.is_owner,
+              CASE WHEN pu.is_active THEN 'active' ELSE 'inactive' END AS status,
               tm.role AS membership_role, tm.active AS membership_active
          FROM public.portal_users pu
          LEFT JOIN public.tenant_memberships tm
