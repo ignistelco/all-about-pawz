@@ -118,6 +118,26 @@ export async function POST(req: NextRequest) {
   // silently breaking every unprefixed status transition.
   const shortAction = action.replace(/^(apt|appt|appointment|crm)_/, "");
 
+  // changed_by on crm_appointment_status_history is FK'd to crm_staff
+  // (tenant_id, changed_by) — the session actor is an auth user id, which is
+  // never a staff id, so passing it straight through violated the FK on
+  // every admin-driven action. pgExec swallows the error, so the
+  // appointment flipped while its history row silently never landed (50
+  // history rows live, 0 with an actor). Resolve to the actor's staff row
+  // when one exists; otherwise NULL, which the FK permits.
+  let historyActorId: string | null = null;
+  if (actorId && /^[0-9a-f-]{36}$/i.test(actorId)) {
+    try {
+      const staffRows = await pgQuery<{ id: string }>(
+        `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+        [tenant, actorId],
+      );
+      historyActorId = staffRows[0]?.id ?? null;
+    } catch {
+      historyActorId = null;
+    }
+  }
+
   try {
     // ───────────────────────────────────────────────────────────────────
     // STATUS CHANGE HANDLERS — flip crm_appointments.status + record
@@ -194,7 +214,7 @@ export async function POST(req: NextRequest) {
         `INSERT INTO public.crm_appointment_status_history
            (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
          VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
-        [tenant, appointmentId, fromStatus, newStatus, actorId, reason],
+        [tenant, appointmentId, fromStatus, newStatus, historyActorId, reason],
       );
       // Log a customer note for significant transitions
       if (customerId && (shortAction === "complete" || shortAction === "cancel" || shortAction === "no_show")) {
@@ -357,7 +377,7 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.crm_appointment_status_history
              (id, tenant_id, appointment_id, to_status, changed_by, changed_at, reason)
            VALUES (gen_random_uuid(), $1, $2::uuid, 'rescheduled', $3::uuid, now(), $4)`,
-          [tenant, appointmentId, actorId, `Rescheduled to ${newStartsAt}`],
+          [tenant, appointmentId, historyActorId, `Rescheduled to ${newStartsAt}`],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { newStartsAt, newEndsAt, toStatus: "rescheduled", updated }, actorUserId: actorId, ipAddress: ip });
 
@@ -711,7 +731,7 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.crm_appointment_status_history
              (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $3, $4::uuid, now(), $5)`,
-          [tenant, appointmentId, cur[0].status, actorId, m.label],
+          [tenant, appointmentId, cur[0].status, historyActorId, m.label],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { milestone: shortAction, label: m.label }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, appointmentId, milestone: shortAction, label: m.label });
@@ -826,7 +846,7 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.crm_appointment_status_history
              (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'assigned', $4::uuid, now(), $5)`,
-          [tenant, appointmentId, fromStatus, actorId, `Assigned to ${staff.display_name || "groomer"}`],
+          [tenant, appointmentId, fromStatus, historyActorId, `Assigned to ${staff.display_name || "groomer"}`],
         );
         if (appt.customer_id) {
           await logCustomerNote({
