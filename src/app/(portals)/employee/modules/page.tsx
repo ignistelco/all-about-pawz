@@ -5,24 +5,24 @@ import Link from 'next/link';
 import { ArrowRight, KeyRound, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import {
-  ModuleDoorRows,
-  moduleDoors,
-  type AssignedModule,
+  ModuleTreeRows,
+  type TreeModule,
 } from '@/components/pawz/employee/ModuleDoors';
 
 // ============================================================================
-// My modules — the areas assigned to this person's role, as ordinary
-// pages in their own portal. Only modules with a real scoped surface get
-// a door; an assigned module whose surface hasn't been built yet stays
-// absent (no door to nothing), and a person with no assignments sees the
-// plain native-only state. Data: GET /api/employee/modules (the grant
-// store's own resolution — unchanged).
+// My modules — the FULL §7 tree, always (owner doctrine: nav shows the
+// full tree; a grant controls whether a module OPENS, never whether it
+// shows). Assigned modules render as doors into their scoped surfaces;
+// unassigned modules render locked — visible, labelled, not enterable.
+// Data: GET /api/employee/modules (modules = granted doors, allModules =
+// the whole tree with each module's assignment state).
 // ============================================================================
 
 export default function EmployeeModulesPage() {
   const currentUser = useAppStore((s) => s.currentUser);
   const userId = currentUser?.id;
-  const [modules, setModules] = useState<AssignedModule[]>([]);
+  const [allModules, setAllModules] = useState<TreeModule[]>([]);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -32,29 +32,38 @@ export default function EmployeeModulesPage() {
       .then((r) => (r.ok ? r.json() : { modules: [] }))
       .then((j) => {
         if (alive) {
-          setModules(Array.isArray(j.modules) ? j.modules : []);
+          if (Array.isArray(j.allModules)) {
+            setAllModules(j.allModules);
+          } else if (Array.isArray(j.modules)) {
+            // Older response shape: only granted modules known.
+            setAllModules(
+              j.modules.map((m: { code: string; label: string; accessLevel: string }) => ({
+                code: m.code, label: m.label, assigned: true, accessLevel: m.accessLevel,
+              })),
+            );
+          }
           setLoading(false);
         }
       })
-      .catch(() => {
-        if (alive) {
-          setModules([]);
-          setLoading(false);
-        }
+      .catch((err) => {
+        // Straight-line: a failed read throws to the error boundary —
+        // never a designed failure state, never a fake empty tree.
+        if (alive) setLoadError(err instanceof Error ? err : new Error('Failed to load modules'));
       });
     return () => {
       alive = false;
     };
   }, [userId]);
 
-  const doors = moduleDoors(modules);
+  if (loadError) throw loadError;
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
       <div>
         <h1 className="font-bar text-2xl font-semibold tracking-tight text-foreground">My modules</h1>
         <p className="text-[13px] text-muted-foreground mt-1">
-          The areas assigned to your role, as regular pages in your portal.
+          Every area of the portal. The ones assigned to your role open; the rest stay visible
+          and locked until management assigns them.
         </p>
       </div>
 
@@ -63,17 +72,11 @@ export default function EmployeeModulesPage() {
           <p className="p-6 text-[13px] text-muted-foreground flex items-center gap-2">
             <Loader2 className="size-4 animate-spin" /> Loading your modules…
           </p>
-        ) : doors.length > 0 ? (
-          <ModuleDoorRows modules={modules} />
-        ) : modules.length > 0 ? (
-          <p className="p-6 text-[13px] text-muted-foreground">
-            The areas assigned to you don’t have pages in the portal yet — they’ll appear here as
-            regular pages as they’re added.
-          </p>
+        ) : allModules.length > 0 ? (
+          <ModuleTreeRows allModules={allModules} />
         ) : (
           <p className="p-6 text-[13px] text-muted-foreground">
-            No areas beyond your station tools are assigned to you right now. Anything management
-            assigns to you — customers, invoices, inventory — appears here as a regular page.
+            No modules are configured for this portal yet.
           </p>
         )}
       </div>

@@ -1558,18 +1558,11 @@ export default function AffiliateDashboardPage() {
               <ChannelsView approved={approved} />
             )}
 
-            {data && profile && ["invites", "docs"].includes(view) && (
-              <div className="card">
-                <div className="card-head">
-                  <h2>{NAV.find((n) => n.id === view)?.label}</h2>
-                </div>
-                <p className="emptyline">
-                  Nothing here yet. This section lights up as your program activity
-                  begins — your links, earnings, and payouts are live today in the
-                  sections above.
-                </p>
-              </div>
+            {data && profile && view === "invites" && (
+              <InvitesView approved={approved} origin={origin} />
             )}
+
+            {data && profile && view === "docs" && <DocsVaultView />}
           </div>
         </main>
       </div>
@@ -1888,6 +1881,535 @@ function ChannelsView({ approved }: { approved: boolean }) {
         ))
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// §06 Shop Invites — build curated pick lists, share them through the
+// affiliate's own tracking link (/r/<code> lands on /invite/<code>), and
+// watch views and product clicks. Data: /api/affiliates/invites.
+// ---------------------------------------------------------------------------
+
+type InviteRow = {
+  id: string;
+  code: string;
+  title: string;
+  message: string | null;
+  invite_type: string;
+  product_ids: string[];
+  expires_at: string | null;
+  status: string;
+  created_at: string;
+  link_code: string | null;
+  views: number;
+  product_clicks: number;
+};
+
+type InviteProductHit = {
+  id: string;
+  name: string;
+  brand: string | null;
+  price: number | null;
+  slug: string | null;
+};
+
+function InvitesView({ approved, origin }: { approved: boolean; origin: string }) {
+  const [invites, setInvites] = useState<InviteRow[] | null>(null);
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [inviteType, setInviteType] = useState("curated");
+  const [expires, setExpires] = useState("");
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<InviteProductHit[]>([]);
+  const [picked, setPicked] = useState<InviteProductHit[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [copiedCode, setCopiedCode] = useState("");
+
+  const load = async () => {
+    const res = await fetch("/api/affiliates/invites");
+    if (res.ok) {
+      const j = await res.json();
+      setInvites(Array.isArray(j.invites) ? j.invites : []);
+    } else {
+      setInvites([]);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const search = async () => {
+    if (!query.trim()) return;
+    const res = await fetch(`/api/affiliates/invites?q=${encodeURIComponent(query.trim())}`);
+    if (res.ok) {
+      const j = await res.json();
+      setHits(Array.isArray(j.products) ? j.products : []);
+    }
+  };
+
+  const create = async () => {
+    if (!title.trim()) {
+      setNote("Give your invite a title first.");
+      return;
+    }
+    setBusy(true);
+    setNote("");
+    const res = await fetch("/api/affiliates/invites", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: title.trim(),
+        message: message.trim() || undefined,
+        invite_type: inviteType,
+        product_ids: picked.map((p) => p.id),
+        expires_at: expires || undefined,
+      }),
+    });
+    setBusy(false);
+    if (res.ok) {
+      setTitle("");
+      setMessage("");
+      setExpires("");
+      setPicked([]);
+      setHits([]);
+      setQuery("");
+      setNote("Invite created — copy your share link below.");
+      void load();
+    } else {
+      setNote("That invite didn't save. Please try again.");
+    }
+  };
+
+  const setStatus = async (inv: InviteRow, status: string) => {
+    await fetch("/api/affiliates/invites", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: inv.id, status }),
+    });
+    void load();
+  };
+
+  const remove = async (inv: InviteRow) => {
+    await fetch(`/api/affiliates/invites?id=${encodeURIComponent(inv.id)}`, {
+      method: "DELETE",
+    });
+    void load();
+  };
+
+  const copyShare = async (inv: InviteRow) => {
+    if (!inv.link_code) return;
+    try {
+      await navigator.clipboard.writeText(`${origin}/r/${inv.link_code}`);
+      setCopiedCode(inv.id);
+    } catch {
+      setCopiedCode("");
+    }
+  };
+
+  if (!approved) {
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>Shop Invites</h2>
+        </div>
+        <p className="emptyline">Invites open when your application is approved.</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <h2>Create an invite</h2>
+        </div>
+        <div className="formgrid">
+          <div className="field full">
+            <label>Title</label>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Terry's rainy-day favorites"
+            />
+          </div>
+          <div className="field full">
+            <label>Message for your guests (optional)</label>
+            <input
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="The gear we actually use, in one place."
+            />
+          </div>
+          <div className="field">
+            <label>Invite type</label>
+            <select value={inviteType} onChange={(e) => setInviteType(e.target.value)}>
+              <option value="curated">Curated list</option>
+              <option value="product">Product</option>
+              <option value="collection">Collection</option>
+              <option value="shop">Shop</option>
+              <option value="category">Category</option>
+              <option value="brand">Brand</option>
+              <option value="bundle">Bundle</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Expires (optional)</label>
+            <input
+              type="date"
+              value={expires}
+              onChange={(e) => setExpires(e.target.value)}
+            />
+          </div>
+          <div className="field full">
+            <label>Find products for your list</label>
+            <div className="actions">
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search the catalog — try “shampoo”"
+              />
+              <button type="button" className="btn" onClick={() => void search()}>
+                Search
+              </button>
+            </div>
+          </div>
+        </div>
+        {hits.length > 0 && (
+          <div>
+            {hits.map((h) => (
+              <div className="listrow" key={h.id}>
+                <span className="rowtext">
+                  {h.name}
+                  <small style={{ display: "block" }}>
+                    {h.brand ?? ""} {h.price !== null ? `· $${Number(h.price).toFixed(2)}` : ""}
+                  </small>
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={picked.some((p) => p.id === h.id)}
+                  onClick={() => setPicked((prev) => [...prev, h])}
+                >
+                  {picked.some((p) => p.id === h.id) ? "Added" : "Add"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {picked.length > 0 && (
+          <p className="emptyline">
+            On this list:{" "}
+            {picked.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="btn"
+                onClick={() => setPicked((prev) => prev.filter((x) => x.id !== p.id))}
+              >
+                {p.name} ✕
+              </button>
+            ))}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
+            {busy ? "Creating…" : "Create invite"}
+          </button>
+          {note && <span className="muted">{note}</span>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Your invites</h2>
+        </div>
+        {invites === null ? (
+          <p className="emptyline">Loading your invites…</p>
+        ) : invites.length === 0 ? (
+          <p className="emptyline">
+            No invites yet — build your first pick list above and share the link
+            anywhere. Views and product clicks show up here.
+          </p>
+        ) : (
+          invites.map((inv) => (
+            <div className="listrow" key={inv.id}>
+              <span className="rowtext">
+                {inv.title}
+                <small style={{ display: "block" }}>
+                  {inv.invite_type} · {inv.product_ids.length} products · {inv.views} views ·{" "}
+                  {inv.product_clicks} product clicks
+                  {inv.expires_at
+                    ? ` · expires ${new Date(inv.expires_at).toLocaleDateString()}`
+                    : ""}
+                </small>
+              </span>
+              <span className="rightval">{inv.status}</span>
+              <span className="actions">
+                {inv.link_code && (
+                  <button type="button" className="btn" onClick={() => void copyShare(inv)}>
+                    {copiedCode === inv.id ? "Copied" : "Copy share link"}
+                  </button>
+                )}
+                <a
+                  className="btn"
+                  href={`${origin}/invite/${inv.code}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Preview
+                </a>
+                {inv.status === "active" ? (
+                  <button type="button" className="btn" onClick={() => void setStatus(inv, "archived")}>
+                    Archive
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={() => void setStatus(inv, "active")}>
+                    Reactivate
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => void remove(inv)}>
+                  Delete
+                </button>
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// §11 Docs Vault — the affiliate's own document store (identity, tax,
+// business, agreements, statements, invoices, program, compliance,
+// contracts) with versions, expiration state, and a download history.
+// Files live in the private affiliate-documents bucket; downloads route
+// through the access-log endpoint. Data: /api/affiliates/documents.
+// ---------------------------------------------------------------------------
+
+type DocRow = {
+  id: string;
+  category: string;
+  name: string;
+  source: string;
+  version: number;
+  expires_at: string | null;
+  status: string;
+  notes: string | null;
+  created_at: string;
+  downloads: number;
+  last_accessed_at: string | null;
+  expired: boolean;
+};
+
+const DOC_CATEGORY_LABELS: Record<string, string> = {
+  identity: "Identity",
+  tax: "Tax",
+  business: "Business",
+  agreements: "Agreements",
+  statements: "Statements",
+  invoices: "Invoices",
+  program: "Program",
+  compliance: "Compliance",
+  contracts: "Contracts",
+};
+
+function DocsVaultView() {
+  const [docs, setDocs] = useState<DocRow[] | null>(null);
+  const [filter, setFilter] = useState("all");
+  const [file, setFile] = useState<File | null>(null);
+  const [category, setCategory] = useState("business");
+  const [docName, setDocName] = useState("");
+  const [docExpires, setDocExpires] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+
+  const load = async () => {
+    const res = await fetch("/api/affiliates/documents");
+    if (res.ok) {
+      const j = await res.json();
+      setDocs(Array.isArray(j.documents) ? j.documents : []);
+    } else {
+      setDocs([]);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const upload = async () => {
+    if (!file) {
+      setNote("Choose a file first.");
+      return;
+    }
+    setBusy(true);
+    setNote("");
+    const fd = new FormData();
+    fd.set("file", file);
+    fd.set("category", category);
+    if (docName.trim()) fd.set("name", docName.trim());
+    if (docExpires) fd.set("expires_at", docExpires);
+    const res = await fetch("/api/affiliates/documents", { method: "POST", body: fd });
+    setBusy(false);
+    if (res.ok) {
+      setFile(null);
+      setDocName("");
+      setDocExpires("");
+      setNote("Document saved to your vault.");
+      void load();
+    } else {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      setNote(
+        j.error === "file_too_large"
+          ? "That file is over the 15 MB vault limit."
+          : j.error === "file_type_not_allowed"
+            ? "That file type isn't accepted in the vault."
+            : "That upload didn't save. Please try again.",
+      );
+    }
+  };
+
+  const setStatus = async (doc: DocRow, status: string) => {
+    await fetch("/api/affiliates/documents", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: doc.id, status }),
+    });
+    void load();
+  };
+
+  const remove = async (doc: DocRow) => {
+    await fetch(`/api/affiliates/documents?id=${encodeURIComponent(doc.id)}`, {
+      method: "DELETE",
+    });
+    void load();
+  };
+
+  const shown = (docs ?? []).filter((d) => filter === "all" || d.category === filter);
+  const stateOf = (d: DocRow) =>
+    d.status === "archived" ? "Archived" : d.expired ? "Expired" : "Active";
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <h2>Add a document</h2>
+        </div>
+        <div className="formgrid">
+          <div className="field full">
+            <label>File (PDF, image, or office document, up to 15 MB)</label>
+            <input
+              type="file"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
+          <div className="field">
+            <label>Category</label>
+            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {Object.entries(DOC_CATEGORY_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Expires (optional)</label>
+            <input
+              type="date"
+              value={docExpires}
+              onChange={(e) => setDocExpires(e.target.value)}
+            />
+          </div>
+          <div className="field full">
+            <label>Display name (optional — defaults to the file name)</label>
+            <input
+              value={docName}
+              onChange={(e) => setDocName(e.target.value)}
+              placeholder="W-9 — signed 2026"
+            />
+          </div>
+        </div>
+        <div className="actions">
+          <button type="button" className="btn" disabled={busy} onClick={() => void upload()}>
+            {busy ? "Saving…" : "Save to vault"}
+          </button>
+          {note && <span className="muted">{note}</span>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Your documents</h2>
+        </div>
+        <div className="actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setFilter("all")}
+            disabled={filter === "all"}
+          >
+            All
+          </button>
+          {Object.entries(DOC_CATEGORY_LABELS).map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              className="btn"
+              onClick={() => setFilter(v)}
+              disabled={filter === v}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        {docs === null ? (
+          <p className="emptyline">Loading your vault…</p>
+        ) : shown.length === 0 ? (
+          <p className="emptyline">
+            Nothing in this part of the vault yet. Documents you add — and the
+            agreements and statements the program issues to you — collect here
+            with their versions and expiration dates.
+          </p>
+        ) : (
+          shown.map((d) => (
+            <div className="listrow" key={d.id}>
+              <span className="rowtext">
+                {d.name}
+                <small style={{ display: "block" }}>
+                  {DOC_CATEGORY_LABELS[d.category] ?? d.category} · v{d.version} ·{" "}
+                  {d.source === "upload" ? "You uploaded" : "Issued by the program"} ·{" "}
+                  {new Date(d.created_at).toLocaleDateString()}
+                  {d.expires_at ? ` · expires ${new Date(d.expires_at).toLocaleDateString()}` : ""}
+                  {d.downloads > 0 ? ` · ${d.downloads} downloads` : ""}
+                </small>
+              </span>
+              <span className="rightval">{stateOf(d)}</span>
+              <span className="actions">
+                <a className="btn" href={`/api/affiliates/documents/${d.id}/download`}>
+                  Download
+                </a>
+                {d.status === "active" ? (
+                  <button type="button" className="btn" onClick={() => void setStatus(d, "archived")}>
+                    Archive
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={() => void setStatus(d, "active")}>
+                    Reactivate
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => void remove(d)}>
+                  Delete
+                </button>
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </>
   );
 }
 
