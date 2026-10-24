@@ -70,6 +70,7 @@ function VetDirectoryPageInner() {
   const [vets, setVets] = useState<Vet[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [zipCode, setZipCode] = useState('');
   const [state, setState] = useState('');
   const [region, setRegion] = useState('');
   const [emergency, setEmergency] = useState(false);
@@ -108,6 +109,7 @@ function VetDirectoryPageInner() {
     setLoading(true);
     const params = new URLSearchParams();
     if (q) params.set('q', q);
+    if (/^\d{5}$/.test(zipCode.trim())) params.set('zip', zipCode.trim());
     if (state) params.set('state', state);
     if (region) params.set('region', region);
     if (emergency) params.set('emergency', '1');
@@ -121,7 +123,7 @@ function VetDirectoryPageInner() {
       .then((d) => setPractices(Array.isArray(d.practices) ? d.practices : []))
       .catch(() => setPractices([]))
       .finally(() => setLoading(false));
-  }, [q, state, region, emergency, intentEmergency, coords]);
+  }, [q, zipCode, state, region, emergency, intentEmergency, coords]);
 
   const stateOptions = useMemo(
     () => Array.from(new Set(practices.map((p) => p.state))).sort(),
@@ -216,6 +218,14 @@ function VetDirectoryPageInner() {
             className="w-full h-10 rounded-md border border-border bg-background pl-9 pr-3 text-[13px]"
           />
         </div>
+        <input
+          value={zipCode}
+          onChange={(e) => setZipCode(e.target.value.replace(/[^\d]/g, '').slice(0, 5))}
+          placeholder="ZIP code"
+          inputMode="numeric"
+          aria-label="ZIP code — show practices near you, nearest first"
+          className="h-10 w-28 rounded-md border border-border bg-background px-3 text-[13px]"
+        />
         <select
           value={state}
           onChange={(e) => setState(e.target.value)}
@@ -250,6 +260,13 @@ function VetDirectoryPageInner() {
         </button>
       </div>
 
+      {/^\d{5}$/.test(zipCode.trim()) && !loading && practices.length > 0 && (
+        <p className="text-[13px] text-muted-foreground inline-flex items-center gap-1">
+          <MapPin className="size-3.5" />
+          Practices near ZIP {zipCode.trim()}, nearest first.
+        </p>
+      )}
+
       {loading ? (
         <p className="text-[13px] text-muted-foreground">Loading practices…</p>
       ) : practices.length === 0 ? (
@@ -257,7 +274,9 @@ function VetDirectoryPageInner() {
           <Building2 className="size-8 mx-auto text-muted-foreground/50" />
           <p className="text-[14px] font-medium mt-3">No practices match</p>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Try a different search — or clear the filters to see every practice in the directory.
+            {/^\d{5}$/.test(zipCode.trim())
+              ? `No listed practices near ZIP ${zipCode.trim()} yet — clear the ZIP to see every practice in the directory.`
+              : 'Try a different search — or clear the filters to see every practice in the directory.'}
           </p>
         </div>
       ) : (

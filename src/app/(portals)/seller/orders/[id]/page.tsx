@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History, ClipboardCheck, PackageCheck, Ban, Save, Split } from "lucide-react"
+import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History, ClipboardCheck, PackageCheck, Ban, Save, Split, Printer } from "lucide-react"
 import {
   OrderRow,
   OrderStatusBadge,
@@ -172,6 +172,17 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
           {fulfillment === "delivered" && (
             <p className="text-sm text-muted-foreground">Delivered.</p>
           )}
+
+          <div className="flex items-center justify-between gap-3 border-t pt-3">
+            <p className="text-sm text-muted-foreground">The slip that goes in the box — items, quantities, and the ship-to.</p>
+            <button
+              type="button"
+              onClick={() => window.open(`/api/seller/orders/${encodeURIComponent(String(order.id))}/packing-slip`, "_blank")}
+              className={ghostBtn}
+            >
+              <Printer className="h-4 w-4" /> Packing slip
+            </button>
+          </div>
 
           <div className="space-y-2 border-t pt-3">
             <div className="grid gap-2 sm:grid-cols-2">
