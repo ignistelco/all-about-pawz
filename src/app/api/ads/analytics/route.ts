@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     if (!advertiser) return NextResponse.json(EMPTY);
     const adv = advertiser.id;
 
-    const [totals, reachRows, byCampaign, leadRows, byPlacement] =
+    const [totals, reachRows, byCampaign, leadRows, byPlacement, reachByCampaign] =
       await Promise.all([
         pgQueryStrict<{
           impressions: number;
@@ -124,7 +124,7 @@ export async function GET(req: Request) {
           `SELECT p.code AS placement,
                   COUNT(*) FILTER (WHERE e.event_type = 'impression')::int AS impressions,
                   COUNT(*) FILTER (WHERE e.event_type = 'click')::int AS clicks,
-                  COALESCE(SUM(r.cpm_cents) FILTER (WHERE e.event_type = 'impression'), 0)::float8 / 100 AS spend
+                  COALESCE(SUM(r.cpm_cents) FILTER (WHERE e.event_type = 'impression'), 0)::float8 / 100000 AS spend
              FROM public.ad_events e
              JOIN public.ad_campaigns c ON c.id = e.campaign_id
              JOIN public.ad_placements p ON p.id = e.placement_id
@@ -136,10 +136,27 @@ export async function GET(req: Request) {
             ORDER BY impressions DESC`,
           [adv, days],
         ),
+        pgQueryStrict<{ campaign_id: string; reach: number }>(
+          `SELECT c.id::text AS campaign_id,
+                  COUNT(DISTINCT e.ad_uid)::int AS reach
+             FROM public.ad_events e
+             JOIN public.ad_campaigns c ON c.id = e.campaign_id
+            WHERE c.advertiser_id = $1 AND e.event_type = 'impression'
+              AND e.event_time >= now() - ($2::int || ' days')::interval
+            GROUP BY c.id`,
+          [adv, days],
+        ),
       ]);
 
     const leadsByCampaign = new Map(
       leadRows.map((r) => [r.campaign_id, Number(r.leads)]),
+    );
+    // byCampaign reach was hardcoded 0 while totals reach counted the
+    // same impressions — the per-campaign row must carry its own
+    // distinct-viewer count (proven in the 2026-10-24 walk: totals
+    // reach 1, byCampaign reach 0).
+    const reachByCampaignMap = new Map(
+      reachByCampaign.map((r) => [r.campaign_id, Number(r.reach)]),
     );
     const t = totals[0] ?? { impressions: 0, clicks: 0, spend: 0 };
     const totalLeads = [...leadsByCampaign.values()].reduce((a, b) => a + b, 0);
@@ -162,7 +179,7 @@ export async function GET(req: Request) {
         clicks: Number(r.clicks),
         conversions: 0,
         spend: Number(r.spend),
-        reach: 0,
+        reach: reachByCampaignMap.get(r.id) ?? 0,
         leads: leadsByCampaign.get(r.id) ?? 0,
       })),
       byPlacement: byPlacement.map((r) => ({

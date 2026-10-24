@@ -284,6 +284,11 @@ export async function approveAffiliateCommission(
     `UPDATE public.affiliate_commissions SET status = 'approved' WHERE id = $1`,
     [commissionId],
   );
+  // The desk response must carry the new state: before this fix it
+  // returned the pre-update row, so the UI showed "pending" for a
+  // commission the DB had already approved (proven in the 2026-10-24
+  // signed-in payout walk).
+  row.status = "approved";
   // The conversion record tracks the same lifecycle as its commission —
   // before this, a good conversion sat at 'pending' forever.
   if (row.conversion_id) {

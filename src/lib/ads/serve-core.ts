@@ -492,6 +492,22 @@ export async function recordAdEvent(input: AdEventInput): Promise<boolean> {
     );
     placementId = pl[0]?.id ?? null;
   }
+  // A click carries no placement of its own — it belongs to the
+  // placement that served the impression it clicks. Before this fix
+  // the click route passed no placement, so every click landed with
+  // placement_id NULL and dropped out of the analytics byPlacement
+  // join (proven in the 2026-10-24 serve-driven walk: totals clicks 1,
+  // byPlacement clicks 0). Resolve from the impression sharing this
+  // tracking id instead of leaving the click unattributed.
+  if (!placementId && input.tracking_id && UUID_RE.test(input.tracking_id)) {
+    const imp = await pgQueryStrict<{ placement_id: number | null }>(
+      `SELECT placement_id FROM public.ad_events
+        WHERE tracking_id = $1::uuid AND event_type = 'impression'
+        ORDER BY event_time DESC LIMIT 1`,
+      [input.tracking_id],
+    );
+    placementId = imp[0]?.placement_id ?? null;
+  }
 
   await pgQueryStrict(
     `INSERT INTO public.ad_events
