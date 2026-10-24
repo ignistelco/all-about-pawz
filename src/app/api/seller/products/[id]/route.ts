@@ -95,7 +95,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       // Verify ownership
       const own = await c.query(
-        `SELECT id, metadata, slug FROM public.commerce_catalog_items
+        `SELECT id, metadata, metadata->>'slug' AS slug FROM public.commerce_catalog_items
           WHERE id = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
         [id, sellerId]
       )
@@ -383,7 +383,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
       const own = await c.query(
-        `SELECT id, slug FROM public.commerce_catalog_items
+        `SELECT id, metadata->>'slug' AS slug FROM public.commerce_catalog_items
           WHERE id = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
         [id, sellerId]
       )
