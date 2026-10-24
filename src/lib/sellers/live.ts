@@ -16,21 +16,21 @@
 //   seller_live_streams    — the live + its Mux seats + lifecycle.
 //   seller_live_promotions — the promoted listings, in order.
 //
-// LIFECYCLE: createLive() provisions with Mux FIRST (after the
-// eligibility checks, before any insert): the create call
-// (createMuxLiveStreamLive) returns the stream key + playback id,
-// the record is inserted 'provisioning', and recordProvisioning()
-// immediately moves it to 'idle' with those seats persisted. If
-// Mux is unconfigured or the call fails, createLive refuses and NO
-// record is created — a live is never born stuck in 'provisioning'
-// and never claims 'idle' without a real Mux stream behind it.
-// Provisioned → 'idle' (ready; the seller can connect an encoder).
-// Mux's webhooks then drive it: live_stream.active → 'active'
-// (started_at stamped once; a re-connect after an idle re-opens the
-// same record, clearing ended_at), live_stream.idle from active →
-// 'ended' (ended_at), recording's video.asset.ready attaches the
-// replay (recording asset + playback ids). The console's own reads
-// NEVER invent a state Mux hasn't reported.
+// LIFECYCLE (owner pivot 2026-10-24): LiveKit is the video path —
+// one room per stream, room name = the stream id, so createLive()
+// needs no external provisioning: the record is inserted
+// 'provisioning' and immediately moved to 'idle' (ready; the seller
+// publishes from the console over WebRTC). Mux survives only as a
+// legacy best-effort: when its credentials resolve and provisioning
+// succeeds, the Mux seats are recorded exactly as before; a Mux
+// failure no longer refuses the creation. A live is never born stuck
+// in 'provisioning'. The seller's publisher-token request flips the
+// row to 'active' (started_at stamped once; a re-publish after an
+// idle re-opens the same record, clearing ended_at); legacy Mux
+// webhooks still drive Mux-seated rows (live_stream.active →
+// 'active', live_stream.idle from active → 'ended', recording's
+// video.asset.ready attaches the replay). The console's own reads
+// NEVER invent a state the record doesn't carry.
 //
 // ⚠️ THE STREAM KEY IS A CREDENTIAL. It is stored on the stream row
 // and read by EXACTLY ONE function — getLiveIngest(), behind seller
@@ -100,67 +100,6 @@ export class LiveRefusal extends Error {
     this.status = status
     this.code = code
   }
-}
-
-/**
- * Translate a Mux provisioning throw into an honest refusal. The
- * executor (lib/streaming/mux.ts) already throws stable, secret-free
- * codes — mux_create_failed:<http-status>, mux_create_network_error,
- * mux_create_invalid_response, mux_response_missing_id_or_stream_key
- * — and the previous code DISCARDED all of them behind one generic
- * 502, which made a credentials failure indistinguishable from a
- * Mux outage. The Mux HTTP status is not a secret and the response
- * body is never read into the message (it carries the stream key).
- */
-function muxProvisioningRefusal(e: unknown): LiveRefusal {
-  const msg = e instanceof Error ? e.message : ""
-  const failed = /^mux_create_failed:(\d+)(?::\s*(.*))?$/.exec(msg)
-  if (failed) {
-    const status = failed[1]
-    const detail = (failed[2] ?? "").trim()
-    const suffix = detail ? ` Mux says: ${detail}` : ""
-    if (status === "401") {
-      return new LiveRefusal(
-        `The streaming service rejected the platform's streaming credentials (Mux HTTP 401). The Mux token pair needs re-plugging — nothing was created.${suffix}`,
-        502,
-        "mux_http_401",
-      )
-    }
-    if (status === "403") {
-      return new LiveRefusal(
-        `The streaming service refused the live creation (Mux HTTP 403) — the token pair lacks permission for live streams. Nothing was created.${suffix}`,
-        502,
-        "mux_http_403",
-      )
-    }
-    return new LiveRefusal(
-      `The streaming service refused the live creation (Mux HTTP ${status}). Nothing was created — please try again.${suffix}`,
-      502,
-      `mux_http_${status}`,
-    )
-  }
-  if (msg === "mux_create_network_error") {
-    return new LiveRefusal(
-      "The streaming service couldn't be reached (network error). Nothing was created — please try again.",
-      502,
-      "mux_network_error",
-    )
-  }
-  if (
-    msg === "mux_create_invalid_response" ||
-    msg === "mux_response_missing_id_or_stream_key"
-  ) {
-    return new LiveRefusal(
-      "The streaming service answered, but its response was missing the stream details. Nothing was created — please try again.",
-      502,
-      "mux_invalid_response",
-    )
-  }
-  return new LiveRefusal(
-    "Your live couldn't be set up on the streaming service. Nothing was created — please try again.",
-    502,
-    "mux_provision_failed",
-  )
 }
 
 /** Every column a non-ingest read may see — stream_key is NOT here. */
@@ -328,33 +267,36 @@ export async function createLive(
     const check = await checkPromotionEligibility(c, tenant, sellerId, listingId)
     if (!check.eligible) throw new LiveRefusal(check.reason)
   }
-  // Provision with Mux BEFORE inserting: credentials resolve from
-  // app_settings (mux.*) with the MUX_* env as fallback. Unconfigured
-  // or a failed Mux call refuses the creation outright — no record is
-  // written, so nothing can sit in 'provisioning' forever or claim
-  // 'idle' without a real Mux stream behind it. The provisioned
-  // stream key travels only into recordProvisioning()'s UPDATE —
-  // never into the audit payload, a log, or any read in this module.
-  const creds = await resolveMuxApiCredentials()
-  if (!creds) {
-    throw new LiveRefusal(
-      "Streaming isn't connected yet — the platform's streaming account hasn't been plugged in, so a live can't be created.",
-      503,
-    )
+  // VIDEO PROVIDER, owner pivot 2026-10-24: LiveKit is the live
+  // video path — one room per stream, room name = the stream id, so
+  // creation needs NO external provisioning call at all and succeeds
+  // with Mux absent. Mux stays as a LEGACY best-effort only: when
+  // its credentials resolve AND provisioning succeeds, the record
+  // carries the Mux seats exactly as before (replays + the old watch
+  // path keep working); when Mux is unconfigured or its call fails,
+  // creation still succeeds as a LiveKit-only live ('idle', mux
+  // fields null) instead of refusing — the free-plan 401 that used
+  // to block every creation is logged (status code only, never a
+  // body or credential) and does not block the seller. The seller
+  // goes live by publishing from the console over WebRTC
+  // (POST /api/livekit/token, role publisher), which flips the row
+  // to 'active' — the record is the truth, never a Mux webhook.
+  // The Mux stream key, when one exists, travels only into
+  // recordProvisioning()'s UPDATE — never into the audit payload,
+  // a log, or any read in this module.
+  let provisioned: ProvisionedStream | null = null
+  const creds = await resolveMuxApiCredentials().catch(() => null)
+  if (creds) {
+    try {
+      provisioned = await createMuxLiveStreamLive(creds)
+    } catch (e) {
+      console.warn(
+        "[live] Mux provisioning failed, continuing LiveKit-only:",
+        e instanceof Error ? e.message.replace(/:.*$/, "") : "mux_provision_failed",
+      )
+      provisioned = null
+    }
   }
-  let provisioned: ProvisionedStream
-  try {
-    provisioned = await createMuxLiveStreamLive(creds)
-  } catch (e) {
-    // Never a generic 502: the executor's status/code reaches the
-    // seller, so a 401 (bad token pair) is distinguishable from a
-    // Mux outage or a malformed response.
-    throw muxProvisioningRefusal(e)
-  }
-  // The Mux stream now EXISTS. Every write below either completes
-  // the record or the stream is disabled best-effort before the
-  // failure propagates — a provisioned Mux stream is never left
-  // orphaned, untied to any record a seller could reach.
   let stream: LiveStreamRow
   let bornId: string | null = null
   try {
@@ -373,19 +315,38 @@ export async function createLive(
         [tenant, born.id, listingIds[i], i],
       )
     }
-    const provisionedRow = await recordProvisioning(c, tenant, born.id, provisioned)
-    if (!provisionedRow) {
-      // The fresh row didn't take provisioning (its status moved
-      // under us) — refuse; the catch below disables the stream.
-      throw new LiveRefusal(
-        "Streaming set up this live but its record couldn't be completed. Nothing is live — please try again.",
-        502,
+    if (provisioned) {
+      const provisionedRow = await recordProvisioning(c, tenant, born.id, provisioned)
+      if (!provisionedRow) {
+        // The fresh row didn't take provisioning (its status moved
+        // under us) — refuse; the catch below disables the stream.
+        throw new LiveRefusal(
+          "Streaming set up this live but its record couldn't be completed. Nothing is live — please try again.",
+          502,
+        )
+      }
+      stream = provisionedRow
+    } else {
+      // LiveKit-only: the room is the stream id, so 'idle' is already
+      // fully provisioned — nothing external to wait on.
+      const idle = await c.query(
+        `UPDATE public.seller_live_streams
+            SET status = 'idle', provisioned_at = now(), updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid AND status = 'provisioning'
+          RETURNING ${STREAM_COLS}`,
+        [tenant, born.id],
       )
+      if (!idle.rows[0]) {
+        throw new LiveRefusal(
+          "This live's record couldn't be completed. Nothing is live — please try again.",
+          502,
+        )
+      }
+      stream = idle.rows[0] as LiveStreamRow
     }
-    stream = provisionedRow
   } catch (e) {
     // Remove the half-written record too (promotions cascade): a
-    // failed creation must leave neither an orphaned stream on the
+    // failed creation leaves neither an orphaned stream on the
     // streaming service nor a row stuck in 'provisioning' forever.
     if (bornId) {
       await c
@@ -395,13 +356,14 @@ export async function createLive(
         ])
         .catch(() => {})
     }
-    await disableMuxLiveStreamLive(creds, provisioned.muxLiveStreamId).catch(() => {})
+    if (provisioned && creds) {
+      await disableMuxLiveStreamLive(creds, provisioned.muxLiveStreamId).catch(() => {})
+    }
     throw e
   }
-  // Past the catch the record is complete and truthful ('idle', tied
-  // to the live Mux stream); the audit write is bookkeeping over it —
-  // its failure propagates but never disables a stream the record
-  // legitimately owns.
+  // Past the catch the record is complete and truthful ('idle'); the
+  // audit write is bookkeeping over it — its failure propagates but
+  // never disables a stream the record legitimately owns.
   await writeSellerAudit(c, {
     tenantId: tenant,
     sellerId,
@@ -409,8 +371,52 @@ export async function createLive(
     action: "live.created",
     entityType: "seller_live_stream",
     entityId: stream.id,
-    afterState: { title, promotedListings: listingIds.length, status: stream.status },
+    afterState: {
+      title,
+      promotedListings: listingIds.length,
+      status: stream.status,
+      videoProvider: provisioned ? "mux" : "livekit",
+    },
   })
+  return stream
+}
+
+/**
+ * The seller's own go-live act for a LiveKit live: 'idle' → 'active'
+ * with started_at stamped once. Called by the publisher token
+ * endpoint when the owning seller requests a publisher token, so the
+ * moment the seller's browser joins the room the row is live — the
+ * discovery feed and the watch page read this row, never a webhook.
+ * A re-publish after an end does NOT resurrect an 'ended' row.
+ */
+export async function startLive(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  liveId: string,
+): Promise<LiveStreamRow | null> {
+  const res = await c.query(
+    `UPDATE public.seller_live_streams
+        SET status = 'active', started_at = COALESCE(started_at, now()),
+            ended_at = NULL, updated_at = now()
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid
+        AND status IN ('idle', 'active')
+      RETURNING ${STREAM_COLS}`,
+    [tenant, sellerId, liveId],
+  )
+  const stream = (res.rows[0] as LiveStreamRow) ?? null
+  if (stream) {
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "live.started",
+      entityType: "seller_live_stream",
+      entityId: stream.id,
+      afterState: { status: "active", videoProvider: "livekit" },
+    })
+    await bustSellerShopPage(c, sellerId)
+  }
   return stream
 }
 
@@ -655,7 +661,9 @@ export async function applyMuxEvent(c: any, event: MuxEvent): Promise<ApplyEvent
 export interface PublicLive {
   id: string
   title: string
-  playbackId: string
+  /** Mux playback id, or null for a LiveKit-only live (viewers join
+   *  the LiveKit room named by the live id instead). */
+  playbackId: string | null
   startedAt: string | null
   endedAt: string | null
   products: StorefrontProduct[]
@@ -752,7 +760,7 @@ export async function loadSellerLiveFace(
     `SELECT id::text AS id, title, mux_playback_id, started_at::text AS started_at
        FROM public.seller_live_streams
       WHERE tenant_id = $1 AND seller_id = $2::uuid
-        AND status = 'active' AND mux_playback_id IS NOT NULL
+        AND status = 'active'
       ORDER BY started_at DESC NULLS LAST, created_at DESC
       LIMIT 1`,
     [tenant, sellerId],
@@ -763,7 +771,7 @@ export async function loadSellerLiveFace(
     active = {
       id: String(a.id),
       title: String(a.title),
-      playbackId: String(a.mux_playback_id),
+      playbackId: a.mux_playback_id ? String(a.mux_playback_id) : null,
       startedAt: a.started_at ? String(a.started_at) : null,
       endedAt: null,
       products: await promotedProducts(c, tenant, String(a.id)),
@@ -806,4 +814,61 @@ export async function loadSellerLiveFace(
     })
   }
   return { active, next, replays, replay: replays[0] ?? null }
+}
+
+// ---------------------------------------------------------------------------
+// The discovery feed — GET /api/live + /live. EXACTLY the sellers
+// currently live: status = 'active', seller approved (the same public
+// gate as the shop page), nothing else — no 'idle' prepared streams,
+// no 'ended' rows, no unapproved sellers. Each card carries the
+// seller, the featured product FIRST (featured_listing_id wins over
+// sort order, via promotedProducts' own ordering), and the rest of
+// the promoted shelf. Viewer counts are NOT in this payload: they
+// come from Supabase Realtime presence on the watch path, never
+// from polling this feed.
+// ---------------------------------------------------------------------------
+
+export interface LiveFeedItem {
+  liveId: string
+  title: string
+  /** Mux playback id, or null for a LiveKit-only live. */
+  playbackId: string | null
+  startedAt: string | null
+  seller: { id: string; slug: string; displayName: string }
+  featuredProduct: StorefrontProduct | null
+  products: StorefrontProduct[]
+}
+
+export async function listLiveFeed(c: any, tenant: string): Promise<LiveFeedItem[]> {
+  const res = await c.query(
+    `SELECT s.id::text AS live_id, s.title, s.mux_playback_id,
+            s.started_at::text AS started_at,
+            s.seller_id::text AS seller_id, sel.slug AS seller_slug,
+            sel.display_name AS seller_display_name
+       FROM public.seller_live_streams s
+       JOIN public.sellers sel ON sel.id = s.seller_id
+      WHERE s.tenant_id = $1 AND sel.tenant_id = $1
+        AND s.status = 'active' AND sel.status = 'approved'
+      ORDER BY s.started_at DESC NULLS LAST, s.created_at DESC
+      LIMIT 100`,
+    [tenant],
+  )
+  const items: LiveFeedItem[] = []
+  for (const r of res.rows as any[]) {
+    const products = await promotedProducts(c, tenant, String(r.live_id))
+    items.push({
+      liveId: String(r.live_id),
+      title: String(r.title),
+      playbackId: r.mux_playback_id ? String(r.mux_playback_id) : null,
+      startedAt: r.started_at ? String(r.started_at) : null,
+      seller: {
+        id: String(r.seller_id),
+        slug: String(r.seller_slug),
+        displayName: String(r.seller_display_name ?? r.seller_slug),
+      },
+      featuredProduct: products[0] ?? null,
+      products,
+    })
+  }
+  return items
 }

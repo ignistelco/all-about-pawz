@@ -7,6 +7,8 @@ import { muxThumbnailUrl } from "@/lib/streaming/mux"
 import { pgQuery } from "@/lib/pg"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { WatchPlayer } from "@/components/site/watch-player"
+import { LiveViewer } from "@/components/site/live-video"
+import { LiveInteraction } from "@/components/site/live-interaction"
 import "./seller-live.css"
 
 // Chrome: the (site) layout wraps this page in DesignChrome, exactly
@@ -31,8 +33,9 @@ type ShopVideo = { title: string; playbackId: string }
 
 type Feature = {
   kind: "live" | "replay" | "video"
+  id: string
   title: string
-  playbackId: string
+  playbackId: string | null
   startedAt: string | null
   endedAt: string | null
   products: PublicLive["products"]
@@ -90,13 +93,14 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
   let feature: Feature | null = null
   if (sp.pv) {
     const vid = videos.find((v) => v.playbackId === sp.pv)
-    if (vid) feature = { kind: "video", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
+    if (vid) feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
   }
   if (!feature && sp.v) {
     const sess = [active, ...replays].find((s): s is PublicLive => !!s && s.id === sp.v)
     if (sess) {
       feature = {
         kind: sess.id === active?.id ? "live" : "replay",
+        id: sess.id,
         title: sess.title,
         playbackId: sess.playbackId,
         startedAt: sess.startedAt,
@@ -106,15 +110,15 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
     }
   }
   if (!feature && active) {
-    feature = { kind: "live", title: active.title, playbackId: active.playbackId, startedAt: active.startedAt, endedAt: active.endedAt, products: active.products }
+    feature = { kind: "live", id: active.id, title: active.title, playbackId: active.playbackId, startedAt: active.startedAt, endedAt: active.endedAt, products: active.products }
   }
   if (!feature && replays.length > 0) {
     const r = replays[0]
-    feature = { kind: "replay", title: r.title, playbackId: r.playbackId, startedAt: r.startedAt, endedAt: r.endedAt, products: r.products }
+    feature = { kind: "replay", id: r.id, title: r.title, playbackId: r.playbackId, startedAt: r.startedAt, endedAt: r.endedAt, products: r.products }
   }
   if (!feature && videos.length > 0) {
     const vid = videos[0]
-    feature = { kind: "video", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
+    feature = { kind: "video", id: "", title: vid.title, playbackId: vid.playbackId, startedAt: null, endedAt: null, products: [] }
   }
 
   const shopHref = `/seller/${slug}`
@@ -133,12 +137,23 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
 
           <div className="watch-stage">
             {feature ? (
-              <WatchPlayer
-                playbackId={feature.playbackId}
-                streamType={feature.kind === "live" ? "live" : "on-demand"}
-                posterUrl={muxThumbnailUrl(feature.playbackId)}
-                title={feature.title}
-              />
+              feature.kind === "live" && !feature.playbackId ? (
+                // LiveKit-only live: WebRTC viewer subscription to the
+                // room named by the live id (no Mux playback id exists).
+                <LiveViewer liveId={feature.id} title={feature.title} />
+              ) : feature.playbackId ? (
+                <WatchPlayer
+                  playbackId={feature.playbackId}
+                  streamType={feature.kind === "live" ? "live" : "on-demand"}
+                  posterUrl={muxThumbnailUrl(feature.playbackId)}
+                  title={feature.title}
+                />
+              ) : (
+                <div className="watch-stage-empty">
+                  <span className="watch-badge replay">Not live right now</span>
+                  <h2>{seller.displayName} isn&apos;t live at the moment.</h2>
+                </div>
+              )
             ) : (
               <div className="watch-stage-empty">
                 <span className="watch-badge replay">Not live right now</span>
@@ -154,6 +169,12 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
               </div>
             )}
           </div>
+
+          {feature && feature.kind === "live" && (
+            <div className="watch-section">
+              <LiveInteraction liveId={feature.id} />
+            </div>
+          )}
 
           {feature && (
             <div className="watch-head">
@@ -223,8 +244,10 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
               <div className="watch-grid">
                 <Link className="watch-card" href={`/seller/${slug}/live`}>
                   <span className="thumb">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={muxThumbnailUrl(active.playbackId)} alt={active.title} />
+                    {active.playbackId ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={muxThumbnailUrl(active.playbackId)} alt={active.title} />
+                    ) : null}
                     <span className="watch-badge live"><span className="dot" /> Live</span>
                   </span>
                   <span className="cbody">
@@ -248,8 +271,10 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
                     href={`/seller/${slug}/live?v=${r.id}`}
                   >
                     <span className="thumb">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={muxThumbnailUrl(r.playbackId)} alt={r.title} />
+                      {r.playbackId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={muxThumbnailUrl(r.playbackId)} alt={r.title} />
+                      ) : null}
                       <span className="watch-badge replay">Replay</span>
                     </span>
                     <span className="cbody">
@@ -293,6 +318,10 @@ export default async function SellerWatchPage({ params, searchParams }: Params) 
           <div className="watch-foot">
             <Link className="watch-cta" href={shopHref}>
               ← Back to {seller.displayName}
+            </Link>
+            {" · "}
+            <Link className="watch-cta" href="/live">
+              All sellers live now ↗
             </Link>
           </div>
         </div>
