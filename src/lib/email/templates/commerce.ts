@@ -318,6 +318,74 @@ export function orderShippedHtml(d: OrderShippedData): string {
   })
 }
 
+// ---- Packed notice --------------------------------------------------------------
+
+export interface OrderPackedData {
+  firstName: string
+  orderNumber: string
+  itemNames: string[]
+}
+
+export const SAMPLE_ORDER_PACKED: OrderPackedData = {
+  firstName: "Alex",
+  orderNumber: "mus4dytw-sdq6er",
+  itemNames: ["Plush Squeaky Duck", "Oatmeal Shampoo 16oz"],
+}
+
+export function orderPackedHtml(d: OrderPackedData): string {
+  return frame({
+    preheader: `Order ${esc(d.orderNumber)} is being prepared.`,
+    body: [
+      eyebrow("Being prepared"),
+      h1(`We're packing your order, ${esc(d.firstName)}`),
+      taglineFlourish(),
+      p(`Good news — the seller is preparing ${d.itemNames.length === 1 ? "your item" : "your items"} for shipment:`),
+      p(d.itemNames.map((n) => esc(n)).join("<br/>")),
+      detailsCard("Order", [{ label: "Order number", value: esc(d.orderNumber) }]),
+      button(BRAND.portalUrl, "View my order"),
+    ].join(""),
+    reason: `You're receiving this because you placed an order at aapawz.com.`,
+  })
+}
+
+// ---- Delivered notice -------------------------------------------------------------
+
+export interface OrderDeliveredData {
+  firstName: string
+  orderNumber: string
+  carrier?: string
+  trackingNumber?: string
+  itemNames: string[]
+}
+
+export const SAMPLE_ORDER_DELIVERED: OrderDeliveredData = {
+  firstName: "Alex",
+  orderNumber: "mus4dytw-sdq6er",
+  carrier: "UPS",
+  trackingNumber: "1Z999AA10123456784",
+  itemNames: ["Plush Squeaky Duck", "Oatmeal Shampoo 16oz"],
+}
+
+export function orderDeliveredHtml(d: OrderDeliveredData): string {
+  return frame({
+    preheader: `Order ${esc(d.orderNumber)} has been delivered.`,
+    body: [
+      eyebrow("Delivered"),
+      h1(`Your order has arrived, ${esc(d.firstName)}`),
+      taglineFlourish(),
+      p(`${d.itemNames.length === 1 ? "Your item has" : "Your items have"} been delivered:`),
+      p(d.itemNames.map((n) => esc(n)).join("<br/>")),
+      detailsCard("Delivery", [
+        { label: "Order number", value: esc(d.orderNumber) },
+        ...(d.carrier ? [{ label: "Carrier", value: esc(d.carrier) }] : []),
+        ...(d.trackingNumber ? [{ label: "Tracking", value: esc(d.trackingNumber) }] : []),
+      ]),
+      button(BRAND.portalUrl, "View my order"),
+    ].join(""),
+    reason: `You're receiving this because you placed an order at aapawz.com.`,
+  })
+}
+
 // ---- Abandoned cart recovery (daily sweep) -------------------------------------
 
 export interface AbandonedCartData {

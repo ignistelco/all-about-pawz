@@ -3,7 +3,9 @@ import { cookies } from "next/headers"
 import { randomUUID } from "crypto"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
-import { logOrderEvent } from "@/lib/orders/lifecycle"
+import { logOrderEvent, loadOrder, loadOrderItems, trackingUrlFor } from "@/lib/orders/lifecycle"
+import { sendEmail } from "@/lib/email"
+import { orderShippedHtml, orderPackedHtml, orderDeliveredHtml } from "@/lib/email/templates/commerce"
 import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 import {
@@ -124,10 +126,73 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 // number; buying a platform label lives in bulk ship / shipping labels.
 // While operations are paused (E.8), acknowledge and ship are refused;
 // cancel and update-tracking stay available.
-// Body: { action: "acknowledge" | "ship" | "cancel" | "update_tracking" | "split",
+// Body: { action: "acknowledge" | "pack" | "ship" | "deliver" | "cancel" | "update_tracking" | "split",
 //         carrier?, tracking_number?, reason?,
 //         items?: { item_id: string, quantity: number }[]  (split only) }
+// The stage actions (pack / ship / deliver) email the customer through
+// notifyCustomerStage — the customer hears about every stage, not just
+// the order placement.
 const SHIPPED_LIKE = ["shipped", "delivered", "fulfilled", "complete", "completed"]
+
+// Customer stage emails for the fulfillment chain (packed / shipped /
+// delivered). The admin transition route has always emailed the customer
+// on ship; the seller desk — where sellers actually work their orders —
+// sent nothing, so a seller-shipped order went silent. This mirrors the
+// admin send exactly (same templates, same tracking URL builder, the
+// sendEmail pipeline writes the communications history + the customer's
+// in-app notification copy). Failure-isolated: a failed send never
+// un-advances the order; the caller reports it in the response.
+async function notifyCustomerStage(
+  c: any,
+  tenant: string,
+  id: string,
+  stage: "packed" | "shipped" | "delivered",
+): Promise<boolean> {
+  try {
+    const order = await loadOrder(c, tenant, id)
+    const toEmail = order?.customer_email_resolved
+    if (!order || !toEmail) return false
+    const items = await loadOrderItems(c, id)
+    const itemNames = items.map((i: any) => String(i.product_name || i.name || "Item"))
+    const firstName =
+      (order.customer_name || "").split(" ")[0] || String(toEmail).split("@")[0]
+    const orderNumber = id.slice(0, 8)
+    const carrier = order.carrier ? String(order.carrier) : undefined
+    const trackingNumber = order.tracking_number ? String(order.tracking_number) : undefined
+    const common = { to: toEmail, relatedOrderId: id, tenantId: tenant }
+    const res =
+      stage === "packed"
+        ? await sendEmail({
+            ...common,
+            template: "order_packed",
+            subject: `Your All About Pawz order #${orderNumber} is being prepared`,
+            html: orderPackedHtml({ firstName, orderNumber, itemNames }),
+          })
+        : stage === "shipped"
+          ? await sendEmail({
+              ...common,
+              template: "order_shipped",
+              subject: `Your All About Pawz order #${orderNumber} has shipped`,
+              html: orderShippedHtml({
+                firstName,
+                orderNumber,
+                carrier,
+                trackingNumber,
+                trackingUrl: trackingUrlFor(carrier, trackingNumber || ""),
+                itemNames,
+              }),
+            })
+          : await sendEmail({
+              ...common,
+              template: "order_delivered",
+              subject: `Your All About Pawz order #${orderNumber} has been delivered`,
+              html: orderDeliveredHtml({ firstName, orderNumber, carrier, trackingNumber, itemNames }),
+            })
+    return !!(res as any)?.ok
+  } catch {
+    return false
+  }
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const denied = await sellerSectionGuard("orders");
@@ -140,7 +205,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const body = await req.json().catch(() => ({}))
     const action = typeof body?.action === "string" ? body.action : ""
-    if (!["acknowledge", "ship", "cancel", "update_tracking", "split"].includes(action)) {
+    if (!["acknowledge", "pack", "ship", "deliver", "cancel", "update_tracking", "split"].includes(action)) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 })
     }
     const splitItems: { item_id: string; quantity: number }[] = Array.isArray(body?.items)
@@ -192,7 +257,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       if (
-        (action === "acknowledge" || action === "ship") &&
+        (action === "acknowledge" || action === "pack" || action === "ship") &&
         (await operationsPaused(c, String(sellerId)))
       ) {
         return { error: PAUSED_ERROR, status: 409 }
@@ -202,6 +267,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (cancelled) return { error: "This order is cancelled — it can't be acknowledged.", status: 409 }
         if (shipped) return { error: "This order has already shipped.", status: 409 }
         if (fulfillment === "acknowledged") return { error: "This order is already acknowledged.", status: 409 }
+        if (fulfillment === "packed") return { error: "This order is already packed — it's past acknowledgement.", status: 409 }
         await c.query(
           `UPDATE public.commerce_orders
               SET fulfillment_status = 'acknowledged', updated_at = now()
@@ -211,6 +277,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         // Checkout-split child? Refresh the customer's parent roll-up.
         await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
         return { ok: true, action, fulfillment_status: "acknowledged" }
+      }
+
+      if (action === "pack") {
+        if (cancelled) return { error: "This order is cancelled — it can't be packed.", status: 409 }
+        if (shipped) return { error: "This order has already shipped.", status: 409 }
+        if (fulfillment === "packed") return { error: "This order is already packed.", status: 409 }
+        await c.query(
+          `UPDATE public.commerce_orders
+              SET fulfillment_status = 'packed',
+                  metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'packed_at', now()::text,
+                    'packed_by', 'seller'),
+                  updated_at = now()
+            WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
+          [id, String(sellerId)],
+        )
+        await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
+        const emailed = await notifyCustomerStage(c, tenant, id, "packed")
+        return { ok: true, action, fulfillment_status: "packed", emailed }
       }
 
       if (action === "ship") {
@@ -228,7 +313,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         )
         // Checkout-split child? Refresh the customer's parent roll-up.
         await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
-        return { ok: true, action, fulfillment_status: "shipped", carrier, tracking_number: trackingNumber }
+        const emailed = await notifyCustomerStage(c, tenant, id, "shipped")
+        return { ok: true, action, fulfillment_status: "shipped", carrier, tracking_number: trackingNumber, emailed }
+      }
+
+      if (action === "deliver") {
+        if (cancelled) return { error: "This order is cancelled — it can't be delivered.", status: 409 }
+        if (fulfillment === "delivered") return { error: "This order is already delivered.", status: 409 }
+        if (!shipped) return { error: "This order hasn't shipped yet — ship it first, then it can be marked delivered.", status: 409 }
+        await c.query(
+          `UPDATE public.commerce_orders
+              SET fulfillment_status = 'delivered',
+                  metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'delivered_at', now()::text,
+                    'delivered_by', 'seller'),
+                  updated_at = now()
+            WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
+          [id, String(sellerId)],
+        )
+        await rollupSplitParentFulfillmentSafe(sellerQueryFnForPgClient(c), id)
+        const emailed = await notifyCustomerStage(c, tenant, id, "delivered")
+        return { ok: true, action, fulfillment_status: "delivered", emailed }
       }
 
       if (action === "update_tracking") {

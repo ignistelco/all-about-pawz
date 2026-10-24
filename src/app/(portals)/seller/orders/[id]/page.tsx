@@ -37,11 +37,12 @@ function Card({ title, icon: Icon, children }: { title: string; icon: any; child
 
 const SHIPPED_LIKE = ["shipped", "delivered", "fulfilled", "complete", "completed"]
 
-// The order's Quick Actions (tree family E): acknowledge, ship with the
-// seller's own carrier + tracking, update tracking, cancel. Each posts
-// to the order route's POST — the same transitions the bulk tools make,
-// in per-order form. Buying a platform label stays in Shipping → Labels
-// and bulk ship; nothing here invents a tracking number.
+// The order's Quick Actions (tree family E): acknowledge, pack, ship
+// with the seller's own carrier + tracking, buy a platform label
+// (rates → buy → print, via the order's label route), mark delivered,
+// update tracking, cancel. Each stage action emails the customer. The
+// own-carrier ship never invents a tracking number; a platform label
+// carries the carrier's real one.
 function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>; onDone: () => void }) {
   const fulfillment = String(order.fulfillment_status || order.status || "pending").toLowerCase()
   const status = String(order.status || "").toLowerCase()
@@ -54,6 +55,39 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [weight, setWeight] = useState("2")
+  const [rates, setRates] = useState<{ provider: string; service: string; cents: number; days: number | null }[] | null>(null)
+  const [boughtLabel, setBoughtLabel] = useState<{ labelUrl: string; trackingNumber: string; provider: string; service: string; testMode?: boolean } | null>(null)
+  const [labelBusy, setLabelBusy] = useState(false)
+
+  const labelCall = async (method: "GET" | "POST") => {
+    setLabelBusy(true)
+    setActionError(null)
+    try {
+      const w = Math.max(0.1, Number(weight) || 2)
+      const url = `/api/seller/orders/${encodeURIComponent(String(order.id))}/label${method === "GET" ? `?weight_lb=${w}` : ""}`
+      const r = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(method === "POST" ? { body: JSON.stringify({ weight_lb: w }) } : {}),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.message || d.error || "The label service didn't answer — please try again.")
+      if (method === "GET") {
+        setRates(Array.isArray(d.rates) ? d.rates : [])
+      } else {
+        setBoughtLabel(d.label || null)
+        setCarrier(String(d.label?.provider || carrier))
+        setTracking(String(d.label?.trackingNumber || tracking))
+        setNote("Platform label bought — print it, pack the order, then mark it shipped with this tracking number.")
+        onDone()
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "The label service didn't answer — please try again.")
+    } finally {
+      setLabelBusy(false)
+    }
+  }
 
   const run = async (payload: Record<string, unknown>, okText: string) => {
     setBusy(true)
@@ -90,7 +124,7 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
           {note && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{note}</p>}
           {actionError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>}
 
-          {!shipped && fulfillment !== "acknowledged" && (
+          {!shipped && fulfillment !== "acknowledged" && fulfillment !== "packed" && (
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">Confirm you can fulfill this order.</p>
               <button
@@ -104,7 +138,39 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
             </div>
           )}
           {!shipped && fulfillment === "acknowledged" && (
-            <p className="text-sm text-muted-foreground">Acknowledged — ready to ship.</p>
+            <p className="text-sm text-muted-foreground">Acknowledged — ready to pack.</p>
+          )}
+          {!shipped && fulfillment !== "packed" && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Pack the items for shipment — the customer is emailed that their order is being prepared.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run({ action: "pack" }, "Order marked as packed — the customer has been emailed.")}
+                className={ghostBtn}
+              >
+                <PackageCheck className="h-4 w-4" /> Mark as packed
+              </button>
+            </div>
+          )}
+          {!shipped && fulfillment === "packed" && (
+            <p className="text-sm text-muted-foreground">Packed — ready to ship.</p>
+          )}
+          {shipped && fulfillment !== "delivered" && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Confirm the customer received it — the customer is emailed that their order was delivered.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run({ action: "deliver" }, "Order marked as delivered — the customer has been emailed.")}
+                className={ghostBtn}
+              >
+                <Truck className="h-4 w-4" /> Mark as delivered
+              </button>
+            </div>
+          )}
+          {fulfillment === "delivered" && (
+            <p className="text-sm text-muted-foreground">Delivered.</p>
           )}
 
           <div className="space-y-2 border-t pt-3">
@@ -133,10 +199,47 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
             )}
             {!shipped && (
               <p className="text-xs text-muted-foreground">
-                Records a shipment you made with your own carrier. To buy a platform label instead, use Shipping → Labels.
+                Records a shipment you made with your own carrier — the customer is emailed the tracking. Or buy a platform label below.
               </p>
             )}
           </div>
+
+          {!shipped && (
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-sm font-medium">Platform shipping label</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-sm text-muted-foreground" htmlFor="label-weight">Weight (lb)</label>
+                <input id="label-weight" className="w-20 rounded-md border bg-background px-3 py-2 text-sm" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" />
+                <button type="button" disabled={labelBusy} onClick={() => void labelCall("GET")} className={ghostBtn}>
+                  <Truck className="h-4 w-4" /> Get rates
+                </button>
+                <button type="button" disabled={labelBusy} onClick={() => void labelCall("POST")} className={primaryBtn}>
+                  <FileText className="h-4 w-4" /> Buy label
+                </button>
+              </div>
+              {rates && (
+                rates.length ? (
+                  <ul className="space-y-1 text-sm text-muted-foreground">
+                    {rates.map((r, i) => (
+                      <li key={i}>{r.provider} · {r.service} — ${(r.cents / 100).toFixed(2)}{r.days != null ? ` · ~${r.days} day${r.days === 1 ? "" : "s"}` : ""}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No rates came back for this address and weight.</p>
+                )
+              )}
+              {boughtLabel && (
+                <p className="text-sm">
+                  {boughtLabel.provider} tracking {boughtLabel.trackingNumber}
+                  {boughtLabel.testMode ? " (test label)" : ""} —{" "}
+                  <a className="font-medium underline" href={boughtLabel.labelUrl} target="_blank" rel="noreferrer">Print label</a>
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Buying fills in the carrier and tracking above; mark the order shipped once the parcel is with the carrier. Purchased labels are listed under Shipping → Labels.
+              </p>
+            </div>
+          )}
 
           {!shipped && (
             <div className="border-t pt-3">

@@ -111,6 +111,21 @@ const TEMPLATE_META: Record<
     link: "/customer/orders",
     body: "An update on your order — tracking and history live in My Orders.",
   },
+  order_packed: {
+    type: "order",
+    link: "/customer/orders",
+    body: "Your order is being prepared — tracking and history live in My Orders.",
+  },
+  order_shipped: {
+    type: "order",
+    link: "/customer/orders",
+    body: "Your order has shipped — tracking and history live in My Orders.",
+  },
+  order_delivered: {
+    type: "order",
+    link: "/customer/orders",
+    body: "Your order has been delivered — details live in My Orders.",
+  },
 
   // Subscriptions (PAWfection Bath Club)
   subscription_billing_notice: {
