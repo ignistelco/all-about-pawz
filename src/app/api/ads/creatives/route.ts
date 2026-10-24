@@ -138,8 +138,16 @@ export async function POST(req: Request) {
         body.headline != null ? String(body.headline) : null,
         body.body != null ? String(body.body) : null,
         String(body.cta ?? "Learn more"),
-        body.width != null ? Math.floor(Number(body.width)) || null : null,
-        body.height != null ? Math.floor(Number(body.height)) || null : null,
+        // ad_creatives.width/height are NOT NULL (> 0): the studio and
+        // AI-studio saves send no dimensions, so an unsized creative is
+        // declared at the platform's standard display canvas (1200×628,
+        // the house creative's size) instead of failing the insert.
+        body.width != null && Math.floor(Number(body.width)) > 0
+          ? Math.floor(Number(body.width))
+          : 1200,
+        body.height != null && Math.floor(Number(body.height)) > 0
+          ? Math.floor(Number(body.height))
+          : 628,
       ],
     );
     const creativeId = rows[0].id;
