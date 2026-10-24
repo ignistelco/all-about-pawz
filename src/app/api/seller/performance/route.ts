@@ -28,7 +28,7 @@ export async function GET() {
     const out = await withPg(async (c) => {
       const [definitionsRes, snapshots, remediationPlans, performanceAlerts] = await Promise.all([
         c.query(
-          `SELECT key, name, description, target, threshold, unit
+          `SELECT key, name, target, threshold, unit
              FROM public.seller_kpi_definitions
             WHERE tenant_id = $1
             ORDER BY key ASC`,

@@ -41,7 +41,7 @@ export async function fetchSellerDocs(
 
     const docRes = await c.query(
       `SELECT a.slug, a.title, a.body, a.updated_at,
-              d.name AS domain_name, d.slug AS domain_slug
+              d.title AS domain_name, d.slug AS domain_slug
          FROM public.doc_articles a
          LEFT JOIN public.doc_sections s ON s.id = a.section_id
          LEFT JOIN public.doc_domains d ON d.id = s.domain_id

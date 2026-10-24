@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
                     AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '')
                         = COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '')) AS lowest_price_cents
            FROM public.commerce_catalog_items ci
-          WHERE ci.metadata->>'seller_id' = $1
+          WHERE ci.metadata->>'seller_id' = $1::text
           ORDER BY ci.name
           LIMIT 200`,
         [seller.id]

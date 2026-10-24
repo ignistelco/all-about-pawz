@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
            FROM public.commerce_orders o
            LEFT JOIN public.seller_orders so
              ON so.order_id::text = o.id::text AND so.seller_id = $1::uuid
-          WHERE o.metadata->>'seller_id' = $1
+          WHERE o.metadata->>'seller_id' = $1::text
             AND ($2 = '' OR o.status = $2 OR o.fulfillment_status = $2)
           ORDER BY o.created_at DESC
           LIMIT 100`,
