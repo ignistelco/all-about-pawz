@@ -159,9 +159,9 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProd
 
           {/* Executive intro summary */}
           <div className="border-l-4 border-[#087b72] border-y border-r border-[#eceef0] bg-[#fafafa] p-6 sm:p-7">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6c726b]">
               {isProductCategory ? 'Category overview' : 'Care overview'}
-            </h3>
+            </p>
             <p className="text-base leading-relaxed text-[#17191c] sm:text-lg">
               {data.introSummary}
             </p>
@@ -277,9 +277,9 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProd
                 <MapPin className="h-4 w-4 text-[#087b72]" />
                 <span>Mid-South care coverage</span>
               </div>
-              <h3 className="font-serif text-2xl text-white mb-3">
+              <p className="font-serif text-2xl text-white mb-3">
                 Serving pets across greater Memphis &amp; Shelby County
-              </h3>
+              </p>
               <p className="mb-6 max-w-xl text-sm leading-relaxed text-[#b9c0bc]">
                 Whether you live near Midtown, Germantown, Bartlett, Collierville, or
                 Arlington, All About Pawz providers offer full-service appointments and

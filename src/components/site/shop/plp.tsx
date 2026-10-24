@@ -396,6 +396,9 @@ export async function Plp({
       </aside>
 
       <div className="min-w-0">
+        {/* Section heading for the results grid — card titles are H3 and
+            need an H2 parent (heading contract, 2026-10-23 SEO pass). */}
+        <h2 className="mb-4 text-[10.5px] font-bold uppercase tracking-[0.2em] text-ink">{listName === "All Products" ? "All products" : `${listName} products`}</h2>
         <TrackViewItemList key="view-item-list" listId={listId} listName={listName} items={analyticsItems} />
         <PlpToolbar total={result.total} shown={result.items.length} sort={state.sort} sidebar={sidebar} />
 

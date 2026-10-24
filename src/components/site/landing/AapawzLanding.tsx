@@ -369,7 +369,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
           className="collection-grid"
           aria-label="PAWZ letter collection"
         >
-          <h2 className="grid-title">PAWZ letter collection</h2>
+          <span className="grid-title">PAWZ letter collection</span>
           <a className="tile" href="/shop">
             <img
               src="/images/home-tile-p.jpg"

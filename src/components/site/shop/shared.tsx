@@ -247,7 +247,7 @@ export function ProductRail({
   return (
     <section className="border-t border-[#0A0A0A]/25 bg-white-deep px-8 py-10 lg:px-12">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-[10.5px] font-bold tracking-[0.2em] text-ink">{title}</h2>
+        <p className="text-[10.5px] font-bold tracking-[0.2em] text-ink">{title}</p>
         {viewAllHref && (
           <Link href={viewAllHref} className="text-[9.5px] font-bold tracking-[0.14em] text-[#0A0A0A] underline-offset-2 hover:underline">
             VIEW ALL

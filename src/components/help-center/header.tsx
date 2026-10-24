@@ -253,9 +253,9 @@ function MegaPanel({ item }: { item: MegaItem }) {
             <p className="text-[0.62rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
               {item.label} overview
             </p>
-            <h3 className="hc-display mt-3 text-3xl leading-[1.1] text-foreground">
+            <p className="hc-display mt-3 text-3xl leading-[1.1] text-foreground">
               {item.label}
-            </h3>
+            </p>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
               {item.blurb}
             </p>

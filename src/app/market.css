@@ -444,7 +444,8 @@ html:has(.pawz-market) {
   background: #f1f7f6;
   color: #116f68;
 }
-.pawz-market .catalog-results {
+.pawz-market .catalog-results-title{font-size:10.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;margin:0 0 16px}
+.catalog-results {
   min-width: 0;
 }
 
@@ -1048,7 +1049,7 @@ html:has(.pawz-market) {
   justify-content: space-between;
   gap: 12px;
 }
-.pawz-market .pdpbody .review-head h2, .pawz-market .pdp-route-wrap .review-head h2 {
+.pawz-market .pdpbody .review-head .review-title, .pawz-market .pdp-route-wrap .review-head .review-title {
   font-size: 18px;
   margin: 0;
   font-family: var(--sans);

@@ -299,7 +299,7 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
           <div className="review-panel" id="reviews">
             <div className="review-head">
               <div>
-                <h2>Customer reviews</h2>
+                <p className="review-title">Customer reviews</p>
                 <p>
                   {record.ratingAvg != null && record.ratingCount > 0
                     ? `${record.ratingAvg.toFixed(1)} (${record.ratingCount})`

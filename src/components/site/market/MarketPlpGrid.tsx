@@ -181,6 +181,9 @@ export function MarketPlpGrid({
         )}
 
         <div className="catalog-results">
+          {/* Section heading for the results grid (heading contract,
+              2026-10-23 SEO pass) — card titles are H3 beneath this. */}
+          <h2 className="catalog-results-title">{scopeLabel ?? "Products"}</h2>
           {children}
           {toolbar}
           {chips}

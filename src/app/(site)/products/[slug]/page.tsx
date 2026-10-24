@@ -67,6 +67,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     description: desc.slice(0, 300),
     alternates: { canonical: `${SITE_URL}/products/${slug}` },
     openGraph: {
+      url: `${SITE_URL}/products/${slug}`,
       title: `${cleanName} — All About Pawz Shop`,
       description: desc.slice(0, 300),
       images: product.media[0]?.url ? [{ url: product.media[0].url }] : undefined,
