@@ -101,9 +101,29 @@ function limited(ip: string): boolean {
   return ++h.n > 20
 }
 
-async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false, feature = "pawzsly_chat") {
+// Per-request gateway budget — the budget half of dea9e05c, WITHOUT its
+// paid model (never restored: no authorized paid fallback). A single shop
+// turn stacks several gateway() calls (classify, generic reply, tool loop,
+// product picker, grounding rewrite); each model gets up to 15s, so an
+// unbounded chain routinely exceeds maxDuration=45 and Vercel kills the
+// invocation (504 FUNCTION_INVOCATION_TIMEOUT) before ANY fallback runs —
+// which is exactly what the drawer renders as "currently unavailable".
+// POST opens one 38s deadline; every attempt clamps its abort signal to
+// the remaining budget and returns null when ~3s remain, so the
+// deterministic paths (Algolia noun backstop, scripted fallbacks) always
+// get their turn inside the limit and the route answers 200, never 504.
+function budgetSpent(deadline: number): boolean {
+  return !!deadline && Date.now() >= deadline - 3_000
+}
+function attemptTimeout(deadline: number): number {
+  if (!deadline) return 15_000
+  return Math.max(1_000, Math.min(15_000, deadline - Date.now()))
+}
+
+async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false, feature = "pawzsly_chat", deadline = 0) {
   if (!GATEWAY_KEY) return null
   for (const model of MODELS) {
+    if (budgetSpent(deadline)) return null
     const startedAt = Date.now()
     try {
       const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
@@ -116,7 +136,7 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
           temperature: 0.2,
           ...(json ? { response_format: { type: "json_object" } } : {}),
         }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(attemptTimeout(deadline)),
       })
       if (!r.ok) {
         await logAiInvocation({
@@ -192,8 +212,10 @@ async function gatewayWithTools(args: {
   message: string
   user: any
   req: NextRequest
+  deadline?: number
 }): Promise<{ reply: string; cards: ToolCard[]; actions: ToolAction[]; usedTools: boolean } | null> {
   if (!GATEWAY_KEY) return null
+  const deadline = args.deadline ?? 0
   const seen = new Map<string, ToolCard>()
   const cards: ToolCard[] = []
   const actions: ToolAction[] = []
@@ -206,6 +228,7 @@ async function gatewayWithTools(args: {
     ]
     let modelFailed = false
     for (let round = 0; round <= 4; round++) {
+      if (budgetSpent(deadline)) return null
       const startedAt = Date.now()
       let j: any = null
       try {
@@ -220,7 +243,7 @@ async function gatewayWithTools(args: {
             max_tokens: 1000,
             temperature: 0.2,
           }),
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(attemptTimeout(deadline)),
         })
         if (!r.ok) {
           await logAiInvocation({
@@ -322,6 +345,7 @@ async function gatewayWithTools(args: {
           260,
           false,
           "pawzsly_tool_loop",
+          deadline,
         )
         if (final) return { reply: final.trim(), cards, actions, usedTools }
         modelFailed = true
@@ -368,7 +392,7 @@ async function petContext(user: { email?: string; authUserId?: string }): Promis
 // from registrations AND bookings.
 export { petContext }
 
-async function productQuery(message: string, reply: string, pets: string) {
+async function productQuery(message: string, reply: string, pets: string, deadline = 0) {
   const out = await gateway(
     [
       {
@@ -381,6 +405,7 @@ async function productQuery(message: string, reply: string, pets: string) {
     120,
     true,
     "pawzsly_product_pick",
+    deadline,
   )
   if (!out) return null
   try {
@@ -742,6 +767,9 @@ async function openProducts(species: "dog" | "cat" | null) {
 }
 
 export async function POST(req: NextRequest) {
+  // The request budget (see the note above gateway): 38s of the 45s
+  // function limit, leaving room for the deterministic fallbacks + response.
+  const deadline = Date.now() + 38_000
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "anon"
   if (limited(ip)) return NextResponse.json({ message: "You're sending messages quickly — give me a moment and try again." }, { status: 429 })
 
@@ -907,6 +935,7 @@ export async function POST(req: NextRequest) {
         350,
         false,
         "pawzsly_book",
+        deadline,
       )) || ""
     if (!reply) {
       reply = svcLines
@@ -1034,6 +1063,7 @@ export async function POST(req: NextRequest) {
         350,
         false,
         "pawzsly_learn",
+        deadline,
       )) || "")
     if (!reply) {
       reply = matched.length
@@ -1132,6 +1162,7 @@ export async function POST(req: NextRequest) {
             300,
             false,
             "pawzsly_manage",
+            deadline,
           )) || ""
         if (!reply) reply = `Here's your account at a glance:\n${dataBlock}`
         links = [
@@ -1163,7 +1194,7 @@ export async function POST(req: NextRequest) {
       history,
       petContext: pets,
       species,
-      chat: (msgs, maxTokens, json, feature) => gateway(msgs, maxTokens, json, feature),
+      chat: (msgs, maxTokens, json, feature) => gateway(msgs, maxTokens, json, feature, deadline),
     },
     triageDocs,
   ).catch(() => null)
@@ -1207,10 +1238,16 @@ export async function POST(req: NextRequest) {
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
-      ], 400, false, "pawzsly_chat")) || ""
+      ], 400, false, "pawzsly_chat", deadline)) || ""
   }
+  // No live reply (gateway down or budget spent): do NOT early-return.
+  // The old early return discarded the deterministic product backstop
+  // below, so a gateway outage also hid real shop matches. Fall through
+  // with the honest scripted line; the noun backstop still runs and the
+  // route still answers 200 — the drawer only shows "unavailable" on a
+  // non-200 / empty reply, which this path can no longer produce.
   if (!reply) {
-    return NextResponse.json({ message: "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet.", urgency: "INFO", products: [] })
+    reply = "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet."
   }
 
   // urgency / escalate / redFlags were set from the engine result above
@@ -1235,6 +1272,7 @@ export async function POST(req: NextRequest) {
       message,
       user,
       req,
+      deadline,
     }).catch(() => null)
     if (loop && loop.reply) {
       reply = loop.reply
@@ -1249,7 +1287,7 @@ export async function POST(req: NextRequest) {
   // names/brands of supplier junk. Shop context only: Tele-triage stays a
   // clinical conversation, no product picks.
   if (urgency !== "EMERGENCY" && context === "shop" && !toolDriven) {
-    const pick = await productQuery(message, reply, pets)
+    const pick = await productQuery(message, reply, pets, deadline)
     if (pick) {
       const hits = await searchAlgoliaProducts(pick.query, 4)
       products = await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about")))
@@ -1298,6 +1336,7 @@ export async function POST(req: NextRequest) {
       260,
       false,
       "pawzsly_grounding",
+      deadline,
     )
     if (grounded) reply = grounded.trim()
   }
