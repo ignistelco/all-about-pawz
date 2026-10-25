@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
+import { Check, Clock, LockKey, WarningCircle } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
 import { track, priceToDollars, identifyViewer, affiliateCodeFromUrl } from "@/lib/analytics"
@@ -89,4 +90,14 @@ export function StatusRecheck({ checkoutId }: { checkoutId: string }) {
     }
   }, [checkoutId, router])
   return null
+}
+
+// State icons for the server-rendered return page: Phosphor's package calls
+// createContext at module scope, so it can only load inside a client
+// component — the server page renders this instead of importing icons itself.
+export function ReturnIcon({ name, tone }: { name: "check" | "clock" | "lock" | "warning"; tone?: "gray" | "teal" | "red" | "white" }) {
+  if (name === "check") return <Check size={32} weight="bold" className="text-white" />
+  if (name === "lock") return <LockKey size={40} className="mx-auto text-[#126e68]" />
+  if (name === "warning") return <WarningCircle size={40} className="mx-auto text-red-600" />
+  return <Clock size={40} className={tone === "teal" ? "mx-auto text-[#126e68]" : "mx-auto text-[#6b7280]"} />
 }

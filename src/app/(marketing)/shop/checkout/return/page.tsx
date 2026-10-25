@@ -1,9 +1,8 @@
 import type { Metadata } from "next"
 import Stripe from "stripe"
-import { Check, Clock, LockKey, WarningCircle } from "@phosphor-icons/react"
 import { pgQuery } from "@/lib/pg"
 import { stateFromPaymentIntentStatus, attemptExpired, type CheckoutState } from "@/lib/shop/checkout-state"
-import { PaidEffects, ReturnScrubber, StatusRecheck } from "@/components/site/shop/checkout-return-client"
+import { PaidEffects, ReturnScrubber, StatusRecheck, ReturnIcon } from "@/components/site/shop/checkout-return-client"
 
 // ---------------------------------------------------------------------------
 // /shop/checkout/return — the canonical payment return route
@@ -87,7 +86,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
     return (
       <Shell>
         <div className="text-center">
-          <Clock size={40} className="mx-auto text-[#6b7280]" />
+          <ReturnIcon name="clock" tone="gray" />
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">We&apos;re confirming your payment</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
             We couldn&apos;t match this return to an order yet. If you completed a payment, your receipt email
@@ -126,7 +125,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
         <PaidEffects orderId={order.id} />
         <div className="text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#126e68]">
-            <Check size={32} weight="bold" className="text-white" />
+            <ReturnIcon name="check" />
           </div>
           <h1 className="mt-4 text-[28px] font-bold text-[#17191c]">Order confirmed</h1>
           <p className="mt-2 text-[15px] text-[#17191c]">
@@ -154,7 +153,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
       <Shell>
         <StatusRecheck checkoutId={order.id} />
         <div className="text-center">
-          <Clock size={40} className="mx-auto text-[#126e68]" />
+          <ReturnIcon name="clock" tone="teal" />
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">Confirming your payment…</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
             Stripe is still finalizing order <b className="text-[#17191c]">{orderNumber}</b>. This page re-checks
@@ -170,7 +169,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
     return (
       <Shell>
         <div className="text-center">
-          <LockKey size={40} className="mx-auto text-[#126e68]" />
+          <ReturnIcon name="lock" />
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">One more step with your bank</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
             Order <b className="text-[#17191c]">{orderNumber}</b> is waiting on authentication. Return to checkout
@@ -188,7 +187,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
     return (
       <Shell>
         <div className="text-center">
-          <Clock size={40} className="mx-auto text-[#6b7280]" />
+          <ReturnIcon name="clock" tone="gray" />
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">This checkout expired</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
             Order <b className="text-[#17191c]">{orderNumber}</b> was never paid, and its payment window closed —
@@ -207,7 +206,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
   return (
     <Shell>
       <div className="text-center">
-        <WarningCircle size={40} className="mx-auto text-red-600" />
+        <ReturnIcon name="warning" />
         <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">Your payment didn&apos;t complete</h1>
         <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
           Order <b className="text-[#17191c]">{orderNumber}</b> hasn&apos;t been paid and you have not been charged.
