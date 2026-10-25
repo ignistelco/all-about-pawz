@@ -43,7 +43,23 @@ async function run() {
     statement_timeout: 270_000,
   });
   try {
-    const client = await pool.connect();
+    // The Supavisor transaction pooler intermittently refuses NEW
+    // connections under load (ECHECKOUTTIMEOUT / ECIRCUITBREAKER —
+    // the same distress behind the Management API 544s), while the
+    // app's warm render pool keeps serving. Retry acquisition with
+    // backoff before giving up: a refresh that dies on the first
+    // checkout helps nobody, and the work itself is idempotent.
+    let client = null as Awaited<ReturnType<typeof pool.connect>> | null;
+    let lastConnectErr: unknown = null;
+    for (let attempt = 0; attempt < 6 && !client; attempt++) {
+      try {
+        client = await pool.connect();
+      } catch (e) {
+        lastConnectErr = e;
+        if (attempt < 5) await new Promise((r) => setTimeout(r, 10_000 * (attempt + 1)));
+      }
+    }
+    if (!client) throw lastConnectErr;
     try {
       const outcome = await refreshGridCards(client, TENANT_ID());
       if (outcome.status === "busy") return NextResponse.json({ ok: false, ...outcome }, { status: 409 });
