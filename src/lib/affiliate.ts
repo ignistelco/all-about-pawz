@@ -926,6 +926,39 @@ export async function setAffiliateApplicationStatus(
   const profile = rows[0];
   const becameActive =
     APPROVED_STATUSES.includes(status) && !APPROVED_STATUSES.includes(before.status);
+  // M5 — the affiliate GRANT follows the profile decision, because the
+  // door list is the grant list: approval issues the affiliate grant
+  // (idempotent — a live one already present writes nothing), and a
+  // suspension/rejection revokes it, which closes the affiliate door
+  // on the next session refresh / switch attempt. A profile with no
+  // user_id yet (application before sign-in binding) gets its grant
+  // from the resolver's affiliate adjoin once the dashboard binds
+  // user_id — nothing here can grant an identity that does not exist.
+  // Grant failures never fail the decision itself (best-effort, like
+  // every other write-back in this module); the resolver re-syncs.
+  if (becameActive && profile.user_id) {
+    await pgQueryStrict(
+      `INSERT INTO public.identity_grants
+         (user_id, scope, role, membership_role, tenant_id, display_name, status, source)
+       SELECT $1::uuid, 'affiliate', 'affiliate', 'affiliate', $2::uuid, $3, 'active', 'affiliate_profiles'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM public.identity_grants
+          WHERE user_id = $1::uuid AND scope = 'affiliate' AND status = 'active'
+       )`,
+      [profile.user_id, profile.tenant_id, profile.display_name],
+    ).catch(() => []);
+  }
+  if (
+    APPROVED_STATUSES.includes(before.status) &&
+    !APPROVED_STATUSES.includes(status) &&
+    profile.user_id
+  ) {
+    await pgQueryStrict(
+      `UPDATE public.identity_grants SET status = 'revoked'
+        WHERE user_id = $1::uuid AND scope = 'affiliate' AND status = 'active'`,
+      [profile.user_id],
+    ).catch(() => []);
+  }
   if (becameActive) {
     void sendAffiliateEvent(affiliateId, "application.approved", {
       email: profile.email,

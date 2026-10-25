@@ -62,9 +62,10 @@ export const ROLE_VOCABULARY = [
 ] as const;
 export type DefinedRole = (typeof ROLE_VOCABULARY)[number];
 
-/** All 119 live capability codes (M1's 112 + M3's 7). Kept in sync with
- *  migration 20261187 by the /api/capabilities proof endpoint, which
- *  diffs this list against platform_capabilities at runtime. */
+/** All 120 live capability codes (M1's 112 + M3's 7 + M5's
+ *  platform.impersonate). Kept in sync with migration 20261188 by the
+ *  /api/capabilities proof endpoint, which diffs this list against
+ *  platform_capabilities at runtime. */
 export const ALL_CAPABILITY_CODES = [
   "party.amend", "party.automate", "party.converse", "party.discover", "party.draft", "party.inspect", "party.measure",
   "pet.amend", "pet.draft", "pet.inspect",
@@ -84,6 +85,17 @@ export const ALL_CAPABILITY_CODES = [
   "workflow.amend", "workflow.transition", "workflow.verify",
   "ai_system.amend", "ai_system.draft", "ai_system.inspect",
   "org.amend", "org.automate", "org.converse", "org.discover", "org.draft", "org.inspect", "org.settle", "org.transition",
+  // M5 (DOCX §7.6): impersonation is a platform capability, not a
+  // module write — the K1 enter/start legs are gated on this code.
+  // scope_mode is 'tenant' (migration 20261188): the act is bounded
+  // to the actor's tenant, exactly as the K1 record always was, so
+  // the platform admin (ALL codes) and the salon hats below both
+  // pass within their tenant and no existing K1 caller is newly
+  // denied. A platform scope_mode would have denied every salon
+  // admin by construction. (The stored verb is 'enforce' — the
+  // capability table's verb CHECK admits no 'impersonate'; guards
+  // look up scope_mode by code only.)
+  "platform.impersonate",
 ] as const;
 
 /** The salon set: everything a salon does (commitment, party, pet,
@@ -107,6 +119,10 @@ const SALON_CAPABILITIES: readonly string[] = [
   "evidence.amend", "evidence.discover", "evidence.draft", "evidence.inspect", "evidence.measure",
   "supply.draft", "supply.inspect", "supply.measure", "supply.publish",
   "workflow.amend", "workflow.transition", "workflow.verify",
+  // M5: both salon hats hold platform.impersonate (tenant-scoped) —
+  // the SAME array serves both hats, so the impersonation power can
+  // never diverge between them. Platform admin holds it via ALL.
+  "platform.impersonate",
 ];
 
 export const ROLE_CAPABILITIES: Record<DefinedRole, readonly string[]> = {

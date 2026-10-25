@@ -33,6 +33,110 @@ export const PORTALS: Record<PortalId, PortalDefinition> = {
 };
 
 // ---------------------------------------------------------------------------
+// M5 — DOORS: the grant list rendered (DOCX §7.6: "the door list
+// becomes the grant list"; §7.0: no new portal shell).
+//
+// PORTALS above stays exactly as it is: the five SIGN-IN doors and
+// their destinations, which login/callback flows still use. DOORS is
+// the other half — the SWITCHER's door list, rendered from an
+// identity's LIVE identity_grants rows, never from a hardcoded table.
+// A scope with no live grant does not render as a door; a revoked
+// grant (status <> 'active') never reaches this renderer because the
+// grant readers below filter status = 'active' at the query.
+//
+// Destinations are the existing ones — no destination changes in M5:
+// vet + pharmacy land in the /vet portal (its layout admits exactly
+// vet | pharmacy | admin), ads in /ads, affiliate in the existing
+// /affiliate/dashboard (its own sign-in + gate are untouched).
+//
+// TEACH IS NOT A GRANT SCOPE (decision, grounded in live code +
+// DOCX): portals-v2's TEACH PORTAL is a teaching surface, and live
+// code carries teach ONLY as /vet/teach inside the vet portal,
+// gated by instructor / vet-roster / accepted-contributor status
+// (/api/vet/teach/access), never by admin scope and never by a
+// portal_users role_type. Inventing a teach grant scope would split
+// the vet audience into two doors for one person, against the
+// one-identity rule. So teach rides the VET grant with a teach lens:
+// /api/auth/switch accepts "teach" as an alias of the vet grant
+// (same pattern as telemed → vet) and redirects to /vet/teach, and
+// the switcher offers Teach only when /api/vet/teach/access says
+// the identity may author. No new portal shell is created.
+//
+// FRANCHISE IS NOT A GRANT SCOPE EITHER (remaining gap, stated not
+// fabricated): live code carries franchise only as a tenant /
+// website mode (tenants.website_mode; portal_users role_type
+// franchise_owner → admin scope, franchise_employee → employee
+// scope). No franchise grant scope exists anywhere, and the DOCX
+// identity model (§2.5: grant = scope/role/tenant/status) does not
+// require one — a franchise owner's door is the admin door, with
+// their tenant riding homeTenantId. If the owner later defines a
+// franchise scope, it lands here as one more row, not a new shell.
+// ---------------------------------------------------------------------------
+
+export interface GrantDoor {
+  scope: string;
+  label: string;
+  destination: string;
+  /** The sign-in door route for this scope, where one exists. */
+  door: string | null;
+}
+
+const GRANT_DOOR_META: Record<string, { label: string; destination: string; door: string | null }> = {
+  admin: { label: "Admin", destination: "/admin/dashboard", door: "/admin-login" },
+  employee: { label: "Employee Portal", destination: "/employee/dashboard", door: "/employee" },
+  customer: { label: "Customer Portal", destination: "/customer/dashboard", door: "/access-customer" },
+  seller: { label: "Seller Center", destination: "/seller/dashboard", door: "/access-seller" },
+  vet: { label: "Vet Portal", destination: "/vet/dashboard", door: null },
+  pharmacy: { label: "Pharmacy Portal", destination: "/vet/dashboard", door: null },
+  ads: { label: "Ad Center", destination: "/ads", door: null },
+  affiliate: { label: "Affiliate Portal", destination: "/affiliate/dashboard", door: "/affiliate/signin" },
+};
+
+/** True when a scope word names a door in the grant-door vocabulary
+ *  at all (held or not) — the switch route's 400-vs-403 split. */
+export function isGrantDoorScope(scope: string): boolean {
+  return Boolean(GRANT_DOOR_META[scope]);
+}
+
+/** One door per held grant scope (deduped — a scope can repeat across
+ *  tenants; the switch acts on scope). Unknown scopes never render. */
+export function doorsForUser(user: ResolvedPortalUser): GrantDoor[] {
+  const seen = new Set<string>();
+  const doors: GrantDoor[] = [];
+  for (const g of user.grants ?? []) {
+    const meta = GRANT_DOOR_META[g.scope];
+    if (!meta || seen.has(g.scope)) continue;
+    seen.add(g.scope);
+    doors.push({ scope: g.scope, label: meta.label, destination: meta.destination, door: meta.door });
+  }
+  if (doors.length === 0) {
+    const meta = GRANT_DOOR_META[user.scope];
+    if (meta) doors.push({ scope: user.scope, label: meta.label, destination: meta.destination, door: meta.door });
+  }
+  return doors;
+}
+
+/** The ONE grant active in this session (DOCX §2.5 CONTEXT): the
+ *  grant whose id the session carries, else the primary grant, else
+ *  a synthesis of the session's own scope/role (pre-M5 sessions). */
+export function activeGrant(user: ResolvedPortalUser): IdentityGrant {
+  const grants = user.grants ?? [];
+  if (user.activeGrantId) {
+    const found = grants.find((g) => g.id === user.activeGrantId);
+    if (found) return found;
+  }
+  if (grants.length > 0) return grants[0];
+  return {
+    scope: user.scope,
+    role: user.role,
+    membershipRole: user.membershipRole,
+    tenantId: user.tenantId ?? user.homeTenantId ?? null,
+    displayName: user.displayName ?? undefined,
+    stationName: user.stationName ?? undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Google OAuth redirect-URI activation (LIVE verification — no stale lists)
 // ---------------------------------------------------------------------------
 // Ground truth for "is this origin activated" lives in the owner's Google
@@ -181,7 +285,7 @@ export function hashBrowserBinding(value: string | undefined | null): string | n
 }
 
 // The shape the portal store (Zustand) persists — mirrors lib/types AuthUser.
-export type PortalRole = "admin" | "groomer" | "customer" | "seller" | "vet" | "pharmacy" | "advertiser";
+export type PortalRole = "admin" | "groomer" | "customer" | "seller" | "vet" | "pharmacy" | "advertiser" | "affiliate";
 
 export interface ResolvedPortalUser {
   authUserId: string;
@@ -192,9 +296,19 @@ export interface ResolvedPortalUser {
   tenantId?: string | null;
   displayName?: string | null;
   avatarUrl?: string;
-  scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy" | "ads";
+  scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy" | "ads" | "affiliate";
   /** raw membership role, e.g. owner | admin | manager | groomer | seller | staff */
   membershipRole?: string;
+  /**
+   * M5 (DOCX §7.6 / §2.5): the ONE grant active in this session
+   * (CONTEXT). This is the identity_grants.id of the grant the
+   * session is currently primaried to — every downstream read
+   * (lens, capability, door) resolves through it via activeGrant()
+   * below. Minted by signSession from the primaried grant; sessions
+   * minted before M5 (or from a synthesized, never-stored grant)
+   * carry none and resolve to the primary grant.
+   */
+  activeGrantId?: string;
   /**
    * The tenant this identity BELONGS to (its home tenant), taken from the
    * winning resolution record — portal_users.tenant_id or the active
@@ -228,6 +342,10 @@ export interface ImpersonationClaim {
 
 /** One adjoined portal grant on an identity (public.identity_grants). */
 export interface IdentityGrant {
+  /** The identity_grants row id — M5's active_grant_id target. Absent
+   *  only for grants synthesized from a legacy cascade leg that was
+   *  never written back (the write-back paths below capture it). */
+  id?: string;
   scope: ResolvedPortalUser["scope"];
   role: PortalRole;
   membershipRole?: string;
@@ -318,7 +436,128 @@ const GRANT_SOURCE_RANK: Record<string, number> = {
   // the primary over a work or customer identity — ranked last on
   // purpose.
   ad_center_activation: 7,
+  // M5: the affiliate grant is the same kind of adjunct — an approved
+  // affiliate_profiles row adjoins an affiliate door to whatever the
+  // person already is, and never becomes their primary identity.
+  affiliate_profiles: 8,
 };
+
+/**
+ * M5 affiliate grant path (no new scope invented — the scope already
+ * exists in the vocabulary and the door already exists at
+ * /affiliate/dashboard; what was missing was the GRANT). An active
+ * affiliate_profiles row with this user_id adjoins an affiliate grant
+ * (source affiliate_profiles, ranked last so it never primaries).
+ * Best-effort and idempotent: a second call finds the grant already
+ * present and writes nothing. Returns the augmented grant list.
+ */
+async function adjoinAffiliateGrant(
+  admin: SupabaseClient,
+  authUserId: string,
+  grants: IdentityGrant[],
+): Promise<IdentityGrant[]> {
+  if (grants.some((g) => g.scope === "affiliate")) return grants;
+  try {
+    const { data } = await (admin as any)
+      .from("affiliate_profiles")
+      .select("id, tenant_id, display_name")
+      .eq("user_id", authUserId)
+      .eq("status", "active")
+      .limit(1);
+    const profile = (data ?? [])[0];
+    if (!profile) return grants;
+    const { data: inserted } = await (admin as any)
+      .from("identity_grants")
+      .insert({
+        user_id: authUserId,
+        scope: "affiliate",
+        role: "affiliate",
+        membership_role: "affiliate",
+        tenant_id: profile.tenant_id ?? null,
+        display_name: profile.display_name ?? null,
+        status: "active",
+        source: "affiliate_profiles",
+      })
+      .select("id")
+      .single();
+    const grant: IdentityGrant = {
+      id: inserted?.id ? String(inserted.id) : undefined,
+      scope: "affiliate",
+      role: "affiliate",
+      membershipRole: "affiliate",
+      tenantId: profile.tenant_id ? String(profile.tenant_id) : null,
+      displayName: profile.display_name ?? undefined,
+      source: "affiliate_profiles",
+    };
+    return [...grants, grant];
+  } catch {
+    return grants;
+  }
+}
+
+/**
+ * M5 live-grant refresh: re-reads the identity's ACTIVE grants from
+ * identity_grants (the door list's source of truth) and re-primaries
+ * the session to its carried active grant — or, when that grant was
+ * revoked since the session was minted, to the live primary grant.
+ * Returns null when the live read fails (callers fall back to the
+ * signed grant set — availability over a stale-door window during a
+ * DB outage, never a sign-out). Impersonation sessions are returned
+ * untouched: they are scoped to the target grant only and must never
+ * expand to the target's full grant set (see the enter route).
+ */
+export async function refreshSessionGrants(user: ResolvedPortalUser): Promise<ResolvedPortalUser | null> {
+  if (user.impersonation) return user;
+  const admin = getSupabaseAdmin();
+  if (!admin) return null;
+  try {
+    const { data } = await (admin as any)
+      .from("identity_grants")
+      .select("id, scope, role, membership_role, tenant_id, display_name, station_name, source")
+      .eq("user_id", user.authUserId)
+      .eq("status", "active");
+    const rows = (data ?? []) as Array<Record<string, unknown>>;
+    if (rows.length === 0) return null;
+    const live: IdentityGrant[] = rows.map((g) => ({
+      id: g.id ? String(g.id) : undefined,
+      scope: g.scope as IdentityGrant["scope"],
+      role: g.role as PortalRole,
+      membershipRole: (g.membership_role as string) || undefined,
+      tenantId: (g.tenant_id as string) || undefined,
+      displayName: (g.display_name as string) || undefined,
+      stationName: (g.station_name as string) || undefined,
+      source: (g.source as string) || undefined,
+    }));
+    // Same precedence as resolvePortalUser: source rank, work grants
+    // before customer/ads on a tie — so a pre-M5 session (no carried
+    // active grant) re-primaries exactly as a fresh resolution would.
+    live.sort((a, b) => {
+      const rank =
+        (GRANT_SOURCE_RANK[a.source ?? "legacy_cascade"] ?? 6) -
+        (GRANT_SOURCE_RANK[b.source ?? "legacy_cascade"] ?? 6);
+      if (rank !== 0) return rank;
+      const aTail = a.scope === "customer" || a.scope === "ads" ? 1 : 0;
+      const bTail = b.scope === "customer" || b.scope === "ads" ? 1 : 0;
+      return aTail - bTail;
+    });
+    const withAffiliate = await adjoinAffiliateGrant(admin, user.authUserId, live);
+    const active = withAffiliate.find((g) => g.id === user.activeGrantId) ?? withAffiliate[0];
+    return {
+      ...user,
+      scope: active.scope,
+      role: active.role,
+      membershipRole: active.membershipRole,
+      tenantId: active.tenantId ?? null,
+      displayName: active.displayName ?? user.displayName,
+      stationName: active.stationName ?? null,
+      homeTenantId: active.scope === "admin" ? undefined : (active.tenantId ?? undefined),
+      grants: withAffiliate,
+      activeGrantId: active.id,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Grants-first resolver (owner ruling 2026-10-21: ONE identity, customer by
@@ -333,13 +572,14 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
     try {
       const { data } = await (admin as any)
         .from("identity_grants")
-        .select("scope, role, membership_role, tenant_id, display_name, station_name, source")
+        .select("id, scope, role, membership_role, tenant_id, display_name, station_name, source")
         .eq("user_id", authUserId)
         .eq("status", "active");
       const rows = (data ?? []) as Array<Record<string, unknown>>;
       if (rows.length > 0) {
-        const grants: IdentityGrant[] = rows
+        let grants: IdentityGrant[] = rows
           .map((g) => ({
+            id: g.id ? String(g.id) : undefined,
             scope: g.scope as IdentityGrant["scope"],
             role: g.role as PortalRole,
             membershipRole: (g.membership_role as string) || undefined,
@@ -378,6 +618,10 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           (authUser?.user_metadata as any)?.firstName ||
           primary.displayName ||
           email.split("@")[0];
+        // M5: the affiliate door adjoins here too (an approved
+        // affiliate profile is not a legacy-cascade leg — it is an
+        // adjunct grant, so it is adjoined, never primaried).
+        grants = await adjoinAffiliateGrant(admin, authUserId, grants);
         const grantsUser: ResolvedPortalUser = {
           authUserId,
           email,
@@ -390,6 +634,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           stationName: primary.stationName ?? null,
           homeTenantId: primary.scope === "admin" ? undefined : (primary.tenantId ?? undefined),
           grants,
+          activeGrantId: primary.id,
         };
 
         // Promotion probe: a CUSTOMER-ONLY grant set must not freeze
@@ -418,7 +663,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
                 source: detailed.source,
               };
               try {
-                await (admin as any).from("identity_grants").insert({
+                const { data: inserted } = await (admin as any).from("identity_grants").insert({
                   user_id: authUserId,
                   scope: newGrant.scope,
                   role: newGrant.role,
@@ -428,11 +673,12 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
                   station_name: newGrant.stationName ?? null,
                   status: "active",
                   source: detailed.source,
-                });
+                }).select("id").single();
+                if (inserted?.id) newGrant.id = String(inserted.id);
               } catch {
                 // write-back is best-effort; the resolution stands
               }
-              return { ...legacy, grants: [...grants, newGrant] };
+              return { ...legacy, grants: [...grants, newGrant], activeGrantId: newGrant.id };
             }
           } catch {
             // probe is best-effort; the grant set stands
@@ -448,7 +694,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
   const legacy = detailed.user;
   if (legacy && admin) {
     try {
-      await (admin as any).from("identity_grants").insert({
+      const { data: inserted } = await (admin as any).from("identity_grants").insert({
         user_id: authUserId,
         scope: legacy.scope,
         role: legacy.role,
@@ -458,9 +704,10 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
         station_name: legacy.stationName ?? null,
         status: "active",
         source: detailed.source,
-      });
+      }).select("id").single();
       legacy.grants = [
         {
+          id: inserted?.id ? String(inserted.id) : undefined,
           scope: legacy.scope,
           role: legacy.role,
           membershipRole: legacy.membershipRole,
@@ -470,6 +717,10 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           source: detailed.source,
         },
       ];
+      legacy.activeGrantId = legacy.grants[0].id;
+      // M5: an approved affiliate profile adjoins its door even on a
+      // first-ever resolution (the grants branch above does the same).
+      legacy.grants = await adjoinAffiliateGrant(admin, authUserId, legacy.grants);
     } catch {
       // self-population is best-effort; the resolution itself stands
     }
@@ -751,6 +1002,7 @@ export function autoDestination(user: ResolvedPortalUser): string {
   // activation fix, 2026-10-17).
   if (user.scope === "vet" || user.scope === "pharmacy") return "/vet/dashboard";
   if (user.scope === "ads") return "/ads";
+  if (user.scope === "affiliate") return "/affiliate/dashboard";
   return "/customer/dashboard";
 }
 
@@ -785,6 +1037,7 @@ function asGrant(user: ResolvedPortalUser, grant: IdentityGrant): ResolvedPortal
     stationName: grant.stationName ?? null,
     homeTenantId: grant.scope === "admin" ? undefined : (grant.tenantId ?? undefined),
     grants: user.grants,
+    activeGrantId: grant.id,
   };
 }
 
@@ -938,6 +1191,11 @@ export interface SessionPayload {
   /** The identity's full grant set, signed with the session so portal
    *  doors + the account switcher never re-resolve against the database. */
   grants?: IdentityGrant[];
+  /** M5: the ONE grant active in this session (DOCX §2.5 CONTEXT) —
+   *  the identity_grants.id the session is primaried to. Readers use
+   *  activeGrant() to resolve it; portal-session / switch re-validate
+   *  it against live grants so a revoked grant closes its door. */
+  activeGrantId?: string;
   /** K1: the impersonation mark (see ResolvedPortalUser.impersonation). */
   impersonation?: ImpersonationClaim;
   exp: number; // epoch seconds
@@ -955,6 +1213,13 @@ export function signSession(user: ResolvedPortalUser, ttlSeconds?: number): stri
     membershipRole: user.membershipRole,
     homeTenantId: user.homeTenantId,
     grants: user.grants,
+    // M5: the session carries the ONE active grant — the primaried
+    // grant's id when known, else the id of the grant matching the
+    // session's scope, else the primary grant's id.
+    activeGrantId:
+      user.activeGrantId ??
+      user.grants?.find((g) => g.scope === user.scope)?.id ??
+      user.grants?.[0]?.id,
     impersonation: user.impersonation,
     exp: Math.floor(Date.now() / 1000) + (ttlSeconds ?? SESSION_TTL_SECONDS),
   };
@@ -998,6 +1263,7 @@ export function sessionFromPayload(p: SessionPayload): ResolvedPortalUser {
     membershipRole: p.membershipRole,
     homeTenantId: p.homeTenantId,
     grants: p.grants,
+    activeGrantId: p.activeGrantId,
     impersonation: p.impersonation,
   };
 }

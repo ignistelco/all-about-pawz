@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api"
+import { requireCapabilityApi } from "@/lib/capabilities/guards"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
@@ -31,7 +32,11 @@ import {
 // banner, and restore-on-exit included. No unmarked takeover exists
 // anywhere — by design, not by omission.
 //
-// GATE: requireModuleApi("administration", …) — the K tools' module.
+// GATE: M5 (DOCX §7.6) — starting and ending an impersonation are
+// platform.impersonate acts, gated on that capability (tenant-scoped,
+// same population the old administration module gate admitted). The
+// GET oversight list stays on the administration module read gate:
+// reading records is administration work, not an impersonation act.
 // Tenant comes from resolveTenantId(req); every statement is tenant-bound.
 // ---------------------------------------------------------------------------
 
@@ -117,9 +122,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireModuleApi("administration", "write")
-  if (gate) return gate
   const tenant = resolveTenantId(req)
+  const gate = await requireCapabilityApi("platform.impersonate", { tenantId: tenant })
+  if (gate) return gate
 
   let body: Record<string, any>
   try {

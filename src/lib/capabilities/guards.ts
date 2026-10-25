@@ -67,6 +67,14 @@ export interface CapabilityActor {
   email: string | null;
   roles: string[];
   capabilities: Set<string>;
+  /** M5: the ONE grant active in the caller's session (DOCX §2.5
+   *  CONTEXT) — downstream reads resolve through it, not through the
+   *  caller's whole grant set. The capability SET above is still the
+   *  union of the actor's roles (authority = grant ∩ verification ∩
+   *  relation ∩ policy, DOCX §4.3 — no single grant may widen it);
+   *  activeGrantId names which grant's context the call runs under. */
+  activeGrantId?: string;
+  activeScope?: string | null;
   tenantId: string | null;
   staffId: string | null;
   customerId: string | null;
@@ -82,6 +90,7 @@ interface SessionIdentity {
   role?: string | null;
   membershipRole?: string | null;
   homeTenantId?: string | null;
+  activeGrantId?: string | null;
 }
 
 async function sessionIdentity(): Promise<SessionIdentity | null> {
@@ -98,6 +107,7 @@ async function sessionIdentity(): Promise<SessionIdentity | null> {
           role: user.role,
           membershipRole: user.membershipRole,
           homeTenantId: user.homeTenantId,
+          activeGrantId: user.activeGrantId ?? null,
         };
       }
     }
@@ -194,6 +204,7 @@ export function definedRolesForWord(word: string | null | undefined, scope: stri
     else if (s === "vet") out.push("vet");
     else if (s === "pharmacy") out.push("pharmacy");
     else if (s === "ads") out.push("advertiser");
+    else if (s === "affiliate") out.push("affiliate");
     else if (s === "employee") out.push("salon operator");
   }
   return out;
@@ -299,7 +310,7 @@ export async function resolveCapabilityActor(): Promise<CapabilityActor | null> 
   for (const role of roles) {
     for (const c of capabilitiesForRole(role)) capabilities.add(c);
   }
-  return { authUserId, email: identity.email, roles: [...roles], capabilities, tenantId, staffId, customerId, legacyAdmin };
+  return { authUserId, email: identity.email, roles: [...roles], capabilities, tenantId, staffId, customerId, legacyAdmin, activeGrantId: identity.activeGrantId ?? undefined, activeScope: identity.scope ?? null };
 }
 
 /** Scope-aware capability test. platform admin bypasses scope; every

@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  BadgePercent,
   Check,
+  GraduationCap,
   LayoutGrid,
   Megaphone,
   Pill,
@@ -21,13 +23,24 @@ import { loadSessionBootstrap } from '@/lib/session-bootstrap';
 // ============================================================================
 // PortalSwitcher (X1) — the account menu's portal switcher.
 //
-// ONE identity, many portals: the signed session's grant set
-// (public.identity_grants, exposed by GET /api/auth/portal-session) decides
-// what renders here. ONLY held grants appear as switch targets — an unheld
-// portal never renders as a door (house grant doctrine). Clicking a target
-// POSTs /api/auth/switch, which re-primaries the signed session server-side
-// and returns the portal's destination; this component never decides access,
-// it only offers what the identity already holds.
+// M5 (DOCX §7.6): the door list IS the grant list. This component
+// renders the `doors` the session endpoint renders from the identity's
+// LIVE identity_grants rows — it no longer derives doors from a local
+// scope table. ONLY held grants appear as switch targets — an unheld
+// portal never renders as a door, and a revoked grant's door is gone
+// on the next bootstrap because the server re-reads live grants.
+// Clicking a target POSTs /api/auth/switch, which re-primaries the
+// signed session server-side and returns the portal's destination;
+// this component never decides access, it only offers what the
+// identity already holds.
+//
+// M5 doors: affiliate renders from its live grant like every other
+// scope. Teach is NOT a grant scope — it rides the vet grant (see
+// lib/pawz-auth's door header): for a vet-grant holder, this
+// component additionally asks /api/vet/teach/access, and ONLY when
+// that gate says the identity may author does it offer "Teach
+// Studio", which switches through the vet grant to /vet/teach. The
+// teach authorization itself stays server-side in that gate.
 //
 // Rendered inside the shared Header's user dropdown, so every portal shell
 // (admin / customer / employee / seller / telemed) carries the same
@@ -36,6 +49,7 @@ import { loadSessionBootstrap } from '@/lib/session-bootstrap';
 // ============================================================================
 
 type HeldGrant = { scope: string; role: string };
+type Door = { scope: string; label: string; destination: string };
 
 const SCOPE_META: Record<string, { label: string; icon: React.ElementType }> = {
   admin: { label: 'Admin', icon: ShieldCheck },
@@ -45,6 +59,8 @@ const SCOPE_META: Record<string, { label: string; icon: React.ElementType }> = {
   vet: { label: 'Vet Portal', icon: Stethoscope },
   pharmacy: { label: 'Pharmacy Portal', icon: Pill },
   ads: { label: 'Ad Center', icon: Megaphone },
+  affiliate: { label: 'Affiliate Portal', icon: BadgePercent },
+  teach: { label: 'Teach Studio', icon: GraduationCap },
 };
 
 // Mirrors autoDestination in lib/pawz-auth — used ONLY if a switch response
@@ -57,6 +73,8 @@ const FALLBACK_DESTINATION: Record<string, string> = {
   vet: '/vet/dashboard',
   pharmacy: '/vet/dashboard',
   ads: '/ads',
+  affiliate: '/affiliate/dashboard',
+  teach: '/vet/teach',
 };
 
 export function PortalSwitcher() {
@@ -64,6 +82,7 @@ export function PortalSwitcher() {
   const [failed, setFailed] = useState(false);
   const [activeScope, setActiveScope] = useState<string | null>(null);
   const [grants, setGrants] = useState<HeldGrant[]>([]);
+  const [teachOffered, setTeachOffered] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,18 +90,20 @@ export function PortalSwitcher() {
     let alive = true;
     (async () => {
       try {
-        // Slice 2: grants come from the page's shared bootstrap call
-        // (one per pageview); parsing is unchanged because bootstrap's
-        // user IS the portal-session user.
+        // Slice 2: doors come from the page's shared bootstrap call
+        // (one per pageview); bootstrap's user IS the portal-session
+        // user, and its `doors` are rendered server-side from live
+        // grants. Fall back to the grant list when doors are absent
+        // (older response shape) — never to a hardcoded door table.
         const data = await loadSessionBootstrap();
         if (!alive) return;
-        const user = (data as { user?: { scope?: string; grants?: HeldGrant[] } | null })?.user;
+        const user = (data as { user?: { scope?: string; grants?: HeldGrant[]; doors?: Door[] } | null })?.user;
         if (!user) {
           setFailed(true);
           return;
         }
-        // portal-session returns one {scope, role} per held grant; a scope
-        // can repeat across tenants — the switch acts on scope, so dedupe.
+        // A scope can repeat across tenants — the switch acts on
+        // scope, so dedupe.
         const seen = new Set<string>();
         const held: HeldGrant[] = [];
         for (const g of (user.grants ?? []) as HeldGrant[]) {
@@ -91,8 +112,34 @@ export function PortalSwitcher() {
             held.push({ scope: g.scope, role: g.role || '' });
           }
         }
+        // Doors are authoritative when present (they ARE the live
+        // grant list, rendered server-side); otherwise the grant list
+        // itself is the door list. Either way the switcher never
+        // invents a door.
+        const serverDoors = (user.doors ?? []).filter((d) => Boolean(d?.scope));
+        const entries: HeldGrant[] =
+          serverDoors.length > 0
+            ? serverDoors.map((d) => ({
+                scope: d.scope,
+                role: held.find((g) => g.scope === d.scope)?.role || '',
+              }))
+            : held;
         setActiveScope(user.scope || null);
-        setGrants(held);
+        setGrants(entries);
+        // Teach door (M5): offered only to a vet-grant holder whom
+        // the teach gate itself authorizes. The gate call is cheap
+        // and fail-closed — any failure simply hides the Teach entry.
+        if (held.some((g) => g.scope === 'vet')) {
+          try {
+            const res = await fetch('/api/vet/teach/access', { cache: 'no-store' });
+            if (alive && res.ok) {
+              const body = await res.json().catch(() => null);
+              if (body?.ok) setTeachOffered(true);
+            }
+          } catch {
+            // fail-closed: no Teach entry
+          }
+        }
       } catch {
         if (alive) setFailed(true);
       } finally {
@@ -138,9 +185,17 @@ export function PortalSwitcher() {
     );
   }
 
+  // The Teach entry is not a grant — it is the vet grant's lens —
+  // so it joins the list only when the teach gate authorized it, and
+  // it is what makes a vet-only identity with teach eligibility see
+  // a switcher at all.
+  const entries: HeldGrant[] = teachOffered
+    ? [...grants, { scope: 'teach', role: '' }]
+    : grants;
+
   // Signed out, unreadable session, or a single-portal identity: no
   // switcher. The one held portal is where the user already is.
-  if (failed || grants.length < 2) return null;
+  if (failed || entries.length < 2) return null;
 
   return (
     <>
@@ -148,7 +203,7 @@ export function PortalSwitcher() {
       <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-2 py-1.5">
         Switch Portal
       </DropdownMenuLabel>
-      {grants.map((g) => {
+      {entries.map((g) => {
         const meta = SCOPE_META[g.scope] ?? { label: g.scope, icon: Users };
         const Icon = meta.icon;
         const isActive = g.scope === activeScope;

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
+  activeGrant,
+  doorsForUser,
+  refreshSessionGrants,
   SESSION_COOKIE_NAME,
   sessionFromPayload,
   verifySessionToken,
@@ -82,6 +85,12 @@ export async function GET(req: NextRequest) {
     let resolved: ReturnType<typeof sessionFromPayload> | null = null;
     if (payload) {
       resolved = sessionFromPayload(payload);
+      // M5, mirroring portal-session: doors from LIVE grants, so a
+      // revoked grant closes its door on the next pageview too.
+      // Impersonation sessions are returned untouched by the refresh
+      // (scoped to the target grant only).
+      const refreshed = await refreshSessionGrants(resolved).catch(() => null);
+      if (refreshed) resolved = refreshed;
       impersonationClaim = (payload as { impersonation?: unknown }).impersonation ?? null;
     } else if (supabaseConfigured()) {
       const supabase = await createServerSupabase();
@@ -106,7 +115,11 @@ export async function GET(req: NextRequest) {
         avatarUrl: resolved.avatarUrl,
         membershipRole: resolved.membershipRole,
         scope: resolved.scope,
-        grants: (resolved.grants ?? []).map((g) => ({ scope: g.scope, role: g.role })),
+        active_grant_id: activeGrant(resolved).id ?? resolved.activeGrantId ?? null,
+        grants: (resolved.grants ?? []).map((g) => ({ id: g.id ?? null, scope: g.scope, role: g.role })),
+        doors: resolved.impersonation
+          ? doorsForUser(resolved).filter((d) => d.scope === activeGrant(resolved).scope)
+          : doorsForUser(resolved),
         application,
       };
       homeTenantId = (resolved as { homeTenantId?: string }).homeTenantId;
