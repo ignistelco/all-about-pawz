@@ -327,6 +327,7 @@ export function PawzslyDrawer() {
                           {p.brand || "All About Pawz"} · {money(p.price)}
                         </span>
                         <em>{p.reason}</em>
+                        {p.inStock === true && <span className="pawzsly-stock">● In stock</span>}
                       </div>
                       <button
                         type="button"
@@ -623,6 +624,7 @@ export function PawzslyDrawer() {
                           {p.brand || "All About Pawz"} · {money(p.price)}
                         </span>
                         <em>{p.reason}</em>
+                        {p.inStock === true && <span className="pawzsly-stock">● In stock</span>}
                       </div>
                       <button
                         type="button"

@@ -1236,7 +1236,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available.",
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1521,6 +1521,28 @@ export async function POST(req: NextRequest) {
   // vet escalation, tele-triage session). Fail-soft by design: a failed
   // save logs and returns no session id — the chat never claims a save
   // that didn't happen, and guests are never persisted.
+  // Cards attached + text claiming products can't be named = contradiction.
+  // The draft reply is written BEFORE section 2 attaches cards, and the
+  // grounding rewrite (2b) only runs on triage replies — so a plain shop
+  // draft's hedge ("I can't name specific brands or products") ships
+  // verbatim next to real cards, exactly in the gateway-down state where
+  // section 2 serves. Strip the disclaimer deterministically (no model
+  // call, so it holds in that state); unknown/empty stays honest.
+  if (context === "shop" && urgency !== "EMERGENCY" && products.length > 0) {
+    const stripped = reply
+      .replace(
+        /\bI\s+(?:can't|cannot|am unable to|won't)\s+(?:name|recommend|suggest)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(
+        /\bI['’]m unable to\s+(?:name|recommend|suggest)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(/\s{2,}/g, " ")
+      .trim()
+    reply = stripped || "Here are some options from the store that match what you asked about."
+  }
+
   let sessionId: string | null = null
   if (user?.authUserId) {
     try {
