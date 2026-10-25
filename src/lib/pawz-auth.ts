@@ -44,7 +44,10 @@ export const PORTALS: Record<PortalId, PortalDefinition> = {
 // grant (status <> 'active') never reaches this renderer because the
 // grant readers below filter status = 'active' at the query.
 //
-// Destinations are the existing ones — no destination changes in M5:
+// Destinations are the existing ones — no destination changes in M5.
+// (2026-10-25, pharmacy phase-1: ONE destination changed on purpose —
+// the pharmacy door now lands on /vet/pharmacy, the partner's own
+// workbench, instead of the vet dashboard. Same portal, right home.)
 // vet + pharmacy land in the /vet portal (its layout admits exactly
 // vet | pharmacy | admin), ads in /ads, affiliate in the existing
 // /affiliate/dashboard (its own sign-in + gate are untouched).
@@ -87,7 +90,7 @@ const GRANT_DOOR_META: Record<string, { label: string; destination: string; door
   customer: { label: "Customer Portal", destination: "/customer/dashboard", door: "/access-customer" },
   seller: { label: "Seller Center", destination: "/seller/dashboard", door: "/access-seller" },
   vet: { label: "Vet Portal", destination: "/vet/dashboard", door: null },
-  pharmacy: { label: "Pharmacy Portal", destination: "/vet/dashboard", door: null },
+  pharmacy: { label: "Pharmacy Portal", destination: "/vet/pharmacy", door: null },
   ads: { label: "Ad Center", destination: "/ads", door: null },
   affiliate: { label: "Affiliate Portal", destination: "/affiliate/dashboard", door: "/affiliate/signin" },
 };
@@ -999,8 +1002,12 @@ export function autoDestination(user: ResolvedPortalUser): string {
   // admits exactly scopes vet | pharmacy | admin. Without this case an
   // activated provider fell through to the customer dashboard and never
   // reached their own portal from the login redirect (onboarding engine
-  // activation fix, 2026-10-17).
-  if (user.scope === "vet" || user.scope === "pharmacy") return "/vet/dashboard";
+  // activation fix, 2026-10-17). The vet's home is the dashboard; the
+  // pharmacy partner's home is its own workbench (§16.2 queue) — landing
+  // a pharmacy on the vet dashboard put them in another role's home
+  // (pharmacy phase-1 door fix, 2026-10-25).
+  if (user.scope === "vet") return "/vet/dashboard";
+  if (user.scope === "pharmacy") return "/vet/pharmacy";
   if (user.scope === "ads") return "/ads";
   if (user.scope === "affiliate") return "/affiliate/dashboard";
   return "/customer/dashboard";

@@ -71,7 +71,7 @@ const FALLBACK_DESTINATION: Record<string, string> = {
   customer: '/customer/dashboard',
   seller: '/seller/dashboard',
   vet: '/vet/dashboard',
-  pharmacy: '/vet/dashboard',
+  pharmacy: '/vet/pharmacy',
   ads: '/ads',
   affiliate: '/affiliate/dashboard',
   teach: '/vet/teach',
