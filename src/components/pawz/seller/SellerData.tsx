@@ -5,9 +5,12 @@
 //
 // Every seller surface reads through useSellerApi (session-scoped seller
 // APIs under /api/seller/*) and renders one of three truthful states:
-// loading, the real rows, or an honest empty state. Formatters match the
-// money units of the layer they serve: commerce totals are cents,
-// seller_* money columns are dollars.
+// loading, the real rows, or an honest empty state. A FAILED read is not
+// a fourth state: it throws to the seller segment's error boundary
+// (SellerLoadError below is the one shared throw point) — no page
+// renders a designed failure wall in place of its content. Formatters
+// match the money units of the layer they serve: commerce totals are
+// cents, seller_* money columns are dollars.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useState } from "react"
@@ -94,13 +97,24 @@ export function SellerLoading({ label = "Loading…" }: { label?: string }) {
   )
 }
 
-export function SellerLoadError({ error, message }: { error?: string | null; message?: string | null }) {
-  return (
-    <div className="rounded-xl border bg-card p-8 text-center">
-      <p className="text-sm font-medium text-destructive">Couldn&apos;t load this page</p>
-      <p className="mt-1 text-sm text-muted-foreground">{error || message || "Something went wrong"}</p>
-    </div>
-  )
+/**
+ * The seller portal's ONE load-failure point. It does not render: it
+ * THROWS, so the failure lands on the seller segment's error boundary
+ * (src/app/(portals)/seller/error.tsx) inside the intact shell, with a
+ * retry — instead of the red inline wall this used to paint in place of
+ * the page (148 call sites rendered a "Couldn't load this page" card
+ * and called it a page). Every page that branches on a failed read into
+ * <SellerLoadError/> inherits the throw from here — one definition,
+ * never per-page failure walls.
+ */
+export function SellerLoadError({
+  error,
+  message,
+}: {
+  error?: string | null
+  message?: string | null
+}): never {
+  throw new Error(error || message || "Something went wrong")
 }
 
 /** First present value among keys — seller rows are schemaless JSON here. */
