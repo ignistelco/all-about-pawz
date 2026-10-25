@@ -8,9 +8,16 @@
 // It deliberately dispatches NO banner event: the cookie modal belongs
 // to the cookie banner only. The footer links here via the #do-not-sell
 // anchor. A server component: no client JS needed for links.
+//
+// Structure matches the seven sibling pathway cards: the whole card is a
+// single <a> to /opt-out/do-not-sell (2026-10-25 click-through found the
+// card body did nothing because the card was a <div> with only inner
+// links). The earlier second shortcut to /opt-out/privacy-rights was
+// removed with this change — nested links are invalid inside an <a>,
+// and that destination is already card 06 on this same hub page.
 export function DnsmpiHubCard() {
   return (
-    <div className="path-card" id="do-not-sell" aria-label="Do Not Sell or Share My Personal Information">
+    <a className="path-card" id="do-not-sell" href="/opt-out/do-not-sell" aria-label="Do Not Sell or Share My Personal Information">
       <div className="path-top">
         <span className="path-number">08 / PRIVACY CHOICES</span>
         <span className="path-icon">
@@ -27,12 +34,9 @@ export function DnsmpiHubCard() {
         a receipt — and ask for the personal data we hold about you in the
         same request.
       </p>
-      <a className="card-link" href="/opt-out/do-not-sell">
+      <span className="card-link">
         File your opt-out <span>↗</span>
-      </a>
-      <a className="card-link" href="/opt-out/privacy-rights">
-        Or make another privacy request <span>↗</span>
-      </a>
-    </div>
+      </span>
+    </a>
   );
 }
