@@ -72,6 +72,20 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
   // No timeout race: statement costs are bounded at the pg layer (lib/pg
   // query_timeout; statement timeouts are not retried), and the tracked
   // loader below reports the failure verdict itself.
+  return loadPdpShared(slug)
+}
+
+// THE one PDP load (perf root-cause fix, 2026-10-24): generateMetadata
+// enters through loadPdpData and the page through loadPdpDataResult —
+// but only the metadata twin was cached, so every cold render ran the
+// full ~10-query tracked load TWICE, the second time deliberately
+// bypassing this wrapper. Both doors now share this single cached
+// promise: one cold load per slug per 5 minutes, total. The verdict
+// contract is unchanged — "error" still throws out of the loader (a
+// rejection is never cached, and the result-shaped door converts it
+// back to the error verdict), and "missing" caches as null exactly
+// as loadPdpData always did.
+async function loadPdpShared(slug: string): Promise<PdpData | null> {
   return cached(`pdp:${slug.toLowerCase()}`, 300_000, async () => {
     const r = await loadPdpDataUncachedTracked(slug)
     if (r.status === "ok") return r.data
@@ -99,8 +113,13 @@ export async function loadPdpDataResult(slug: string): Promise<PdpLoadResult> {
   // statement at the pg layer; the tracked loader reports missing vs
   // error itself, and an unexpected throw converts to the error verdict
   // here so the route can throw instead of caching anything.
+  // The load itself is the SHARED cached one (loadPdpShared): this door
+  // no longer runs a second, uncached copy of the tracked load beside
+  // generateMetadata's — the error verdict comes from the shared
+  // loader's throw, which cached() never stores.
   try {
-    return await loadPdpDataUncachedTracked(slug)
+    const data = await loadPdpShared(slug)
+    return data ? { status: "ok", data } : { status: "missing" }
   } catch (err) {
     console.error("[pdp] loadPdpDataResult failed:", err instanceof Error ? err.message : String(err))
     return { status: "error" }

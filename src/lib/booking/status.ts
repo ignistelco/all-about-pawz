@@ -1,4 +1,4 @@
-import { repo } from "@/lib/repo"
+import { repo, ilikeLiteral } from "@/lib/repo"
 
 // ---------------------------------------------------------------------------
 // Booking status model — the REAL SIGNALS.
@@ -92,7 +92,11 @@ export function totalCentsOf(b: any): number {
 // ---------------------------------------------------------------------------
 export async function abandonStaleBookings(): Promise<number> {
   try {
-    const bookings = (await repo.list("bookings")) as any[]
+    // Scoped read (perf root-cause fix, 2026-10-24): only PENDING_PAYMENT
+    // rows can be stale — the full-table list this replaced ran on every
+    // status poll and portal list read. The createdAt cutoff below still
+    // applies in memory; the candidate set is now the pending rows only.
+    const bookings = (await repo.listWhere("bookings", "status=eq.PENDING_PAYMENT")) as any[]
     const cutoff = Date.now() - ABANDON_AFTER_MS
     const stale = bookings.filter((b) => {
       if (String(b.status || "").toUpperCase() !== "PENDING_PAYMENT") return false
@@ -148,7 +152,10 @@ export async function abandonStaleBookings(): Promise<number> {
 export async function setCustomerSignal(email: string | null | undefined, signal: CustomerSignal): Promise<void> {
   if (!email) return
   try {
-    const rows = (await repo.list("customers")) as any[]
+    // Scoped read (perf root-cause fix, 2026-10-24): one customer's row by
+    // email, not the whole customers table — this runs inside the payment
+    // confirmation chain. The in-memory find stays as the final arbiter.
+    const rows = (await repo.listWhere("customers", `email=ilike.${ilikeLiteral(email)}`)) as any[]
     const customer = rows.find((c) => String(c.email || "").toLowerCase() === String(email).toLowerCase())
     if (!customer) return
     const current = String(customer.customerStatus || "").toUpperCase()
@@ -163,7 +170,9 @@ export async function setCustomerSignal(email: string | null | undefined, signal
 export async function recomputeCustomerSignal(email: string | null | undefined): Promise<void> {
   if (!email) return
   try {
-    const bookings = (await repo.list("bookings")) as any[]
+    // Scoped read (perf root-cause fix, 2026-10-24): this customer's
+    // bookings by email, not the whole table.
+    const bookings = (await repo.listWhere("bookings", `email=ilike.${ilikeLiteral(email)}`)) as any[]
     const mine = bookings.filter(
       (b) => String(b.email || "").toLowerCase() === String(email).toLowerCase(),
     )

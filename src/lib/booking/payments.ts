@@ -34,8 +34,16 @@ export async function applyBookingPayment(opts: {
   let booking: any = null
   try {
     if (opts.stripeSessionId) {
-      const rows = (await repo.list("bookings")) as any[]
-      booking = rows.find((b) => b.stripeCheckoutSessionId === opts.stripeSessionId) || null
+      // Scoped read (perf root-cause fix, 2026-10-24): this used to pull
+      // the ENTIRE bookings table through repo.list and find the row in
+      // memory — on the webhook + status-poll path, per payment. The
+      // session id is the authoritative link; ask the database for just
+      // that row (listWhere pushes the predicate into the query).
+      const rows = (await repo.listWhere(
+        "bookings",
+        `stripeCheckoutSessionId=eq.${encodeURIComponent(opts.stripeSessionId)}`,
+      )) as any[]
+      booking = rows[0] || null
     }
     if (!booking && opts.bookingId) {
       booking = await repo.get("bookings", opts.bookingId)

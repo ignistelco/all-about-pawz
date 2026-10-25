@@ -134,19 +134,28 @@ export async function generateMetadata(): Promise<Metadata> {
   try {
     const { pgQuery } = await import("@/lib/pg");
     const { TENANT_ID } = await import("@/lib/crm/enterprise");
-    const rows = await pgQuery<{
-      meta_title: string | null; meta_description: string | null;
-      og_title: string | null; og_description: string | null;
-      og_image_url: string | null; twitter_card: string | null;
-    }>(
-      `SELECT meta_title, meta_description, og_title, og_description, og_image_url, twitter_card
-         FROM public.cms_seo
-        WHERE tenant_id = $1 AND scope = 'site_default'
-        ORDER BY updated_at DESC
-        LIMIT 1`,
-      [TENANT_ID()],
-    );
-    const seo = rows[0];
+    const { cached } = await import("@/lib/cache");
+    // Cached 5 min (perf root-cause fix, 2026-10-24): this read ran
+    // UNCACHED in the root layout's metadata on every dynamic render —
+    // one database round trip per pageview for a row that changes only
+    // when an admin saves SEO in the CMS. Rejections are never cached,
+    // and the catch below still falls back to BASE_METADATA, so a failed
+    // refresh behaves exactly as a failed read did before.
+    const seo = await cached("cms-seo:site-default", 300_000, async () => {
+      const rows = await pgQuery<{
+        meta_title: string | null; meta_description: string | null;
+        og_title: string | null; og_description: string | null;
+        og_image_url: string | null; twitter_card: string | null;
+      }>(
+        `SELECT meta_title, meta_description, og_title, og_description, og_image_url, twitter_card
+           FROM public.cms_seo
+          WHERE tenant_id = $1 AND scope = 'site_default'
+          ORDER BY updated_at DESC
+          LIMIT 1`,
+        [TENANT_ID()],
+      );
+      return rows[0] ?? null;
+    });
     if (!seo) return BASE_METADATA;
     const title = seo.meta_title || (BASE_METADATA.title as string);
     const description = seo.meta_description || SITE_DESCRIPTION;

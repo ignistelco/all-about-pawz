@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { withPg } from "@/lib/crm/enterprise";
+import { cached } from "@/lib/cache";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { listFeatureFlags, type FlagAudience } from "@/lib/admin/feature-flags";
 
@@ -39,24 +40,34 @@ export async function GET(req: NextRequest) {
     : "global";
   const tenant = (user as any)?.homeTenantId || resolveTenantId(req);
   try {
-    const out = await withPg(async (c) => {
-      const rows = await listFeatureFlags(c, tenant);
-      const mine = rows.filter((r) => r.audience === audience || r.audience === "global");
-      const flags: Record<string, boolean> = {};
-      const details: Array<{ key: string; audience: string; description: string | null }> = [];
-      const keys = [...new Set(mine.map((r) => r.key))];
-      for (const key of keys) {
-        const exact = mine.find((r) => r.key === key && r.audience === audience);
-        const winner = exact ?? mine.find((r) => r.key === key && r.audience === "global");
-        if (!winner) continue;
-        flags[key] = winner.enabled;
-        details.push({ key, audience: winner.audience, description: winner.description });
-      }
-      return { audience, flags, details };
+    // The flag ROWS are cached per tenant for 60s (perf root-cause fix,
+    // 2026-10-24): every pageview used to pay a real database query here
+    // just to resolve a maintenance banner. Flags change on admin action,
+    // so a minute of propagation is the right price; the caller's
+    // audience resolution stays per-request, computed from the cached
+    // rows exactly as before. A failed read throws out of the loader
+    // (never cached) and lands on the same 503 as the old null path.
+    const rows = await cached(`portal-flags:${tenant}`, 60_000, async () => {
+      const r = await withPg((c) => listFeatureFlags(c, tenant));
+      if (!r) throw new Error("Database unavailable");
+      return r;
     });
-    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-    return NextResponse.json(out);
+    const mine = rows.filter((r) => r.audience === audience || r.audience === "global");
+    const flags: Record<string, boolean> = {};
+    const details: Array<{ key: string; audience: string; description: string | null }> = [];
+    const keys = [...new Set(mine.map((r) => r.key))];
+    for (const key of keys) {
+      const exact = mine.find((r) => r.key === key && r.audience === audience);
+      const winner = exact ?? mine.find((r) => r.key === key && r.audience === "global");
+      if (!winner) continue;
+      flags[key] = winner.enabled;
+      details.push({ key, audience: winner.audience, description: winner.description });
+    }
+    return NextResponse.json({ audience, flags, details });
   } catch (e: any) {
+    if (e?.message === "Database unavailable") {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
     return NextResponse.json({ error: e.message || "flags read failed" }, { status: 500 });
   }
 }

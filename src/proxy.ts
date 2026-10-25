@@ -16,6 +16,33 @@ const ROLE_ROUTES: Record<string, string> = {
   "/portal/learner": "learner",
 }
 
+// Tenant-row cache (perf root-cause fix, 2026-10-24): resolving a
+// tenant slug costs a Supabase REST round trip, and this proxy runs on
+// every matched request — a tenant subdomain paid it per page AND per
+// asset the matcher still lets through. Tenant rows change rarely
+// (subscription state, template choice), so a 60s in-process map (per
+// isolate) is the right price: a subscription flip propagates within
+// a minute, the same TTL the repo chrome cache already accepts. Only
+// FOUND rows are cached — an unknown slug keeps resolving live.
+const TENANT_ROW_TTL_MS = 60_000
+type TenantCacheRow = {
+  id: string; slug: string;
+  subscription_status: string | null;
+  stripe_subscription_id: string | null;
+  website_mode?: string | null;
+  template_key?: string | null;
+}
+const tenantRowCache = new Map<string, { at: number; row: TenantCacheRow }>()
+function tenantRowCacheGet(slug: string): TenantCacheRow | null {
+  const e = tenantRowCache.get(slug)
+  if (!e) return null
+  if (Date.now() - e.at > TENANT_ROW_TTL_MS) { tenantRowCache.delete(slug); return null }
+  return e.row
+}
+function tenantRowCacheSet(slug: string, row: TenantCacheRow): void {
+  tenantRowCache.set(slug, { at: Date.now(), row })
+}
+
 // Reserved subdomains that can never be a tenant slug. Mirrors
 // RESERVED_TENANT_SLUGS in src/lib/tenants/provision.ts (the provisioning
 // service refuses to issue these); duplicated here because the proxy
@@ -149,10 +176,13 @@ export async function proxy(request: NextRequest) {
             website_mode?: string | null;
             template_key?: string | null;
           }
-          const rows =
-            (await readTenant("id,slug,subscription_status,stripe_subscription_id,website_mode,template_key")) ??
-            (await readTenant("id,slug,subscription_status,stripe_subscription_id"))
+          const cachedRow = tenantRowCacheGet(sub)
+          const rows = cachedRow
+            ? [cachedRow]
+            : ((await readTenant("id,slug,subscription_status,stripe_subscription_id,website_mode,template_key")) ??
+              (await readTenant("id,slug,subscription_status,stripe_subscription_id")))
           const t = (rows as TenantRow[] | null)?.[0]
+          if (t && !cachedRow) tenantRowCacheSet(sub, t)
           if (t) {
             const headers = new Headers(request.headers)
             headers.set("x-tenant-slug", t.slug)
@@ -316,5 +346,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next|assets|favicon).*)"],
+  // images/ and Shop/ are public/ asset directories (perf root-cause
+  // fix, 2026-10-24): they were not excluded, so on tenant subdomains
+  // every static image request ran this proxy AND its uncached tenant
+  // REST read — 30–90 database round trips per pageview for files that
+  // need no routing at all.
+  matcher: ["/((?!api|_next|assets|favicon|images|Shop).*)"],
 }

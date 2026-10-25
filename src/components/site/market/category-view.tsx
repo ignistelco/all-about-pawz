@@ -9,11 +9,11 @@ import { MarketCategoryHeader } from "@/components/site/market/category-header"
 import { MarketShortcuts } from "@/components/site/market/MarketShortcuts"
 import { ShopHero } from "@/components/site/shop/shop-hero"
 import {
-  getProducts,
   MERCH_META,
   type MerchKey,
 } from "@/lib/shop/catalog"
 import { resolveTaxPath, findTaxNodeBySlug } from "@/lib/shop/taxonomy-db"
+import { getCatalogProductBySlugStrict } from "@/lib/enterprise/catalog"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { SalonFavoritesCollection } from "@/components/site/shop/salon-favorites-collection"
 import { SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
@@ -728,8 +728,13 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     const node = await findTaxNodeBySlug(segments[0])
     if (node?.path) permanentRedirect(node.path)
     // Legacy product URL (/shop/pawz-signature-shampoo) -> /products/<slug>.
-    const products = await getProducts()
-    if (products.some((p) => p.slug === segments[0])) {
+    // Targeted lookup (perf root-cause fix, 2026-10-24): this used to
+    // materialize the ENTIRE catalog via getProducts() to test one slug.
+    // The PDP's own strict slug lookup answers the same question with
+    // one indexed read — and it throws on a database failure, so a sick
+    // database surfaces as an error here, never as a wrong verdict.
+    const legacyProduct = await getCatalogProductBySlugStrict(segments[0].trim().toLowerCase())
+    if (legacyProduct) {
       permanentRedirect(`/products/${segments[0]}`)
     }
   }
