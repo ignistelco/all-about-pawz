@@ -107,18 +107,29 @@ export function MarketPlpGrid({
   // goes through the rewrite and remounts this page from the filtered
   // twin, the same remount the first drawer toggle performs. The
   // session flag (keyed by the exact URL) makes it one-shot: on the
-  // twin the applied state is populated (or the flag is already set for
-  // sort-only URLs, whose applied count is legitimately zero), so it
-  // can never loop.
+  // twin the applied state is populated, so it can never loop.
+  //
+  // The navigation must CHANGE the URL: a replace to the identical URL
+  // is a client-router no-op (verified live 2026-10-25 — the first
+  // version of this rescue shipped exactly that and a controlled
+  // browser load still rendered unfiltered). The rescue therefore
+  // appends the codebase's benign bust param `v` (the URL parser
+  // ignores single-char keys; the proxy counts any non-tracking param
+  // as a filter param and rewrites the fetch to the twin). The `v`
+  // guard stops the second mount — on the twin, sort-only URLs still
+  // have an applied count of zero — from appending another marker.
   useEffect(() => {
     try {
       if (!applied) return
       if (appliedCount > 0) return
       if (!hasFilterParams()) return
+      const params = new URLSearchParams(window.location.search)
+      if (params.has("v")) return
       const key = `marketFilterRescue:${window.location.pathname}${window.location.search}`
       if (sessionStorage.getItem(key)) return
       sessionStorage.setItem(key, "1")
-      router.replace(`${window.location.pathname}${window.location.search}`, { scroll: false })
+      params.set("v", "1")
+      router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
     } catch {
       // sessionStorage unavailable — the first manual filter toggle
       // still lands the shopper on the filtered twin.
