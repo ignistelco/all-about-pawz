@@ -225,22 +225,16 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // --- Shop: filtered/sorted/paged category URLs render dynamically; the bare
-  // category URL stays a CDN-cached ISR page. ---
-  const first = pathname.split("/")[2]
-  const hasFilterParams = [...request.nextUrl.searchParams.keys()].some(
-    (k) => !/^(utm_|gclid|fbclid|msclkid)/.test(k),
-  )
-  if (
-    hasFilterParams &&
-    pathname.startsWith("/shop/") &&
-    first &&
-    !["bag", "category", "collections", "cart"].includes(first)
-  ) {
-    const url = request.nextUrl.clone()
-    url.pathname = `/shop-filtered${pathname.slice("/shop".length)}`
-    return NextResponse.rewrite(url)
-  }
+  // --- Shop filter routing REMOVED (2026-10-25): this block rewrote
+  // param'd /shop URLs to a /shop-filtered dynamic twin so the bare
+  // category URL could stay an ISR prerender. Measured platform fact:
+  // a middleware rewrite LOSES to an existing prerender of the source
+  // path on document loads (param'd requests were served the bare
+  // page's prerender, unfiltered), while RSC fetches rewrote fine —
+  // so shared/back-button arrivals lied about their URL and in-site
+  // clicks worked. The category route now renders filtered and bare
+  // URLs itself, server-side, at the canonical address; there is
+  // nothing left to rewrite. ---
 
   // --- Ad Center gate (BL-5): /ads/* is a signed-in portal. Until now
   // the route tree had NO group-level auth check — pages rendered for

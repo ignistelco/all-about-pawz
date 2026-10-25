@@ -72,12 +72,10 @@ export function MarketPlpGrid({
   const hasFilters = (filterSections?.length ?? 0) > 0
   const appliedCount = applied ? countApplied(applied) : 0
 
-  // The FIRST filter toggle navigates from the ISR category route to its
-  // /shop-filtered dynamic twin (proxy.ts rewrite) — a different tree
-  // segment, so this component REMOUNTS and the drawer state would be lost
-  // right as the shopper starts stacking facets. The session flag + the
-  // filter-params URL restores the open drawer across that remount; every
-  // later toggle stays on the same route (soft re-render, no remount).
+  // Filter toggles soft-navigate on this route; a hard navigation or a
+  // remount would lose the drawer state right as the shopper starts
+  // stacking facets. The session flag + the filter-params URL restores
+  // the open drawer across any such remount.
   useEffect(() => {
     try {
       const flagged = sessionStorage.getItem(DRAWER_FLAG) === "1"
@@ -96,47 +94,12 @@ export function MarketPlpGrid({
     }
   }, [])
 
-  // Direct arrivals on a filtered URL (refresh, back button, a shared
-  // link) are served the bare category page's cached shell, so the grid
-  // can disagree with the URL (proven 2026-10-25: controlled browser
-  // loads of ?brand=KONG rendered the unfiltered 1,702-product grid
-  // with no chip). Settled platform facts behind it: the proxy DOES run
-  // for document requests (its /ads gate 307s them), but a middleware
-  // REWRITE loses to an existing prerender of the source path — curl
-  // of a param'd /shop URL returns X-Matched-Path: /shop/[...slug] with
-  // the ISR prerender, while the same rewrite fires for RSC fetches
-  // (in-site filter clicks work) and the twin serves correctly when
-  // addressed directly. When the URL carries filter params but the
-  // server rendered none of them, force ONE server refetch of the
-  // current route: router.refresh() invalidates the client router
-  // cache and re-requests this URL as an RSC fetch, which the proxy
-  // rewrites to the filtered twin — the page remounts filtered under
-  // the SAME canonical URL. The session flag (keyed by the exact URL)
-  // makes it one-shot: on the twin the applied state is populated, so
-  // it can never loop.
-  //
-  // Two earlier versions failed on client-router behavior, both
-  // verified live: a replace to the identical URL is a router no-op,
-  // and a replace that only appends a bust param is answered from the
-  // router cache without a network fetch (the URL updated, the grid
-  // didn't). refresh() is the mechanism whose contract is the refetch.
-  useEffect(() => {
-    try {
-      if (!applied) return
-      if (appliedCount > 0) return
-      if (!hasFilterParams()) return
-      const key = `marketFilterRescue:${window.location.pathname}${window.location.search}`
-      if (sessionStorage.getItem(key)) return
-      sessionStorage.setItem(key, "1")
-      router.refresh()
-    } catch {
-      // sessionStorage unavailable — the first manual filter toggle
-      // still lands the shopper on the filtered twin.
-    }
-    // Mount-only by design: this judges the SERVER render against the
-    // URL once, at arrival.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // (The client-side filter rescue that lived here is gone: the
+  // category route now renders filtered URLs server-side at the
+  // canonical address — see (marketing)/shop/[...slug]/page.tsx — so a
+  // direct arrival can no longer disagree with its URL. Three rescue
+  // mechanisms failed live against the router cache before the route
+  // itself was fixed.)
 
   const openDrawer = () => {
     try {
