@@ -77,6 +77,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/seller-settlements",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/cron/tracking-refresh",
       "schedule": "*/30 * * * *"
     },

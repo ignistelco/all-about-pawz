@@ -193,6 +193,36 @@ async function ensurePlanForGiftCardOrder(orderId: string): Promise<void> {
   }
 }
 
+/** Contract step 11 on the no-Stripe path: record the order's
+ *  per-seller settlements (and execute any that are due immediately)
+ *  for a paid gift-card-only order — the sellers are owed their
+ *  shares even though no card payment exists; the platform pays
+ *  from the gift-card liability it already holds. Same idempotency
+ *  and failure isolation as the plan convergence above; the
+ *  webhook's step 2e is the twin of this call. */
+async function ensureSettlementsForGiftCardOrder(orderId: string): Promise<void> {
+  try {
+    const { recordOrderSettlements, executeDueSettlements } = await import(
+      "@/lib/settlement/settlement"
+    )
+    const { pgQuery } = await import("@/lib/pg")
+    const client = {
+      query: async (text: string, params?: unknown[]) => ({
+        rows: await pgQuery(text, params as any[]),
+      }),
+    }
+    const rec = await recordOrderSettlements(client as any, {
+      tenantId: TENANT_ID,
+      orderId,
+    })
+    if (rec.available && !rec.destination && (rec.recorded > 0 || rec.existing > 0)) {
+      await executeDueSettlements(client as any, { tenantId: TENANT_ID, orderId })
+    }
+  } catch (e: any) {
+    console.error("[shop/checkout] seller settlements failed:", e?.message)
+  }
+}
+
 /** Finalize a gift-card-only order (the card covers the whole total,
  *  so there is no Stripe payment): the same paid-flip + debit +
  *  receipt the unified intent route runs, driven entirely from the
@@ -211,6 +241,7 @@ async function finalizeGiftCardOnlyOrder(
       // step-8 fulfillment plan, so a plan failure on the first pass
       // is retried by any later finalize.
       await ensurePlanForGiftCardOrder(orderId)
+      await ensureSettlementsForGiftCardOrder(orderId)
       return { ok: true }
     }
     const meta = (row.metadata || {}) as any
@@ -222,6 +253,7 @@ async function finalizeGiftCardOnlyOrder(
     })
     await redeemGiftCardForOrder(orderId)
     await ensurePlanForGiftCardOrder(orderId)
+    await ensureSettlementsForGiftCardOrder(orderId)
     try {
       const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
       await enrollCustomer({ email: ctx.email, source: "purchase" })

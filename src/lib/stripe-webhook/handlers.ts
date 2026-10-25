@@ -1065,6 +1065,55 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] fulfillment plan failed:", e?.message)
       }
 
+      // 2e. SELLER SETTLEMENTS (contract step 11) — persist the
+      //     per-(order, seller) settlement records now that the
+      //     order is finalized paid: one record per seller with
+      //     lines on the order, gross share from the order's own
+      //     snapshot/lines, commission through the accrual engine's
+      //     fee resolver, net recorded against the order. Runs AFTER
+      //     the attribution backfill (2b: seller orders exist), the
+      //     destination stamp backfill (2c: a destination charge is
+      //     recognized as such) and the fulfillment plan (2d). Like
+      //     the plan it runs on EVERY finalization and keys on
+      //     (order, seller) identity — re-drives insert nothing
+      //     twice. Collect-leg settlements due immediately (no
+      //     recorded payout delay) execute their transfer in the
+      //     same pass; delayed ones wait for the settlement cron.
+      //     Failure-isolated like the other steps, logged loudly —
+      //     a missing settlement is a seller-money defect, never a
+      //     reason to strand a payment. Until migration 20261197 is
+      //     applied live, the writer's probe reports the store
+      //     absent and this step no-ops.
+      try {
+        const { recordOrderSettlements, executeDueSettlements } = await import(
+          "@/lib/settlement/settlement"
+        )
+        await withPg(async (c) => {
+          const rec = await recordOrderSettlements(c as any, {
+            tenantId: TENANT_ID(),
+            orderId: String(commerceOrderId),
+          })
+          if (rec.available && (rec.recorded > 0 || rec.blocked)) {
+            console.log(
+              `[stripe/webhook] settlements: order=${commerceOrderId} recorded=${rec.recorded} existing=${rec.existing} destination=${rec.destination}${rec.blocked ? ` blocked=${rec.blocked}` : ""}`,
+            )
+          }
+          if (rec.available && !rec.destination && (rec.recorded > 0 || rec.existing > 0)) {
+            const exec = await executeDueSettlements(c as any, {
+              tenantId: TENANT_ID(),
+              orderId: String(commerceOrderId),
+            })
+            if (exec.available && (exec.executed > 0 || exec.repaired > 0 || exec.failed > 0)) {
+              console.log(
+                `[stripe/webhook] settlement execution: order=${commerceOrderId} executed=${exec.executed} repaired=${exec.repaired} settledZero=${exec.settledZero} failed=${exec.failed}${exec.gate ? ` gate=${exec.gate}` : ""}`,
+              )
+            }
+          }
+        })
+      } catch (e: any) {
+        console.error("[stripe/webhook] seller settlements failed:", e?.message)
+      }
+
       // 3. Decrement inventory + log fulfillment event.
       // Claim-gated (step 7): only the finalization that flipped the
       // order runs these. The decrement ALSO dedupes on its source
@@ -1432,6 +1481,75 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
     }
   } catch (e: any) {
     console.error("[stripe/webhook] affiliate refund reversal failed:", e?.message)
+  }
+
+  // ---- SELLER SETTLEMENT REVERSAL (contract step 11) ----
+  // Apportion the refund across the order's per-seller settlements
+  // and reverse what was transferred: each succeeded refund on the
+  // charge is applied by its own Stripe refund id (the reversal
+  // records key on (refund, settlement), so a redelivery or a later
+  // cumulative event never reverses twice), the platform commission
+  // on the refunded portion reverses at the rate it was charged, and
+  // a still-pending settlement is reduced in place instead. The
+  // order resolves through the PERSISTED provider mapping
+  // (commerce_orders.stripe_payment_intent_id), never metadata.
+  // Line-level refund detail is not carried by this event, so
+  // apportionment is by remaining gross share — the contract's
+  // fallback rule. Best-effort: the refund stands regardless.
+  try {
+    const piId =
+      typeof charge?.payment_intent === "string"
+        ? charge.payment_intent
+        : ((charge?.payment_intent as any)?.id ?? null)
+    if (piId) {
+      const { data: ordRows } = await supabase
+        .from("commerce_orders")
+        .select("id")
+        .eq("stripe_payment_intent_id", piId)
+        .limit(1)
+      const orderId = ordRows?.[0]?.id
+      if (orderId) {
+        const refundList = Array.isArray((charge as any)?.refunds?.data)
+          ? ((charge as any).refunds.data as any[]).filter(
+              (r) => r?.id && r?.status === "succeeded" && Number(r?.amount || 0) > 0,
+            )
+          : []
+        // The charge resource always carries its refunds list; the
+        // synthetic entry is a defensive fallback keyed on the
+        // cumulative refunded amount (the same identity the ledger
+        // guard above uses) — apportionment caps by remaining gross
+        // keep a cumulative over-ask from over-reversing.
+        const refundsToApply =
+          refundList.length > 0
+            ? refundList.map((r) => ({ id: String(r.id), amountCents: Math.round(Number(r.amount)) }))
+            : refundAmount > 0
+              ? [{ id: `charge_refunded:${charge.id}:${Math.round(refundAmount * 100)}`, amountCents: Math.round(refundAmount * 100) }]
+              : []
+        const chargeTransferId =
+          typeof (charge as any)?.transfer === "string" ? String((charge as any).transfer) : null
+        for (const r of refundsToApply) {
+          await withPg(async (c) => {
+            const { applyRefundToSettlements } = await import("@/lib/settlement/settlement")
+            const out = await applyRefundToSettlements(c as any, {
+              tenantId: TENANT_ID(),
+              orderId: String(orderId),
+              refund: {
+                stripeRefundId: r.id,
+                amountCents: r.amountCents,
+                chargeTransferId,
+              },
+            })
+            if (out.available && (out.allocations > 0 || out.failed > 0)) {
+              console.log(
+                `[stripe/webhook] settlement refund apportionment: order=${orderId} refund=${r.id} allocations=${out.allocations} reversedNet=$${(out.reversedNetCents / 100).toFixed(2)} unapportioned=$${(out.unapportionedCents / 100).toFixed(2)} failed=${out.failed}`,
+              )
+            }
+          })
+        }
+      }
+    }
+  } catch (e: any) {
+    console.error("[stripe/webhook] settlement refund apportionment failed:", e?.message)
   }
 }
 

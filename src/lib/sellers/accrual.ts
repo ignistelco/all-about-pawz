@@ -100,11 +100,23 @@
 // collect-then-transfer leg would pay the seller twice. Orders
 // without the stamp flow through the full netting below, unchanged.
 
-// NOT HERE, named rather than faked: refund clawbacks against accrued
-// orders (seller_refunds has no accrual link yet — a refund on an
-// accrued order is handled today by an A5 hold, recorded by hand) and
-// disbursement itself (the Trust Center Connect follow-on owns it;
-// these records are what it will execute against).
+// SETTLEMENT-OWNED ORDERS (contract step 11, 2026-10-25): orders
+// whose finalization recorded per-seller settlements on the collect
+// leg (lib/settlement — seller_settlements) are stamped
+// metadata.settlement_owned and are EXCLUDED from this claim: the
+// settlement layer owns their per-order money (records at
+// finalization, transfers through the payout pipeline), and this
+// engine paying them again would pay the seller twice. Destination-
+// charge orders are NOT settlement-owned — they keep the record-only
+// treatment above. Refund apportionment against settled orders
+// lives in lib/settlement (seller_settlement_reversals), closing the
+// clawback gap named below for settlement-owned orders; a refund on
+// an order accrued HERE (pre-settlement orders) is still handled by
+// an A5 hold, recorded by hand.
+//
+// NOT HERE, named rather than faked: disbursement itself (the Trust
+// Center Connect follow-on owns it; these records are what it will
+// execute against).
 // ---------------------------------------------------------------------------
 
 import { writeSellerAudit } from "@/lib/sellers/audit";
@@ -174,9 +186,11 @@ export type AccrualSellerResult = {
   reserve_withheld: number;
 };
 
-type ResolvedFee = {
+export type ResolvedFee = {
   source: FeeSource;
+  /** Schedule PERCENT scale (seller_fee_schedules.rate units). */
   rate: number | null;
+  /** Flat amount in DOLLARS (seller_fee_schedules.flat_amount units). */
   flat: number | null;
 };
 
@@ -185,10 +199,66 @@ const NO_FEE: ResolvedFee = { source: "none", rate: null, flat: null };
 /** One fee's amount on one money basis: rate % of the basis when a
  *  rate is set, else the flat amount capped at the basis — the exact
  *  computation the referral fee has always used. */
-function feeOnBasis(fee: ResolvedFee, basis: number): number {
+export function feeOnBasis(fee: ResolvedFee, basis: number): number {
   if (fee.rate !== null) return money(basis * (fee.rate / 100));
   if (fee.flat !== null) return Math.min(money(fee.flat), basis);
   return 0;
+}
+
+/**
+ * THE fee resolution — one definition for every surface that strips
+ * platform fees from a seller's money (this accrual engine, the
+ * destination-charge resolver in lib/sellers/connect, and the
+ * per-order settlement writer in lib/settlement). Per fee type:
+ * seller schedule -> tenant-default schedule -> none. Category-scoped
+ * rows never apply to a whole-order computation. REFERRAL alone
+ * falls back to the seller's commission_rate when it has no schedule
+ * (its legacy behavior); no other type falls back to it, and a type
+ * with no active schedule charges nothing — a rate is never invented.
+ */
+export async function resolveSellerFeeSchedules(
+  client: Client,
+  tenantId: string,
+  sellerId: string,
+  commissionRate: number | null | undefined,
+): Promise<Record<FeeType, ResolvedFee>> {
+  const resolved = {} as Record<FeeType, ResolvedFee>;
+  for (const feeType of FEE_TYPES) {
+    const { rows: feeRows } = await client.query(
+      `SELECT seller_id, rate::float AS rate, flat_amount::float AS flat_amount
+         FROM public.seller_fee_schedules
+        WHERE tenant_id = $1 AND fee_type = $3 AND category_id IS NULL
+          AND (seller_id = $2::uuid OR seller_id IS NULL)
+          AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
+          AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
+        ORDER BY (seller_id IS NULL) ASC, created_at DESC
+        LIMIT 1`,
+      [tenantId, sellerId, feeType],
+    );
+    const feeRow = feeRows[0];
+    resolved[feeType] =
+      feeRow && (feeRow.rate !== null || feeRow.flat_amount !== null)
+        ? {
+            source: feeRow.seller_id ? "seller_schedule" : "default_schedule",
+            rate: feeRow.rate !== null ? Number(feeRow.rate) : null,
+            flat: feeRow.flat_amount !== null ? Number(feeRow.flat_amount) : null,
+          }
+        : NO_FEE;
+  }
+  if (
+    resolved.referral.source === "none" &&
+    commissionRate !== null &&
+    commissionRate !== undefined
+  ) {
+    // commission_rate is a 0..1 FRACTION (its CHECK) — converted to
+    // the schedule PERCENT scale so feeOnBasis applies uniformly.
+    resolved.referral = {
+      source: "commission_rate",
+      rate: Number(commissionRate) * 100,
+      flat: null,
+    };
+  }
+  return resolved;
 }
 
 export type AccrualSummary = {
@@ -230,6 +300,7 @@ export async function accrueSellerEarnings(
         AND o.fulfillment_status = 'delivered'
         AND lower(o.status) NOT IN ('cancelled', 'canceled', 'refunded', 'void')
         AND o.metadata->>'earnings_accrued_at' IS NULL
+        AND o.metadata->>'settlement_owned' IS NULL
         AND ${FIRST_NUMBER} IS NOT NULL
       ORDER BY o.created_at ASC
       FOR UPDATE OF o`,
@@ -256,6 +327,7 @@ export async function accrueSellerEarnings(
           AND o.fulfillment_status = 'delivered'
           AND lower(o.status) NOT IN ('cancelled', 'canceled', 'refunded', 'void')
           AND o.metadata->>'earnings_accrued_at' IS NULL
+          AND o.metadata->>'settlement_owned' IS NULL
           AND ${FIRST_NUMBER} IS NULL`,
       [tenantId],
     );
@@ -297,46 +369,15 @@ export async function accrueSellerEarnings(
     const seller = sellerRows[0];
     if (!seller) continue;
 
-    // Fee resolution, per type: seller schedule -> tenant-default
-    // schedule -> none. Category-scoped rows never apply to a
-    // whole-order accrual. Referral alone falls back to the seller's
-    // commission_rate when it has no schedule (its legacy behavior).
-    const resolved = {} as Record<FeeType, ResolvedFee>;
-    for (const feeType of FEE_TYPES) {
-      const { rows: feeRows } = await client.query(
-        `SELECT seller_id, rate::float AS rate, flat_amount::float AS flat_amount
-           FROM public.seller_fee_schedules
-          WHERE tenant_id = $1 AND fee_type = $3 AND category_id IS NULL
-            AND (seller_id = $2::uuid OR seller_id IS NULL)
-            AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
-            AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
-          ORDER BY (seller_id IS NULL) ASC, created_at DESC
-          LIMIT 1`,
-        [tenantId, sellerId, feeType],
-      );
-      const feeRow = feeRows[0];
-      resolved[feeType] =
-        feeRow && (feeRow.rate !== null || feeRow.flat_amount !== null)
-          ? {
-              source: feeRow.seller_id ? "seller_schedule" : "default_schedule",
-              rate: feeRow.rate !== null ? Number(feeRow.rate) : null,
-              flat: feeRow.flat_amount !== null ? Number(feeRow.flat_amount) : null,
-            }
-          : NO_FEE;
-    }
-    if (
-      resolved.referral.source === "none" &&
-      seller.commission_rate !== null &&
-      seller.commission_rate !== undefined
-    ) {
-      // commission_rate is a 0..1 FRACTION (its CHECK) — converted to
-      // the schedule PERCENT scale so feeOnBasis applies uniformly.
-      resolved.referral = {
-        source: "commission_rate",
-        rate: Number(seller.commission_rate) * 100,
-        flat: null,
-      };
-    }
+    // Fee resolution, per type — THE shared resolver above (seller
+    // schedule -> tenant-default schedule -> none; referral alone
+    // falls back to the seller's commission_rate).
+    const resolved = await resolveSellerFeeSchedules(
+      client,
+      tenantId,
+      sellerId,
+      seller.commission_rate,
+    );
     const feeSource = resolved.referral.source;
 
     // Per-order types charge on every order in the run; storage is

@@ -4,6 +4,7 @@ import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } fro
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { deriveSellerPayoutDelay } from "@/lib/sellers/payout-delay";
 import { resolveSellerConnectState } from "@/lib/sellers/connect";
+import { listSellerSettlements } from "@/lib/settlement/settlement";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
-      const [wallet, walletTransactions, payouts, statements, taxDocuments, methods, fees, disputes] = await Promise.all([
+      const [wallet, walletTransactions, payouts, statements, taxDocuments, methods, fees, disputes, settlements] = await Promise.all([
         scopedRows(c, "seller_wallets", sellerId),
         // sellerScopedRows passes orderBy through verbatim (its default is
         // already "created_at DESC"), so the ledger reads newest first.
@@ -57,6 +58,14 @@ export async function GET() {
         // surface; the count is surfaced here so the H.8 leaf is
         // reachable from Payments, where the tree puts it.
         scopedRows(c, "seller_disputes", sellerId, "created_at DESC"),
+        // Per-order settlements (contract step 11): the seller's
+        // share of every finalized order — gross / commission / net,
+        // the settlement state, and refund reversals against it.
+        // Probe-guarded in the reader: [] until migration 20261197
+        // is applied, never an error on this surface. Amounts are
+        // named *_cents (the settlement store's unit), unlike the
+        // dollar money columns above.
+        listSellerSettlements(c as any, tenant, sellerId).catch(() => []),
       ]);
       const connect = await resolveSellerConnectState(c, tenant, sellerId);
       return {
@@ -68,6 +77,7 @@ export async function GET() {
         methods,
         fees,
         disputes,
+        settlements,
         connect,
       };
     });
