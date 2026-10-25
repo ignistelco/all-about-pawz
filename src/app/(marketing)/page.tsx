@@ -8,7 +8,7 @@ import { NewsletterForm } from "@/components/site/islands/newsletter-form"
 import { HomeShopBento } from "@/components/site/islands/home-shop-bento"
 import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
 import { AapawzLanding } from "@/components/site/landing/AapawzLanding"
-import { getLandingProducts } from "@/components/site/landing/landing-products"
+import { getLandingProducts, EMPTY_LANDING_BUCKETS } from "@/components/site/landing/landing-products"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
 import { resolveSiteTemplate } from "@/lib/site-templates-db"
@@ -212,7 +212,7 @@ export default async function HomePage() {
   // grid automatically. This does NOT reintroduce the 2026-10-22
   // empty-grid-in-ISR bug: that parked [] in the shared cache for 600s;
   // this path caches nothing.
-  let landingProducts: Awaited<ReturnType<typeof getLandingProducts>> = []
+  let landingProducts: Awaited<ReturnType<typeof getLandingProducts>> = EMPTY_LANDING_BUCKETS
   try {
     landingProducts = await getLandingProducts()
   } catch (e) {

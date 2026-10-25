@@ -49,7 +49,8 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/wizard/cart-store';
-import type { LandingProduct } from '@/components/site/landing/landing-products';
+import type { LandingBuckets } from '@/components/site/landing/landing-products';
+import { EMPTY_LANDING_BUCKETS } from '@/components/site/landing/landing-products';
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { loadSessionBootstrap, refreshSessionBootstrap } from '@/lib/session-bootstrap';
@@ -125,7 +126,7 @@ const ACCOUNT_LINKS: {
 
 
 
-export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }) {
+export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?: LandingBuckets }) {
   const router = useRouter();
 
   // REAL bag — the same store the whole application shares
@@ -177,13 +178,24 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
   // Product grid — REAL catalog products passed from the server page
   // (landing-products.ts loads them from the live taxonomy + enterprise
-  // catalog). Filter pills follow the marketplace design ("All products" +
-  // the five animals) and the sort select matches the marketplace toolbar.
-  // The cards are the ONE shared MarketProductCard (7 elements: category /
-  // name / stars / price / seller / Like / Discuss — no description on the
-  // card) — every card routes to its REAL /products/<slug> page.
+  // catalog as PER-ANIMAL BUCKETS of 8). Filter pills follow the
+  // marketplace design ("All products" + the five animals). There is NO
+  // sort control: the grid holds exactly 8 products (owner directive
+  // 2026-10-25 — "why do we have a sort on a grid that only has eight
+  // products?"). The cards are the ONE shared MarketProductCard (7
+  // elements: category / name / stars / price / seller / Like / Discuss
+  // — no description on the card) — every card routes to its REAL
+  // /products/<slug> page.
   const [activeFilter, setActiveFilter] = useState<FilterKey>('All');
-  const [gridSort, setGridSort] = useState<'featured' | 'price-low' | 'price-high' | 'rating'>('featured');
+
+  // Category rail — the Shop by Category card rail scrolls horizontally;
+  // the small arrow buttons in its section head drive it (owner
+  // directive 2026-10-25: "you just need a small arrow" — the arrows are
+  // what let the rail carry more cards than fit on screen).
+  const catRailRef = useRef<HTMLDivElement | null>(null);
+  const scrollCatRail = (dir: 1 | -1) => {
+    catRailRef.current?.scrollBy({ left: dir * 344, behavior: 'smooth' });
+  };
 
   // Quick-look is retired (owner directive 2026-10-22: path-based routing —
   // cards route to the REAL /products/<slug> pages with their own metadata).
@@ -291,23 +303,9 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
     router.push('/shop/bag');
   };
 
-  // Filtered + sorted products — REAL catalog items grouped by animal,
-  // capped at the grid's 8 (4 columns × 2 rows).
-  const filteredProducts = (() => {
-    const base = activeFilter === 'All'
-      ? products
-      : products.filter((p) => p.animal === activeFilter);
-    switch (gridSort) {
-      case 'price-low':
-        return [...base].sort((a, b) => (a.priceCents ?? 0) - (b.priceCents ?? 0));
-      case 'price-high':
-        return [...base].sort((a, b) => (b.priceCents ?? 0) - (a.priceCents ?? 0));
-      case 'rating':
-        return [...base].sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
-      default:
-        return base;
-    }
-  })();
+  // The active filter's bucket — REAL catalog items, exactly the grid's
+  // 8 (4 columns × 2 rows) under every filter, All included.
+  const filteredProducts = products[activeFilter] ?? [];
 
   return (
     <MarketChromeProvider toast={triggerToast} openPawzsly={openPawzsly}>
@@ -639,9 +637,17 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                   Shop by <em>category.</em>
                 </h2>
               </div>
+              <div className="railnav" role="group" aria-label="Scroll categories">
+                <button type="button" aria-label="Scroll categories back" onClick={() => scrollCatRail(-1)}>
+                  ‹
+                </button>
+                <button type="button" aria-label="Scroll categories forward" onClick={() => scrollCatRail(1)}>
+                  ›
+                </button>
+              </div>
             </div>
           </div>
-          <div className="catmosaic">
+          <div className="catmosaic" ref={catRailRef}>
             <Link className="cattile tall" href="/shop/dog/dog-toys">
               <img
                 src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/32f6d9f6-aa26-4e9b-85e5-b2e4b0c7dcca/hero.jpg"
@@ -697,6 +703,37 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                 referrerPolicy="no-referrer"
               />
               <span className="catlabel">Flea & Tick</span>
+            </Link>
+            {/* Added with the rail arrows (2026-10-25): more cards, by
+                shopping intent — real taxonomy nodes with their live
+                hero images (censused 2026-10-25: Health & Wellness 382
+                items, Grooming 349, Collars, Leashes & Apparel 254).
+                Dog Food (1,729) and Cat Food (1,119) join this rail the
+                moment their taxonomy nodes carry hero images — neither
+                node has one today (named data debt, 2026-10-25 audit). */}
+            <Link className="cattile" href="/shop/dog/health-wellness">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/e15213ef-3a27-510e-8ed3-717239228ea9/hero.jpg"
+                alt="Dog health and wellness"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Health & Wellness</span>
+            </Link>
+            <Link className="cattile" href="/shop/dog/grooming">
+              <img
+                src="https://cdn.shopify.com/s/files/1/0513/3411/9586/files/Group_Travel_Hypo.png?v=1775745495"
+                alt="Dog grooming"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Grooming</span>
+            </Link>
+            <Link className="cattile" href="/shop/dog/collars-leashes-harnesses">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/8579fb24-05fd-5c9e-926a-8fd097acc288/hero.jpg"
+                alt="Collars, leashes and apparel for dogs"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Collars & Leashes</span>
             </Link>
           </div>
         </section>
@@ -948,22 +985,6 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                   </button>
                 ))}
               </div>
-              <label className="sortlabel">
-                Sort{' '}
-                <select
-                  id="productSort"
-                  aria-label="Sort products"
-                  value={gridSort}
-                  onChange={(e) =>
-                    setGridSort(e.target.value as typeof gridSort)
-                  }
-                >
-                  <option value="featured">Featured</option>
-                  <option value="price-low">Price: low to high</option>
-                  <option value="price-high">Price: high to low</option>
-                  <option value="rating">Top rated</option>
-                </select>
-              </label>
               <span
                 className="productcount"
                 id="productCount"
