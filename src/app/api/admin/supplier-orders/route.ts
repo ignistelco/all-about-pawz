@@ -3,6 +3,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { sendEmail } from "@/lib/email"
+import { deferWork } from "@/lib/defer"
 import { orderShippedHtml } from "@/lib/email/templates/commerce"
 import { getCurrentUser } from "@/lib/auth/server"
 
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
       }
       if (row.customer_email) {
         const items: any[] = Array.isArray(row.items) ? row.items : []
-        await sendEmail({
+        await deferWork(() => sendEmail({
           to: row.customer_email,
           template: "order_shipped",
           relatedOrderId: row.order_id,
@@ -97,7 +98,7 @@ export async function POST(req: Request) {
             trackingNumber: tracking,
             itemNames: items.map((i) => String(i.name)),
           }),
-        }).catch((e: any) => console.error("[supplier-orders] shipped email failed:", e?.message))
+        }).catch((e: any) => console.error("[supplier-orders] shipped email failed:", e?.message)))
       }
       return { ok: true }
     }
