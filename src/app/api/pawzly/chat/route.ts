@@ -1236,7 +1236,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available.",
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1531,11 +1531,15 @@ export async function POST(req: NextRequest) {
   if (context === "shop" && urgency !== "EMERGENCY" && products.length > 0) {
     const stripped = reply
       .replace(
-        /\bI\s+(?:can't|cannot|am unable to|won't)\s+(?:name|recommend|suggest)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|pick out|choose|select|point to|single out)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
         "",
       )
       .replace(
-        /\bI['’]m unable to\s+(?:name|recommend|suggest)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\bI['’]m\s+unable to\s+(?:name|recommend|suggest|list|hand-?pick|pick out|choose|select)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+do(?:n't| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!]*[.?!]/gi,
         "",
       )
       .replace(/\s{2,}/g, " ")
