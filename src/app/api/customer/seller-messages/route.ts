@@ -67,6 +67,9 @@ export async function GET(req: NextRequest) {
     }
     return { threads: threads.rows, messages }
   })
+  // withPg null = the read itself failed; never serve that as an
+  // empty inbox (same rule as the orders/tracking fix).
+  if (!out) return NextResponse.json({ error: "Messages are unavailable right now." }, { status: 500 })
   return NextResponse.json(out)
 }
 
@@ -134,6 +137,7 @@ export async function POST(req: NextRequest) {
     return { threadId, message: msg.rows[0] }
   })
 
+  if (!out) return NextResponse.json({ error: "Messages are unavailable right now." }, { status: 500 })
   if ((out as any)?.notFound) return NextResponse.json({ error: "That conversation isn't on your account." }, { status: 404 })
   if ((out as any)?.badSeller) return NextResponse.json({ error: "That shop can't take messages right now." }, { status: 400 })
   return NextResponse.json({ ok: true, ...(out as object) }, { status: 201 })
