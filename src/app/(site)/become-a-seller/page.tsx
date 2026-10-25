@@ -39,7 +39,7 @@ export default function BecomeASellerPage() {
             <h1>
               Your business.
               <br />
-              <span className="headline-accent">More pawsibilities.</span>
+              <span className="headline-accent">More pawzsibilities.</span>
             </h1>
             <p>
               Bring your products and services to a community that puts
