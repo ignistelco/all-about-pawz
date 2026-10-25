@@ -100,14 +100,15 @@ export function BagClient({
     loadSession()
   }, [loadSession])
 
-  // CHECKOUT (owner directive 2026-10-24, reversing the 2026-10-21
-  // custom-page directive): the bag hands off to the shop checkout
-  // wizard (/shop?checkout=1), which collects contact + shipping and
-  // redirects to the branded Stripe-hosted Checkout page. The hosted
-  // route enforces the sign-in gate server-side (401 → /access-customer),
-  // and the bag persists in the shared cart store either way.
+  // CHECKOUT (Marketplace Closed-Loop Contract, 2026-10-25): ONE
+  // bag, ONE checkout — the bag hands off to the custom checkout page
+  // (/shop/checkout), a single branded page (express wallets, contact
+  // + delivery, rated shipping, promo + gift card as quote inputs,
+  // Payment Element) fed by this same persisted cart store. Guest
+  // checkout works there; the bag is reviewed HERE, and is not
+  // reviewed a second time inside checkout.
   const proceedToCheckout = () => {
-    router.push("/shop?checkout=1")
+    router.push("/shop/checkout")
   }
 
   const byId = useMemo(() => {

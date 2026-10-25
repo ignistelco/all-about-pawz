@@ -26,7 +26,7 @@ import { track, priceToDollars, identifyViewer, affiliateCodeFromUrl } from "@/l
 // the checkout POST and is re-validated + debited server-side, so this
 // field can never spend a card by itself.
 // ---------------------------------------------------------------------------
-function GiftCardField() {
+export function GiftCardField() {
   const s = useCart()
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
