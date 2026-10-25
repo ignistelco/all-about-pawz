@@ -757,16 +757,19 @@ export async function queryEnterpriseTaxProducts(opts: {
   perPage?: number
   filters?: EntGridFilters
 }): Promise<EntGridResult> {
-  // v2 — price-bounds units fix (gridFilterWhere now compares DOLLAR bounds
-  // against the dollar price column): bumped so entries parked by the
-  // pre-fix code can never shadow the corrected query.
-  const key = `ent:taxgrid:v2:${JSON.stringify([
-    opts.nodeIds,
-    opts.sort || "best-selling",
-    opts.page ?? 1,
-    opts.perPage ?? 48,
-    opts.filters ?? {},
-  ])}`
+  // CANONICAL GRID KEY (slice 1c): the hero slider and the PLP grid ask
+  // for the SAME unfiltered page-1 result but spell the filters
+  // differently — the slider passes {} while the grid passes
+  // { priceBucket: null, rating: null, facets: {}, … } (JSON keeps the
+  // nulls, drops the undefineds), and the node list arrives in
+  // different orders. The old key baked the raw spelling in, so the
+  // slider re-ran the heaviest grid query under a second key. The
+  // canonical form below collapses every spelling that gridFilterWhere
+  // treats identically (null/undefined/empty, case, order) into one key,
+  // so the slider reuses the grid's result at BOTH cache layers.
+  // v3 — key-shape bump so entries parked by the pre-canonical code
+  // can never shadow the unified key.
+  const key = `ent:taxgrid:v3:${canonicalGridKey(opts.nodeIds, opts.sort, opts.page, opts.perPage, opts.filters)}`
   // SHARED Next data cache (owner directive 2026-10-21): one execution
   // serves every instance; the closure captures opts, so the full key
   // string rides as the keyPart.
@@ -792,10 +795,55 @@ async function queryEnterpriseTaxProductsUncached(opts: {
   // Cross-request TTL cache: the isolated scope filter takes 90s on Supabase's
   // throttled free-tier compute. Cache grid results for 5 minutes so repeated
   // browsing doesn't re-run the scan. Stale-while-revalidate means the first
-  // view pays the cost, every view after is instant.
-  const cacheKey = `grid:${[...opts.nodeIds].sort().join(",")}:${sort}:${page}:${perPage}:${JSON.stringify(filters)}`
+  // view pays the cost, every view after is instant. The key is the SAME
+  // canonical form as the outer layer, so the slider and the grid share
+  // this entry too (see queryEnterpriseTaxProducts).
+  const cacheKey = `grid:${canonicalGridKey(opts.nodeIds, sort, page, perPage, filters)}`
 
   return cached(cacheKey, 5 * 60 * 1000, () => buildGridResult(opts.nodeIds, sort, page, perPage, filters))
+}
+
+/**
+ * Canonical identity of one grid query. Two option spellings map to one
+ * key exactly when gridFilterWhere builds the same WHERE clause from
+ * them: null/undefined/empty facets and availability are all "no
+ * clause"; priceBucket/rating null is "no clause"; q and brands are
+ * lowercased by the filter builder, facet values are lowercased too,
+ * and multi-value lists are conjunctions/disjunctions whose order does
+ * not change the clause. Node ids are sorted (scope is a SET). The
+ * original opts are still passed to buildGridResult untouched — only
+ * the key is canonicalized, so a normalization slip can cost a cache
+ * hit, never a wrong result.
+ */
+function canonicalGridKey(
+  nodeIds: string[],
+  sort: string | undefined,
+  page: number | undefined,
+  perPage: number | undefined,
+  filters: EntGridFilters | undefined,
+): string {
+  const nodes = [...nodeIds].sort()
+  const normSort = GRID_SORT[sort || "best-selling"] ? (sort || "best-selling") : "best-selling"
+  const normPage = Math.max(1, page ?? 1)
+  const normPerPage = Math.max(1, Math.min(48, perPage ?? 48))
+  const f = filters ?? {}
+  const canon: Record<string, unknown> = {}
+  if (f.minPrice != null) canon.minPrice = f.minPrice
+  if (f.maxPrice != null) canon.maxPrice = f.maxPrice
+  if (f.priceBucket) canon.priceBucket = f.priceBucket
+  if (f.rating != null) canon.rating = f.rating
+  if (f.availability && f.availability.length > 0) canon.availability = [...f.availability].sort()
+  if (f.q && f.q.trim().length > 0) canon.q = f.q.trim().toLowerCase()
+  if (f.brands && f.brands.length > 0) canon.brands = f.brands.map((b) => b.toLowerCase()).sort()
+  if (f.facets) {
+    const facets: Record<string, string[]> = {}
+    for (const k of Object.keys(f.facets).sort()) {
+      const vals = (f.facets[k] ?? []).map((v) => String(v).toLowerCase()).filter(Boolean)
+      if (vals.length > 0) facets[k] = [...vals].sort()
+    }
+    if (Object.keys(facets).length > 0) canon.facets = facets
+  }
+  return JSON.stringify([nodes, normSort, normPage, normPerPage, canon])
 }
 
 /** Shared row shape: the live grid tail and the materialized

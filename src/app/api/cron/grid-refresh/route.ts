@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Pool } from "pg";
+import { pgConnectionString } from "@/lib/pg";
+import { refreshGridCards } from "@/lib/shop/grid-refresh";
+import { TENANT_ID } from "@/lib/crm/enterprise";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+// ---------------------------------------------------------------------------
+// GET/POST /api/cron/grid-refresh — server-side rebuild of
+//        shop_grid_cards (20261181). The Management API SQL endpoint
+//        is in 544 outage, so the fill runs here, on the Vercel
+//        runtime, over the app's own pooler connection — with a
+//        dedicated long-timeout client, never the shared 8s render
+//        pool. The refresh fills a staging table and swaps it in
+//        atomically (see lib/shop/grid-refresh): a partial or failed
+//        fill is never served.
+//
+// Gate: CRON_SECRET — the same rule as /api/cron/seller-kpi-rollup
+// (Authorization: Bearer <secret> or ?secret=<secret>; when
+// CRON_SECRET is not set the route is open, matching the platform's
+// cron pattern). Scheduling in vercel.json is NOT added here — cron
+// registration belongs to the crons slice.
+// ---------------------------------------------------------------------------
+
+function authorized(req: NextRequest): boolean {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return true;
+  const auth = req.headers.get("authorization");
+  const querySecret = req.nextUrl.searchParams.get("secret");
+  return auth === `Bearer ${cronSecret}` || querySecret === cronSecret;
+}
+
+async function run() {
+  if (!pgConnectionString) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
+  const pool = new Pool({
+    connectionString: pgConnectionString,
+    max: 1,
+    ssl: pgConnectionString.includes("supabase.com") ? { rejectUnauthorized: false } : undefined,
+    connectionTimeoutMillis: 30_000,
+    statement_timeout: 270_000,
+  });
+  try {
+    const client = await pool.connect();
+    try {
+      const outcome = await refreshGridCards(client, TENANT_ID());
+      if (outcome.status === "busy") return NextResponse.json({ ok: false, ...outcome }, { status: 409 });
+      if (outcome.status === "failed") return NextResponse.json({ ok: false, ...outcome }, { status: 500 });
+      return NextResponse.json({ ok: true, ...outcome });
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    return NextResponse.json({ ok: false, status: "failed", error: e instanceof Error ? e.message.slice(0, 500) : "grid refresh failed" }, { status: 500 });
+  } finally {
+    await pool.end().catch(() => null);
+  }
+}
+
+export async function GET(req: NextRequest) {
+  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return run();
+}
+
+export async function POST(req: NextRequest) {
+  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return run();
+}
