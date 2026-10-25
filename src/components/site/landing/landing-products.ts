@@ -126,7 +126,13 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
 
 const getLandingProductsShared = unstable_cache(
   async () => getLandingProductsFresh(),
-  ["landing-products-v1"],
+  // v2 (2026-10-25): the cross-department dedupe changed the result
+  // shape, and the v1 entry — computed by the old code — kept serving
+  // the duplicated grid (PETKIT cleaning set + desiccant in both the
+  // Dog and Cat slots) fleet-wide past the fix. A logic change that
+  // alters the payload bumps the key; stale entries are never a
+  // correct cache.
+  ["landing-products-v2"],
   { revalidate: 600, tags: ["catalog", "landing"] },
 )
 
