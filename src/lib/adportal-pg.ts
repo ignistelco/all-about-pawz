@@ -9,12 +9,24 @@ import { Pool, type QueryResultRow } from "pg";
  *
  * Connection details come from DATABASE_URL. The URL parsing is manual
  * because the password contains "!!" which can confuse URL parsers.
+ *
+ * POOL DISCIPLINE (recovery fix, 2026-10-24): this pool used to be a
+ * module-scoped singleton on whatever port the URL carried — in
+ * practice the SESSION pooler (:5432), where every client holds a
+ * real server session, duplicated per Turbopack chunk, max 5 each.
+ * The portal estate could therefore pin the project's session cap
+ * by itself (a named root cause of the October saturation). Now:
+ * the pool lives on globalThis (one per process, like lib/pg), the
+ * port is forced to the TRANSACTION pooler (:6543) on pooler hosts —
+ * this module's work is plain single-statement reads/writes, which
+ * is exactly what transaction mode supports — max is 2, and idle
+ * clients release after 15s instead of lingering.
  */
 
-let _pool: Pool | null = null;
+const globalStore = globalThis as unknown as { __aapawzAdportalPgPool?: Pool };
 
 function getPool(): Pool {
-  if (_pool) return _pool;
+  if (globalStore.__aapawzAdportalPgPool) return globalStore.__aapawzAdportalPgPool;
 
   // Try several env var names — Next.js sometimes loads from a nested .env
   // that overrides the project root .env.local. Prefer the explicit Supabase
@@ -48,22 +60,27 @@ function getPool(): Pool {
   }
   const [, user, password, host, portStr, database] = m;
 
-  _pool = new Pool({
+  // Transaction pooler on pooler hosts (see the discipline note at
+  // the top): a :5432 session-pooler port becomes :6543; a direct
+  // db.<ref> host is left alone, mirroring lib/pg's transform.
+  const port = host.includes("pooler.supabase.com") && Number(portStr) === 5432 ? 6543 : Number(portStr);
+
+  const pool = new Pool({
     host,
-    port: Number(portStr),
+    port,
     user,
     password,
     database,
     ssl: { rejectUnauthorized: false },
-    // Supabase pooler limits — stay below their per-project cap
-    max: 5,
-    idleTimeoutMillis: 30_000,
+    max: 2,
+    idleTimeoutMillis: 15_000,
   });
+  globalStore.__aapawzAdportalPgPool = pool;
 
-  return _pool;
+  return pool;
 }
 
 export const pgPool = {
   query: <T extends QueryResultRow>(text: string, params?: unknown[]) => getPool().query<T>(text, params),
-  end: () => _pool?.end(),
+  end: () => globalStore.__aapawzAdportalPgPool?.end(),
 };
