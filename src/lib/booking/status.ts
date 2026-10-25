@@ -50,7 +50,14 @@ export function bookingSignal(b: any): BookingSignal {
   return "pending"
 }
 
-export function signalLabel(s: BookingSignal): string {
+// M1 display-path only (DOCX §7.8): a booking the salon has marked ready
+// for pickup renders as ready for the booker. The signal itself is
+// untouched — no stored status changes and no CHECK changes (adding ready
+// to a CHECK is M4, §7.5). The raw value is checked here so every surface
+// rendering signalLabel shows ready together, in the same change.
+export function signalLabel(s: BookingSignal, rawStatus?: any): string {
+  const raw = String(rawStatus || "").toUpperCase()
+  if (raw === "READY_FOR_PICKUP" || raw === "READY") return "Ready for pickup"
   switch (s) {
     case "pending": return "Pending payment"
     case "booked": return "Booked"

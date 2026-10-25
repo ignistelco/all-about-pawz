@@ -27,7 +27,7 @@ function publicBooking(b: any) {
     id: b.id,
     status: String(b.status || ""),
     signal,
-    signalLabel: signalLabel(signal),
+    signalLabel: signalLabel(signal, b.status),
     paymentStatus: String(b.paymentStatus || ""),
     payMode: b.payMode || null,
     date: b.date,

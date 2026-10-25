@@ -266,7 +266,19 @@ export function supabaseConfigured(): boolean {
 // Role resolution (server-side only — the client is never trusted)
 // ---------------------------------------------------------------------------
 const ADMIN_ROLES = ["owner", "admin", "manager", "platform_admin"];
+// ARCHIVED (§4.2 + owner ruling 2026-10-25): the single ADMIN_ROLES array
+// is superseded by the per-source splits below. platform_admin leaves the
+// MEMBERSHIP comparison only — it is never a tenant_memberships CHECK
+// value, and the audited platform_admins route is untouched. The staff
+// comparison keeps platform_admin via STAFF_ADMIN_ROLES, unchanged.
+const MEMBERSHIP_ADMIN_ROLES = ["owner", "admin", "manager"];
+const STAFF_ADMIN_ROLES = ADMIN_ROLES;
 const GROOMER_ROLES = ["groomer", "stylist", "staff", "bather"];
+// ARCHIVED (§4.2 + owner ruling 2026-10-25): the membership comparison
+// uses MEMBERSHIP_GROOMER_ROLES. stylist/bather are not defined roles and
+// are not membership values; they stay live staff.role values, compared
+// nowhere as membership. GROOMER_ROLES itself is retained, not deleted.
+const MEMBERSHIP_GROOMER_ROLES = ["groomer", "staff"];
 const SELLER_ROLES = ["seller", "seller", "reception"];
 
 function rest<T = any>(client: SupabaseClient): { from: SupabaseClient["from"] } {
@@ -287,7 +299,7 @@ export async function isSupabaseAdmin(authUserId: string): Promise<boolean> {
   } catch { /* table may not exist */ }
   try {
     const { data: ms } = await admin.from("tenant_memberships").select("role, status").eq("user_id", authUserId);
-    return (ms || []).some((m: any) => m.status !== "suspended" && ADMIN_ROLES.includes(String(m.role || "").toLowerCase()));
+    return (ms || []).some((m: any) => m.status !== "suspended" && MEMBERSHIP_ADMIN_ROLES.includes(String(m.role || "").toLowerCase()));
   } catch {
     return false;
   }
@@ -595,7 +607,7 @@ export async function resolvePortalUserLegacyDetailed(authUserId: string): Promi
     if (active) {
       const membershipRole = String(active.role || "").toLowerCase();
       const homeTenantId = (active.tenant_id as string | null) || MASTER_TENANT_ID;
-      if (ADMIN_ROLES.includes(membershipRole)) {
+      if (MEMBERSHIP_ADMIN_ROLES.includes(membershipRole)) {
         return { user: { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole, homeTenantId }, source: "tenant_memberships" };
       }
       if (SELLER_ROLES.includes(membershipRole)) {
@@ -604,7 +616,7 @@ export async function resolvePortalUserLegacyDetailed(authUserId: string): Promi
           stationName: "Seller — Intake & Concierge", membershipRole, homeTenantId,
         }, source: "tenant_memberships" };
       }
-      if (GROOMER_ROLES.includes(membershipRole)) {
+      if (MEMBERSHIP_GROOMER_ROLES.includes(membershipRole)) {
         return { user: { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId }, source: "tenant_memberships" };
       }
       // Unknown staff role → employee/groomer portal by default
@@ -642,12 +654,18 @@ export async function resolvePortalUserLegacyDetailed(authUserId: string): Promi
     // must honor it instead of resurrecting the person as an employee.
     if (staffRow && (staffRow as any).active === false) staffRow = null;
     if (staffRow) {
-      const staffRole = String(staffRow.role || "").toLowerCase();
+      // §4.2 + owner ruling 2026-10-25: 'reception' is not a defined role;
+      // map to staff on read (no row rewrites). A reception staff row
+      // previously matched SELLER_ROLES and routed to Seller — Intake;
+      // it now resolves as staff. SELLER_ROLES itself is byte-identical
+      // per the same ruling; its 'reception' element is unreachable here.
+      const rawStaffRole = String(staffRow.role || "").toLowerCase();
+      const staffRole = rawStaffRole === "reception" ? "staff" : rawStaffRole;
       const name = staffRow.name || nameFromMeta;
       if (SELLER_ROLES.includes(staffRole)) {
         return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "employee", stationName: "Seller — Intake & Concierge", membershipRole: staffRole }, source: "staff" };
       }
-      if (ADMIN_ROLES.includes(staffRole)) {
+      if (STAFF_ADMIN_ROLES.includes(staffRole)) {
         return { user: { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: staffRole }, source: "staff" };
       }
       return { user: { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: staffRole }, source: "staff" };
