@@ -73,6 +73,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/stripe-webhook-worker",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/retention-prune",
       "schedule": "20 6 * * *"
     },

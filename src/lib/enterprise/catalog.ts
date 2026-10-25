@@ -2014,6 +2014,9 @@ export async function decrementInventoryForCartItems(
   await withPg(async (client) => {
     const tenant = DEFAULT_TENANT()
     const warehouseId = await ensureMainWarehouse(client, tenant)
+    // Aggregate per SKU first: the dedupe below keys on the SKU, so two
+    // cart lines for the same SKU must land as ONE movement, not two.
+    const bySku = new Map<string, { qty: number; name: string }>()
     for (const ci of cartItems) {
       const catalogItemId = String(ci?.productId || ci?.id || "")
       const qty = Math.max(1, Number(ci?.quantity || ci?.qty || 1))
@@ -2024,13 +2027,34 @@ export async function decrementInventoryForCartItems(
         [catalogItemId, tenant],
       )
       if (rows.length === 0 || !rows[0].sku_id) continue
-      const skuId = rows[0].sku_id
+      const skuId = String(rows[0].sku_id)
+      const prev = bySku.get(skuId)
+      bySku.set(skuId, {
+        qty: (prev?.qty || 0) + qty,
+        name: prev?.name || ci?.name || catalogItemId,
+      })
+    }
+    for (const [skuId, agg] of bySku) {
+      // SOURCE DEDUPE (contract step 7, business idempotency): a sale
+      // movement already recorded for this (source, SKU) IS this
+      // decrement — a redelivered webhook event, a worker re-drive, or
+      // the session/PI event pair for one order must never decrement
+      // twice. Finalization always decrements the whole cart at once,
+      // so an existing movement means the whole line was applied.
+      const { rows: existing } = await client.query(
+        `SELECT id FROM public.erp_inventory_movements
+          WHERE tenant_id = $1 AND movement_type = 'sale'
+            AND source_type = 'ecommerce_order' AND source_id = $2 AND sku_id = $3
+          LIMIT 1`,
+        [tenant, sourceId, skuId],
+      )
+      if (existing.length > 0) continue
       await client.query(`
         INSERT INTO public.erp_inventory_movements
           (tenant_id, movement_type, sku_id, warehouse_id, quantity, unit_cost,
            source_type, source_id, reason, occurred_at)
         VALUES ($1, 'sale', $2, $3, $4, 0, 'ecommerce_order', $5, $6, now())
-      `, [tenant, skuId, warehouseId, qty, sourceId, `Sale — ${ci?.name || catalogItemId} x${qty}`])
+      `, [tenant, skuId, warehouseId, agg.qty, sourceId, `Sale — ${agg.name} x${agg.qty}`])
     }
   })
 }

@@ -13,6 +13,7 @@
 
 import type { EventEnvelope, PgExecutor } from "./envelope";
 import { PRODUCED_EVENT_TYPES } from "./registry";
+import { stripeWebhookEffectsConsumer } from "../stripe-webhook/effects";
 
 export interface EventConsumer {
   /** Stable subscriber name — part of the consumption row's identity. */
@@ -48,8 +49,13 @@ export const auditMetricsConsumer: EventConsumer = {
   },
 };
 
-/** The consumer set the drain runs in production. */
-export const EVENT_CONSUMERS: EventConsumer[] = [auditMetricsConsumer];
+/** The consumer set the drain runs in production. The stripe-webhook
+ *  effects consumer (contract step 7) sends the webhook worker's
+ *  receipt / membership-notification effects — its types are not §1.2
+ *  registry events; they are worker-internal effect envelopes emitted
+ *  onto this same outbox, deduped at emission and send-once guarded
+ *  in the consumer. */
+export const EVENT_CONSUMERS: EventConsumer[] = [auditMetricsConsumer, stripeWebhookEffectsConsumer];
 
 export function consumersFor(type: string, consumers: EventConsumer[]): EventConsumer[] {
   return consumers.filter((c) => c.subscribesTo === "*" || c.subscribesTo.includes(type));
