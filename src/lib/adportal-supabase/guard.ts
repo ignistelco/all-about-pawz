@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "./env";
  * Returns `null` when Supabase is configured (caller proceeds normally).
  * Returns a 503 JSON response when it isn't — so the API fails cleanly
  * with a useful message instead of a 500 from `createServerClient()` or
- * `pgPool.query()` throwing on empty env vars.
+ * the shared pg pool throwing on empty env vars.
  *
  * Usage at the top of any route handler:
  *
@@ -19,7 +19,9 @@ import { isSupabaseConfigured } from "./env";
  *
  * Pass `requireServiceRole: true` for routes that use `createAdminClient()`
  * (e.g. /api/auth/check-email). Pass `requirePostgres: true` for routes
- * that use the raw `pgPool` (e.g. /api/auth/signup, /api/v1/*).
+ * that use the raw pg pool (historically /api/auth/signup, /api/v1/* —
+ * both now read through the shared lib/pg pool; the retired second pool
+ * in lib/adportal-pg no longer exists).
  */
 export function requireSupabase(options?: {
   requireServiceRole?: boolean;

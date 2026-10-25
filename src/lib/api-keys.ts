@@ -52,13 +52,18 @@ export function hashApiKey(rawSecret: string): string {
  *     created_at, updated_at
  *   )
  *
- * Uses the direct pg pool instead of Prisma to avoid the "prepared statement
- * already exists" error that occurs with Supabase's transaction-mode pooler.
+ * Uses the shared lib/pg pool instead of Prisma to avoid the "prepared
+ * statement already exists" error that occurs with Supabase's
+ * transaction-mode pooler. (The retired second pool in lib/adportal-pg
+ * served this lookup; every query now goes through the shared pool:
+ * transaction pooler, max 5/instance, 8s statement timeout.)
  */
 export async function findApiKeyByRawSecret(rawSecret: string) {
-  const { pgPool } = await import("@/lib/adportal-pg");
+  // Dynamic import keeps the server-only pg driver out of any client bundle
+  // that imports the pure key helpers above.
+  const { pgQueryStrict } = await import("@/lib/pg");
   const hashedKey = hashApiKey(rawSecret);
-  const result = await pgPool.query<{
+  const rows = await pgQueryStrict<{
     id: string;
     user_id: string | null;
     organization_id: string | null;
@@ -74,7 +79,7 @@ export async function findApiKeyByRawSecret(rawSecret: string) {
      LIMIT 1`,
     [hashedKey],
   );
-  const row = result.rows[0];
+  const row = rows[0];
   if (!row) return null;
   if (row.revoked) return null;
   if (row.expires_at && row.expires_at.getTime() < Date.now()) return null;
