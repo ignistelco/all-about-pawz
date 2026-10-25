@@ -529,24 +529,24 @@ export function MarketFooter({
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
             <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
             <Link href="/legal">Sustainability</Link>
-            {/* CCPA/CPRA + GDPR controls (owner directive 2026-10-25):
-                the opt-out must be a permanently available footer link,
-                never only a first-visit banner choice. Both dispatch to
-                the global CookieConsent via window events. */}
+            {/* CCPA/CPRA + GDPR controls (owner principle 2026-10-25):
+                two surfaces, never conflated. Footer DNSMPI is a LINK
+                TO A PAGE (/opt-out#do-not-sell), never a popup modal;
+                the cookie modal belongs to the cookie banner only.
+                The footer "Cookie Preferences" popup button below was
+                removed from render and archived here (placement move,
+                not a feature deletion — the banner modal still renders;
+                reopen it from the Do Not Sell page).
             <button
               type="button"
               className="footlink-btn"
               onClick={() => window.dispatchEvent(new CustomEvent("pawz:open-cookie-preferences"))}
             >
               Cookie Preferences
-            </button>
-            <button
-              type="button"
-              className="footlink-btn"
-              onClick={() => window.dispatchEvent(new CustomEvent("pawz:cookie-opt-out"))}
-            >
+            </button> */}
+            <Link href="/opt-out#do-not-sell">
               Do Not Sell or Share My Personal Information
-            </button>
+            </Link>
           </div>
         </div>
 

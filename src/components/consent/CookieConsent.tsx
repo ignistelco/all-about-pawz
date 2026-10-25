@@ -31,10 +31,11 @@
 //     banner's Customize panel or the Opt-Out Center (/opt-out).
 //   • CCPA/CPRA: the "Do Not Sell or Share My Personal Information" link
 //     records the opt-out (advertising denied; `dns` marker on the
-//     consent record) and is ALSO permanently available in the
-//     banner's Customize panel and the Opt-Out Center — never only
-//     at first visit, and no longer in the footer (owner placement
-//     2026-10-25: banner + hub are the homes).
+//     consent record). Two surfaces, never conflated (owner
+//     principle 2026-10-25): the footer DNSMPI control is a LINK TO
+//     A PAGE (/opt-out#do-not-sell), never a popup modal; the cookie
+//     modal belongs to this banner only and is never popped from the
+//     footer. The Do Not Sell reference here links to that page.
 //
 // The PERSISTENCE is unchanged: one `pawz_cookie_consent` cookie mirrored
 // to localStorage via src/lib/consent.ts, dispatched on window as
@@ -48,9 +49,8 @@
 // PORTALS: admin / groomer / customer portals run on essential
 // cookies only — no banner is rendered there (src/lib/portal-paths.ts).
 // Re-openable anytime via the `pawz:open-cookie-preferences` window
-// event and via the `pawz:cookie-opt-out` event (dispatched by the
-// Opt-Out Center card); the opt-out records immediately and opens
-// this panel to confirm.
+// event — including from the Do Not Sell page itself (page → banner
+// panel is allowed; footer → modal is not).
 // ---------------------------------------------------------------------------
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -183,20 +183,13 @@ export function CookieConsent() {
     setTick((t) => t + 1);
   };
 
-  // Immediate DNSMPI opt-out, shared by the banner link and the
-  // Customize-panel control: essential-only + dns marker, panel stays
-  // open on the confirmation (unlike save(), which closes + clears it).
-  // This is the banner-attached home of "Do Not Sell or Share" — the
-  // control lives here, not in the footer (owner placement 2026-10-25).
-  const doNotSell = () => {
-    persistConsent({ ...ESSENTIAL_ONLY }, undefined, { dns: true });
-    setAnalytics(false);
-    setPersonalization(false);
-    setAdvertising(false);
-    setOptOutNotice(true);
-    setSettingsOpen(true);
-    setTick((t) => t + 1);
-  };
+  // DNSMPI reference (owner principle 2026-10-25, superseding the
+  // banner-attached in-modal opt-out): the Do Not Sell reference in
+  // this banner is a LINK to the dedicated opt-out page
+  // (/opt-out/do-not-sell), never an in-modal opt-out trigger. The
+  // page flow records the opt-out legally; cookie toggles here control
+  // cookies only. The banner's own `pawz:cookie-opt-out` listener
+  // below is retained but no UI surface dispatches that event anymore.
 
   return (
     <>
@@ -215,13 +208,12 @@ export function CookieConsent() {
           <p className="pawz-cookie-links">
             <Link href="/docs/legal">Cookie &amp; Tracking Policy</Link>
             <span aria-hidden="true"> · </span>
-            <button
-              type="button"
+            <Link
+              href="/opt-out/do-not-sell"
               className="pawz-cookie-textlink"
-              onClick={doNotSell}
             >
               Do Not Sell or Share My Personal Information
-            </button>
+            </Link>
           </p>
         </div>
 
@@ -272,22 +264,21 @@ export function CookieConsent() {
             <div className="pawz-cookie-choice">
               <button type="button" role="switch" aria-checked={advertising} aria-label="Toggle advertising cookies" className={`pawz-cookie-toggle${advertising ? " on" : ""}`} onClick={() => setAdvertising((v) => !v)} />
               <strong>Advertising</strong>
-              <small>Used for cross-context behavioral advertising: identifiers that follow behavior across sites to serve targeted advertisements and measure advertising performance. Enabling this is how sale/sharing happens under CCPA — leave it off to keep your data out of ad profiles, or use the Do Not Sell or Share link anytime.</small>
+              <small>Used for cross-context behavioral advertising: identifiers that follow behavior across sites to serve targeted advertisements and measure advertising performance. Enabling this is how sale/sharing happens under CCPA — leave it off to keep your data out of ad profiles, or use the Do Not Sell or Share page anytime.</small>
             </div>
           </div>
           <div className="pawz-cookie-dnsmpi">
-            <button
-              type="button"
+            <Link
+              href="/opt-out/do-not-sell"
               className="pawz-cookie-btn"
-              onClick={doNotSell}
               aria-label="Do Not Sell or Share My Personal Information"
             >
               Do Not Sell or Share My Personal Information
-            </button>
+            </Link>
             <small>
-              Records the opt-out immediately: advertising and cross-context sharing
-              off, essential cookies only. You can change this anytime from the
-              Opt-Out Center.
+              The legal opt-out lives on the Do Not Sell page: file the opt-out
+              and ask for your data there, with a receipt. The toggles above
+              control cookies only.
             </small>
           </div>
           <div className="pawz-cookie-save">

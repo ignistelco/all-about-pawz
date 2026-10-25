@@ -1,23 +1,16 @@
-"use client"
-
-// DNSMPI path card for the /opt-out hub — the persistent entry point
-// for "Do Not Sell or Share My Personal Information" once the cookie
-// banner is dismissed (owner placement 2026-10-25: banner + hub are the
-// homes; the footer buttons were moved out, not deleted as features).
+// DNSMPI path card for the /opt-out hub (owner principle 2026-10-25:
+// footer DNSMPI is a LINK TO A PAGE, never a popup modal; hub DNSMPI
+// is a PAGE FLOW, not a modal trigger).
 //
-// Two paths on one card, same as the other pathways:
-//  • Immediate opt-out — dispatches `pawz:cookie-opt-out`, which the
-//    globally mounted CookieConsent honors at once (essential-only +
-//    dns marker) and opens its panel with the confirmation. This is
-//    also the REOPEN path: after the footer buttons are gone, this card
-//    alone reopens banner customization (panel opens; toggles + Save
-//    Preferences there can re-grant, i.e. revoke the opt-out).
-//  • Filed, trackable request — the Privacy & personal data pathway
-//    (/opt-out/privacy-rights), which files a Support Desk ticket via
-//    the shared OptOutForm (category privacy_request).
+// The card links to the dedicated Do Not Sell page (/opt-out/do-not-sell),
+// which files the opt-out as a Support Desk ticket (category
+// privacy_request) via the shared OptOutForm — the legal notification.
+// It deliberately dispatches NO banner event: the cookie modal belongs
+// to the cookie banner only. The footer links here via the #do-not-sell
+// anchor. A server component: no client JS needed for links.
 export function DnsmpiHubCard() {
   return (
-    <div className="path-card" aria-label="Do Not Sell or Share My Personal Information">
+    <div className="path-card" id="do-not-sell" aria-label="Do Not Sell or Share My Personal Information">
       <div className="path-top">
         <span className="path-number">08 / PRIVACY CHOICES</span>
         <span className="path-icon">
@@ -30,19 +23,15 @@ export function DnsmpiHubCard() {
       <h3>Do Not Sell or Share My Personal Information</h3>
       <p>
         Opt out of the sale and sharing of your personal information for
-        cross-context behavioral advertising, right now — advertising and
-        cross-context sharing turn off immediately and only essential
-        cookies keep running.
+        cross-context behavioral advertising — filed as a legal request with
+        a receipt — and ask for the personal data we hold about you in the
+        same request.
       </p>
-      <button
-        type="button"
-        className="card-link"
-        onClick={() => window.dispatchEvent(new CustomEvent("pawz:cookie-opt-out"))}
-      >
-        Opt out now <span>↗</span>
-      </button>
+      <a className="card-link" href="/opt-out/do-not-sell">
+        File your opt-out <span>↗</span>
+      </a>
       <a className="card-link" href="/opt-out/privacy-rights">
-        Or file a trackable privacy request <span>↗</span>
+        Or make another privacy request <span>↗</span>
       </a>
     </div>
   );

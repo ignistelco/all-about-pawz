@@ -266,6 +266,11 @@ export function SiteFooter() {
             <Pipe />
             <Link href="/brand-opt-out" className="text-sm text-neutral-500 hover:text-orange-600">Brand Opt-Out</Link>
             <Pipe />
+            {/* ARCHIVED — owner principle 2026-10-25: the cookie modal belongs
+                to the cookie banner only and is never popped from the footer.
+                The footer "Cookie Preferences" popup button below was removed
+                from render (placement move, not a feature deletion — the banner
+                modal itself still renders; reopen it from the Do Not Sell page).
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent("pawz:open-cookie-preferences"))}
@@ -273,14 +278,10 @@ export function SiteFooter() {
             >
               Cookie Preferences
             </button>
-            <Pipe />
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent("pawz:cookie-opt-out"))}
-              className="text-sm text-neutral-500 hover:text-orange-600 transition-colors cursor-pointer"
-            >
+            <Pipe /> */}
+            <Link href="/opt-out#do-not-sell" className="text-sm text-neutral-500 hover:text-orange-600 transition-colors cursor-pointer">
               Do Not Sell or Share My Personal Information
-            </button>
+            </Link>
           </div>
           {/* flex-wrap: on narrow phones the payment logos + the scroll-top
               button exceed the content width in one row, and the button (last

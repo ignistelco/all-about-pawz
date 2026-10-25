@@ -31,6 +31,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 // queue with the form type carried in subject + metadata.
 const TYPE_CATEGORY: Record<string, SupportCategory> = {
   "privacy-personal-data-request": "privacy_request",
+  "do-not-sell-or-share": "privacy_request",
   "seller-business-account": "seller_support",
   "report-seller-or-listing": "trust_safety",
   "brand-or-product-removal": "trust_safety",

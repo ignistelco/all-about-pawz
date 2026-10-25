@@ -665,6 +665,92 @@ export const OPT_OUT_FORMS: Record<string, OptOutFormConfig> = {
     emailKey: "email",
   },
 
+  "do-not-sell-or-share": {
+    type: "do-not-sell-or-share",
+    path: "/opt-out/do-not-sell",
+    label: "Do Not Sell or Share",
+    pageTitle: "Do Not Sell or Share My Personal Information | All About Pawz",
+    metaDescription:
+      "Opt out of the sale and sharing of your personal information, or ask for the personal data we hold about you.",
+    heroEyebrow: "08 / PRIVACY CHOICES",
+    heroTitle: "Do not sell or share my information.",
+    heroCopy:
+      "File your opt-out here and it is recorded as a legal request: sale and sharing of your personal information for cross-context behavioral advertising stop, and you can ask for the personal data we hold about you in the same request.",
+    asideCopy:
+      "This is the legal opt-out, not a cookie toggle. Cookie toggles (including advertising) live in the cookie banner's Customize panel, which you can reopen from this page. We may need to verify your identity before responding to protect personal information.",
+    step3Label: "Context",
+    step1Heading: "Do Not Sell or Share request",
+    step1Blurb: "Choose what you are asking for.",
+    choices: [
+      {
+        value: "do-not-sell-share",
+        kicker: "01 / OPT OUT",
+        title: "Do not sell or share my personal information",
+        blurb: "Opt out of the sale and sharing of your personal information for cross-context behavioral advertising.",
+      },
+      {
+        value: "access",
+        kicker: "02 / ACCESS",
+        title: "Ask for my data",
+        blurb: "Request a copy of the personal data associated with you, alongside or instead of the opt-out.",
+      },
+    ],
+    step2Heading: "Details",
+    step2Blurb: "Provide enough information to locate your records and contact you about the request.",
+    step2Fields: [
+      { key: "name", label: "Full name", kind: "text", placeholder: "Name associated with your account" },
+      { key: "email", label: "Email address", kind: "email", placeholder: "name@example.com" },
+      {
+        key: "accountRef",
+        label: "Account or order reference (optional)",
+        kind: "text",
+        placeholder: "Account ID or order number, if known",
+        optional: true,
+      },
+      {
+        key: "jurisdiction",
+        label: "State / country of residence",
+        kind: "text",
+        placeholder: "Your jurisdiction, if relevant to your request",
+      },
+      {
+        key: "records",
+        label: "Records or data involved (optional)",
+        kind: "textarea",
+        full: true,
+        placeholder: "Describe the account or data you want us to locate.",
+        optional: true,
+      },
+    ],
+    step3Heading: "Request details and verification",
+    step3Blurb:
+      "Explain the scope of your request. Do not include passwords or unnecessary sensitive information.",
+    step3Note: STANDARD_NOTE,
+    step3Fields: [
+      {
+        key: "requestDetails",
+        label: "Describe your request",
+        kind: "textarea",
+        full: true,
+        placeholder: "Tell us what you want opted out, or what data you want to ask for.",
+      },
+      {
+        key: "representative",
+        label: "Authorized representative (optional)",
+        kind: "text",
+        placeholder: "If applicable, identify your representative and how we can verify their authority.",
+        optional: true,
+      },
+    ],
+    reviewRows: [
+      { label: "Request", fallback: "Do Not Sell or Share" },
+      { label: "Identity", field: "name", fallback: "Contact details supplied for verification" },
+      { label: "Action", choice: true, fallback: "Selected request" },
+    ],
+    nameKey: "name",
+    emailKey: "email",
+  },
+
   "other-support-request": {
     type: "other-support-request",
     path: "/opt-out/other-request",
