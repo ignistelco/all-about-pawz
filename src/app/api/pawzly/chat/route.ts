@@ -1534,11 +1534,11 @@ export async function POST(req: NextRequest) {
       // products") runs FIRST: its colon stop protects the guidance after
       // a "...shop:" opener from being eaten by the verb patterns below.
       .replace(
-        /\b(?:we|I)\s+do(?:n't| not)\s+(?:[\w-]+\s+){0,3}?specific\s+(?:brands?|products?|items?|picks?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\b(?:we|I)\s+do(?:n['’]t| not)\s+(?:[\w-]+\s+){0,3}?specific\s+(?:brands?|products?|items?|picks?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select|point to|single out)\s+(?:any\s+|a\s+|an\s+)?(?:specific\s+)?(?:brands?|products?|items?|bags?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+(?:can['’]t|cannot|am not able to|won['’]t|will not)\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select|point to|single out)\s+(?:any\s+|a\s+|an\s+)?(?:specific\s+)?(?:brands?|products?|items?|bags?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
@@ -1546,7 +1546,7 @@ export async function POST(req: NextRequest) {
         "",
       )
       .replace(
-        /\bI\s+do(?:n't| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+do(?:n['’]t| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       // Catch-all for the verb-of-the-run: ANY sentence disclaiming giving
@@ -1558,7 +1558,7 @@ export async function POST(req: NextRequest) {
       // colon terminator covers disclaimer openings that end in ":" with
       // the picks below ("...within about $50:").
       .replace(
-        /(?:\bI\s+(?:don't|do not|can't|cannot|am not able to|am unable to|won't|will not)\s+|\bI['’]m\s+unable\s+to\s+)(?:[\w-]+\s+){0,5}?specific\s+(?:brands?|products?|items?|picks?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /(?:\bI\s+(?:don['’]t|do not|can['’]t|cannot|am not able to|am unable to|won['’]t|will not)\s+|\bI['’]m\s+unable\s+to\s+)(?:[\w-]+\s+){0,5}?specific\s+(?:brands?|products?|items?|picks?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(/\s{2,}/g, " ")
@@ -1574,23 +1574,23 @@ export async function POST(req: NextRequest) {
   if (context === "shop" && urgency !== "EMERGENCY" && products.some((p) => typeof p.price === "number" && p.price > 0)) {
     const priceStripped = reply
       .replace(
-        /\bI\s+do(?:n't| not)\s+have\s+(?:access\s+to\s+)?(?:live\s+|current\s+|real-?time\s+|up-?to-?date\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+do(?:n['’]t| not)\s+have\s+(?:access\s+to\s+)?(?:live\s+|current\s+|real-?time\s+|up-?to-?date\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:see|access|check|view)\s+(?:live\s+|current\s+|real-?time\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+(?:can['’]t|cannot|am not able to|am unable to)\s+(?:see|access|check|view)\s+(?:live\s+|current\s+|real-?time\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify)\s+(?:current\s+|live\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+(?:can['’]t|cannot|am not able to|am unable to)\s+(?:confirm|verify)\s+(?:current\s+|live\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify|tell you|say)(?:\s+for sure)?\s+(?:whether|which)\b[^.?!:]*\$\d[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+(?:can['’]t|cannot|am not able to|am unable to)\s+(?:confirm|verify|tell you|say)(?:\s+for sure)?\s+(?:whether|which)\b[^.?!:]*\$\d[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+do(?:n't| not)\s+know\s+(?:the\s+)?(?:live|current|exact|these|those)\s+prices?\b[^.?!:]*(?:[.?!:]|$)/gi,
+        /\bI\s+do(?:n['’]t| not)\s+know\s+(?:the\s+)?(?:live|current|exact|these|those)\s+prices?\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(/\s{2,}/g, " ")
