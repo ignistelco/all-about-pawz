@@ -33,7 +33,8 @@ export async function GET() {
     const [consults, shifts] = await Promise.all([
       client.query(
         `SELECT s.id, s.scheduled_at, s.status, s.chief_complaint,
-                s.confirmed_by_vet_at, p.name AS pet_name
+                s.confirmed_by_vet_at, p.name AS pet_name,
+                s.video_meeting_id, s.video_join_url, s.video_host_url
            FROM clinical.consultation_sessions s
            LEFT JOIN public.crm_pets p ON p.id = s.pet_id
           WHERE s.tenant_id = $1 AND s.vet_id = $2::uuid
@@ -53,28 +54,45 @@ export async function GET() {
     // confirmed_by_vet_at while the status stays booked, so a confirmed
     // consult still reads its scheduled word ("10:00 Luna") with the
     // confirm carried as the separate confirmedByVetAt fact below — the
-    // lens never invents a confirmed state. (Calendar Join hardcoding
-    // joinable:false is portal hardening, not M2 — left as-is.)
+    // lens never invents a confirmed state.
+    //
+    // Portal hardening: Join is wired to the §2.4.1 video door's
+    // recorded state, computed here from the same facts shapeVideoDoor
+    // (lib/telemedicine/video.ts) uses — recorded iff video_meeting_id
+    // AND video_join_url are both present. The vet is the host, so the
+    // host link is the Join target when one was minted, falling back
+    // to the participant link. A consult with no minted meeting stays
+    // joinable:false with no Join button: the vet starts video from
+    // /vet/sessions (POST …/video mints it), and the next calendar
+    // read then carries the link. Availability windows never carry a
+    // meeting, so they stay joinable:false. Nothing here invents a
+    // link: meetingUrl is only ever a URL the provider minted and the
+    // door recorded on the session.
     const lensRows = await loadCommitmentLensRows()
     const events = [
-      ...consults.rows.map((r: any) => ({
-        id: `consult-${String(r.id)}`,
-        kind: "vet_consult" as const,
-        title: `Consult — ${r.pet_name || "patient"}`,
-        detail: r.chief_complaint ? String(r.chief_complaint) : null,
-        startsAt: r.scheduled_at ? String(r.scheduled_at) : null,
-        endsAt: null,
-        status: String(r.status),
-        lensState: normalizeLensState(r.status),
-        lensLabel: renderLensLabel("provider", normalizeLensState(r.status), {
-          startsAt: r.scheduled_at,
-          petName: r.pet_name || null,
-        }, lensRows),
-        confirmedByVetAt: r.confirmed_by_vet_at ? String(r.confirmed_by_vet_at) : null,
-        href: "/vet/sessions",
-        meetingUrl: null,
-        joinable: false,
-      })),
+      ...consults.rows.map((r: any) => {
+        const recorded = Boolean(r.video_meeting_id && r.video_join_url)
+        return {
+          id: `consult-${String(r.id)}`,
+          kind: "vet_consult" as const,
+          title: `Consult — ${r.pet_name || "patient"}`,
+          detail: r.chief_complaint ? String(r.chief_complaint) : null,
+          startsAt: r.scheduled_at ? String(r.scheduled_at) : null,
+          endsAt: null,
+          status: String(r.status),
+          lensState: normalizeLensState(r.status),
+          lensLabel: renderLensLabel("provider", normalizeLensState(r.status), {
+            startsAt: r.scheduled_at,
+            petName: r.pet_name || null,
+          }, lensRows),
+          confirmedByVetAt: r.confirmed_by_vet_at ? String(r.confirmed_by_vet_at) : null,
+          href: "/vet/sessions",
+          meetingUrl: recorded
+            ? String(r.video_host_url || r.video_join_url)
+            : null,
+          joinable: recorded,
+        }
+      }),
       ...shifts.rows.map((r: any) => ({
         id: `shift-${String(r.id)}`,
         kind: "availability" as const,
