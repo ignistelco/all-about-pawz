@@ -426,6 +426,48 @@ export async function buildCheckoutQuote(input: CheckoutQuoteInput): Promise<Che
     dueCents: totals.dueCents,
   })
 
+  // --- Thumbnail fallback: a line whose own catalog item carries no
+  // media still shows the product's photo when a sibling record has
+  // one — variants of one ERP product share photography, and CJ
+  // family records share the family's. Resolved here, in the quote
+  // payload, so every surface rendering the quote (the summary rail
+  // above all) gets the same image. Failure-isolated: a fallback
+  // miss leaves the line imageless (the rail draws its paw
+  // placeholder), never fails the quote. The revision above is
+  // computed from prices/inputs only, so images never stale a quote.
+  const imageless = lines.filter((l) => !l.image && l.catalogItemId)
+  if (imageless.length > 0) {
+    try {
+      const ids = [...new Set(imageless.map((l) => l.catalogItemId as string))]
+      const rows = await pgQuery<{ catalog_item_id: string; image: string | null }>(
+        `SELECT ci.id::text AS catalog_item_id,
+                (SELECT mm.url FROM commerce_product_media mm
+                  WHERE mm.catalog_item_id IN (
+                    SELECT sib.id FROM commerce_catalog_items sib
+                    JOIN erp_product_skus es1 ON es1.id = sib.sku_id
+                    JOIN erp_product_skus es0 ON es0.product_id = es1.product_id
+                    WHERE es0.id = ci.sku_id
+                    UNION
+                    SELECT sib2.id FROM commerce_catalog_items sib2
+                    WHERE COALESCE(sib2.metadata->>'cj_pid', sib2.metadata->>'family_key') IS NOT NULL
+                      AND COALESCE(sib2.metadata->>'cj_pid', sib2.metadata->>'family_key')
+                        = COALESCE(ci.metadata->>'cj_pid', ci.metadata->>'family_key')
+                  )
+                  ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
+                  LIMIT 1) AS image
+           FROM commerce_catalog_items ci
+          WHERE ci.id = ANY($1::uuid[])`,
+        [ids],
+      )
+      const byId = new Map(rows.filter((r) => r.image).map((r) => [r.catalog_item_id, r.image as string]))
+      for (const l of lines) {
+        if (!l.image && l.catalogItemId && byId.has(l.catalogItemId)) {
+          l.image = byId.get(l.catalogItemId) as string
+        }
+      }
+    } catch { /* thumbnails never fail a quote */ }
+  }
+
   return {
     ok: true,
     internals: { discount, giftCardRow },

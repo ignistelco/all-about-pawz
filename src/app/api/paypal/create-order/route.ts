@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { paypalConfig, createPaypalOrder } from "@/lib/paypal"
+import { resolvePaypalConfig, createPaypalOrder } from "@/lib/paypal"
 import { createQuickOrder, getCommerceOrder, QuickOrderError } from "@/lib/shop/quick-order"
 
 // POST /api/paypal/create-order
@@ -12,7 +12,7 @@ import { createQuickOrder, getCommerceOrder, QuickOrderError } from "@/lib/shop/
 //     created for that order's recorded total.
 // Returns { paypalOrderId, commerceOrderId } for the SDK's createOrder.
 export async function POST(req: NextRequest) {
-  const cfg = paypalConfig()
+  const cfg = await resolvePaypalConfig()
   if (!cfg.enabled) {
     return NextResponse.json({ error: "PayPal is not available yet." }, { status: 503 })
   }

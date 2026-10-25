@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { paypalConfig, capturePaypalOrder } from "@/lib/paypal"
+import { resolvePaypalConfig, capturePaypalOrder } from "@/lib/paypal"
 import { finalizeQuickOrderPaid, QuickOrderError } from "@/lib/shop/quick-order"
 import { sendPaymentReceipt } from "@/lib/email"
 
@@ -10,7 +10,7 @@ import { sendPaymentReceipt } from "@/lib/email"
 // unified ledger row (lib/shop/quick-order finalize), and emails the
 // receipt. Returns { ok, orderId }.
 export async function POST(req: NextRequest) {
-  const cfg = paypalConfig()
+  const cfg = await resolvePaypalConfig()
   if (!cfg.enabled) {
     return NextResponse.json({ error: "PayPal is not available yet." }, { status: 503 })
   }

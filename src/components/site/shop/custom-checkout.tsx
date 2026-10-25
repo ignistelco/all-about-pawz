@@ -8,6 +8,7 @@ import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store
 import { PromoField } from "@/components/site/shop/promo-field"
 import { GiftCardField } from "@/components/site/shop/checkout-island"
 import { getStripePromise } from "@/lib/shop/stripe-client"
+import { fetchPaypalConfig, type PaypalPublicConfig } from "@/lib/shop/paypal-client"
 import { fetchAddressSuggestions, type AddressSuggestion } from "@/lib/checkout/address-autocomplete"
 import { stateFromPaymentIntentStatus, type CheckoutState } from "@/lib/shop/checkout-state"
 import type { CheckoutQuote, QuoteGroup } from "@/lib/shop/checkout-quote-core"
@@ -190,30 +191,131 @@ function ExpressStripInner({
 }
 
 // ===========================================================================
-// PayPal custom-method seam. PayPal is NOT rendered through Stripe on
-// this US account (Stripe's PayPal serves EU/UK businesses). The
-// follow-up build wires the business's OWN PayPal integration here
-// (creds file, "PayPal API" section — Platform Partner app) as a
-// Stripe custom payment method against the same quote + attempt.
-// Until then the slot is visibly marked unavailable rather than a
+// PayPal custom method. PayPal is NOT rendered through Stripe on
+// this US account (Stripe's PayPal serves EU/UK businesses) — this
+// is the business's OWN PayPal integration (lib/paypal.ts is the
+// credential gate; /api/paypal/config reports whether it is live).
+// Selecting PayPal POSTs the same checkout inputs + quote revision
+// as the card attempt to /api/shop/checkout/paypal/create, which
+// recomputes the quote server-side (a stale revision answers 409 +
+// the fresh quote — adopted here, nothing starts against a
+// superseded total), creates the order + the PayPal order, and
+// returns the approval URL. PayPal is ALWAYS a full redirect: the
+// shopper finishes on PayPal's site and lands back on our return
+// route, which captures + verifies server-side before anything
+// finalizes — the browser return is never proof of payment.
+// The button is live only when the config says PayPal is enabled
+// AND this checkout is ready (valid form, complete rated quote);
+// otherwise it renders disabled WITH its reason — never a
 // live-looking button that cannot complete.
 // ===========================================================================
 
-function PayPalCustomMethodSlot() {
+function PayPalCustomMethodSlot({
+  quote,
+  selections,
+  previousCheckoutId,
+  onStaleQuote,
+  ready,
+  blockedReason,
+}: {
+  quote: CheckoutQuote | null
+  selections: Record<string, string>
+  previousCheckoutId?: string | null
+  onStaleQuote: (fresh: CheckoutQuote) => void
+  ready: boolean
+  blockedReason?: string
+}) {
+  const buildPayload = useCheckoutPayload()
+  const [config, setConfig] = useState<PaypalPublicConfig | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    fetchPaypalConfig().then((c) => {
+      if (alive) setConfig(c)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const available = !!config?.enabled
+  const live = available && ready && !!quote
+
+  const start = async () => {
+    if (!quote || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/shop/checkout/paypal/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...buildPayload(selections),
+          quoteRevision: quote.revision,
+          previousCheckoutId: previousCheckoutId || undefined,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 409 && data?.quote) {
+        // Stale — adopt the fresh quote; this slot re-renders on it.
+        onStaleQuote(data.quote as CheckoutQuote)
+        setBusy(false)
+        return
+      }
+      if (!res.ok || !data?.approveUrl) {
+        setError(data?.error || "PayPal couldn't start — you have not been charged. Try again or use a card.")
+        setBusy(false)
+        return
+      }
+      window.location.assign(String(data.approveUrl))
+    } catch {
+      setError("PayPal couldn't start — you have not been charged. Try again or use a card.")
+      setBusy(false)
+    }
+  }
+
+  if (!live) {
+    const reason = !available
+      ? config === null
+        ? "Checking PayPal availability…"
+        : "PayPal isn't available yet — card and wallet checkout above work as usual."
+      : blockedReason || "Add your details above — PayPal starts from the same totals."
+    return (
+      <div data-paypal-custom-method-slot>
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          className="mt-3 h-12 w-full cursor-not-allowed rounded-lg border-none bg-[#ffc439] text-[16px] font-extrabold italic text-[#003087] opacity-50"
+        >
+          PayPal
+        </button>
+        <p className="mt-2 text-center text-[12px] text-[#6b7280]">{reason}</p>
+      </div>
+    )
+  }
+
   return (
     <div data-paypal-custom-method-slot>
       <button
         type="button"
-        disabled
-        aria-disabled="true"
-        className="mt-3 h-12 w-full cursor-not-allowed rounded-lg border-none bg-[#ffc439] text-[16px] font-extrabold italic text-[#003087] opacity-50"
+        onClick={() => void start()}
+        disabled={busy}
+        className="mt-3 h-12 w-full rounded-lg border-none bg-[#ffc439] text-[16px] font-extrabold italic text-[#003087] transition-opacity disabled:cursor-wait disabled:opacity-60"
       >
-        PayPal
+        {busy ? "Taking you to PayPal…" : "PayPal"}
       </button>
       <p className="mt-2 text-center text-[12px] text-[#6b7280]">
-        PayPal is being connected and isn&apos;t available yet — card and wallet checkout above work as usual.
-        When it lands, PayPal completes on PayPal&apos;s site and returns you here; the order is the same order.
+        You&apos;ll finish on PayPal&apos;s site and come right back here — same order, same total{" "}
+        {formatCents(quote.dueCents)}. Your order is confirmed by our server when PayPal confirms the payment.
       </p>
+      {error && (
+        <p className="mt-2 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
+          <WarningCircle size={16} className="mt-0.5 shrink-0" /> {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -350,7 +452,13 @@ function PaymentInner({
         </div>
       </div>
 
-      <PayPalCustomMethodSlot />
+      <PayPalCustomMethodSlot
+        quote={quote}
+        selections={selections}
+        previousCheckoutId={attempt.checkoutId}
+        onStaleQuote={onStaleQuote}
+        ready
+      />
 
       {error && (
         <p className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
@@ -467,9 +575,16 @@ function SummaryRail({ quote, quoteBusy }: { quote: CheckoutQuote | null; quoteB
           <span className="text-[#3c4147]">{shippingLabel}</span>
           <span>
             {quote
-              ? quote.shippingWaivedByClub
-                ? "Covered by Free Shipping Club"
-                : formatCents(quote.shippingCents)
+              ? s.deliveryMethod === "ship" && !quote.shippingComplete
+                ? // Unrated is NOT $0.00: until the rated quote lands,
+                  // the line says so — a $0.00 here would read as free
+                  // shipping the quote never promised.
+                  quoteBusy
+                  ? "Rating…"
+                  : "Not rated yet — add your ZIP"
+                : quote.shippingWaivedByClub
+                  ? "Covered by Free Shipping Club"
+                  : formatCents(quote.shippingCents)
               : quoteBusy
                 ? "Rating…"
                 : "—"}
@@ -833,6 +948,15 @@ export function CustomCheckout() {
     [router, selections],
   )
 
+  // A 409 from any payment start (card verify, PayPal create) means
+  // the total moved: drop the attempt and adopt the fresh quote —
+  // the attempt effect re-runs on it. One definition, every method.
+  const adoptFreshQuote = (fresh: CheckoutQuote) => {
+    attemptRevisionRef.current = null
+    setAttempt(null)
+    setQuote(fresh)
+  }
+
   const completeGiftCardOrder = async () => {
     if (!attempt || completingGiftCard) return
     setCompletingGiftCard(true)
@@ -1188,7 +1312,14 @@ export function CustomCheckout() {
                 <p className="rounded-lg px-3.5 py-3 text-[13.5px] text-[#17191c]" style={{ background: SAGE }}>
                   Your gift card covers this order in full — no payment method needed.
                 </p>
-                <PayPalCustomMethodSlot />
+                <PayPalCustomMethodSlot
+                  quote={quote}
+                  selections={selections}
+                  previousCheckoutId={attempt?.checkoutId || undefined}
+                  onStaleQuote={adoptFreshQuote}
+                  ready={false}
+                  blockedReason="Your gift card covers this order — no PayPal payment is due."
+                />
                 <button
                   type="button"
                   onClick={() => void completeGiftCardOrder()}
@@ -1241,7 +1372,22 @@ export function CustomCheckout() {
                           ? "Shipping needs a rated option before payment — see the shipping section above."
                           : "Your secure payment form loads here in a moment."}
                 </div>
-                <PayPalCustomMethodSlot />
+                <PayPalCustomMethodSlot
+                  quote={quote}
+                  selections={selections}
+                  previousCheckoutId={attempt?.checkoutId || undefined}
+                  onStaleQuote={adoptFreshQuote}
+                  ready={allValid && !!quote && quote.shippingComplete && !quote.giftCardOnly}
+                  blockedReason={
+                    !quote
+                      ? "Your totals load here first — PayPal starts from the same quote."
+                      : !allValid
+                        ? "Add your contact and delivery details above — PayPal starts from the same totals."
+                        : !quote.shippingComplete
+                          ? "Shipping needs a rated option before PayPal can start."
+                          : undefined
+                  }
+                />
                 <button
                   type="button"
                   disabled

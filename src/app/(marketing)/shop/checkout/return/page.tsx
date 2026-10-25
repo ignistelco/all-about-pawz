@@ -90,7 +90,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">We&apos;re confirming your payment</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
             We couldn&apos;t match this return to an order yet. If you completed a payment, your receipt email
-            follows as soon as Stripe confirms it with us — nothing more is needed from you.
+            follows as soon as your payment provider confirms it with us — nothing more is needed from you.
           </p>
           <a href="/shop" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
             CONTINUE SHOPPING
@@ -105,6 +105,16 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
 
   if (order.payment_status === "paid") {
     state = "paid"
+  } else if (String((order.metadata as any)?.paypal_order_id || "")) {
+    // PayPal custom method: the state comes from the PayPal
+    // pipeline's reconcile — a server read of the PayPal order
+    // verified against the persisted mapping (a verified capture
+    // our finalize hasn't applied yet is applied there). The
+    // browser's arrival here proves nothing, exactly as with
+    // Stripe returns.
+    const { reconcilePaypalOrder } = await import("@/lib/shop/checkout-paypal")
+    const rec = await reconcilePaypalOrder(order.id).catch(() => null)
+    state = rec?.state ?? "pending_resolution"
   } else if (order.stripe_payment_intent_id && process.env.STRIPE_SECRET_KEY) {
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
     const pi = await stripe.paymentIntents.retrieve(order.stripe_payment_intent_id).catch(() => null)
@@ -156,7 +166,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
           <ReturnIcon name="clock" tone="teal" />
           <h1 className="mt-4 text-[26px] font-bold text-[#17191c]">Confirming your payment…</h1>
           <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#6b7280]">
-            Stripe is still finalizing order <b className="text-[#17191c]">{orderNumber}</b>. This page re-checks
+            Your payment provider is still finalizing order <b className="text-[#17191c]">{orderNumber}</b>. This page re-checks
             with our server — and your receipt email follows the moment the payment lands. You don&apos;t need to
             pay again.
           </p>
