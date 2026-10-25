@@ -512,7 +512,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=650&q=80"
+                    src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=1000&q=80"
                     alt="Golden retriever"
                     referrerPolicy="no-referrer"
                   />
@@ -531,7 +531,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=650&q=80"
+                    src="https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1000&q=80"
                     alt="Cat looking toward camera"
                     referrerPolicy="no-referrer"
                   />
@@ -552,7 +552,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1552728089-57bdde30beb3?auto=format&fit=crop&w=650&q=80"
+                    src="https://images.unsplash.com/photo-1552728089-57bdde30beb3?auto=format&fit=crop&w=1000&q=80"
                     alt="Colorful parrot"
                     referrerPolicy="no-referrer"
                   />
@@ -571,7 +571,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1535591273668-578e31182c4f?auto=format&fit=crop&w=650&q=80"
+                    src="https://images.unsplash.com/photo-1535591273668-578e31182c4f?auto=format&fit=crop&w=1000&q=80"
                     alt="Green iguana"
                     referrerPolicy="no-referrer"
                   />
@@ -590,7 +590,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=650&q=80"
+                    src="https://images.unsplash.com/photo-1425082661705-1834bfd09dca?auto=format&fit=crop&w=1000&q=80"
                     alt="Small hamster"
                     referrerPolicy="no-referrer"
                   />

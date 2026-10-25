@@ -152,8 +152,17 @@ async function getLandingProductsFresh(): Promise<LandingProduct[]> {
   // is RECORDED, so an all-departments-failed read can never pose as a
   // genuinely empty catalog at the end.
   let readFailed = false
-  const perAnimal = await Promise.all(
-    ANIMAL_TARGETS.map(async ({ slug, label, per }) => {
+  // Departments are read SEQUENTIALLY in ANIMAL_TARGETS order so the
+  // grid can dedupe ACROSS departments: a product that wins the Dog
+  // slots cannot also fill the Cat slots. (2026-10-25 defect: the
+  // PETKIT cleaning set and desiccant ranked top in both departments
+  // and rendered TWICE on the home page — the same two products in
+  // four of the eight slots.) Earlier departments win; later ones
+  // take their next distinct products.
+  const usedIds = new Set<string>()
+  const perAnimal: LandingProduct[][] = []
+  for (const { slug, label, per } of ANIMAL_TARGETS) {
+    const dept = await (async (): Promise<LandingProduct[]> => {
       const resolved = await resolveTaxPath([slug]).catch(() => {
         readFailed = true
         return null
@@ -164,15 +173,17 @@ async function getLandingProductsFresh(): Promise<LandingProduct[]> {
         nodeIds,
         sort: "best-selling",
         // Fetch deeper than the quota so the home-excluded brands
-        // below can never starve a department's slots.
-        perPage: per + 6,
+        // below — and the cross-department dedupe — can never starve
+        // a department's slots.
+        perPage: per + 14,
       }).catch(() => {
         readFailed = true
         return null
       })
       const items = (res?.items ?? [])
-        .filter((p) => p.image && p.priceCents > 0 && !isHomeExcluded(p))
+        .filter((p) => p.image && p.priceCents > 0 && !isHomeExcluded(p) && !usedIds.has(p.id))
         .slice(0, per)
+      for (const p of items) usedIds.add(p.id)
       // REAL seller attribution + REAL multi-image media — house shop
       // (ALL About Pawz) today, each seller's own designation the moment
       // they onboard.
@@ -209,8 +220,9 @@ async function getLandingProductsFresh(): Promise<LandingProduct[]> {
           sellerHref: soldBy.href,
         } satisfies LandingProduct
       })
-    })
-  )
+    })()
+    perAnimal.push(dept)
+  }
 
   const products = perAnimal.flat().slice(0, 8)
   if (products.length === 0 && readFailed) {

@@ -704,32 +704,35 @@ body.lock {
 .pawz-landing .textlink:hover span {
   transform: translateX(4px);
 }
+/* Shop-by-animal tiles — REDESIGNED 2026-10-25 (owner reference: the
+   fashion "Trend Report" row): the photo IS the card — large portrait
+   tiles, full-bleed, hairline gaps, caption under the photo (name +
+   arrow, then the note line). No border box, no white name plate. */
 .pawz-landing .animals {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  gap: 4px;
 }
 .pawz-landing .animal {
   padding: 0;
-  border: 1px solid var(--line);
-  background: white;
-  text-align: left;
+  border: none;
+  background: transparent;
+  text-align: center;
   overflow: hidden;
   min-width: 0;
   cursor: pointer;
-  transition: transform .25s var(--ease), border-color .2s, box-shadow .2s;
+  transition: transform .25s var(--ease);
 }
 .pawz-landing .animal:hover {
   transform: translateY(-5px);
-  border-color: var(--teal);
-  box-shadow: 0 15px 32px #17191612;
 }
 .pawz-landing .animal[aria-pressed="true"] {
-  border: 2px solid var(--teal);
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
   box-shadow: 0 0 0 3px #126e6815;
 }
 .pawz-landing .animalimg {
-  height: clamp(160px, 21vw, 280px);
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   background: #e7e8e0;
 }
@@ -742,21 +745,21 @@ body.lock {
 }
 .pawz-landing .animalname {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  gap: 8px;
-  padding: 13px 13px 5px;
+  gap: 7px;
+  padding: 13px 6px 2px;
 }
 .pawz-landing .animalname strong {
-  font: clamp(18px, 2vw, 25px) var(--serif);
-  font-weight: 400;
+  font: 600 15px var(--sans);
+  letter-spacing: .01em;
 }
 .pawz-landing .animalname span {
-  font-size: 18px;
+  font-size: 14px;
   color: var(--teal);
 }
 .pawz-landing .animalnote {
-  padding: 0 13px 15px;
+  padding: 0 6px 12px;
   font-size: 10px;
   color: var(--muted);
 }
@@ -1730,32 +1733,23 @@ body.lock {
     display: block;
   }
 .pawz-landing .animal:last-child {
+    /* Full-bleed redesign (2026-10-25): the wide last tile keeps the
+       same photo-over-caption structure as the rest — the old
+       side-by-side name plate is gone with the boxed design. */
     grid-column: span 2;
-    display: grid;
-    grid-template-columns: .9fr 1fr;
-  }
-.pawz-landing .animal:last-child .animalimg {
-    height: 100%;
-    min-height: 155px;
-  }
-.pawz-landing .animal:last-child .animalname {
-    align-self: end;
-  }
-.pawz-landing .animal:last-child .animalnote {
-    grid-column: 2;
   }
 .pawz-landing .animalimg {
-    height: clamp(170px, 54vw, 275px);
+    height: auto;
   }
 .pawz-landing .animalname {
-    padding: 11px 11px 4px;
+    padding: 10px 6px 2px;
   }
 .pawz-landing .animalnote {
-    padding: 0 11px 12px;
+    padding: 0 6px 10px;
     font-size: 9px;
   }
 .pawz-landing .animalname strong {
-    font-size: 22px;
+    font-size: 14px;
   }
 .pawz-landing .animalfeedback {
     align-items: flex-start;
