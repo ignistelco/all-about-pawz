@@ -869,26 +869,33 @@ async function buildGridResult(
       }
     }
     if (tableReady) {
+      // PARAM LAYOUT: the table SQL is pre-tenanted — it never references
+      // the live path's $2 (tenant). Rebuild the filter clause with its
+      // OWN numbering (scope=$1, filters from $2) instead of reusing the
+      // live layout's `where` (whose filters are numbered $3+ and would
+      // dangle). The old code bound the full rowsParams (scope+tenant+
+      // filters) against a statement referencing only $1: with no filters
+      // active that failed at bind time ("supplies 2 parameters, but
+      // prepared statement requires 1") and every grid read threw.
+      const tableFilterParams: unknown[] = []
+      const tableWhere = gridFilterWhere(filters, tableFilterParams, 1)
+      const tableParams = [scopeIds, ...tableFilterParams]
       const { rows } = await client.query(
         `SELECT item_id AS id, slug, name, brand, short_description, created_at,
                 price, compare_at, image, in_stock, is_new, is_best_seller,
                 is_salon_favorite, rating_avg AS review_avg, rating_count AS review_n
            FROM public.shop_grid_cards
-          WHERE taxonomy_node_ids ?| $1::text[]
-            AND price IS NOT NULL${where}
+          WHERE taxonomy_node_ids && $1::text[]
+            AND price IS NOT NULL${tableWhere}
           ORDER BY ${orderBy}
           LIMIT ${perPage} OFFSET ${offset}`,
-        // rowsParams verbatim: gridFilterWhere numbered its $n from the
-        // live layout ($1 scope, $2 tenant, $3+ filters), so the table
-        // queries keep the same array ($2 is simply unused here) and
-        // the filter indices stay aligned.
-        rowsParams,
+        tableParams,
       )
       const { rows: countRows } = await client.query(
         `SELECT COUNT(*)::int AS n FROM public.shop_grid_cards
-          WHERE taxonomy_node_ids ?| $1::text[]
-            AND price IS NOT NULL${where}`,
-        rowsParams,
+          WHERE taxonomy_node_ids && $1::text[]
+            AND price IS NOT NULL${tableWhere}`,
+        tableParams,
       )
       const total = Number(countRows[0]?.n) || 0
       return { items: toEntGridItems(rows), total, page, pages: Math.max(1, Math.ceil(total / perPage)) }
@@ -1095,7 +1102,7 @@ async function queryEnterpriseFacetRowsUncached(nodeIds: string[]): Promise<
         const { rows } = await client.query(
           `SELECT brand, price, in_stock
              FROM public.shop_grid_cards
-            WHERE taxonomy_node_ids ?| $1::text[]
+            WHERE taxonomy_node_ids && $1::text[]
               AND price IS NOT NULL
             LIMIT 20000`,
           [scopeIds],

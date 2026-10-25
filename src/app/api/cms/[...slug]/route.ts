@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo, type CmsResource } from "@/lib/repo"
 import { sendBookingConfirmation, sendConsultationRequest } from "@/lib/email"
+import { offload } from "@/lib/offload"
 import { captureServerEvent, logAnalyticsEvent } from "@/lib/analytics-server"
 import { requireAdminApi } from "@/lib/admin/gate"
 import { pgQuery } from "@/lib/pg"
@@ -208,11 +209,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   const body = await req.json()
   const rec = await repo.create(resource, body)
 
-  // ---- Email notifications (fail-soft) ----
+  // ---- Email notifications (fail-soft, OFFLOADED 2026-10-24) ----
+  // Bare fire-and-forget promises can be frozen by the platform the moment
+  // this response flushes (the send silently never happens). offload()
+  // keeps the invocation alive until the send settles — same response
+  // timing, guaranteed delivery attempt.
   if (resource === "bookings") {
-    sendBookingConfirmation(rec as any).catch((e) => console.error("[email] booking notify failed:", e.message))
+    offload(sendBookingConfirmation(rec as any), "cms-booking-confirm-email")
   } else if (resource === "consultations") {
-    sendConsultationRequest(rec as any).catch((e) => console.error("[email] consultation notify failed:", e.message))
+    offload(sendConsultationRequest(rec as any), "cms-consultation-email")
 
     // Authoritative generate_lead — the consultation was actually submitted
     // and persisted (server-side, independent of cookie consent). Fail-safe:

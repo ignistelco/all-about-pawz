@@ -39,7 +39,19 @@ const nextConfig: NextConfig = {
     // (spills / restarts its workers) instead of being SIGKILLed. The dev
     // server's graceful-restart threshold lowers with it — accepted trade:
     // production builds must not die. (Bytes: 1000 * 1024 * 1024.)
-    turbopackMemoryLimit: 1048576000,
+    // 2026-10-25: DEV builds of this monolith run on a 4GB/no-swap sandbox
+    // where a COLD compile of "/" peaks past the kernel's ceiling and dies
+    // silently. Dev-only squeeze: 700MB + the dev filesystem cache, so a
+    // completed compile persists across keeper respawns instead of being
+    // recomputed (and re-dying) from zero each boot. PRODUCTION (Vercel)
+    // keeps the proven 1000MB — this branch only changes NODE_ENV=development.
+    turbopackMemoryLimit:
+      process.env.NODE_ENV === "development" ? 734003200 : 1048576000,
+    // Persist Turbopack's dev compile cache to .next — a cold boot then
+    // replays the previous session's compile instead of re-deriving the
+    // full ~25k-module graph of the landing page inside one process.
+    // Dev-only knob; if this Next version ignores it, it is a no-op.
+    turbopackFileSystemCacheForDev: true,
   },
   // The sandbox preview gateway forwards requests with the browser's real
   // origin (https://preview-chat-*.space-z.ai) while rewriting Host to

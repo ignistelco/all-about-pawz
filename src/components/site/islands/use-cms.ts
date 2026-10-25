@@ -15,6 +15,30 @@ import { useState, useEffect } from "react"
 // instant updates without a page reload.
 // ---------------------------------------------------------------------------
 
+// ─── Realtime gate ────────────────────────────────────────────────────────
+
+// REALTIME GATE (2026-10-24): these hooks used to open a Supabase
+// Realtime `postgres_changes` WebSocket PER VISITOR PER RESOURCE on every
+// public page that mounts a CMS island (home islands, services, pricing,
+// FAQs, gallery, policies, contact) — a fleet-wide per-pageview socket tax
+// against the database project, for updates that only ever matter to
+// someone ACTIVELY previewing CMS edits. Public freshness does not need a
+// socket: the admin's publish flow already fires /api/revalidate
+// (revalidatePath), so the next render — and this hook's reconcile fetch
+// on mount — pick the change up. The channel now opens ONLY for an
+// explicit preview session: the URL carries ?cms_preview=1 or the
+// pawz_cms_preview cookie is set (the admin portal's Preview action).
+// Everyone else renders reconciled data and opens no socket.
+function cmsPreviewActive(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (new URLSearchParams(window.location.search).get("cms_preview") === "1") return true
+    return document.cookie.includes("pawz_cms_preview=1")
+  } catch {
+    return false
+  }
+}
+
 // ─── Settings ───────────────────────────────────────────────────────────────
 
 export interface CmsSettings {
@@ -153,9 +177,10 @@ export function useCmsSettings(initialData: CmsSettings = DEFAULT_SETTINGS) {
   const [settings, setSettings] = useState<CmsSettings>(initialData)
 
   useEffect(() => {
-    // Supabase real-time subscription — optional push model.
-    // Only activates when Supabase is configured. The admin changes
-    // data → Supabase pushes → we update local state silently.
+    // Supabase real-time subscription — preview-session push only (see the
+    // REALTIME GATE note above). The admin changes data while previewing →
+    // Supabase pushes → we update local state silently.
+    if (!cmsPreviewActive()) return
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     if (!supabaseUrl || !supabaseKey || supabaseUrl.startsWith("your-")) return
@@ -211,6 +236,9 @@ export function useCms<T = any>(resource: string): { data: T[]; loading: boolean
   }, [resource])
 
   useEffect(() => {
+    // Preview-session push only (REALTIME GATE): the mount-time reconcile
+    // fetch above is the public update path.
+    if (!cmsPreviewActive()) return
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     if (!supabaseUrl || !supabaseKey || supabaseUrl.startsWith("your-")) return

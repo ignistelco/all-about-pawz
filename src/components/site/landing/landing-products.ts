@@ -21,6 +21,7 @@ import { whiteImageFor } from "@/lib/shop/white-images"
 import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { cleanDescription } from "@/components/site/market/market-ui"
+import seedData from "@/content/seeds/landing-products.json"
 
 export type LandingProduct = {
   id: string
@@ -85,6 +86,21 @@ function badgeFor(p: { isOnSale: boolean; isBestseller: boolean; isNew: boolean 
 // database episode).
 let lastGoodLandingProducts: LandingProduct[] | null = null
 
+// COMMITTED SEED (owner directive 2026-10-25: "the home page should not
+// require Supabase to load — that is exactly the problem"). The last
+// known-good landing grid, baked from the live catalog, ships with the
+// repo. Fallback order in getLandingProducts:
+//   1. shared data cache (unstable_cache, 10 min SWR) — the hot path
+//   2. this process's last-good snapshot (armed on every success)
+//   3. THIS committed seed — so a cold process (fresh deploy, scaled-out
+//      lambda, dev with no database, Supabase fully down) renders the
+//      full storefront window instead of an empty grid, and the homepage
+//      NEVER depends on the database being alive. The next successful
+//      read replaces it silently.
+// Baked by extracting the live grid from the rendered homepage; refresh
+// whenever merchandising changes materially.
+const SEED_LANDING_PRODUCTS = seedData as LandingProduct[]
+
 export async function getLandingProducts(): Promise<LandingProduct[]> {
   // SHARED Next data cache, 10 min (owner directive 2026-10-21): the
   // landing grid's catalog picks are computed once for the whole fleet.
@@ -97,11 +113,13 @@ export async function getLandingProducts(): Promise<LandingProduct[]> {
     return products
   } catch (e) {
     // No cached entry to serve stale (cold cache) and the live read just
-    // failed — serve this process's last-good snapshot. Only a process
-    // that has never read the catalog successfully rethrows: an errored
-    // render caches nothing and retries on the next request, which beats
-    // parking a silently-empty storefront in the homepage's ISR output.
+    // failed — serve this process's last-good snapshot. If even that is
+    // missing, serve the committed seed: the storefront window must never
+    // go empty and the homepage must never depend on the database. The
+    // seed is real, previously-served catalog data, so an errored render
+    // still shows genuine products with genuine PDP links.
     if (lastGoodLandingProducts) return lastGoodLandingProducts
+    if (SEED_LANDING_PRODUCTS.length > 0) return SEED_LANDING_PRODUCTS
     throw e
   }
 }

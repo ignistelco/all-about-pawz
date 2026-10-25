@@ -137,13 +137,118 @@ const TRANSIENT = /too many clients|connection|terminated|timeout|ECONNRESET|ECO
 // the full cost and doubles the stall. It is never retried.
 const STATEMENT_TIMEOUT = /statement timeout|query read timeout/i;
 
+// ---------------------------------------------------------------------------
+// CIRCUIT BREAKER — outage fast-fail (root-cause fix for "DB episode = every
+// page stalls 10s before degrading"). During a database episode, each read
+// used to pay the FULL connection-attempt budget (5s connect × 2 attempts)
+// before its caller's last-good/fallback path could engage — a saturated
+// pooler turned every pageview into a multi-second stall even when this
+// process already held a perfectly good last value. The breaker trips after
+// BREAKER_THRESHOLD consecutive connection-class failures and, for a
+// cooldown window, throws CircuitOpenError IMMEDIATELY — callers land in
+// their degrade paths in microseconds instead of seconds. Statement
+// timeouts and SQL errors (the query's own fault) never trip it; a
+// successful probe (half-open) closes it again.
+// ---------------------------------------------------------------------------
+const BREAKER_THRESHOLD = 3;
+const BREAKER_COOLDOWN_MS = 30_000;
+
+export class CircuitOpenError extends Error {
+  constructor() {
+    super("[pg] circuit open — database connection failures in progress");
+    this.name = "CircuitOpenError";
+  }
+}
+
+type BreakerState = { fails: number; openedAt: number | null };
+const breakerStore = globalThis as unknown as { __aapawzPgBreaker?: BreakerState };
+function breaker(): BreakerState {
+  if (!breakerStore.__aapawzPgBreaker) breakerStore.__aapawzPgBreaker = { fails: 0, openedAt: null };
+  return breakerStore.__aapawzPgBreaker;
+}
+function recordFailure(msg: string) {
+  if (STATEMENT_TIMEOUT.test(msg) || !TRANSIENT.test(msg)) return;
+  const b = breaker();
+  b.fails += 1;
+  if (b.fails >= BREAKER_THRESHOLD && b.openedAt === null) {
+    b.openedAt = Date.now();
+    console.error(
+      `[pg] circuit OPEN for ${BREAKER_COOLDOWN_MS / 1000}s after ${b.fails} consecutive connection failures — degrade paths will fast-fail`,
+    );
+  }
+}
+function recordSuccess() {
+  const b = breaker();
+  if (b.openedAt !== null || b.fails > 0) {
+    // Closed again: a probe (or ordinary traffic) got through.
+    b.fails = 0;
+    b.openedAt = null;
+  }
+}
+function breakerOpen(): boolean {
+  const b = breaker();
+  if (b.openedAt === null) return false;
+  if (Date.now() - b.openedAt >= BREAKER_COOLDOWN_MS) {
+    // HALF-OPEN: let one real attempt through. If it fails, recordFailure
+    // re-opens on the next threshold hit; if it succeeds, recordSuccess
+    // resets. (fails = THRESHOLD-1 so a single failure re-trips instantly.)
+    b.openedAt = null;
+    b.fails = BREAKER_THRESHOLD - 1;
+    return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// LAST-KNOWN-GOOD READ SNAPSHOTS — bounded per-query cache of the most
+// recent successful rows, keyed by (sql + params). pgQueryResilient serves
+// these when the live read fails (including breaker-open fast-fail), so a
+// read that has EVER succeeded keeps rendering for maxStaleMs during a
+// full outage. Bounded to LKG_MAX_ENTRIES with insertion-order eviction;
+// snapshots are refreshed (re-dated) on every success.
+// ---------------------------------------------------------------------------
+const LKG_MAX_ENTRIES = 200;
+type LkgEntry = { rows: unknown[]; at: number };
+const lkgStore = globalThis as unknown as {
+  __aapawzPgLkg?: Map<string, LkgEntry>;
+};
+function lkg(): Map<string, LkgEntry> {
+  if (!lkgStore.__aapawzPgLkg) lkgStore.__aapawzPgLkg = new Map();
+  return lkgStore.__aapawzPgLkg;
+}
+function lkgKey(text: string, params: unknown[]): string {
+  let tail = "";
+  try {
+    tail = params.map((p) => JSON.stringify(p) ?? "null").join("¦");
+  } catch {
+    tail = `#${params.length}`;
+  }
+  if (tail.length > 512) tail = tail.slice(0, 512);
+  return `${text}|${tail}`;
+}
+function recordLkg(key: string, rows: unknown[]) {
+  const m = lkg();
+  // Re-insert to refresh recency order, then evict the oldest over budget.
+  m.delete(key);
+  m.set(key, { rows, at: Date.now() });
+  if (m.size > LKG_MAX_ENTRIES) {
+    const oldest = m.keys().next().value;
+    if (oldest !== undefined) m.delete(oldest);
+  }
+}
+
 async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
+  // Fast-fail while the breaker is open: callers with last-good data serve
+  // it at once; the error below is NEVER fed back into the breaker's own
+  // counters (that would keep it open forever).
+  if (breakerOpen()) throw new CircuitOpenError();
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const client = await getPool().connect();
       try {
         const { rows } = await client.query(text, params);
+        recordSuccess();
         return rows as T[];
       } finally {
         client.release();
@@ -153,12 +258,53 @@ async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
       const msg = e instanceof Error ? e.message : String(e);
       if ((e as { code?: string })?.code === "57014" || STATEMENT_TIMEOUT.test(msg)) break;
       if (!TRANSIENT.test(msg)) break;
+      recordFailure(msg);
       if (attempt < 1) {
         await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));
       }
     }
   }
   throw lastErr;
+}
+
+/**
+ * Resilient READ: strict semantics with a last-known-good parachute.
+ * Success → rows are returned AND snapshotted. Failure (any transient
+ * error, statement timeout, or breaker-open fast-fail) → the most recent
+ * successful snapshot for THIS (sql, params) is served while it is younger
+ * than maxStaleMs; with no usable snapshot, the error propagates so
+ * callers keep their existing "never cache a failure" verdicts.
+ *
+ * Wire read-path queries that render public surfaces through this —
+ * SEO rows, feature flags, taxonomy — never writes (writes must fail
+ * loudly; strict/pgExec semantics are unchanged).
+ */
+export async function pgQueryResilient<T = Record<string, unknown>>(
+  text: string,
+  params: unknown[] = [],
+  opts: { maxStaleMs?: number } = {},
+): Promise<T[]> {
+  // Same config guard as pgQuery/pgQueryStrict: without a connection
+  // string, the pool would dial localhost and surface a noisy
+  // AggregateError per attempt — throw the clear config error instead.
+  if (!connectionString) throw new Error("[pg] no connection string configured");
+  const maxStaleMs = opts.maxStaleMs ?? 15 * 60_000;
+  const key = lkgKey(text, params);
+  try {
+    const rows = await runWithRetry<T>(text, params);
+    recordLkg(key, rows);
+    return rows;
+  } catch (e) {
+    const snap = lkg().get(key);
+    if (snap && Date.now() - snap.at <= maxStaleMs) {
+      console.error(
+        "[pg] resilient read serving last-good snapshot after:",
+        e instanceof Error ? e.message : String(e),
+      );
+      return snap.rows as T[];
+    }
+    throw e;
+  }
 }
 
 // Never throws: failures are logged and surface as []. Use pgQueryStrict where

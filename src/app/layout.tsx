@@ -130,23 +130,42 @@ const BASE_METADATA: Metadata = {
 // a page must never fail to render because SEO lookup failed. The CMS's
 // canonical_url is deliberately NOT applied at the root (see the
 // no-root-canonical note in BASE_METADATA).
+//
+// PER-RENDER TAX + OUTAGE FIX (2026-10-24): this read used to run as a raw
+// pgQuery on EVERY dynamic render of EVERY route — a pure per-pageview
+// database tax (the same rows answer every request). Now:
+//   1. cached() — 5-minute process TTL, so a pageview storm costs one
+//      query per 5 min instead of one per render;
+//   2. pgQueryResilient — the reader's rows ride the pg layer's
+//      last-known-good snapshot (30 min), so a database episode serves
+//      the last-known SEO instead of degrading every page's metadata;
+//   3. BASE_METADATA stays the terminal fallback (cached() never caches
+//      a rejection, so recovery is automatic).
+type SiteSeoRow = {
+  meta_title: string | null; meta_description: string | null;
+  og_title: string | null; og_description: string | null;
+  og_image_url: string | null; twitter_card: string | null;
+};
+
+async function readSiteSeoUncached(): Promise<SiteSeoRow | null> {
+  const { pgQueryResilient } = await import("@/lib/pg");
+  const { TENANT_ID } = await import("@/lib/crm/enterprise");
+  const rows = await pgQueryResilient<SiteSeoRow>(
+    `SELECT meta_title, meta_description, og_title, og_description, og_image_url, twitter_card
+       FROM public.cms_seo
+      WHERE tenant_id = $1 AND scope = 'site_default'
+      ORDER BY updated_at DESC
+      LIMIT 1`,
+    [TENANT_ID()],
+    { maxStaleMs: 30 * 60_000 },
+  );
+  return rows[0] ?? null;
+}
+
 export async function generateMetadata(): Promise<Metadata> {
   try {
-    const { pgQuery } = await import("@/lib/pg");
-    const { TENANT_ID } = await import("@/lib/crm/enterprise");
-    const rows = await pgQuery<{
-      meta_title: string | null; meta_description: string | null;
-      og_title: string | null; og_description: string | null;
-      og_image_url: string | null; twitter_card: string | null;
-    }>(
-      `SELECT meta_title, meta_description, og_title, og_description, og_image_url, twitter_card
-         FROM public.cms_seo
-        WHERE tenant_id = $1 AND scope = 'site_default'
-        ORDER BY updated_at DESC
-        LIMIT 1`,
-      [TENANT_ID()],
-    );
-    const seo = rows[0];
+    const { cached } = await import("@/lib/cache");
+    const seo = await cached("cms:site-seo:v1", 5 * 60_000, readSiteSeoUncached);
     if (!seo) return BASE_METADATA;
     const title = seo.meta_title || (BASE_METADATA.title as string);
     const description = seo.meta_description || SITE_DESCRIPTION;

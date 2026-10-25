@@ -265,6 +265,22 @@ export function SiteFooter() {
             <Link href="/sitemap" className="text-sm text-neutral-400 hover:text-orange-600">Sitemap</Link>
             <Pipe />
             <Link href="/brand-opt-out" className="text-sm text-neutral-500 hover:text-orange-600">Brand Opt-Out</Link>
+            <Pipe />
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("pawz:open-cookie-preferences"))}
+              className="text-sm text-neutral-400 hover:text-orange-600 transition-colors cursor-pointer"
+            >
+              Cookie Preferences
+            </button>
+            <Pipe />
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("pawz:cookie-opt-out"))}
+              className="text-sm text-neutral-500 hover:text-orange-600 transition-colors cursor-pointer"
+            >
+              Do Not Sell or Share My Personal Information
+            </button>
           </div>
           {/* flex-wrap: on narrow phones the payment logos + the scroll-top
               button exceed the content width in one row, and the button (last

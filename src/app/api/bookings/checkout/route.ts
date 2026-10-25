@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { sendBookingRequest } from "@/lib/email"
+import { offload } from "@/lib/offload"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { syncCrmAppointment } from "@/lib/crm/enterprise"
 import { priceCart, centsToDollars, sizeTierFromWeight, weightRangeLabel, listBookableServiceItems } from "@/lib/booking/pricing"
@@ -360,7 +361,8 @@ export async function POST(req: NextRequest) {
       ...(promoDiscountCents > 0 ? [`Promo ${appliedPromo?.valid ? appliedPromo.code : ""} — -${centsToDollars(promoDiscountCents)}`] : []),
       ...(pointsDiscountCents > 0 ? [`Perks points (${pointsRedeemed} pts) — -${centsToDollars(pointsDiscountCents)}`] : []),
     ]
-    sendBookingRequest({
+    offload(
+      sendBookingRequest({
       customerId: customer?.id,
       ownerName,
       dogName: String(dogName),
@@ -384,7 +386,14 @@ export async function POST(req: NextRequest) {
       // The request email names the deposit the tenant's rule will
       // actually charge (no deposit rule → no deposit is mentioned).
       depositLabel: deposit > 0 ? `${centsToDollars(deposit)} deposit` : null,
-    }).catch(() => {})
+    }),
+    // OFFLOADED (2026-10-24): this send used to be an unawaited bare
+    // promise — an unhandled rejection on failure AND, on Vercel, a send
+    // the platform could freeze mid-flight when the response flushed.
+    // offload() keeps the invocation alive until Resend answers, without
+    // adding its round trip to the customer's checkout response.
+    "booking-request-email",
+  )
 
     // 9. The customer's real signal — they started a booking.
     await setCustomerSignal(email, "PENDING").catch(() => {})

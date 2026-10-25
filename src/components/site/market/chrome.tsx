@@ -528,6 +528,24 @@ export function MarketFooter({
             <Link href="/legal/everyone/privacy-policy">Privacy Policy</Link>
             <Link href="/legal/everyone/accessibility-policy">Accessibility</Link>
             <Link href="/legal">Sustainability</Link>
+            {/* CCPA/CPRA + GDPR controls (owner directive 2026-10-25):
+                the opt-out must be a permanently available footer link,
+                never only a first-visit banner choice. Both dispatch to
+                the global CookieConsent via window events. */}
+            <button
+              type="button"
+              className="footlink-btn"
+              onClick={() => window.dispatchEvent(new CustomEvent("pawz:open-cookie-preferences"))}
+            >
+              Cookie Preferences
+            </button>
+            <button
+              type="button"
+              className="footlink-btn"
+              onClick={() => window.dispatchEvent(new CustomEvent("pawz:cookie-opt-out"))}
+            >
+              Do Not Sell or Share My Personal Information
+            </button>
           </div>
         </div>
 

@@ -98,8 +98,14 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
     return value
   })()
   f.set(
+    // The map holds a DERIVED promise (exec.finally). When exec rejects,
+    // that derived promise has no other handler — without the .catch it
+    // surfaces as an unhandledRejection per failed fetch (log spam on
+    // every cold miss during a database episode). The caller still awaits
+    // exec itself, so real rejections still propagate: nothing is cached,
+    // nothing is swallowed.
     key,
-    exec.finally(() => f.delete(key)),
+    exec.finally(() => f.delete(key)).catch(() => {}),
   )
   return exec
 }

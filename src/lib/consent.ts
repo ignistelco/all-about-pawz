@@ -37,6 +37,12 @@ export type ConsentRecord = ConsentCategories & {
   ts: number;
   /** Public consent id shown in the UI, e.g. "A4P-8B92-F1C3". */
   cid: string;
+  /** CCPA/CPRA "Do Not Sell or Share My Personal Information" opt-out
+   *  marker — recorded when the visitor exercised the opt-out link
+   *  (footer or banner). Compliance evidence only: the operative state
+   *  is advertising=false, which IS the opt-out. Optional; absent in
+   *  records saved by ordinary consent choices. */
+  dns?: boolean;
 };
 
 export const ESSENTIAL_ONLY: ConsentCategories = {
@@ -45,6 +51,11 @@ export const ESSENTIAL_ONLY: ConsentCategories = {
   analytics: false,
   advertising: false,
 };
+
+/** The state recorded by the "Do Not Sell or Share My Personal Information"
+ *  opt-out: essential only, advertising denied — no sale/share of
+ *  cross-context behavioral identifiers. */
+export const OPT_OUT_DNSH: ConsentCategories = { ...ESSENTIAL_ONLY };
 
 export const ALL_GRANTED: ConsentCategories = {
   essential: true,
@@ -83,6 +94,7 @@ export function decodeConsentCookie(raw: string): ConsentRecord | null {
       advertising: typeof parsed.advertising === "boolean" ? parsed.advertising : false,
       ts: typeof parsed.ts === "number" ? parsed.ts : Date.now(),
       cid: typeof parsed.cid === "string" ? parsed.cid : makeConsentId(),
+      dns: parsed.dns === true,
     };
   } catch {
     return null;

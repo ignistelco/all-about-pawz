@@ -35,6 +35,23 @@ const STEPS = [
 // unstable_cache), so a request never re-reads the catalog cold.
 export const dynamic = "force-dynamic"
 
+// Once-per-process flag: the degraded-landing path is EXPECTED when the
+// database is unreachable; warn once, never spam (and never console.error,
+// which dev tooling forwards to the browser as a red "Console Error").
+// globalThis store — a plain module `let` is per-chunk under Turbopack.
+const warnStore = globalThis as unknown as { __aapawzHomeCatalogWarned?: boolean }
+
+// Module-scope helper (react-hooks/globals: components may not mutate
+// module state; a plain function may).
+function logCatalogFailureOnce(err: unknown) {
+  if (warnStore.__aapawzHomeCatalogWarned) return
+  warnStore.__aapawzHomeCatalogWarned = true
+  console.warn(
+    "[home] catalog read failed — serving seeded/degraded landing:",
+    err instanceof Error ? err.message : err,
+  )
+}
+
 export const metadata = {
   title: "All About Pawz — The connected pet-care experience",
   description:
@@ -184,7 +201,27 @@ export default async function HomePage() {
   // DEFAULT (house) — the new aapawz-landing design. The product grid
   // inside it carries REAL catalog picks (getLandingProducts → the same
   // taxonomy + enterprise loaders the shop PLP uses).
-  const landingProducts = await getLandingProducts()
+  //
+  // DEGRADED-LANDING RULE (2026-10-24): a marketing page never 500s on a
+  // catalog read. getLandingProducts already serves the process's
+  // last-good snapshot when armed; this catch closes the remaining gap —
+  // a COLD process (fresh deploy, scaled-out lambda, dev without a
+  // database) whose read fails before any success armed the snapshot.
+  // The empty grid renders uncached (force-dynamic; the throw never
+  // enters the data cache), so the next successful read restores the
+  // grid automatically. This does NOT reintroduce the 2026-10-22
+  // empty-grid-in-ISR bug: that parked [] in the shared cache for 600s;
+  // this path caches nothing.
+  let landingProducts: Awaited<ReturnType<typeof getLandingProducts>> = []
+  try {
+    landingProducts = await getLandingProducts()
+  } catch (e) {
+    // Expected, handled condition (DB down / no connection string) — warn
+    // once per process. console.error here is forwarded to the browser
+    // console by dev tooling and read as a crash by error triage; the
+    // degraded path is by design (seeded landing, HTTP 200).
+    logCatalogFailureOnce(e)
+  }
   return <AapawzLanding products={landingProducts} />
 }
 

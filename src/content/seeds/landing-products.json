@@ -1,0 +1,234 @@
+[
+ {
+  "id": "cleaning-set",
+  "slug": "cleaning-set",
+  "name": "PETKIT Cleaning Set",
+  "kind": "Dog \u00b7 $7.99",
+  "animal": "Dog",
+  "priceCents": 799,
+  "compareAtPriceCents": null,
+  "image": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-brushes-display.jpg?v=1766730731",
+  "images": [
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-brushes-display.jpg?v=1766730731",
+    "alt": "PETKIT Cleaning Set"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-thin-brush-detail.png?v=1766730806",
+    "alt": "PETKIT Cleaning Set"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-thin-brush-detail.jpg?v=1766730857",
+    "alt": "PETKIT Cleaning Set"
+   }
+  ],
+  "alt": "PETKIT Cleaning Set",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "desiccant",
+  "slug": "desiccant",
+  "name": "Desiccant",
+  "kind": "Dog \u00b7 $14.99",
+  "animal": "Dog",
+  "priceCents": 1499,
+  "compareAtPriceCents": null,
+  "image": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-with-feeder.jpg?v=1762932093",
+  "images": [
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-with-feeder.jpg?v=1762932093",
+    "alt": "Desiccant"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/petkit-desiccant-particles-detail.jpg?v=1762932147",
+    "alt": "Desiccant"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-multiple-packs.jpg?v=1762932171",
+    "alt": "Desiccant"
+   }
+  ],
+  "alt": "Desiccant",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "cleaning-set",
+  "slug": "cleaning-set",
+  "name": "PETKIT Cleaning Set",
+  "kind": "Cat \u00b7 $7.99",
+  "animal": "Cat",
+  "priceCents": 799,
+  "compareAtPriceCents": null,
+  "image": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-brushes-display.jpg?v=1766730731",
+  "images": [
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-brushes-display.jpg?v=1766730731",
+    "alt": "PETKIT Cleaning Set"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-thin-brush-detail.png?v=1766730806",
+    "alt": "PETKIT Cleaning Set"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/cleaning-set-thin-brush-detail.jpg?v=1766730857",
+    "alt": "PETKIT Cleaning Set"
+   }
+  ],
+  "alt": "PETKIT Cleaning Set",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "desiccant",
+  "slug": "desiccant",
+  "name": "Desiccant",
+  "kind": "Cat \u00b7 $14.99",
+  "animal": "Cat",
+  "priceCents": 1499,
+  "compareAtPriceCents": null,
+  "image": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-with-feeder.jpg?v=1762932093",
+  "images": [
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-with-feeder.jpg?v=1762932093",
+    "alt": "Desiccant"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/products/petkit-desiccant-particles-detail.jpg?v=1762932147",
+    "alt": "Desiccant"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0569/0526/9388/files/petkit-desiccant-multiple-packs.jpg?v=1762932171",
+    "alt": "Desiccant"
+   }
+  ],
+  "alt": "Desiccant",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "parrot-baby-diapers-large-and-medium-size-pet-bird-clothes-parrot-baby-diapers-large-and-medium-size-pet-bird-clothes-xs-2",
+  "slug": "parrot-baby-diapers-large-and-medium-size-pet-bird-clothes-parrot-baby-diapers-large-and-medium-size-pet-bird-clothes-xs-2",
+  "name": "Parrot Baby Diapers",
+  "kind": "Bird \u00b7 $12.01",
+  "animal": "Bird",
+  "priceCents": 1201,
+  "compareAtPriceCents": null,
+  "image": "/products-white/ff8f418cb92e.jpg",
+  "images": [
+   {
+    "url": "/products-white/ff8f418cb92e.jpg",
+    "alt": "Parrot Baby Diapers"
+   }
+  ],
+  "alt": "Parrot Baby Diapers",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "creative-printing-pet-birds-parrot-clothing-baby-diapers-creative-printing-pet-birds-parrot-clothing-baby-diapers-s-pine",
+  "slug": "creative-printing-pet-birds-parrot-clothing-baby-diapers-creative-printing-pet-birds-parrot-clothing-baby-diapers-s-pine",
+  "name": "Creative Printing Pet Birds Parrot Clothing Baby Diapers",
+  "kind": "Bird \u00b7 $11.10",
+  "animal": "Bird",
+  "priceCents": 1110,
+  "compareAtPriceCents": null,
+  "image": "/products-white/487e6be6bbc9.jpg",
+  "images": [
+   {
+    "url": "/products-white/487e6be6bbc9.jpg",
+    "alt": "Creative Printing Pet Birds Parrot Clothing Baby Diapers"
+   }
+  ],
+  "alt": "Creative Printing Pet Birds Parrot Clothing Baby Diapers",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "zilla-durable-dishes-gray-small",
+  "slug": "zilla-durable-dishes-gray-small",
+  "name": "Zilla Durable Dishes Gray, 1ea/SMall",
+  "kind": "Reptiles \u00b7 $11.32",
+  "animal": "Reptiles",
+  "priceCents": 1132,
+  "compareAtPriceCents": null,
+  "image": "/products-white/c99cd540db27.jpg",
+  "images": [
+   {
+    "url": "/products-white/c99cd540db27.jpg",
+    "alt": "Zilla Durable Dishes Gray, 1ea/SMall"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0561/6120/6467/files/096316116580-1.jpg?v=1695344760",
+    "alt": "Zilla Durable Dishes Gray, 1ea/SMall"
+   },
+   {
+    "url": "https://cdn.shopify.com/s/files/1/0561/6120/6467/files/096316116580.jpg?v=1695304047",
+    "alt": "Zilla Durable Dishes Gray, 1ea/SMall"
+   }
+  ],
+  "alt": "Zilla Durable Dishes Gray, 1ea/SMall",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ },
+ {
+  "id": "van-ness-plastics-crock-translucent-heavyweight-dish-for-small-animals-assorted-midget",
+  "slug": "van-ness-plastics-crock-translucent-heavyweight-dish-for-small-animals-assorted-midget",
+  "name": "Van Ness Translucent Crock Heavyweight Dish Midget",
+  "kind": "Small Animal \u00b7 $12.03",
+  "animal": "Small Animal",
+  "priceCents": 1203,
+  "compareAtPriceCents": null,
+  "image": "/products-white/6843693fd45a.jpg",
+  "images": [
+   {
+    "url": "/products-white/6843693fd45a.jpg",
+    "alt": "Van Ness Translucent Crock Heavyweight Dish Midget"
+   }
+  ],
+  "alt": "Van Ness Translucent Crock Heavyweight Dish Midget",
+  "badge": null,
+  "ratingAvg": null,
+  "ratingCount": 0,
+  "description": null,
+  "inStock": true,
+  "sellerName": "ALL About Pawz",
+  "sellerHref": null
+ }
+]
