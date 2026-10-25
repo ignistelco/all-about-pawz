@@ -651,8 +651,8 @@ html:has(.pawz-market) {
   height: auto;
   /* ONE decided photo ground (owner decision 2026-10-25): GRAY. The
      white-background image swap is retired — its partial coverage made
-     adjacent cards alternate pure-white and gray. Every photo now sits
-     contain-fit on this gray field, on the home grid and shop-wide. */
+     adjacent cards alternate pure-white and gray. This field is the
+     gray every photo renders over (see the img rule's multiply). */
   background: #e8e8e8;
   border-radius: 0 !important;
   touch-action: pan-x pan-y;
@@ -664,7 +664,15 @@ html:has(.pawz-market) {
   flex: 0 0 100%;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  /* The gray ground is IN the render, not around it (owner decision
+     2026-10-25, mechanism corrected same day): supplier packshots are
+     shot on white or near-white, so multiplying the photo over the
+     frame's gray field turns every white ground into that exact gray
+     while the product keeps its tones. Contain letterboxed the photos
+     into white bands on gray bars; the white-image script only ever
+     covered 40 of ~11,600 images. This covers every card, today. */
+  mix-blend-mode: multiply;
   scroll-snap-align: start;
   scroll-snap-stop: always;
   transform: none !important;
