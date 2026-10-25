@@ -37,7 +37,7 @@ async function executeJob(c: PgClient, job: SyncJob): Promise<Record<string, unk
       if (!stripeSyncConfigured()) {
         throw new Error("STRIPE_SECRET_KEY is not configured — stripe_product_sync cannot run")
       }
-      const result = await syncProductsToStripe(payloadIds(job))
+      const result = await syncProductsToStripe(c as PgClient, payloadIds(job))
       return { synced: result.synced, failed: result.failed }
     }
     case "algolia_reindex": {
@@ -118,8 +118,8 @@ export async function runManualStripeSync(
     throw new Error("Stripe is not configured. Set STRIPE_SECRET_KEY in .env to enable product sync.")
   }
   const direct = async () => {
-    const r = await syncProductsToStripe(ids)
-    return { synced: r.synced, failed: r.failed, jobId: null, jobRecorded: false }
+    const r = await withPg(async (c) => syncProductsToStripe(c as PgClient, ids))
+    return { synced: r?.synced ?? [], failed: r?.failed ?? [], jobId: null, jobRecorded: false }
   }
   try {
     const out = await withPg(async (c) => {
@@ -159,9 +159,13 @@ export async function runManualStripeSync(
 /**
  * In-transaction enqueue for the enterprise catalog write path
  * (createCatalogProduct / updateCatalogProduct): a catalog item's index
- * universe is Algolia (commerce_catalog_items), so the write enqueues an
- * algolia_reindex for the item inside the SAME transaction — the job
- * exists if and only if the write commits. Savepoint-safe: a pending
+ * universe is Algolia (commerce_catalog_items), AND its managed-price
+ * universe is Stripe (erp_products.metadata linkage) — so the write
+ * enqueues an algolia_reindex AND a stripe_product_sync for the item
+ * inside the SAME transaction. The Stripe leg was never wired here:
+ * enqueueProductSync (which fans out both) has no callers, and this
+ * function used to enqueue Algolia only — so a published price change
+ * reached the index and never reached Stripe. Savepoint-safe: a pending
  * sync_jobs migration degrades to "no job recorded", never a failed
  * product write.
  */
@@ -171,12 +175,20 @@ export async function enqueueCatalogItemSync(
   catalogItemId: string,
   via: string,
 ): Promise<boolean> {
-  return enqueueSyncJobSafe(c, {
+  const minute = Math.floor(Date.now() / 60000)
+  const algolia = await enqueueSyncJobSafe(c, {
     tenantId,
     jobType: "algolia_reindex",
     payload: { productIds: [catalogItemId], via },
-    idempotencyKey: `${via}:algolia_reindex:${catalogItemId}:${Math.floor(Date.now() / 60000)}`,
+    idempotencyKey: `${via}:algolia_reindex:${catalogItemId}:${minute}`,
   })
+  const stripe = await enqueueSyncJobSafe(c, {
+    tenantId,
+    jobType: "stripe_product_sync",
+    payload: { productIds: [catalogItemId], via },
+    idempotencyKey: `${via}:stripe_product_sync:${catalogItemId}:${minute}`,
+  })
+  return algolia && stripe
 }
 
 /**

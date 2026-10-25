@@ -1,17 +1,35 @@
 import Stripe from "stripe"
-import { repo } from "@/lib/repo"
 
 // ---------------------------------------------------------------------------
-// Product → Stripe sync, extracted from POST /api/shop/products/sync so the
-// manual endpoint and the sync_jobs runner execute the SAME code path.
-// Supabase is the source of truth:
-//   1. Creates the Stripe product when stripeProductId is missing, otherwise
-//      updates its name / description / image in place.
-//   2. Reuses the linked Stripe price whenever it is still active and its
-//      unit_amount matches the catalog price; otherwise creates a new price
-//      and deactivates the old one (non-fatal on failure).
-//   3. Writes stripeProductId + stripePriceId back onto the Supabase row.
+// Product → Stripe sync, executed by the sync_jobs runner and the manual
+// product-sync endpoint against the SAME code path.
+// Supabase is the source of truth, and the LIVE catalog is
+// commerce_catalog_items — NOT the legacy commerce_products table the
+// previous implementation read (8 rows). Catalog item ids never match
+// commerce_products rows, so per-id syncs silently dropped every row
+// (filter(Boolean) hid every miss) and full syncs priced 8 legacy rows.
+//   1. Load the catalog item + its ERP product (via sku) + the
+//      commerce_prices price (dollars) + primary media.
+//   2. Create the Stripe product when no linkage exists, otherwise update
+//      its name / description / image in place.
+//   3. Reuse the linked Stripe price whenever it is still active and its
+//      unit_amount matches the catalog price; otherwise create a new price
+//      and deactivate the old one (non-fatal on failure).
+//   4. Write stripe_product_id + stripe_price_id back into
+//      erp_products.metadata — the linkage checkout's managed-price path
+//      reads (getCatalogProductById → epMeta). Never commerce_products.
+// TAX: Stripe Price objects carry no tax_behavior; the checkout declares
+// tax_behavior:"inclusive" on the line and enables automatic_tax, so the
+// managed price flows through the same inclusive-tax path as ad-hoc
+// prices. No tax code is invented here.
+// Per-id misses and unsellable items land in failed[] — never silently
+// dropped. A job that "succeeds" with an empty synced list and an empty
+// failed list is a lie this file no longer tells.
 // ---------------------------------------------------------------------------
+
+type PgClient = {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>
+}
 
 let _stripe: Stripe | null = null
 function getStripe(): Stripe {
@@ -23,9 +41,10 @@ export function stripeSyncConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY)
 }
 
-// Same parsing as src/app/api/shop/checkout/route.ts.
-function parseCents(price: string | null | undefined): number | null {
-  if (!price) return null
+// Same parsing as src/app/api/shop/checkout/route.ts: catalog prices are
+// dollars (commerce_prices), Stripe wants integer cents.
+function parseCents(price: string | number | null | undefined): number | null {
+  if (price == null) return null
   const v = parseFloat(String(price).replace(/[^0-9.]/g, ""))
   if (!isFinite(v) || v <= 0) return null
   return Math.round(v * 100)
@@ -43,36 +62,89 @@ export type StripeSyncedItem = {
   priceChanged: boolean
 }
 
-export async function syncProductToStripe(p: Record<string, any>): Promise<StripeSyncedItem> {
+type CatalogSyncRow = {
+  id: string
+  name: string
+  brand: string | null
+  metadata: Record<string, any> | null
+  active: boolean
+  ecommerce_enabled: boolean
+  short_description: string | null
+  erp_product_id: string | null
+  ep_metadata: Record<string, any> | null
+  price: string | number | null
+  image: string | null
+}
+
+async function loadItems(c: PgClient, ids: string[] | null): Promise<CatalogSyncRow[]> {
+  const { rows } = await c.query(
+    `SELECT ci.id, ci.name, ci.brand, ci.metadata, ci.active, ci.ecommerce_enabled,
+            ci.short_description,
+            sku.product_id AS erp_product_id, ep.metadata AS ep_metadata,
+            (SELECT cp.price FROM public.commerce_prices cp
+              WHERE cp.catalog_item_id = ci.id LIMIT 1) AS price,
+            (SELECT mm.url FROM public.commerce_product_media mm
+              WHERE mm.catalog_item_id = ci.id AND mm.is_primary
+              ORDER BY mm.sort_order LIMIT 1) AS image
+       FROM public.commerce_catalog_items ci
+       LEFT JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
+       LEFT JOIN public.erp_products ep ON ep.id = sku.product_id
+      WHERE ($1::uuid[] IS NULL OR ci.id = ANY($1::uuid[]))`,
+    [ids],
+  )
+  return rows as CatalogSyncRow[]
+}
+
+function epMetaOf(item: CatalogSyncRow): Record<string, any> {
+  const m = item.ep_metadata
+  if (m && typeof m === "object") return m
+  if (typeof m === "string") {
+    try {
+      const parsed = JSON.parse(m)
+      if (parsed && typeof parsed === "object") return parsed
+    } catch { /* fall through to empty */ }
+  }
+  return {}
+}
+
+export async function syncProductToStripe(
+  c: PgClient,
+  item: CatalogSyncRow,
+): Promise<StripeSyncedItem> {
   const stripe = getStripe()
-  const cents = parseCents(p.price)
-  if (cents == null) throw new Error(`No valid price to sync (price: "${p.price ?? ""}")`)
+  const cents = parseCents(item.price)
+  if (cents == null) throw new Error(`No valid price to sync (price: "${item.price ?? ""}")`)
+  if (!item.erp_product_id) {
+    throw new Error("No ERP product linked (catalog item has no sku) — cannot store Stripe linkage")
+  }
+  const epMeta = epMetaOf(item)
+  const description = String(
+    item.short_description || item.metadata?.short_description || "",
+  ).slice(0, 350)
 
   // ---- 1. Stripe product (create or update) ----
-  let stripeProductId: string = p.stripeProductId
-  const description = String(p.shortDescription || "").slice(0, 350)
-
+  let stripeProductId: string = String(epMeta.stripe_product_id || "")
   if (!stripeProductId) {
     const sp = await stripe.products.create({
-      name: p.name,
+      name: item.name,
       ...(description ? { description } : {}),
-      ...(isHttpUrl(p.image) ? { images: [p.image] } : {}),
+      ...(isHttpUrl(item.image) ? { images: [item.image as string] } : {}),
       metadata: {
-        supabaseProductId: p.id,
-        ...(p.slug ? { slug: p.slug } : {}),
+        supabaseProductId: item.id,
+        ...(item.metadata?.slug ? { slug: String(item.metadata.slug) } : {}),
       },
     })
     stripeProductId = sp.id
   } else {
     await stripe.products.update(stripeProductId, {
-      name: p.name,
+      name: item.name,
       ...(description ? { description } : {}),
-      ...(isHttpUrl(p.image) ? { images: [p.image] } : {}),
+      ...(isHttpUrl(item.image) ? { images: [item.image as string] } : {}),
     })
   }
 
   // ---- 2. Stripe price (reuse when active + amount matches) ----
-  let stripePriceId: string = p.stripePriceId || ""
+  let stripePriceId: string = String(epMeta.stripe_price_id || "")
   let reusable = false
   if (stripePriceId) {
     try {
@@ -89,7 +161,7 @@ export async function syncProductToStripe(p: Record<string, any>): Promise<Strip
       product: stripeProductId,
       unit_amount: cents,
       currency: "usd",
-      nickname: `${p.name} — one-time`,
+      nickname: `${item.name} — one-time`,
     })
     if (stripePriceId) {
       try { await stripe.prices.update(stripePriceId, { active: false }) } catch { /* non-fatal */ }
@@ -98,10 +170,15 @@ export async function syncProductToStripe(p: Record<string, any>): Promise<Strip
     priceChanged = true
   }
 
-  // ---- 3. Write linkage back to Supabase ----
-  await repo.update("products", p.id, { stripeProductId, stripePriceId } as any)
+  // ---- 3. Write linkage back to the ERP product metadata ----
+  // This is the linkage checkout reads (getCatalogProductById → epMeta).
+  const merged = { ...epMeta, stripe_product_id: stripeProductId, stripe_price_id: stripePriceId }
+  await c.query(
+    `UPDATE public.erp_products SET metadata = $2, updated_at = now() WHERE id = $1`,
+    [item.erp_product_id, JSON.stringify(merged)],
+  )
 
-  return { productId: p.id, name: p.name, stripeProductId, stripePriceId, priceChanged }
+  return { productId: item.id, name: item.name, stripeProductId, stripePriceId, priceChanged }
 }
 
 export type StripeSyncBatchResult = {
@@ -110,22 +187,51 @@ export type StripeSyncBatchResult = {
 }
 
 /**
- * Sync the given product ids (explicit ids sync regardless of visibility),
- * or — when ids is null — ALL visible products. Per-product failures never
- * abort the batch; they land in failed[].
+ * Sync the given catalog item ids (explicit ids sync regardless of
+ * visibility, but unsellable items fail honestly instead of vanishing),
+ * or — when ids is null — ALL sellable catalog items (active +
+ * ecommerce_enabled). Per-item failures never abort the batch; they land
+ * in failed[].
  */
-export async function syncProductsToStripe(ids: string[] | null): Promise<StripeSyncBatchResult> {
-  const products: Record<string, any>[] = ids
-    ? ((await Promise.all(ids.map((id) => repo.get("products", id)))).filter(Boolean) as Record<string, any>[])
-    : ((await repo.list("commerce_products")) as Record<string, any>[]).filter((p) => p.visible !== false)
-
+export async function syncProductsToStripe(
+  c: PgClient,
+  ids: string[] | null,
+): Promise<StripeSyncBatchResult> {
+  const items = await loadItems(c, ids)
   const synced: StripeSyncedItem[] = []
   const failed: StripeSyncBatchResult["failed"] = []
-  for (const p of products) {
+
+  if (ids) {
+    const byId = new Map(items.map((i) => [i.id, i]))
+    for (const id of ids) {
+      const item = byId.get(id)
+      if (!item) {
+        failed.push({ productId: id, name: "", error: "Catalog item not found" })
+        continue
+      }
+      if (!item.active || !item.ecommerce_enabled) {
+        failed.push({
+          productId: id,
+          name: item.name,
+          error: "Not sellable (active/ecommerce_enabled false) — no managed Stripe price",
+        })
+        continue
+      }
+      try {
+        synced.push(await syncProductToStripe(c, item))
+      } catch (e: any) {
+        failed.push({ productId: id, name: item.name, error: e?.message || "Sync failed" })
+      }
+    }
+    return { synced, failed }
+  }
+
+  const sellable = items.filter((i) => i.active && i.ecommerce_enabled)
+  for (const item of sellable) {
     try {
-      synced.push(await syncProductToStripe(p))
+      synced.push(await syncProductToStripe(c, item))
     } catch (e: any) {
-      failed.push({ productId: p.id, name: p.name, error: e?.message || "Sync failed" })
+      failed.push({ productId: item.id, name: item.name, error: e?.message || "Sync failed" })
     }
   }
   return { synced, failed }

@@ -13,9 +13,8 @@
 // dropdown + close button.
 //
 // Type-ahead dropdown (appears when query length >= 2):
-//   1. Products         — top 6 DB-ranked product hits via /api/shop/search
-//      (the same enterprise search RPC the /shop results page uses:
-//      trigram + ILIKE over the normalized catalog), plus a
+//   1. Products         — top 6 product hits via /api/shop/search
+//      (Algolia-first, DB fallback), plus a
 //      "See all results for …" row that submits to /shop?q=…
 //   2. Shop Categories  — up to 5 matching cat + dog departments
 //   3. Subcategories    — up to 5 matching subcategories
@@ -438,6 +437,17 @@ function SearchField({
           type="search"
           value={query}
           enterKeyHint="search"
+          // Cascade-proof outline suppression: the header renders inside
+          // .pawz-landing scope (global-header), and landing.css carries
+          // the UN-LAYERED rule `.pawz-landing input:focus-visible {
+          // outline: 3px solid var(--orange) }` (#f05a24) — un-layered
+          // rules beat the Tailwind `focus:outline-none` utility below,
+          // so keyboard focus drew a red-orange rectangle hugging the
+          // pill. Inline style beats the stylesheet rule (same
+          // cascade-proofing as the 56px thumb fix). Focus indication
+          // is NOT lost: the wrapper already shows focus-within teal
+          // border + ring.
+          style={{ outline: "none" }}
           onChange={(e) => {
             setQuery(e.target.value)
             if (!open && e.target.value.trim().length >= 2) setOpen(true)
@@ -482,7 +492,10 @@ function SearchField({
         <div
           id={`${inputId}-listbox`}
           role="listbox"
-          className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border border-[#e5e8ea] bg-white pb-1.5 shadow-xl"
+          // Mega-menu panel (owner directive): a WIDE panel centered under
+          // the search field — not a narrow column scroller. Rows keep the
+          // 56px thumb fix (inline-sized wrapper + img) from 0887c7c8.
+          className="custom-scrollbar absolute left-1/2 top-full z-50 mt-1 max-h-[70vh] w-[min(880px,92vw)] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-xl border border-[#e5e8ea] bg-white pb-1.5 shadow-xl"
         >
           {/* The wait must be VISIBLE whenever products are in flight —
               not only when taxonomy found nothing. Taxonomy rows render
