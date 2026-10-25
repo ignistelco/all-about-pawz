@@ -59,6 +59,22 @@
     {
       "path": "/api/cron/onboarding-monitor",
       "schedule": "15 6 * * *"
+    },
+    {
+      "path": "/api/cron/event-drain",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/grid-refresh",
+      "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/pdp-behavior-rollup",
+      "schedule": "50 4 * * *"
+    },
+    {
+      "path": "/api/cron/retention-prune",
+      "schedule": "20 6 * * *"
     }
   ]
 }
