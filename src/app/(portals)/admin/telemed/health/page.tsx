@@ -92,6 +92,8 @@ export default function AdminTelemedHealthPage() {
     })().catch(() => setError('Could not load marketplace health.'));
   }, []);
 
+  // A failed read throws to the error boundary — no designed failure wall (standing rule).
+  if (error) throw new Error(error);
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">

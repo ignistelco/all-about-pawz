@@ -8,6 +8,7 @@ import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { NotificationBell } from '@/components/pawz/customer/notification-bell';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
+import { PortalChildrenNav } from '@/components/pawz/_shared/PortalChildrenNav';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import { cn } from '@/lib/utils';
@@ -166,6 +167,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
 
         <FlagAnnouncement flagKey="customer_announcement" />
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
+          <PortalChildrenNav />
           {children}
         </div>
       </main>

@@ -550,7 +550,14 @@ export async function refreshSessionGrants(user: ResolvedPortalUser): Promise<Re
       tenantId: active.tenantId ?? null,
       displayName: active.displayName ?? user.displayName,
       stationName: active.stationName ?? null,
-      homeTenantId: active.scope === "admin" ? undefined : (active.tenantId ?? undefined),
+      // Admin scope keeps its grant tenant too: for a platform admin that
+      // IS the master tenant, and for a franchise tenant admin it is
+      // THEIR tenant — blanking it here made resolveTenantId fall back
+      // to master for every admin-scope session, so a Leashed tenant
+      // admin read (and wrote) headquarters' data while their own
+      // tenant's capability-guarded writes were denied (live walk
+      // 2026-10-25). Null grant tenant still falls back as before.
+      homeTenantId: active.tenantId ?? undefined,
       grants: withAffiliate,
       activeGrantId: active.id,
     };
@@ -632,7 +639,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
           tenantId: primary.tenantId ?? null,
           displayName: primary.displayName ?? null,
           stationName: primary.stationName ?? null,
-          homeTenantId: primary.scope === "admin" ? undefined : (primary.tenantId ?? undefined),
+          homeTenantId: primary.tenantId ?? undefined,
           grants,
           activeGrantId: primary.id,
         };
@@ -1035,7 +1042,7 @@ function asGrant(user: ResolvedPortalUser, grant: IdentityGrant): ResolvedPortal
     tenantId: grant.tenantId ?? null,
     displayName: grant.displayName ?? user.displayName,
     stationName: grant.stationName ?? null,
-    homeTenantId: grant.scope === "admin" ? undefined : (grant.tenantId ?? undefined),
+    homeTenantId: grant.tenantId ?? undefined,
     grants: user.grants,
     activeGrantId: grant.id,
   };

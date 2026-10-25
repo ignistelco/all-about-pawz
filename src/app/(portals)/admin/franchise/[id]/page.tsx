@@ -162,7 +162,7 @@ export default function FranchiseDetailPage() {
   };
 
   if (loading) return <div className="p-6"><p className="text-[13px] text-muted-foreground">Loading franchise…</p></div>;
-  if (error && !data) return <div className="p-6"><div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</div></div>;
+  if (error && !data) throw new Error(error);
   if (!data) return null;
   const t = data.tenant;
 

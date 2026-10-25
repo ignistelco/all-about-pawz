@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     tenantId: grant.tenantId ?? null,
     displayName: grant.displayName ?? user.displayName,
     stationName: grant.stationName ?? null,
-    homeTenantId: grant.scope === "admin" ? undefined : (grant.tenantId ?? undefined),
+    homeTenantId: grant.tenantId ?? undefined,
     grants,
     activeGrantId: grant.id,
   };

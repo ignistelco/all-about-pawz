@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   if (gate) return gate;
   const q = adminQuery(req);
   return adminList(TABLE, {
+    preGated: true,
     tenantId: resolveTenantId(req),
     schema: SCHEMA,
     search: q.search,
@@ -29,5 +30,5 @@ export async function POST(req: NextRequest) {
   if (!body?.estimate_number) {
     return NextResponse.json({ error: "estimate_number is required" }, { status: 400 });
   }
-  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req), schema: SCHEMA });
+  return adminCreate(TABLE, body, { preGated: true, tenantId: resolveTenantId(req), schema: SCHEMA });
 }

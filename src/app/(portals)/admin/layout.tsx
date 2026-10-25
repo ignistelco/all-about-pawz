@@ -7,6 +7,7 @@ import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { QuickActionModals } from '@/components/pawz/Modals/QuickActionModals';
 import { ModuleNav } from '@/components/pawz/_shared/ModuleNav';
+import { PortalChildrenNav } from '@/components/pawz/_shared/PortalChildrenNav';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
@@ -292,6 +293,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {/* Module icon navigation */}
           <ModuleNav activeSection={activeSection} onNavigate={navigate} allowedSections={allowedSections} />
+          <PortalChildrenNav />
           {children}
         </div>
       </main>

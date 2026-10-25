@@ -542,8 +542,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [showLocationMenu, setShowLocationMenu] = React.useState(false);
   // Collapsible category state — each parent (CRM / ORDERS / ACCOUNTING / …)
   // can be expanded/collapsed so the sidebar never runs off the bottom.
-  // Default: all expanded. When collapsed, only the header shows.
-  const [collapsedCategories, setCollapsedCategories] = React.useState<Set<string>>(new Set());
+  // Default: ALL COLLAPSED (Sunny's standing rule, 2026-10-24 — sidebars
+  // start closed everywhere; the reader opens what they need). When
+  // collapsed, only the header shows.
+  const [collapsedCategories, setCollapsedCategories] = React.useState<Set<string>>(
+    () =>
+      new Set(
+        (VARIANT_CONFIG[variant].groups ?? [])
+          .map((g) => g.category)
+          .filter((c): c is string => Boolean(c)),
+      ),
+  );
 
   const toggleCategory = (category: string) => {
     setCollapsedCategories((prev) => {

@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   if (gate) return gate;
   const q = adminQuery(req);
   return adminList(TABLE, {
+    preGated: true,
     tenantId: resolveTenantId(req),
     schema: SCHEMA,
     search: q.search,

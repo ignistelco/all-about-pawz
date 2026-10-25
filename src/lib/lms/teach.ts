@@ -5,7 +5,7 @@ import {
   verifySessionToken,
   sessionFromPayload,
 } from "@/lib/pawz-auth"
-import { pgQuery } from "@/lib/pg"
+import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 
 // ============================================================================
@@ -64,19 +64,24 @@ export async function teachSession(): Promise<TeachActor | null> {
   const user = sessionFromPayload(payload)
   if (!user?.authUserId) return null
   const authUserId = user.authUserId
+  // Strict gate reads: a failed gate query must surface as an error,
+  // never collapse the actor to a refusal — the swallowed [] here made
+  // the course's own author intermittently "not yours to author" and
+  // signed-in vets intermittently "Teach access required" whenever the
+  // pooler stalled (observed live 2026-10-25).
   const [instr, vet, contrib] = await Promise.all([
-    pgQuery<{ n: number }>(
+    pgQueryStrict<{ n: number }>(
       `SELECT count(*)::int AS n FROM lms.course_instructors WHERE instructor_user_id = $1::uuid AND is_active`,
       [authUserId],
-    ).catch(() => [] as { n: number }[]),
-    pgQuery<{ id: string }>(
+    ),
+    pgQueryStrict<{ id: string }>(
       `SELECT id FROM clinical.veterinarians WHERE user_id = $1::uuid LIMIT 1`,
       [authUserId],
-    ).catch(() => [] as { id: string }[]),
-    pgQuery<{ n: number }>(
+    ),
+    pgQueryStrict<{ n: number }>(
       `SELECT count(*)::int AS n FROM lms.collaborative_authors WHERE user_id = $1::uuid AND status = 'accepted'`,
       [authUserId],
-    ).catch(() => [] as { n: number }[]),
+    ),
   ])
   // M3: capabilities by teach identity. Instructors and contributors
   // draft + inspect + verify evidence; vets additionally hold the vet
@@ -101,7 +106,7 @@ export async function teachSession(): Promise<TeachActor | null> {
 
 /** Course ids this actor may author (instructor / contributor / author). */
 export async function teachCourseIds(actor: TeachActor): Promise<string[]> {
-  const rows = await pgQuery<{ id: string }>(
+  const rows = await pgQueryStrict<{ id: string }>(
     `SELECT c.id FROM lms.courses c
       WHERE c.tenant_id = $2 AND (
         c.author_id = $1::uuid

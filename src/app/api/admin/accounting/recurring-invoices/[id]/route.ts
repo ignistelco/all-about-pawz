@@ -9,7 +9,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const gate = await requireModuleApi("accounting", "read");
   if (gate) return gate;
   const { id } = await ctx.params;
-  return adminGet(TABLE, id, { tenantId: resolveTenantId(req), schema: SCHEMA });
+  return adminGet(TABLE, id, { preGated: true, tenantId: resolveTenantId(req), schema: SCHEMA });
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -24,12 +24,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       return NextResponse.json({ error: `Invalid frequency: ${freq}` }, { status: 400 });
     }
   }
-  return adminUpdate(TABLE, id, body, { tenantId: resolveTenantId(req), schema: SCHEMA });
+  return adminUpdate(TABLE, id, body, { preGated: true, tenantId: resolveTenantId(req), schema: SCHEMA });
 }
 
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const gate = await requireModuleApi("accounting", "write");
   if (gate) return gate;
   const { id } = await ctx.params;
-  return adminDelete(TABLE, id, { tenantId: resolveTenantId(req), schema: SCHEMA });
+  return adminDelete(TABLE, id, { preGated: true, tenantId: resolveTenantId(req), schema: SCHEMA });
 }

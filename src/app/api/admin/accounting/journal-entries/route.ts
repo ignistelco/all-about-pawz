@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
   // ?include=lines attaches each entry's journal lines (with account codes).
   const includeLines = req.nextUrl.searchParams.get("include") === "lines";
   const listRes = await adminList(TABLE, {
+    preGated: true,
     tenantId: tenant,
     schema: SCHEMA,
     search: q.search,
@@ -27,6 +28,9 @@ export async function GET(req: NextRequest) {
     ...(q.order ? { order: q.order } : {}),
   });
   if (!includeLines) return listRes;
+  // A failed list must surface with its real status — re-serialising the
+  // error body at 200 made a broken ledger read as an empty one.
+  if (!listRes.ok) return listRes;
 
   const listJson = await listRes.json();
   const entries: Record<string, unknown>[] = listJson.data || [];
@@ -34,13 +38,13 @@ export async function GET(req: NextRequest) {
 
   const client = await getPg();
   try {
-    const ids = entries.map((e) => `'${String(e.id)}'`).join(",");
     const { rows: lines } = await client.query(
       `SELECT l.*, a.code AS account_code, a.name AS account_name
        FROM public.acct_journal_lines l
        JOIN public.acct_chart_of_accounts a ON a.id = l.account_id
-       WHERE l.journal_entry_id IN (${ids})
+       WHERE l.journal_entry_id = ANY($1::uuid[])
        ORDER BY l.journal_entry_id, l.line_no`,
+      [entries.map((e) => String(e.id))],
     );
     const byEntry = new Map<string, unknown[]>();
     for (const ln of lines) {

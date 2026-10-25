@@ -30,7 +30,7 @@ export async function GET() {
     ]).catch(() => ({} as Record<string, unknown[]>));
     const out: Record<string, unknown>[] = [];
     for (const c of courses) {
-      const work = await loadCourseWork(c.uuid);
+      const work = await loadCourseWork(c.uuid, learner.userId);
       out.push({
         id: c.numericId,
         uuid: c.uuid,
