@@ -144,12 +144,14 @@ export async function PATCH(req: NextRequest) {
       const tenant = resolveTenantId(req);
 
       let resolvedStaffId: string | null = null;
+      let resolvedStaffRole: string | null = null;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
-          `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+          `SELECT id::text, role FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
           [tenant, userId]
         );
         resolvedStaffId = s.rows[0]?.id || null;
+        resolvedStaffRole = s.rows[0]?.role ?? null;
       }
       if (!resolvedStaffId) {
         return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
