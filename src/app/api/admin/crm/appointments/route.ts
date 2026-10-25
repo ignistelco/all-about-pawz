@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { withPg } from "@/lib/crm/enterprise";
+import {
+  loadCommitmentLensRows,
+  normalizeLensState,
+  renderLensLabel,
+  visibleLensFields,
+} from "@/lib/booking/lenses";
 
 const TABLE = "crm_appointments";
 const SCHEMA = "public";
@@ -31,6 +37,11 @@ async function enrichedList(req: NextRequest) {
                 a.subtotal, a.tax_total, a.customer_notes, a.internal_notes,
                 a.booking_outcome, a.lost_reason_id::text, a.service_type_confirmed,
                 a.payment_method_confirmed, a.ends_at, a.cancellation_reason,
+                a.checked_in_at,
+                (SELECT COUNT(*)::int FROM public.crm_appointments x
+                  WHERE x.customer_id = a.customer_id AND x.tenant_id = a.tenant_id
+                    AND x.status = 'no_show'
+                    AND date_trunc('month', x.starts_at) = date_trunc('month', now())) AS no_show_this_month,
                 a.pickup_notification_sent_at, a.processed_payment_sent_at, a.thank_you_sent_at,
                 (SELECT NULLIF(trim(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), '')
                    FROM public.crm_customers c
@@ -61,7 +72,37 @@ async function enrichedList(req: NextRequest) {
           LIMIT 200`,
         params
       );
-      return NextResponse.json({ data: r.rows, appointments: r.rows, total: r.rows.length });
+      // M2: the admin surface reads through the lenses. The list carries
+      // the state WORD per admin audience (operator / manager / platform)
+      // and the VISIBLE FIELD SET per audience — values for the expensive
+      // fields (audit trail, other visits) live on the single-row detail
+      // and the /api/commitments/[id]/lens endpoint, not on a 200-row
+      // list. Row keys are otherwise untouched (no reader breaks).
+      const lensRows = await loadCommitmentLensRows();
+      const rows = r.rows.map((row: any) => {
+        const state = normalizeLensState(row.status);
+        const ctx = {
+          startsAt: row.starts_at,
+          checkedInAt: row.checked_in_at,
+          petName: String(row.pet_names || "").split(",")[0]?.trim() || null,
+          noShowCountThisMonth: Number(row.no_show_this_month || 0),
+        };
+        return {
+          ...row,
+          lensState: state,
+          lensLabels: {
+            operator: renderLensLabel("operator", state, ctx, lensRows),
+            manager: renderLensLabel("manager", state, ctx, lensRows),
+            platform: renderLensLabel("platform", state, ctx, lensRows),
+          },
+          lensFields: {
+            operator: visibleLensFields("operator", lensRows),
+            manager: visibleLensFields("manager", lensRows),
+            platform: visibleLensFields("platform", lensRows),
+          },
+        };
+      });
+      return NextResponse.json({ data: rows, appointments: rows, total: rows.length });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
   } catch (e: any) {

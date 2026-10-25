@@ -77,6 +77,10 @@ interface Booking {
   id: string;
   signal: BookingSignal;
   signalLabel: string;
+  // M2: the owner-lens state word for this appointment, read through the
+  // commitment lens (platform_lens_labels) by /api/customer/appointments.
+  // Additive — the signal badge above it is unchanged.
+  lensLabel?: string;
   paymentStatus: string;
   payMode: 'FULL' | 'DEPOSIT' | null;
   date: string;
@@ -581,6 +585,11 @@ export default function CustomerAppointmentsPage() {
                             <p className="mt-0.5 text-[13.5px] font-medium text-ink-soft">
                               {b.service}
                             </p>
+                            {b.lensLabel ? (
+                              <p className="mt-0.5 text-[12.5px] font-semibold text-ink">
+                                {b.lensLabel}
+                              </p>
+                            ) : null}
                           </div>
                           <SignalBadge booking={b} />
                         </div>

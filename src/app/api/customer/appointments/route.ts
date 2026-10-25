@@ -20,6 +20,11 @@ import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } f
 import { ensureStripeCustomerForEmail } from "@/lib/stripe-customer"
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
 import { TENANT_ID } from "@/lib/crm/enterprise"
+import {
+  loadCommitmentLensRows,
+  projectCommitment,
+  type LensRows,
+} from "@/lib/booking/lenses"
 
 // "No rule" as a VALUE (a tenant whose stored rule is off/absent) —
 // the pure helpers below take it as their default. It is never a
@@ -91,15 +96,40 @@ function parseQuestionnaireVet(json: any): { name: string; phone: string } | nul
   } catch { return null }
 }
 
-function publicBooking(b: any, dog: any, rule: BookingDepositRule = NO_DEPOSIT_RULE) {
+function publicBooking(b: any, dog: any, rule: BookingDepositRule = NO_DEPOSIT_RULE, lensRows: LensRows | null = null) {
   const signal = bookingSignal(b)
   const totalC = totalCentsOf(b)
   const paidC = Number(b.paidCents || 0)
+  // M2: the customer's own appointment detail reads through the OWNER
+  // lens — the state word and the visible fields come from the lens
+  // rows, not from a per-page map. Every pre-existing key below is
+  // untouched (no reader breaks); lens + lensLabel are additive. The
+  // owner lens hides margin, card last-4, internal notes, audit and
+  // other visits by absence, and masks the handling alert to the DOCX
+  // summary ("We'll take care of it") whenever notes are on file.
+  const lens = projectCommitment(
+    {
+      id: b.id,
+      rawState: b.status,
+      date: b.date,
+      time: b.time,
+      petNames: b.dogName || null,
+      petBreed: b.breed || dog?.breedName || null,
+      handlingAlert: b.notes || null,
+      priceTotal: totalC > 0 ? totalC / 100 : null,
+      pricePaid: paidC > 0 ? paidC / 100 : null,
+      priceBalance: totalC > 0 ? Math.max(0, totalC - paidC) / 100 : null,
+    },
+    "owner",
+    lensRows,
+  )
   return {
     id: b.id,
     status: String(b.status || ""),
     signal,
     signalLabel: signalLabel(signal, b.status),
+    lensLabel: lens.stateLabel,
+    lens,
     paymentStatus: String(b.paymentStatus || ""),
     payMode: b.payMode || null,
     date: b.date,
@@ -210,7 +240,8 @@ export async function GET(req: NextRequest) {
     const today = new Date().toISOString().slice(0, 10)
     const now = Date.now()
     const depositRule = await tenantDepositRule()
-    const enriched = mine.map((b) => publicBooking(b, (dogs as any[]).find((d) => d.id === b.dogId), depositRule))
+    const lensRows = await loadCommitmentLensRows()
+    const enriched = mine.map((b) => publicBooking(b, (dogs as any[]).find((d) => d.id === b.dogId), depositRule, lensRows))
 
     const upcoming = enriched
       .filter((b) => b.date >= today && !["cancelled", "abandoned"].includes(b.signal))
@@ -271,6 +302,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "not_found" }, { status: 404 })
     }
     const depositRule = await tenantDepositRule()
+    const lensRows = await loadCommitmentLensRows()
 
     // ---- RESCHEDULE ----
     if (action === "reschedule") {
@@ -312,7 +344,7 @@ export async function POST(req: NextRequest) {
         relatedBookingId: booking.id,
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule, lensRows) })
     }
 
     // ---- CANCEL ----
@@ -354,7 +386,7 @@ export async function POST(req: NextRequest) {
         relatedBookingId: booking.id,
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule, lensRows) })
     }
 
     // ---- PAY (deposit / balance / full) ----
@@ -471,7 +503,7 @@ export async function POST(req: NextRequest) {
         },
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule, lensRows) })
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 })

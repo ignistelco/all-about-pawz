@@ -4,6 +4,11 @@ import {
   resolveTelemedVet,
   rxSessionUser,
 } from "@/lib/telemedicine/prescriptions"
+import {
+  loadCommitmentLensRows,
+  normalizeLensState,
+  renderLensLabel,
+} from "@/lib/booking/lenses"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -43,6 +48,14 @@ export async function GET() {
         [TENANT_ID(), vet.id],
       ),
     ])
+    // M2: the vet's consult renders through the PROVIDER lens — and the
+    // lens has no 'confirmed' state, on purpose. A vet confirm stamps
+    // confirmed_by_vet_at while the status stays booked, so a confirmed
+    // consult still reads its scheduled word ("10:00 Luna") with the
+    // confirm carried as the separate confirmedByVetAt fact below — the
+    // lens never invents a confirmed state. (Calendar Join hardcoding
+    // joinable:false is portal hardening, not M2 — left as-is.)
+    const lensRows = await loadCommitmentLensRows()
     const events = [
       ...consults.rows.map((r: any) => ({
         id: `consult-${String(r.id)}`,
@@ -52,6 +65,11 @@ export async function GET() {
         startsAt: r.scheduled_at ? String(r.scheduled_at) : null,
         endsAt: null,
         status: String(r.status),
+        lensState: normalizeLensState(r.status),
+        lensLabel: renderLensLabel("provider", normalizeLensState(r.status), {
+          startsAt: r.scheduled_at,
+          petName: r.pet_name || null,
+        }, lensRows),
         confirmedByVetAt: r.confirmed_by_vet_at ? String(r.confirmed_by_vet_at) : null,
         href: "/vet/sessions",
         meetingUrl: null,
