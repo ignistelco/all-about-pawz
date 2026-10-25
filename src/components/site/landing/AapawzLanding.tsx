@@ -487,18 +487,14 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
         {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
           <div className="container">
-            <div className="sectionhead">
+            <div className="sectionhead shophead">
               <div>
-                <div className="eyebrow">A world of their own</div>
                 <h2>
                   Shop by <em>animal.</em>
                 </h2>
               </div>
-              <p>
-                Different animals. Different needs. A more thoughtful way to
-                find what belongs in their world.
-              </p>
             </div>
+          </div>
 
             <div
               className="animals"
@@ -602,7 +598,82 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                 <div className="animalnote">Bedding · Habitat · Feed</div>
               </button>
             </div>
+        </section>
 
+        {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
+            2026-10-25, her Shop by Category reference: tall feature tile,
+            labels on the photo, hairline gaps, edge to edge). Tiles are
+            REAL taxonomy departments with their live hero images and
+            shop paths — censused 2026-10-25: Dog Toys 1,274 items, Dog
+            Treats & Chews 1,993, Cat Litter 56, Cat Toys 44, Dog Beds &
+            Bedding 189, Cat Beds 18, Flea & Tick for Cats 19. */}
+        <section className="content section" id="categories">
+          <div className="container">
+            <div className="sectionhead shophead">
+              <div>
+                <h2>
+                  Shop by <em>category.</em>
+                </h2>
+              </div>
+            </div>
+          </div>
+          <div className="catmosaic">
+            <Link className="cattile tall" href="/shop/dog/dog-toys">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/32f6d9f6-aa26-4e9b-85e5-b2e4b0c7dcca/hero.jpg"
+                alt="Dog toys"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Dog Toys</span>
+            </Link>
+            <Link className="cattile wide" href="/shop/dog/dog-treats-and-chews">
+              <img
+                src="https://cdn.shopify.com/s/files/1/0561/6120/6467/products/076344102359-2.jpg?v=1693179439"
+                alt="Dog treats and chews"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Dog Treats & Chews</span>
+            </Link>
+            <Link className="cattile" href="/shop/cat/cat-litter">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/2c442d19-91eb-4bd7-ae68-10386806eef6/hero.jpg"
+                alt="Cat litter"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Cat Litter</span>
+            </Link>
+            <Link className="cattile" href="/shop/cat/cat-toys">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/dfddad96-a7f2-497d-b28b-247548d7a11f/hero.jpg"
+                alt="Cat toys"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Cat Toys</span>
+            </Link>
+            <Link className="cattile wide" href="/shop/dog/dog-beds-and-bedding">
+              <img
+                src="https://cdn.shopify.com/s/files/1/0126/7249/9769/products/Replacement-Cover-for-Calming-Donut-Dog-Bed-in-Lux-Fur-45x45.jpg?v=1739475602"
+                alt="Dog beds and bedding"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Dog Beds</span>
+            </Link>
+            <Link className="cattile" href="/shop/cat/cat-beds">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/8356ffd9-cdf6-476a-bf55-94a2efc46326/hero.jpg"
+                alt="Cat beds"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Cat Beds</span>
+            </Link>
+            <Link className="cattile" href="/shop/cat/flea-tick-solutions-for-cats">
+              <img
+                src="https://qdgfkxbkqcnuhckhvhzd.supabase.co/storage/v1/object/public/category-images/f96f209a-71b5-4c75-ada1-24ffe34c07cc/hero.jpg"
+                alt="Flea and tick solutions for cats"
+                referrerPolicy="no-referrer"
+              />
+              <span className="catlabel">Flea & Tick</span>
+            </Link>
           </div>
         </section>
 
@@ -811,17 +882,12 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             card; clicking a card opens the shared PDP quick-look). */}
         <section className="content section" id="products">
           <div className="container">
-            <div className="sectionhead">
+            <div className="sectionhead shophead">
               <div>
-                <div className="eyebrow">Useful things, well considered</div>
                 <h2>
                   Good choices for <em>everyday care.</em>
                 </h2>
               </div>
-              <p>
-                Real products from the live marketplace — pricing and stock
-                straight from the catalog, with quick checkout.
-              </p>
             </div>
 
             <div className="toolbar">
@@ -880,27 +946,35 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               </span>
             </div>
 
-            {filteredProducts.length > 0 ? (
-              /* .pawz-market scopes the ONE shared card's stylesheet — the
-                 same MarketProductCard the /shop grid and every category
-                 page render; the provider bridges the landing's toast + the
-                 real AI opener into the shared card/overlay. */
-              <div className="pawz-market">
-                <div className="products marketgrid" id="productGrid">
-                  {filteredProducts.slice(0, 8).map((p) => (
-                    <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
-                  ))}
-                </div>
+          </div>
+
+          {filteredProducts.length > 0 ? (
+            /* .pawz-market scopes the ONE shared card's stylesheet — the
+               same MarketProductCard the /shop grid and every category
+               page render; the provider bridges the landing's toast + the
+               real AI opener into the shared card/overlay. FULL-BLEED
+               (owner reimagine 2026-10-25): the grid sits OUTSIDE the
+               container and runs edge to edge like her Shop the Latest
+               reference; the head and toolbar above stay containered. */
+            <div className="pawz-market">
+              <div className="products marketgrid" id="productGrid">
+                {filteredProducts.slice(0, 8).map((p) => (
+                  <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
+                ))}
               </div>
-            ) : (
+            </div>
+          ) : (
+            <div className="container">
               <div className="findempty" role="status">
                 <p>
                   Browse every department in the{' '}
                   <Link href="/shop">full marketplace</Link>.
                 </p>
               </div>
-            )}
+            </div>
+          )}
 
+          <div className="container">
             <div className="center">
               <Link className="btn primary" href="/shop">
                 Explore the marketplace <span>↗</span>

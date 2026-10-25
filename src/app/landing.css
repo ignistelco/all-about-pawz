@@ -704,64 +704,155 @@ body.lock {
 .pawz-landing .textlink:hover span {
   transform: translateX(4px);
 }
-/* Shop-by-animal tiles — REDESIGNED 2026-10-25 (owner reference: the
-   fashion "Trend Report" row): the photo IS the card — large portrait
-   tiles, full-bleed, hairline gaps, caption under the photo (name +
-   arrow, then the note line). No border box, no white name plate. */
+/* Section heads in the reference style (owner reimagine 2026-10-25):
+   bold black uppercase sans, left aligned, no serif, no side paragraph —
+   the "SHOP BY CATEGORY / SHOP THE LATEST" look from her references. */
+.pawz-landing .shophead {
+  display: block;
+}
+.pawz-landing .shophead h2 {
+  font: 800 clamp(21px, 2.6vw, 32px)/1.05 var(--sans);
+  letter-spacing: -.015em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.pawz-landing .shophead h2 em {
+  font-style: normal;
+  color: inherit;
+}
+
+/* Shop-by-animal — FULL-BLEED MOSAIC (owner reimagine 2026-10-25, her
+   Shop by Category reference): the grid escapes the container and runs
+   edge to edge with hairline gaps; Dog is the tall feature tile; the
+   labels ride ON the photo over a bottom scrim. Full bleed means the
+   tiles touch the viewport edges — the containered row with white
+   side margins is exactly what she called boring. */
 .pawz-landing .animals {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: 1.18fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
   gap: 4px;
+  height: clamp(470px, 46vw, 660px);
+  margin-top: 26px;
 }
 .pawz-landing .animal {
+  position: relative;
   padding: 0;
   border: none;
-  background: transparent;
-  text-align: center;
+  background: #e7e8e0;
+  text-align: left;
   overflow: hidden;
   min-width: 0;
   cursor: pointer;
-  transition: transform .25s var(--ease);
 }
-.pawz-landing .animal:hover {
-  transform: translateY(-5px);
-}
-.pawz-landing .animal[aria-pressed="true"] {
-  outline: 2px solid var(--teal);
-  outline-offset: -2px;
-  box-shadow: 0 0 0 3px #126e6815;
+.pawz-landing .animal:first-child {
+  grid-row: 1 / 3;
 }
 .pawz-landing .animalimg {
-  aspect-ratio: 3 / 4;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  background: #e7e8e0;
 }
 .pawz-landing .animalimg img {
+  width: 100%;
   height: 100%;
-  transition: transform .5s var(--ease);
+  object-fit: cover;
+  display: block;
+  transition: transform .8s var(--ease);
 }
-.pawz-landing .animal:hover img {
+.pawz-landing .animal:hover .animalimg img {
   transform: scale(1.045);
 }
+.pawz-landing .animal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(10, 12, 10, .52), rgba(10, 12, 10, 0) 46%);
+  pointer-events: none;
+}
 .pawz-landing .animalname {
+  position: absolute;
+  left: 18px;
+  bottom: 36px;
+  z-index: 2;
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 7px;
-  padding: 13px 6px 2px;
+  gap: 8px;
+  padding: 0;
+  color: #fff;
 }
 .pawz-landing .animalname strong {
-  font: 600 15px var(--sans);
-  letter-spacing: .01em;
+  font: 700 clamp(19px, 2vw, 27px) var(--sans);
+  letter-spacing: -.01em;
 }
 .pawz-landing .animalname span {
-  font-size: 14px;
-  color: var(--teal);
+  font-size: 17px;
+  color: #fff;
 }
 .pawz-landing .animalnote {
-  padding: 0 6px 12px;
-  font-size: 10px;
-  color: var(--muted);
+  position: absolute;
+  left: 18px;
+  bottom: 15px;
+  z-index: 2;
+  padding: 0;
+  font-size: 10.5px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #ffffffd9;
+}
+.pawz-landing .animal[aria-pressed="true"] {
+  outline: 3px solid var(--teal);
+  outline-offset: -3px;
+}
+
+/* Shop by Category — the same full-bleed mosaic language, seven real
+   departments (taxonomy hero images, live shop paths): tall feature,
+   two wide tiles, four squares. */
+.pawz-landing .catmosaic {
+  display: grid;
+  grid-template-columns: 1.15fr 1.5fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+  height: clamp(440px, 42vw, 600px);
+  margin-top: 26px;
+}
+.pawz-landing .cattile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: #e7e8e0;
+  min-width: 0;
+}
+.pawz-landing .cattile.tall {
+  grid-row: 1 / 3;
+}
+.pawz-landing .cattile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform .8s var(--ease);
+}
+.pawz-landing .cattile:hover img {
+  transform: scale(1.045);
+}
+.pawz-landing .cattile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(10, 12, 10, .5), rgba(10, 12, 10, 0) 44%);
+  pointer-events: none;
+}
+.pawz-landing .catlabel {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  z-index: 2;
+  font: 700 clamp(15px, 1.5vw, 20px) var(--sans);
+  letter-spacing: -.01em;
+  color: #fff;
 }
 .pawz-landing .animalfeedback {
   display: flex;
@@ -1620,10 +1711,14 @@ body.lock {
     display: none;
   }
 .pawz-landing .animals {
-    grid-template-columns: repeat(3, 1fr);
+    /* Mosaic holds at tablet width too — all five tiles, shorter. */
+    height: 56vw;
   }
 .pawz-landing .animal:nth-child(n+4) {
-    display: none;
+    display: block;
+  }
+.pawz-landing .catmosaic {
+    height: 52vw;
   }
 }
 /* MOBILE 2X2 FOOTER COLUMNS & MOBILE ENHANCEMENTS */
@@ -1726,30 +1821,46 @@ body.lock {
     margin-top: 16px;
   }
 .pawz-landing .animals {
+    /* Mobile mosaic: Dog spans both columns on top, the other four
+       fall into a 2x2 under it. Same tiles, same order — no hidden
+       animals, no side-by-side name plate. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
+    grid-template-rows: none;
+    grid-auto-rows: 46vw;
+    height: auto;
+    gap: 4px;
   }
 .pawz-landing .animal:nth-child(n+4) {
     display: block;
   }
-.pawz-landing .animal:last-child {
-    /* Full-bleed redesign (2026-10-25): the wide last tile keeps the
-       same photo-over-caption structure as the rest — the old
-       side-by-side name plate is gone with the boxed design. */
+.pawz-landing .animal:first-child {
+    grid-row: auto;
     grid-column: span 2;
   }
-.pawz-landing .animalimg {
-    height: auto;
-  }
 .pawz-landing .animalname {
-    padding: 10px 6px 2px;
+    left: 12px;
+    bottom: 29px;
   }
 .pawz-landing .animalnote {
-    padding: 0 6px 10px;
+    left: 12px;
+    bottom: 11px;
     font-size: 9px;
   }
 .pawz-landing .animalname strong {
-    font-size: 14px;
+    font-size: 17px;
+  }
+.pawz-landing .catmosaic {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: 44vw;
+    height: auto;
+  }
+.pawz-landing .cattile.tall {
+    grid-row: auto;
+    grid-column: span 2;
+  }
+.pawz-landing .cattile.wide {
+    grid-column: span 2;
   }
 .pawz-landing .animalfeedback {
     align-items: flex-start;
@@ -2363,3 +2474,16 @@ html:has(.pawz-landing) {
   cursor: pointer; text-align: center;
 }
 .pawz-landing .sitenav-ai:hover { background: var(--teal); }
+
+/* Shop the Latest treatment (owner reimagine 2026-10-25): the products
+   grid leaves the container and runs edge to edge — hairline column
+   gaps instead of white channels — and the filter chips grow to the
+   reference pill size (the active one already fills black). */
+.pawz-landing .pawz-market .products.marketgrid {
+  gap: 36px 4px;
+}
+.pawz-landing .chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 9px 16px;
+}
