@@ -1153,10 +1153,69 @@ export type NodeFacetSection = {
 
 const GENERIC_ATTR_SLUGS = new Set(["brand", "price", "customer-rating"])
 
+/**
+ * SPEC BRIDGES — canonical department → the sibling node that carries the
+ * department's authored filter spec (the owner's canonical category file,
+ * loaded into node_filters on the legacy-generation nodes).
+ *
+ * The canonical departments were renamed (cat/cat-food, dog/dog-toys, …)
+ * but their filter specs were authored on the original nodes (cat/food,
+ * dog/toys, …) and never moved. v_node_filter_spec inheritance only walks
+ * ANCESTORS, so a renamed department inherits the ANIMAL's landing set and
+ * its own groups (Cat Food's Food Form, Dog Toys' Toy Type) never render.
+ * DEPT_TWINS cannot bridge this — its slug forms predate the rename.
+ * These pairs were verified node-by-node against the live database
+ * (2026-10-25): the target holds self-defined, non-generic spec rows; the
+ * source department holds none of its own.
+ *
+ * Rule: a node's OWN spec always wins. The bridge applies only when the
+ * page's department carries no self-defined spec. Departments absent here
+ * either carry their own spec (dog-treats, dog-beds, cat/toys, …) or have
+ * none authored anywhere (dog training, cat treats, cat litter — their
+ * file sections were never loaded into the DB) and keep the inherited set.
+ */
+const SPEC_BRIDGE: Record<string, string> = {
+  "dog/dog-food": "food",
+  "dog/dog-toys": "toys",
+  "dog/dog-bowls-feeding": "bowls-feeding",
+  "dog/dog-health-wellness": "health-wellness",
+  "dog/flea-tick-solutions-for-dogs": "flea-tick",
+  "dog/crates-containment": "travel-crates",
+  "cat/cat-food": "food",
+  "cat/cat-furniture-scratchers": "furniture-scratchers",
+  "cat/bowls-feeders": "bowls-feeding",
+  "cat/cat-health-wellness": "health-wellness",
+  "cat/cat-cleaners-waste-disposal": "cleanup-potty",
+  "cat/cat-grooming-bathing": "grooming",
+  "cat/flea-tick-solutions-for-cats": "flea-tick",
+  "cat/cat-beds": "beds-bedding",
+  "cat/cat-clothing-accessories": "collars-leashes-harnesses",
+}
+
+/** The shaped-tree department (animal + group) that IS or CONTAINS a node
+ *  id — spec bridges are keyed at department level. */
+async function deptOfNode(
+  rootId: string,
+): Promise<{ animal: TaxAnimal; group: TaxGroup } | null> {
+  const tree = await getTaxonomyTree()
+  for (const animal of tree) {
+    for (const group of animal.groups) {
+      if (group.id === rootId) return { animal, group }
+      for (const sub of group.subcategories) {
+        if (sub.id === rootId) return { animal, group }
+        if (sub.children.some((c) => c.id === rootId)) return { animal, group }
+      }
+    }
+  }
+  return null
+}
+
 export async function getNodeFacetSections(rootId: string): Promise<NodeFacetSection[]> {
   if (!rootId) return []
   // The owner's node_filters view is edited rarely — 5 min TTL per root.
-  return cached(`tax:nodesections:${rootId}`, FACET_TTL_MS, async () => {
+  // v2: spec-bridge resolution (below) changes the payload for renamed
+  // departments — the v1 entries hold the inherited animal sets.
+  return cached(`tax:nodesections:v2:${rootId}`, FACET_TTL_MS, async () => {
 
   // The owner builds the attribute→frontend translation IN THE DATABASE:
   //   • node_filters        — WHICH attribute applies WHERE (+ UI contract)
@@ -1172,7 +1231,31 @@ export async function getNodeFacetSections(rootId: string): Promise<NodeFacetSec
   // pages like /shop/dog/dog-treats/* showed no attribute facets at all).
   // Brand / Price / Customer Rating stay live-computed (real product-backed
   // counts); every other attribute renders straight from these rows.
-  const own = await fetchNodeFacetSections(rootId)
+  const ownRows = await fetchSpecRows(rootId)
+
+  // The department's OWN authored spec outranks everything — including
+  // any inherited set the view resolved for it.
+  if (hasOwnSpec(ownRows, rootId)) return sectionsFromSpecRows(ownRows)
+
+  // SPEC BRIDGE — the department was renamed and its authored spec lives
+  // on the legacy sibling node (SPEC_BRIDGE above). The view's inheritance
+  // walks ancestors only, so without this step the page renders the
+  // ANIMAL's landing set instead of its own file-defined groups.
+  const dept = await deptOfNode(rootId)
+  if (dept) {
+    const bridgeSlug = SPEC_BRIDGE[`${dept.animal.slug}/${dept.group.slug}`]
+    const specNode = bridgeSlug
+      ? dept.animal.groups.find((g) => g.slug === bridgeSlug)
+      : undefined
+    if (specNode && specNode.id !== dept.group.id) {
+      const bridgeRows = await fetchSpecRows(specNode.id)
+      if (hasOwnSpec(bridgeRows, specNode.id)) {
+        return sectionsFromSpecRows(bridgeRows)
+      }
+    }
+  }
+
+  const own = sectionsFromSpecRows(ownRows)
   if (own.length > 0) return own
 
   // Inheritance fallback — the view's effective_filter_node() stops at the
@@ -1199,24 +1282,29 @@ export async function getNodeFacetSections(rootId: string): Promise<NodeFacetSec
   })
 }
 
-/** One node's attribute facet sections from v_node_filter_spec (generics
- *  excluded — those render as live-computed sections in the PLP). */
-async function fetchNodeFacetSections(nodeId: string): Promise<NodeFacetSection[]> {
-  const rows = await pgQuery<{
-    query_param: string
-    filter: string
-    sort_order: number
-    is_searchable: boolean | null
-    is_expanded_default: boolean | null
-    allowed_values: { value: string; slug: string }[] | null
-  }>(
-    `SELECT query_param, filter, sort_order, is_searchable, is_expanded_default, allowed_values
+type NodeFilterSpecRow = {
+  query_param: string
+  filter: string
+  sort_order: number
+  is_searchable: boolean | null
+  is_expanded_default: boolean | null
+  allowed_values: { value: string; slug: string }[] | null
+  defined_on_node_id: string
+}
+
+/** Raw v_node_filter_spec rows for one node — its EFFECTIVE spec (the view
+ *  resolves inheritance); defined_on_node_id says whose spec it really is. */
+async function fetchSpecRows(nodeId: string): Promise<NodeFilterSpecRow[]> {
+  return pgQuery<NodeFilterSpecRow>(
+    `SELECT query_param, filter, sort_order, is_searchable, is_expanded_default, allowed_values, defined_on_node_id
        FROM v_node_filter_spec
       WHERE node_id = $1::uuid
       ORDER BY sort_order`,
     [nodeId],
   )
+}
 
+function sectionsFromSpecRows(rows: NodeFilterSpecRow[]): NodeFacetSection[] {
   const sections: NodeFacetSection[] = []
   for (const r of rows) {
     // Generic facets are computed live from the product set — skip the
@@ -1236,6 +1324,24 @@ async function fetchNodeFacetSections(nodeId: string): Promise<NodeFacetSection[
     })
   }
   return sections
+}
+
+/** True when the rows carry a usable spec DEFINED ON the node itself (not
+ *  inherited): at least one non-generic filter with options whose
+ *  defined_on_node_id is the node. */
+function hasOwnSpec(rows: NodeFilterSpecRow[], nodeId: string): boolean {
+  return rows.some(
+    (r) =>
+      r.defined_on_node_id === nodeId &&
+      !GENERIC_ATTR_SLUGS.has(r.query_param) &&
+      (r.allowed_values ?? []).some((v) => v.slug && v.value),
+  )
+}
+
+/** One node's attribute facet sections from v_node_filter_spec (generics
+ *  excluded — those render as live-computed sections in the PLP). */
+async function fetchNodeFacetSections(nodeId: string): Promise<NodeFacetSection[]> {
+  return sectionsFromSpecRows(await fetchSpecRows(nodeId))
 }
 
 // ----------------------------- Nav conversion ------------------------------
