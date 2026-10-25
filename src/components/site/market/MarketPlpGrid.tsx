@@ -97,39 +97,38 @@ export function MarketPlpGrid({
   }, [])
 
   // Direct arrivals on a filtered URL (refresh, back button, a shared
-  // link) are served the bare category page's cached shell: the proxy
-  // rewrite to the /shop-filtered twin engages for client navigations,
-  // not for the cached document, so the grid can disagree with the URL
-  // (proven 2026-10-25: two controlled browser loads of ?brand=KONG
-  // rendered the unfiltered 1,702-product grid with no chip). When the
-  // URL carries filter params but the server rendered none of them,
-  // re-request the route ONCE through the client router — that fetch
-  // goes through the rewrite and remounts this page from the filtered
-  // twin, the same remount the first drawer toggle performs. The
-  // session flag (keyed by the exact URL) makes it one-shot: on the
-  // twin the applied state is populated, so it can never loop.
+  // link) are served the bare category page's cached shell, so the grid
+  // can disagree with the URL (proven 2026-10-25: controlled browser
+  // loads of ?brand=KONG rendered the unfiltered 1,702-product grid
+  // with no chip). Settled platform facts behind it: the proxy DOES run
+  // for document requests (its /ads gate 307s them), but a middleware
+  // REWRITE loses to an existing prerender of the source path — curl
+  // of a param'd /shop URL returns X-Matched-Path: /shop/[...slug] with
+  // the ISR prerender, while the same rewrite fires for RSC fetches
+  // (in-site filter clicks work) and the twin serves correctly when
+  // addressed directly. When the URL carries filter params but the
+  // server rendered none of them, force ONE server refetch of the
+  // current route: router.refresh() invalidates the client router
+  // cache and re-requests this URL as an RSC fetch, which the proxy
+  // rewrites to the filtered twin — the page remounts filtered under
+  // the SAME canonical URL. The session flag (keyed by the exact URL)
+  // makes it one-shot: on the twin the applied state is populated, so
+  // it can never loop.
   //
-  // The navigation must CHANGE the URL: a replace to the identical URL
-  // is a client-router no-op (verified live 2026-10-25 — the first
-  // version of this rescue shipped exactly that and a controlled
-  // browser load still rendered unfiltered). The rescue therefore
-  // appends the codebase's benign bust param `v` (the URL parser
-  // ignores single-char keys; the proxy counts any non-tracking param
-  // as a filter param and rewrites the fetch to the twin). The `v`
-  // guard stops the second mount — on the twin, sort-only URLs still
-  // have an applied count of zero — from appending another marker.
+  // Two earlier versions failed on client-router behavior, both
+  // verified live: a replace to the identical URL is a router no-op,
+  // and a replace that only appends a bust param is answered from the
+  // router cache without a network fetch (the URL updated, the grid
+  // didn't). refresh() is the mechanism whose contract is the refetch.
   useEffect(() => {
     try {
       if (!applied) return
       if (appliedCount > 0) return
       if (!hasFilterParams()) return
-      const params = new URLSearchParams(window.location.search)
-      if (params.has("v")) return
       const key = `marketFilterRescue:${window.location.pathname}${window.location.search}`
       if (sessionStorage.getItem(key)) return
       sessionStorage.setItem(key, "1")
-      params.set("v", "1")
-      router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
+      router.refresh()
     } catch {
       // sessionStorage unavailable — the first manual filter toggle
       // still lands the shopper on the filtered twin.
