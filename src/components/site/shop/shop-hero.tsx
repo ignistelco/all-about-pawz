@@ -47,7 +47,28 @@ export async function ShopHero({ nodeIds = [], heading }: { nodeIds?: string[]; 
       const ranked = res.items
         .filter((p) => p.image && p.priceCents > 0)
         .sort((a, b) => Number(b.isOnSale) - Number(a.isOnSale) || Number(b.isBestseller) - Number(a.isBestseller))
-      const dims = await readDims(ranked.map((p) => p.image as string))
+      // SLICE 6 parallelism — orchestration only (no reader internals
+      // touched). Previously the chain ran strictly serially: dims
+      // query → pick winners → sold-by query, so the hero paid both
+      // query latencies end to end. The sold-by lookup needs only the
+      // candidate ids, not the dims verdict, so it launches NOW for
+      // the top candidates in parallel with the dims query, and the
+      // single await below collects both. The prefetch covers the
+      // first 12 ranked items — far past the 3 winners in the common
+      // case (a winner past 12 would need many sharpness/brand-dupe
+      // failures first); any winner outside the prefetch set is
+      // fetched afterwards (one extra query, same as the old serial
+      // path — never a correctness loss, only a missed saving).
+      // loadSoldByForItems never rejects (failures → empty map), so
+      // Promise.all here rejects only if readDims does — the same
+      // failure surface as before.
+      const SOLD_BY_PREFETCH = 12
+      const prefetchIds = ranked.slice(0, SOLD_BY_PREFETCH).map((p) => p.id)
+      const soldByPrefetch = loadSoldByForItems(prefetchIds)
+      const [dims, soldByPrefetchMap] = await Promise.all([
+        readDims(ranked.map((p) => p.image as string)),
+        soldByPrefetch,
+      ])
       const seen = new Set<string>()
       for (const p of ranked) {
         const key = p.brand || p.slug
@@ -68,7 +89,17 @@ export async function ShopHero({ nodeIds = [], heading }: { nodeIds?: string[]; 
         if (product.length === 3) break
       }
       // Sold-by for the featured products (seller's shop or Pawz Shop).
-      const soldByMap = await loadSoldByForItems(chosenItems.map((p) => p.id))
+      // Winners outside the prefetch set get one follow-up lookup.
+      // (Tracked by id, not by map presence: a prefetched winner with
+      // no seller rows legitimately has no map entry and needs no
+      // second query.)
+      const soldByMap = new Map(soldByPrefetchMap)
+      const prefetched = new Set(prefetchIds)
+      const missing = chosenItems.filter((p) => !prefetched.has(p.id))
+      if (missing.length > 0) {
+        const extra = await loadSoldByForItems(missing.map((p) => p.id))
+        for (const [k, v] of extra) soldByMap.set(k, v)
+      }
       product.forEach((slide, idx) => {
         slide.soldByName = (soldByMap.get(chosenItems[idx].id) ?? soldByAttribution([])).name
       })
