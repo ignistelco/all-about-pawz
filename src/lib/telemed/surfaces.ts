@@ -76,6 +76,15 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     surfaces: [],
   },
   {
+    slug: "messages",
+    label: "Client Messages",
+    blurb:
+      "Conversations with your clients between consults (decision sweep 2026-10-25, item 6): a client who has had a consult or holds a VCPR with you can write from their Messages page, and your replies land in the same thread (public.vet_message_threads / public.vet_messages, migration 20261191; served by /api/vet/messages, scoped in SQL to threads where you are the vet). Clients outside that care relationship cannot cold-message you.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "labs",
     label: "Lab Results",
     blurb:

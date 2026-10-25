@@ -31,7 +31,14 @@ export async function GET(req: NextRequest) {
   if (!tn) return NextResponse.json({ error: "tn is required." }, { status: 400 })
   const tenant = TENANT_ID()
 
-  const order = await withPg(async (c) => {
+  // withPg returns null when the QUERY ITSELF failed (it swallows the
+  // error), which is NOT the same as "no such order". The two outcomes
+  // are kept apart: a failed read is a 500 (the read throws — never a
+  // designed refusal), a successful read with no row is the genuine
+  // ownership 404. (Cold-start connections intermittently failed this
+  // lookup and the portal told a customer their own tracking number
+  // "isn't on one of your orders".)
+  const lookup = await withPg(async (c) => {
     const { rows } = await c.query(
       `SELECT id, carrier, tracking_status, metadata FROM public.commerce_orders
         WHERE tenant_id = $1 AND tracking_number = $2
@@ -39,8 +46,10 @@ export async function GET(req: NextRequest) {
         LIMIT 1`,
       [tenant, tn, email],
     )
-    return rows[0] || null
+    return { order: rows[0] ?? null }
   })
+  if (!lookup) return NextResponse.json({ error: "Tracking is unavailable right now — try again in a moment." }, { status: 500 })
+  const order = lookup.order
   if (!order) return NextResponse.json({ error: "That tracking number isn't on one of your orders." }, { status: 404 })
 
   const live = await fetchLiveTracking(carrierParam || order.carrier, tn)
