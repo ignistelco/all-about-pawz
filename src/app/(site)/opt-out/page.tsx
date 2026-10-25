@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { SITE_URL } from "@/lib/site-url"
+import { DnsmpiHubCard } from "@/components/site/islands/dnsmpi-hub-card"
 import "./opt-out.css"
 
 export const metadata: Metadata = {
@@ -194,6 +195,7 @@ export default function OptOutCenterPage() {
                 Find the right team <span>↗</span>
               </span>
             </a>
+            <DnsmpiHubCard />
           </div>
         </div>
       </section>

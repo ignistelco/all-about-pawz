@@ -27,12 +27,14 @@
 //     engagement. Each category is consented to SEPARATELY (granular).
 //   • The four principles are stated on the banner: consent must be
 //     freely given, informed, specific and granular, and revocable —
-//     withdrawn as easily as it was given, any time, via Cookie
-//     Preferences in the footer.
+//     withdrawn as easily as it was given, any time, via this
+//     banner's Customize panel or the Opt-Out Center (/opt-out).
 //   • CCPA/CPRA: the "Do Not Sell or Share My Personal Information" link
 //     records the opt-out (advertising denied; `dns` marker on the
-//     consent record) and is ALSO permanently available in the footer —
-//     never only at first visit.
+//     consent record) and is ALSO permanently available in the
+//     banner's Customize panel and the Opt-Out Center — never only
+//     at first visit, and no longer in the footer (owner placement
+//     2026-10-25: banner + hub are the homes).
 //
 // The PERSISTENCE is unchanged: one `pawz_cookie_consent` cookie mirrored
 // to localStorage via src/lib/consent.ts, dispatched on window as
@@ -46,9 +48,9 @@
 // PORTALS: admin / groomer / customer portals run on essential
 // cookies only — no banner is rendered there (src/lib/portal-paths.ts).
 // Re-openable anytime via the `pawz:open-cookie-preferences` window
-// event (footer "Cookie Preferences"); the footer "Do Not Sell or Share
-// My Personal Information" control dispatches `pawz:cookie-opt-out`,
-// which records the opt-out immediately and opens this panel to confirm.
+// event and via the `pawz:cookie-opt-out` event (dispatched by the
+// Opt-Out Center card); the opt-out records immediately and opens
+// this panel to confirm.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -115,7 +117,7 @@ export function CookieConsent() {
   const [personalization, setPersonalization] = useState(CUSTOMIZE_DEFAULTS.functional);
   const [advertising, setAdvertising] = useState(CUSTOMIZE_DEFAULTS.advertising);
   // Set when the visitor arrives here through the "Do Not Sell or Share"
-  // opt-out (banner link or footer control) — surfaces the confirmation.
+  // opt-out (banner link or Opt-Out Center card) — surfaces the confirmation.
   const [optOutNotice, setOptOutNotice] = useState(false);
 
   // Footer / any external controls.
@@ -129,8 +131,8 @@ export function CookieConsent() {
       setSettingsOpen(true);
       setReopened(true);
     };
-    // CCPA/CPRA opt-out — the footer link must honor the request
-    // immediately (no dark patterns): record essential-only with the
+    // CCPA/CPRA opt-out — the banner / hub control must honor the
+    // request immediately (no dark patterns): record essential-only with the
     // dns marker, then open the panel so the visitor sees it worked.
     const optOut = () => {
       const p = readConsentCookie();
@@ -181,6 +183,21 @@ export function CookieConsent() {
     setTick((t) => t + 1);
   };
 
+  // Immediate DNSMPI opt-out, shared by the banner link and the
+  // Customize-panel control: essential-only + dns marker, panel stays
+  // open on the confirmation (unlike save(), which closes + clears it).
+  // This is the banner-attached home of "Do Not Sell or Share" — the
+  // control lives here, not in the footer (owner placement 2026-10-25).
+  const doNotSell = () => {
+    persistConsent({ ...ESSENTIAL_ONLY }, undefined, { dns: true });
+    setAnalytics(false);
+    setPersonalization(false);
+    setAdvertising(false);
+    setOptOutNotice(true);
+    setSettingsOpen(true);
+    setTick((t) => t + 1);
+  };
+
   return (
     <>
       {blocking && <div className="pawz-cookie-backdrop" aria-hidden="true" />}
@@ -193,7 +210,7 @@ export function CookieConsent() {
             Essential cookies — sessions, security, load balancing — keep All About
             Pawz working and are always active. Non-essential cookies (preferences,
             analytics, marketing) load only with your consent: freely given, informed,
-            granular, and revocable anytime from Cookie Preferences in the footer.
+            granular, and revocable anytime from the Opt-Out Center.
           </p>
           <p className="pawz-cookie-links">
             <Link href="/docs/legal">Cookie &amp; Tracking Policy</Link>
@@ -201,15 +218,7 @@ export function CookieConsent() {
             <button
               type="button"
               className="pawz-cookie-textlink"
-              onClick={() => {
-                persistConsent({ ...ESSENTIAL_ONLY }, undefined, { dns: true });
-                setAnalytics(false);
-                setPersonalization(false);
-                setAdvertising(false);
-                setOptOutNotice(true);
-                setSettingsOpen(true);
-                setTick((t) => t + 1);
-              }}
+              onClick={doNotSell}
             >
               Do Not Sell or Share My Personal Information
             </button>
@@ -225,8 +234,8 @@ export function CookieConsent() {
         {optOutNotice && (
           <p className="pawz-cookie-notice" role="status">
             Opt-out recorded — advertising and cross-context sharing are off, and only
-            essential cookies will run. You can change this anytime below or from Cookie
-            Preferences in the footer.
+            essential cookies will run. You can change this anytime below or from the
+            Opt-Out Center.
           </p>
         )}
 
@@ -265,6 +274,21 @@ export function CookieConsent() {
               <strong>Advertising</strong>
               <small>Used for cross-context behavioral advertising: identifiers that follow behavior across sites to serve targeted advertisements and measure advertising performance. Enabling this is how sale/sharing happens under CCPA — leave it off to keep your data out of ad profiles, or use the Do Not Sell or Share link anytime.</small>
             </div>
+          </div>
+          <div className="pawz-cookie-dnsmpi">
+            <button
+              type="button"
+              className="pawz-cookie-btn"
+              onClick={doNotSell}
+              aria-label="Do Not Sell or Share My Personal Information"
+            >
+              Do Not Sell or Share My Personal Information
+            </button>
+            <small>
+              Records the opt-out immediately: advertising and cross-context sharing
+              off, essential cookies only. You can change this anytime from the
+              Opt-Out Center.
+            </small>
           </div>
           <div className="pawz-cookie-save">
             <p className="pawz-cookie-principles">Freely given · Informed · Specific &amp; granular · Revocable anytime</p>
