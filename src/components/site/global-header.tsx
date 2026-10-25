@@ -268,15 +268,14 @@ export function GlobalSiteHeader({
 
   return (
     <div className="pawz-landing pawz-global-header">
-      {/* 1+2. THE FIXED STACK — announcement + header pinned at the top at
-          ALL times (the page scrolls UNDER it). Transparent until scrolled,
-          then white + blur. The spacer below carries the page's offset. */}
+      {/* THE FIXED STACK — header pinned at the top at ALL times (the
+          page scrolls UNDER it). Transparent until scrolled, then white
+          + blur. The spacer below carries the page's offset. The
+          announcement strip that used to ride above the header was
+          REMOVED 2026-10-25 (owner strip-out: no announcement bands on
+          any page — see the strip-out block at the end of globals.css,
+          which also covers every scoped page's own strip). */}
       <div className="global-headstack" ref={stackRef}>
-        <div className="announcement">
-          CARE, COMMERCE &amp; CURIOSITY — ALL IN ONE PLACE{" "}
-          <a href="#start">Explore the experience ↗</a>
-        </div>
-
         {/* HEADER — the /shop reference layout: hamburger | brand | search
             input | nav | account + bag, ONE row. */}
         <header data-pawz-head className={scrolled ? "scrolled" : ""}>

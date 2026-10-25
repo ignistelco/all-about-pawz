@@ -1468,3 +1468,39 @@ textarea.pawzsly-field {
     padding: 21px 18px;
   }
 }
+
+/* ==========================================================================
+   OWNER STRIP-OUT (2026-10-25) — eyebrows, announcement strips, and
+   teal/orange band sections are removed on ALL pages. One central block,
+   deliberately !important so no scoped page stylesheet (33 files define
+   their own .eyebrow) can resurrect them; markup underneath is untouched,
+   so removing this block restores everything. The global header's own
+   announcement strip was removed in markup (global-header.tsx); this
+   block covers every other page's own strip (affiliate orange, leashed
+   orange, seller-shop teal, shop-by-animal black announce).
+   Band sections stripped: the teal footer email band (.newsletter) and
+   the teal needs band (.intro) on landing-scope pages; the orange news
+   band on /shop-by-animal; the closing CTA bands (orange .cta /
+   .final-cta, teal .seller-cta) on the about / advertise / affiliate /
+   leashed / become-a-seller / vet-partner / gift-cards pages.
+   Small orange/teal elements (buttons, badges, dots, hovers) are NOT
+   bands and are untouched.
+   ========================================================================== */
+.eyebrow,
+.announcement,
+.announce,
+.pawz-landing .newsletter,
+.pawz-landing .intro,
+.sba-page .news,
+.about-page .cta,
+.advertise-page .cta,
+.aff-scope .cta,
+.lz-saas .cta,
+.lz-pricing .cta,
+.sl-main .cta,
+.sl-main .seller-cta,
+.vp-page .cta,
+.vp-page .seller-cta,
+.gc-page .final-cta {
+  display: none !important;
+}
