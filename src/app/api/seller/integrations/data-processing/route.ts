@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
-import { requireApiAccess, isMissingTable, missingStore, DATA_CATEGORIES } from "@/lib/sellers/integrations";
+import { requireSellerSession, isMissingTable, missingStore, DATA_CATEGORIES } from "@/lib/sellers/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +10,22 @@ export const dynamic = "force-dynamic";
 // Processing Addendum. The addendum is a published row in
 // public.seller_policies (the same store /api/seller/policies reads:
 // id, title, status, current_version). seller_policies has no dedicated
-// DPA type column, so the addendum is matched by title ILIKE
-// '%data processing%' among published rows — stated here plainly rather
-// than pretending a marker exists. Signing is refused (409) when no
-// addendum is published: there is nothing real to sign.
+// DPA type column. The platform's published addendum document is the
+// corpus's "Data Protection Policy for Sellers" (slug
+// data-protection-policy-for-sellers — the seller-facing statement of
+// the data processing terms a seller accepts), so the match is by that
+// slug, falling back to any published row titled '%data processing%'.
+// Signing is refused (409) when no addendum is published: there is
+// nothing real to sign.
+//
+// Gate: seller session only (requireSellerSession). The api-access
+// seller-type entitlement does NOT apply here — see the named exception
+// in @/lib/sellers/integrations. Before 2026-10-25 this route used
+// requireApiAccess, which 403'd every seller type except
+// manufacturer_brand/supplier (the house seller is first_party, a
+// typical marketplace seller is individual_seller/reseller), and the
+// title-only match never found the published corpus document — so no
+// seller could ever complete the DPA journey.
 const MIGRATION = "20261106";
 
 async function loadAll(tenant: string, sellerId: string) {
@@ -32,8 +44,8 @@ async function loadAll(tenant: string, sellerId: string) {
       c.query(
         `SELECT id, title, current_version, updated_at FROM public.seller_policies
           WHERE status = 'published' AND (tenant_id = $1 OR tenant_id IS NULL)
-            AND title ILIKE '%data processing%'
-          ORDER BY updated_at DESC LIMIT 1`,
+            AND (slug = 'data-protection-policy-for-sellers' OR title ILIKE '%data processing%')
+          ORDER BY (slug = 'data-protection-policy-for-sellers') DESC, updated_at DESC LIMIT 1`,
         [tenant],
       ),
     ]);
@@ -50,7 +62,7 @@ async function loadAll(tenant: string, sellerId: string) {
 
 export async function GET() {
   try {
-    const gate = await requireApiAccess();
+    const gate = await requireSellerSession();
     if (!gate.ok) return gate.res;
     const { tenant, sellerId } = gate.ctx;
     const out = await loadAll(tenant, sellerId);
@@ -64,7 +76,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const gate = await requireApiAccess();
+    const gate = await requireSellerSession();
     if (!gate.ok) return gate.res;
     const { tenant, sellerId } = gate.ctx;
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
