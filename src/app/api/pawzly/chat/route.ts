@@ -1236,7 +1236,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, hand out, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available. Never claim you don't have live pricing or can't confirm which picks fall under a price limit — the picks shown below the reply carry their prices.",
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1531,20 +1531,60 @@ export async function POST(req: NextRequest) {
   if (context === "shop" && urgency !== "EMERGENCY" && products.length > 0) {
     const stripped = reply
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|pick out|choose|select|point to|single out)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select|point to|single out)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
         "",
       )
       .replace(
-        /\bI['’]m\s+unable to\s+(?:name|recommend|suggest|list|hand-?pick|pick out|choose|select)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\bI['’]m\s+unable to\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
         "",
       )
       .replace(
         /\bI\s+do(?:n't| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!]*[.?!]/gi,
         "",
       )
+      // Catch-all for the verb-of-the-run: ANY sentence disclaiming giving
+      // specific product picks/brands when cards are attached ("I don't
+      // hand out specific product picks", "I can't give you specific brand
+      // recommendations"), not just the listed verbs. The noun set is what
+      // keeps non-product specifics ("a specific day") and symptom hedges
+      // ("can't assess symptoms", no "specific" at all) untouched. The
+      // colon terminator covers disclaimer openings that end in ":" with
+      // the picks below ("...within about $50:").
+      .replace(
+        /(?:\bI\s+(?:don't|do not|can't|cannot|am not able to|am unable to|won't|will not)\s+|\bI['’]m\s+unable\s+to\s+)(?:[\w-]+\s+){0,5}?specific\s+(?:brands?|products?|items?|picks?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        "",
+      )
       .replace(/\s{2,}/g, " ")
       .trim()
     reply = stripped || "Here are some options from the store that match what you asked about."
+  }
+
+  // Same contradiction, pricing edition: the attached cards carry exact
+  // prices, so a claim of no live pricing — or of being unable to confirm
+  // which picks fall under the shopper's ceiling — ships false next to
+  // them. Strip deterministically, but only when priced cards are actually
+  // attached; with unpriced cards the hedge stays honest.
+  if (context === "shop" && urgency !== "EMERGENCY" && products.some((p) => typeof p.price === "number" && p.price > 0)) {
+    const priceStripped = reply
+      .replace(
+        /\bI\s+do(?:n't| not)\s+have\s+(?:access\s+to\s+)?(?:live\s+|current\s+|real-?time\s+|up-?to-?date\s+)?(?:pricing|prices?)\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:see|access|check|view)\s+(?:live\s+|current\s+|real-?time\s+)?(?:pricing|prices?)\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify|tell you|say)(?:\s+for sure)?\s+(?:whether|which)\b[^.?!]*\$\d[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+do(?:n't| not)\s+know\s+(?:the\s+)?(?:live|current|exact|these|those)\s+prices?\b[^.?!]*[.?!]/gi,
+        "",
+      )
+      .replace(/\s{2,}/g, " ")
+      .trim()
+    reply = priceStripped || "Here are some options from the store that match what you asked about."
   }
 
   let sessionId: string | null = null
