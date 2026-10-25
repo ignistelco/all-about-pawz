@@ -52,6 +52,7 @@ import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingProduct } from '@/components/site/landing/landing-products';
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
+import { loadSessionBootstrap, refreshSessionBootstrap } from '@/lib/session-bootstrap';
 import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
@@ -134,27 +135,25 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
   const cartHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0;
 
-  // REAL session — the same no-store fetch the site chrome's account
-  // button uses (/api/auth/portal-session). Signed out => the account
-  // icon routes to the real sign-in flow; signed in => the account drawer
-  // opens with the real customer-portal routes.
+  // REAL session — the page's shared session bootstrap (Slice 2: one
+  // call per pageview instead of a portal-session fetch per mounted
+  // chrome component; parsing via portalSessionUserFrom is unchanged
+  // because bootstrap's user IS the portal-session user). Signed out
+  // => the account icon routes to the real sign-in flow; signed in =>
+  // the account drawer opens with the real customer-portal routes.
   const [sessionUser, setSessionUser] = useState<PortalSessionUser | null>(null);
   useEffect(() => {
-    const ctrl = new AbortController();
-    fetch('/api/auth/portal-session', { cache: 'no-store', signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
+    loadSessionBootstrap()
       .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {});
     // Re-fetch on sign-in/out anywhere in the app (original behavior).
     const onSessionChange = () => {
-      fetch('/api/auth/portal-session', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+      refreshSessionBootstrap()
         .then((d) => setSessionUser(portalSessionUserFrom(d)))
         .catch(() => {});
     }
     window.addEventListener('pawz:session-changed', onSessionChange);
     return () => {
-      ctrl.abort();
       window.removeEventListener('pawz:session-changed', onSessionChange);
     };
   }, []);
