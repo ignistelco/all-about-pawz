@@ -348,9 +348,12 @@ export type ProductVariantOption = {
 }
 
 /**
- * Fetch all variants for a product by cj_pid (including inactive ones).
+ * Fetch all variants for a product by family key (including inactive ones).
  * Used by the PDP to populate the variant selector in the buy box.
- * One product = one cj_pid = multiple variant records.
+ * One product = one family = multiple variant records. The family key is
+ * the item's cj_pid for CJ families, or its family_key for seller-import
+ * families (X7: seller imports no longer stamp cj_pid — the two stamps
+ * are matched as ONE family definition here).
  */
 export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductVariantOption[]> {
   if (!cjPid) return []
@@ -361,6 +364,8 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               ci.metadata->>'cj_vid' as cj_vid,
               ci.metadata->>'slug' as slug,
               ci.active,
+              ev.attributes->'axes' as stored_axes,
+              ev.attributes->'cj_axes' as stored_axis_order,
               -- Prices are stored in DOLLARS in both commerce_prices and
               -- erp_product_skus (verified identical where both exist);
               -- convert to cents here. The old ::int cast truncated
@@ -380,7 +385,7 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
          LEFT JOIN erp_product_skus es ON es.id = ci.sku_id
          LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
         WHERE ci.tenant_id = $1
-          AND ci.metadata->>'cj_pid' = $2
+          AND (ci.metadata->>'cj_pid' = $2 OR ci.metadata->>'family_key' = $2)
         ORDER BY price_cents ASC`,
       [DEFAULT_TENANT(), cjPid]
     )
@@ -402,6 +407,43 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
       return rest.length >= 2 && rest.length <= 48 ? rest : null
     }
     return rows.map((r: Record<string, unknown>) => {
+      // Stored axes (stage-2 CJ enrichment: erp_product_variants.attributes
+      // .axes + .cj_axes) are the source of truth when present — the label
+      // is the stored axis values joined in axis order, and the attribute
+      // list is the stored map itself. Name parsing below remains the
+      // fallback for un-enriched families only.
+      const storedAxes = (r.stored_axes && typeof r.stored_axes === "object" && !Array.isArray(r.stored_axes))
+        ? (r.stored_axes as Record<string, unknown>)
+        : null
+      const storedOrder = Array.isArray(r.stored_axis_order)
+        ? (r.stored_axis_order as unknown[]).map(String)
+        : []
+      const storedAttrs: { name: string; value: string }[] = []
+      if (storedAxes) {
+        const keys = [
+          ...storedOrder.filter((k) => k in storedAxes),
+          ...Object.keys(storedAxes).filter((k) => !storedOrder.includes(k)),
+        ]
+        for (const k of keys) {
+          const v = storedAxes[k]
+          if (typeof v === "string" && v.trim()) storedAttrs.push({ name: k, value: v })
+        }
+      }
+      if (storedAttrs.length > 0) {
+        return {
+          id: String(r.id),
+          slug: r.slug ? String(r.slug) : null,
+          label: storedAttrs.map((a) => a.value).join(" · "),
+          priceCents: r.price_cents ? Number(r.price_cents) : null,
+          compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
+          image: r.image ? String(r.image) : null,
+          inStock: Boolean(r.in_stock),
+          isActive: Boolean(r.active),
+          stockQuantity: r.stock_quantity != null && Number.isFinite(Number(r.stock_quantity)) ? Number(r.stock_quantity) : null,
+          cjVid: r.cj_vid ? String(r.cj_vid) : null,
+          attributes: storedAttrs,
+        }
+      }
       const baseLabel = familyLabel(String(r.name)) ?? extractVariantLabel(String(r.name))
       const parsed = parseVariantAttributes(baseLabel)
       return {
@@ -584,6 +626,7 @@ function gridCoreSql(expandedScope: boolean): string {
       COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
       ev.attributes->>'option_size' AS option_size,
       ev.attributes->>'option_color' AS option_color,
+      ci.metadata->>'cj_pid' AS cj_pid,
       COALESCE((ep.metadata->>'is_new')::bool, (ci.metadata->>'is_new')::bool, false) AS is_new,
       COALESCE((ep.metadata->>'is_best_seller')::bool, (ci.metadata->>'is_best_seller')::bool, false) AS is_best_seller,
       COALESCE((ep.metadata->>'is_salon_favorite')::bool, (ci.metadata->>'is_salon_favorite')::bool, false) AS is_salon_favorite,
@@ -663,7 +706,7 @@ const GRID_SORT: Record<string, string> = {
   "top-rated": `is_best_seller DESC, created_at DESC NULLS LAST`,
 }
 
-function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: number): string {
+function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: number, ctx: "live" | "table" = "live"): string {
   const clauses: string[] = []
   // PRICE UNITS: the grid's `price` column is DOLLARS (COALESCE(cp.price,
   // es.unit_price) — e.g. 17.49). Callers hand minPrice/maxPrice/priceBucket
@@ -728,9 +771,42 @@ function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: n
         // Identifier is from the fixed pair above — never user input.
         const colName = key === "size" ? "option_size" : "option_color"
         const norm = clean.map((v) => v.replace(/[^a-z0-9]/g, ""))
+        const normParam = `$${params.push(norm) + startIdx}::text[]`
         perValue.push(
-          `lower(regexp_replace(COALESCE(${colName}, ''), '[^a-z0-9]', '', 'g')) = ANY($${params.push(norm) + startIdx}::text[])`,
+          `lower(regexp_replace(COALESCE(${colName}, ''), '[^a-z0-9]', '', 'g')) = ANY(${normParam})`,
         )
+        // FAMILY-AWARE (stage-2 CJ axes): the canonical row's own option
+        // is only one variant's value — a family matches when ANY of its
+        // variant records carries the value. Live path: `ranked` carries
+        // the family's cj_pid. Materialized path: shop_grid_cards has no
+        // cj_pid column, so correlate through the card's item row.
+        // Normalization here lowercases BEFORE stripping (the own-option
+        // clause above strips first, which eats uppercase letters from
+        // stored values like "Christmas" — the family leg must not
+        // inherit that; it also subsumes the own-option leg for CJ
+        // families, since the canonical is its own sibling).
+        const familyMatch = `regexp_replace(lower(COALESCE(sev.attributes->>'${colName}', '')), '[^a-z0-9]', '', 'g') = ANY(${normParam})`
+        if (ctx === "live") {
+          perValue.push(
+            `EXISTS (SELECT 1 FROM commerce_catalog_items sib
+                       JOIN erp_product_skus ss ON ss.id = sib.sku_id
+                       JOIN erp_product_variants sev ON sev.id = ss.variant_id
+                      WHERE sib.metadata->>'cj_pid' IS NOT NULL
+                        AND sib.metadata->>'cj_pid' = cj_pid
+                        AND ${familyMatch})`,
+          )
+        } else {
+          perValue.push(
+            `EXISTS (SELECT 1 FROM commerce_catalog_items self
+                       JOIN commerce_catalog_items sib
+                         ON sib.metadata->>'cj_pid' = self.metadata->>'cj_pid'
+                       JOIN erp_product_skus ss ON ss.id = sib.sku_id
+                       JOIN erp_product_variants sev ON sev.id = ss.variant_id
+                      WHERE self.id = item_id
+                        AND self.metadata->>'cj_pid' IS NOT NULL
+                        AND ${familyMatch})`,
+          )
+        }
       }
       if (perValue.length > 0) clauses.push(`(${perValue.join(" OR ")})`)
     }
@@ -769,7 +845,10 @@ export async function queryEnterpriseTaxProducts(opts: {
   // so the slider reuses the grid's result at BOTH cache layers.
   // v3 — key-shape bump so entries parked by the pre-canonical code
   // can never shadow the unified key.
-  const key = `ent:taxgrid:v3:${canonicalGridKey(opts.nodeIds, opts.sort, opts.page, opts.perPage, opts.filters)}`
+  // v4 — family-aware size/color facet matching (stage-2 CJ axes) alters
+  // grid payloads for the same canonical key; parked v3 entries must not
+  // shadow the new matching.
+  const key = `ent:taxgrid:v4:${canonicalGridKey(opts.nodeIds, opts.sort, opts.page, opts.perPage, opts.filters)}`
   // SHARED Next data cache (owner directive 2026-10-21): one execution
   // serves every instance; the closure captures opts, so the full key
   // string rides as the keyPart.
@@ -798,7 +877,7 @@ async function queryEnterpriseTaxProductsUncached(opts: {
   // view pays the cost, every view after is instant. The key is the SAME
   // canonical form as the outer layer, so the slider and the grid share
   // this entry too (see queryEnterpriseTaxProducts).
-  const cacheKey = `grid:${canonicalGridKey(opts.nodeIds, sort, page, perPage, filters)}`
+  const cacheKey = `grid:v2:${canonicalGridKey(opts.nodeIds, sort, page, perPage, filters)}`
 
   return cached(cacheKey, 5 * 60 * 1000, () => buildGridResult(opts.nodeIds, sort, page, perPage, filters))
 }
@@ -926,7 +1005,7 @@ async function buildGridResult(
       // active that failed at bind time ("supplies 2 parameters, but
       // prepared statement requires 1") and every grid read threw.
       const tableFilterParams: unknown[] = []
-      const tableWhere = gridFilterWhere(filters, tableFilterParams, 1)
+      const tableWhere = gridFilterWhere(filters, tableFilterParams, 1, "table")
       const tableParams = [scopeIds, ...tableFilterParams]
       const { rows } = await client.query(
         `SELECT item_id AS id, slug, name, brand, short_description, created_at,
@@ -1233,7 +1312,9 @@ function rowToCatalogProduct(r: any): CatalogProduct {
     isSalonFavorite: epMeta.is_salon_favorite === true,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
-    cjPid: ciMeta.cj_pid || null,
+    // X7: seller-import families carry family_key, not cj_pid — the PDP
+    // family lookup accepts either stamp (see getProductVariantsByCjPid).
+    cjPid: ciMeta.cj_pid || ciMeta.family_key || null,
   }
 }
 

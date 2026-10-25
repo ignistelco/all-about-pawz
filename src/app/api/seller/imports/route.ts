@@ -500,8 +500,12 @@ export async function POST(req: NextRequest) {
         const baseSlug = slugFor(product.title);
         const itemMetadata: Record<string, unknown> = {
           seller_id: sellerId,
+          // X7: the family stamp is family_key ONLY. This route used to
+          // also stamp cj_pid with the same value, which made seller
+          // families pollute every CJ census and the admin dropship
+          // source filter. Family readers (PDP variant lookup, checkout
+          // family bridge) accept family_key as the same family key.
           family_key: product.parentKey,
-          cj_pid: product.parentKey,
           taxonomy_node_ids: [product.categoryNodeId],
           brand: product.brand || null,
           status: listingStatus,

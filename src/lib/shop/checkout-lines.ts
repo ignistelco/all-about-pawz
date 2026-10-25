@@ -133,10 +133,10 @@ export async function resolveShopLines(
              AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
              AND (cp.valid_to IS NULL OR cp.valid_to >= now())
           WHERE ci.id = ANY($1::uuid[])
-            AND ci.metadata->>'cj_pid' IS NOT NULL
+            AND COALESCE(ci.metadata->>'cj_pid', ci.metadata->>'family_key') IS NOT NULL
             AND EXISTS (SELECT 1 FROM commerce_catalog_items sib
                          WHERE sib.tenant_id = ci.tenant_id
-                           AND sib.metadata->>'cj_pid' = ci.metadata->>'cj_pid'
+                           AND COALESCE(sib.metadata->>'cj_pid', sib.metadata->>'family_key') = COALESCE(ci.metadata->>'cj_pid', ci.metadata->>'family_key')
                            AND sib.active = true AND sib.ecommerce_enabled = true AND sib.sellable = true)`,
         [feedIds],
       )
