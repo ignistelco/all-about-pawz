@@ -487,7 +487,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
         {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
-          <div className="bleedhead">
+          <div className="container">
             <div className="sectionhead">
               <div>
                 <h2>
@@ -632,7 +632,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             Treats & Chews 1,993, Cat Litter 56, Cat Toys 44, Dog Beds &
             Bedding 189, Cat Beds 18, Flea & Tick for Cats 19. */}
         <section className="content section" id="categories">
-          <div className="bleedhead">
+          <div className="container">
             <div className="sectionhead">
               <div>
                 <h2>
@@ -905,7 +905,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             MarketProductCard with exactly 7 elements, no description on the
             card; clicking a card opens the shared PDP quick-look). */}
         <section className="content section" id="products">
-          <div className="bleedhead">
+          <div className="container">
             <div className="sectionhead">
               <div>
                 <h2>

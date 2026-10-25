@@ -26,7 +26,7 @@ import "server-only"
 // and the item's own primary image.
 // ---------------------------------------------------------------------------
 
-import { getTaxonomyTree, resolveTaxPath, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
+import { getTaxonomyTree, resolveTaxPath, getTaxFacets, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
 import { unstable_cache } from "next/cache"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
@@ -853,6 +853,12 @@ export type CategorySidebarData = {
   root: CategoryBranchNode
   /** Sidebar icon key for the root row (the animal's icon). */
   iconKey: string
+  /** The drill-down's final level (owner spec): the brands carried in the
+   *  CURRENT category, each a link that filters the current page's grid
+   *  to that brand — the same ?brand= param the filter drawer produces. */
+  brands: { name: string; count: number; href: string }[]
+  /** Display label of the current category the brands belong to. */
+  brandsLabel: string
 }
 
 function branchNode(
@@ -866,31 +872,52 @@ function branchNode(
   return { key, label, href, active, productCount, children }
 }
 
-/** An L3 subcategory node with its L4 children (href-exact active marks). */
+/** An L3 subcategory node with its L4 children (href-exact active marks).
+ *  NAV PRUNING (owner, 2026-10-25: "We shouldn't have any inactive
+ *  categories"): a node with ZERO products in its subtree (productCount
+ *  is the subtree rollup) never renders as a nav row — it is a dead-end
+ *  destination. The ACTIVE node is exempt: the page you are on keeps its
+ *  row. Returns null for a pruned node; callers filter nulls out. */
 function subBranch(
   animalSlug: string,
   groupSlug: string,
   s: { slug: string; name: string; productCount: number; children?: { slug: string; name: string; productCount?: number }[] },
   current: string,
-): CategoryBranchNode {
+): CategoryBranchNode | null {
   const href = `/shop/${animalSlug}/${groupSlug}/${s.slug}`
-  const l4 = (s.children ?? []).map((c) =>
-    branchNode(
-      `${animalSlug}/${groupSlug}/${s.slug}/${c.slug}`,
-      c.name,
-      `${href}/${c.slug}`,
-      current === `${href}/${c.slug}`,
-      c.productCount ?? null,
-    ),
-  )
+  const active = current === href
+  if (!active && s.productCount <= 0) return null
+  const l4 = (s.children ?? [])
+    .filter((c) => (c.productCount ?? 1) > 0 || current === `${href}/${c.slug}`)
+    .map((c) =>
+      branchNode(
+        `${animalSlug}/${groupSlug}/${s.slug}/${c.slug}`,
+        c.name,
+        `${href}/${c.slug}`,
+        current === `${href}/${c.slug}`,
+        c.productCount ?? null,
+      ),
+    )
   return branchNode(
     `${animalSlug}/${groupSlug}/${s.slug}`,
     s.name,
     href,
-    current === href,
+    active,
     s.productCount,
     l4,
   )
+}
+
+/** subBranch over a subcategory list, pruned nodes removed. */
+function subBranches(
+  animalSlug: string,
+  groupSlug: string,
+  subs: { slug: string; name: string; productCount: number; children?: { slug: string; name: string; productCount?: number }[] }[],
+  current: string,
+): CategoryBranchNode[] {
+  return subs
+    .map((s) => subBranch(animalSlug, groupSlug, s, current))
+    .filter((n): n is CategoryBranchNode => n !== null)
 }
 
 export async function getCategorySidebar(path: string): Promise<CategorySidebarData | null> {
@@ -914,14 +941,36 @@ export async function getCategorySidebar(path: string): Promise<CategorySidebarD
   const groups = canonicalGroups(animal.groups)
   if (groups.length === 0) return null
 
+  // The drill-down's brands level (owner spec: animal → subcategories →
+  // sub-subcategories → the BRANDS associated with that category). Scope =
+  // the resolver's subtree id set for the deepest resolved node; on an
+  // animal landing the resolver scopes to the animal node alone, so the
+  // scope expands to the animal's whole shaped subtree. Each brand links
+  // back to THIS page with the drawer's own ?brand= filter applied.
+  const brandsLabel = resolved.sub?.name ?? resolved.group?.name ?? animalName
+  const brandScopeIds =
+    resolved.group || resolved.sub
+      ? resolved.nodeIds
+      : [
+          animal.id,
+          ...animal.groups.flatMap((g) => [
+            g.id,
+            ...g.subcategories.flatMap((s) => [s.id, ...(s.children ?? []).map((c) => c.id)]),
+          ]),
+        ]
+  const brandFacets = await getTaxFacets(brandScopeIds)
+  const brands = brandFacets.brands.map((b) => ({
+    name: b.name,
+    count: b.count,
+    href: `${current}?brand=${encodeURIComponent(b.name)}`,
+  }))
+
   // Monolithic taxonomy (bird/reptile/fish/small-animal): the animal is the
   // root at every depth; children = the single group's L3 subs. Same tree
   // the /shop landing sidebar shows for these animals.
   if (groups.length === 1) {
     const g = groups[0]
-    const children = g.subcategories.map((s) =>
-      subBranch(animal.slug, g.slug, s, current),
-    )
+    const children = subBranches(animal.slug, g.slug, g.subcategories, current)
     return {
       ancestors: [],
       root: branchNode(
@@ -933,26 +982,35 @@ export async function getCategorySidebar(path: string): Promise<CategorySidebarD
         children,
       ),
       iconKey,
+      brands,
+      brandsLabel,
     }
   }
 
   // Rich taxonomy (dog/cat).
   if (!resolved.group) {
     // Animal landing — root = the animal with its departments as children.
-    const children = groups.map((g) =>
-      branchNode(
-        `${animal.slug}/${g.slug}`,
-        g.name,
-        `${animalHref}/${g.slug}`,
-        current === `${animalHref}/${g.slug}`,
-        g.productCount,
-        g.subcategories.map((s) => subBranch(animal.slug, g.slug, s, current)),
-      ),
-    )
+    // Departments with zero products in their subtree are pruned from the
+    // nav (owner: no inactive categories); the current page is the animal
+    // itself here, so no group row is ever the active one on this path.
+    const children = groups
+      .filter((g) => g.productCount > 0)
+      .map((g) =>
+        branchNode(
+          `${animal.slug}/${g.slug}`,
+          g.name,
+          `${animalHref}/${g.slug}`,
+          current === `${animalHref}/${g.slug}`,
+          g.productCount,
+          subBranches(animal.slug, g.slug, g.subcategories, current),
+        ),
+      )
     return {
       ancestors: [],
       root: branchNode(animal.slug, animalName, animalHref, current === animalHref, animal.productCount, children),
       iconKey,
+      brands,
+      brandsLabel,
     }
   }
 
@@ -970,9 +1028,11 @@ export async function getCategorySidebar(path: string): Promise<CategorySidebarD
       groupHref,
       current === groupHref,
       g.productCount,
-      g.subcategories.map((s) => subBranch(animal.slug, g.slug, s, current)),
+      subBranches(animal.slug, g.slug, g.subcategories, current),
     ),
     iconKey,
+    brands,
+    brandsLabel,
   }
 }
 

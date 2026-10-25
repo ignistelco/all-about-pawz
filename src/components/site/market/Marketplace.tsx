@@ -41,7 +41,6 @@ import { useRouter } from "next/navigation"
 import type { MarketProduct, MarketUnifiedNode } from "@/lib/shop/market-data"
 import { MarketChrome } from "./chrome"
 import { MarketProductCard } from "./MarketProductCard"
-import { MarketUnifiedSidebar } from "./MarketUnifiedSidebar"
 import { AdSlot } from "@/components/ads/ad-slot"
 
 // ------------------------------- constants ---------------------------------
@@ -78,7 +77,7 @@ const SHORTCUTS: Shortcut[] = [
   { label: "Travel & Outdoor", href: "/shop/travel-and-outdoor", src: "https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=360&h=360&q=85" },
   { label: "Play", href: "/shop/enrichment-and-play", src: "https://images.unsplash.com/photo-1535294435445-d7249524ef2e?auto=format&fit=crop&w=360&h=360&q=85" },
   { label: "Animals", href: "/shop/animals", src: "https://images.unsplash.com/photo-1500595046743-cd271d694d30?auto=format&fit=crop&w=360&h=360&q=85" },
-  { label: "More Categories", href: null, src: null },
+  { label: "More Categories", href: "/shop-by-animal", src: null },
 ]
 
 // ===========================================================================
@@ -271,14 +270,14 @@ export function Marketplace({
             ))}
           </div>
 
-          <div className="catalog-layout">
-            {/* CATEGORY SIDEBAR — the unified 7-category taxonomy browser
-                (the same tree as the Pet Education blog), every row a real
-                route with the Help Center's expanding-line pattern. */}
-            <aside className="category-sidebar" aria-label="Browse categories">
-              <h3>Browse categories</h3>
-              <MarketUnifiedSidebar nodes={unifiedTree} currentPath={null} allRow />
-            </aside>
+          <div className="catalog-layout landing-layout">
+            {/* NO category-tree sidebar on the marketplace landing (owner,
+                2026-10-25): the full 7-animal tree dumped beside the grid
+                duplicated the taxonomy circles above it — "you didn't used
+                to see every category dumped on every page; that defeats
+                the purpose of the tiles." The circles + the animal pages'
+                own branch sidebars carry category navigation; this layout
+                is results (+ the far-right ad rail when one serves). */}
 
             {/* CATALOG RESULTS */}
             <div className="catalog-results">

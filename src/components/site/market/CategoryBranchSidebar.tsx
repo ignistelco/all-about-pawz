@@ -32,6 +32,22 @@ export function CategoryBranchSidebar({ data }: { data: CategorySidebarData }) {
         </nav>
       )}
       <BranchNode node={data.root} iconKey={data.iconKey} depth={0} />
+
+      {/* The drill-down's final level (owner spec): after the categories,
+          the BRANDS carried in the current category. Each row filters
+          this page's grid to that brand (the drawer's ?brand= param). */}
+      {data.brands.length > 0 && (
+        <div className="sidebar-group branch-brands">
+          <p className="branch-brands-label">Brands in {data.brandsLabel}</p>
+          <div className="sidebar-subitems">
+            {data.brands.map((b) => (
+              <Link key={b.name} href={b.href} className="sidebar-subcategory link branch-brand">
+                {b.name} <span className="branch-brand-count">({b.count})</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

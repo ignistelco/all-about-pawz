@@ -704,13 +704,12 @@ body.lock {
 .pawz-landing .textlink:hover span {
   transform: translateX(4px);
 }
-/* The bleed sections anchor LEFT like the owner's references: the
-   head and the grids start at the page margin and run to the right
-   edge, instead of floating in the centered 1400px container. */
-.pawz-landing .bleedhead {
-  padding-left: clamp(18px, 2.2vw, 34px);
-  padding-right: 18px;
-}
+/* The bleed sections' GRIDS run to the right edge from the page
+   margin, but their HEADLINES sit in the standard container — the
+   same left edge as every other section head on the page (owner,
+   2026-10-25: the shop heads had drifted to the far left while
+   Ordering/Shipping, Less Searching, When It Takes Time stayed in
+   the column; one alignment system for all headlines). */
 /* Section headlines are the page's standard two-tone treatment on
    every section (owner, 2026-10-25): the .sectionhead serif head with
    the <em> word in teal — no separate uppercase shop style. */
@@ -845,7 +844,7 @@ body.lock {
   grid-template-columns: 1.15fr 1.5fr 1fr 1fr;
   grid-template-rows: 1fr 1fr;
   gap: 4px;
-  height: clamp(440px, 42vw, 600px);
+  height: clamp(400px, 36vw, 520px);
   margin-top: 26px;
   margin-left: clamp(18px, 2.2vw, 34px);
 }
@@ -853,7 +852,11 @@ body.lock {
   position: relative;
   display: block;
   overflow: hidden;
-  background: #e7e8e0;
+  /* ONE image background standard (owner, 2026-10-25): WHITE on every
+     tile. The department images are supplier packshots, most shot on
+     white — on a white field they sit seamless, and the rest read as
+     framed photos instead of a gray/white patchwork. */
+  background: #fff;
   min-width: 0;
 }
 .pawz-landing .cattile.tall {
@@ -864,7 +867,12 @@ body.lock {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Contain, never cover: the whole product shows, nothing stretches
+     or crops (owner: the cover crop stretched the packshots too
+     high and cut them apart). */
+  object-fit: contain;
+  padding: 14px;
+  box-sizing: border-box;
   display: block;
   transition: transform .8s var(--ease);
 }
@@ -875,7 +883,7 @@ body.lock {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(10, 12, 10, .5), rgba(10, 12, 10, 0) 44%);
+  background: linear-gradient(to top, rgba(255, 255, 255, .88), rgba(255, 255, 255, 0) 46%);
   pointer-events: none;
 }
 .pawz-landing .catlabel {
@@ -885,7 +893,7 @@ body.lock {
   z-index: 2;
   font: 700 clamp(15px, 1.5vw, 20px) var(--sans);
   letter-spacing: -.01em;
-  color: #fff;
+  color: var(--ink);
 }
 .pawz-landing .animalfeedback {
   display: flex;
