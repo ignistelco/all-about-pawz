@@ -89,9 +89,19 @@ export type ToolAction =
 export type ToolExecContext = {
   user: { email?: string; authUserId?: string; name?: string } | null
   tenantId: string
-  /** Origin + cookie for the internal booking-checkout call (Book Mode). */
+  /** M6 RETIRED (archived, never read — DOCX §5.1 cookie replay is
+   *  retired): origin + cookie for the internal booking-checkout call
+   *  (Book Mode). The fields stay on the type so no caller breaks, but
+   *  no code path reads them; AI execution authority is the scoped
+   *  actor token below, minted per intent by lib/ai/intent-router.ts.
+   *  Any value passed here is ignored. */
   origin?: string
   cookie?: string
+  /** M6: the scoped actor token minted for this exact tool execution
+   *  (one actor + one grant + one purpose + one capability set, 15-min
+   *  expiry). When present it is verified before execution; a token
+   *  minted for another tool/purpose never executes here. */
+  actorToken?: string
   /** The shopper's current message, for server-side fallbacks when the model
    *  omits a tool argument it should have set (e.g. a price ceiling it
    *  understood in prose but never passed as maxPriceCents). */
@@ -145,6 +155,8 @@ type BreedsModule = {
 
 import { capabilityAllowed as governorCapabilityAllowed, recordGovernorDecline as governorRecordDecline } from "@/lib/pawzly/governor"
 import { getBreedProfile as breedsGetProfile } from "@/lib/pawzly/breeds"
+import { verifyActorToken } from "@/lib/ai/actor-token"
+import { TOOL_INTENTS } from "@/lib/ai/tool-intents"
 
 async function loadGovernor(): Promise<GovernorModule | null> {
   // Static import (the governor module landed with this integration).
@@ -668,6 +680,37 @@ export async function executePawzslyTool(
   seen: Map<string, ToolCard>,
 ): Promise<ToolResult> {
   const capability = TOOL_CAPABILITY[name] || "shopping_help"
+  // M6: when a scoped actor token is presented, it is verified against
+  // THIS tool's purpose/capability/object before anything executes — a
+  // token minted for another tool, or replayed past expiry, never runs.
+  // (The router mints the token; this is the executor's own gate, so a
+  // future caller cannot bypass the router by calling the executor.)
+  // No token presented = an internal server caller, not a model-driven
+  // execution; the router is the only model path, and it always mints.
+  const map = TOOL_INTENTS[name]
+  if (ctx.actorToken && map) {
+    // Object binding where the executor knows the object: a token
+    // minted for one product/breed never executes for another.
+    const objectId =
+      name === "add_to_bag"
+        ? str(args.productId) || undefined
+        : name === "get_breed_info"
+          ? str(args.breedName) || undefined
+          : undefined
+    const tokenOk = verifyActorToken(ctx.actorToken, {
+      purpose: map.purpose,
+      capability: map.capability,
+      objectType: map.objectType,
+      ...(objectId !== undefined ? { objectId } : {}),
+    })
+    if (!tokenOk.ok) {
+      await auditTool(name, args, "success", { router: "token_refused", token_reason: tokenOk.code, capability })
+      return {
+        text: `The ${name} action was refused: the actor token does not authorize this tool. Answer plainly that the action was refused and offer what remains allowed. Do not attempt the action another way.`,
+        declined: { capability },
+      }
+    }
+  }
   let governorState = "unavailable"
   const governor = await loadGovernor()
   if (governor) {

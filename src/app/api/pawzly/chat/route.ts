@@ -26,11 +26,17 @@ import {
 import { logAiInvocation } from "@/lib/ai/log-invocation"
 import {
   PAWZSLY_TOOLS,
-  executePawzslyTool,
   priceCeilingFromMessage,
   type ToolAction,
   type ToolCard,
 } from "@/lib/pawzly/tools"
+import {
+  actorFromCapabilityActor,
+  executeToolViaRouter,
+  guestActor,
+  type RouterActor,
+} from "@/lib/ai/intent-router"
+import { resolveCapabilityActor } from "@/lib/capabilities/guards"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import { pgQuery } from "@/lib/pg"
 import { getPawzslyGrounding } from "@/lib/rag/grounding"
@@ -212,8 +218,12 @@ async function gatewayWithTools(args: {
   history: { role: string; content: string }[]
   message: string
   user: any
-  req: NextRequest
   deadline?: number
+  /** M6: the router actor resolved once per chat turn — every tool
+   *  execution below goes through the intent router under this actor
+   *  (lens + active grant). The model never calls the executor
+   *  directly, and no request cookie is handed to the tools. */
+  routerActor: RouterActor
 }): Promise<{ reply: string; cards: ToolCard[]; actions: ToolAction[]; usedTools: boolean } | null> {
   if (!GATEWAY_KEY) return null
   const deadline = args.deadline ?? 0
@@ -311,18 +321,22 @@ async function gatewayWithTools(args: {
       usedTools = true
       convo.push({ role: "assistant", content: msg.content ?? null, tool_calls: rawCalls })
       for (const call of calls) {
-        const res = await executePawzslyTool(
-          call.name,
-          call.args,
-          {
+        // M6: every tool execution is a router client — the router
+        // validates the intent (purpose, capability, object, lens,
+        // grant), mints a scoped actor token, and writes the §2.6
+        // event row. The old cookie-replay path is retired: no cookie
+        // or origin is passed to the tools anymore.
+        const res = await executeToolViaRouter({
+          actor: args.routerActor,
+          tool: call.name,
+          toolArgs: call.args,
+          ctx: {
             user: args.user,
             tenantId: TENANT_ID(),
-            origin: args.req.nextUrl.origin,
-            cookie: args.req.headers.get("cookie") || "",
             userMessage: args.message,
           },
           seen,
-        )
+        })
         for (const c of res.cards || []) {
           if (!cards.some((x) => x.id === c.id)) cards.push(c)
         }
@@ -794,6 +808,15 @@ export async function POST(req: NextRequest) {
     .map((h: any) => ({ role: h.role === "user" ? "user" : "assistant", content: String(h.content || "").slice(0, 1200) }))
 
   const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
+  // M6: resolve the router actor once per turn (M3 capability actor:
+  // roles + per-grant capabilities + the session's active grant). A
+  // null resolution is a guest actor — guests keep chatting under the
+  // guest lens, exactly as before; the router, not the cookie, scopes
+  // every tool execution that follows.
+  const capabilityActor = await resolveCapabilityActor().catch(() => null)
+  const routerActor: RouterActor = capabilityActor
+    ? actorFromCapabilityActor(capabilityActor)
+    : guestActor()
   const mode = body?.mode === "general" ? "general" : "pet"
   // pgvector grounding (owner direction, 2026-10-22): retrieve the closest
   // chunks from the platform's own catalog / policies / help library / vet
@@ -1273,8 +1296,8 @@ export async function POST(req: NextRequest) {
       history,
       message,
       user,
-      req,
       deadline,
+      routerActor,
     }).catch(() => null)
     if (loop && loop.reply) {
       reply = loop.reply
