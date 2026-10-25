@@ -53,6 +53,7 @@ import {
   type PlanItemInput,
   type SnapshotGroupInput,
 } from "./plan-core"
+import { carrierTrackingUrl } from "./tracking-core"
 
 // ---------------------------------------------------------------------------
 // Store probe (pre-cutover degradation)
@@ -411,6 +412,10 @@ export interface FulfillmentPackageRead {
   trackingNumber: string | null
   carrier: string | null
   trackingStatus: string | null
+  /** The carrier's own tracking page for this package's number
+   *  (step 10 — the one carrierTrackingUrl definition), null when
+   *  the carrier has no stable public track URL. */
+  trackingUrl: string | null
   label: {
     id: string | null
     url: string | null
@@ -454,6 +459,10 @@ function shapePackage(row: Record<string, unknown>, lines: FulfillmentPackageLin
     trackingNumber: row.tracking_number ? String(row.tracking_number) : null,
     carrier: row.carrier ? String(row.carrier) : null,
     trackingStatus: row.tracking_status ? String(row.tracking_status) : null,
+    trackingUrl: carrierTrackingUrl(
+      row.carrier ? String(row.carrier) : null,
+      row.tracking_number ? String(row.tracking_number) : null,
+    ),
     label: hasLabel
       ? {
           id: row.label_id ? String(row.label_id) : null,

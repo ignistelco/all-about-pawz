@@ -99,6 +99,7 @@ export async function GET(req: NextRequest) {
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as any[])).rows as Record<string, unknown>[]
         const { readPackagesForOrders } = await import("@/lib/fulfillment/plan")
+        const { deriveOrderFulfillment } = await import("@/lib/fulfillment/tracking-core")
         const parentIdFor = (r: any) =>
           r.split_from && r.split_by === "checkout" ? String(r.split_from) : String(r.id)
         const parentIds = [...new Set(rows.map(parentIdFor))]
@@ -108,6 +109,12 @@ export async function GET(req: NextRequest) {
         if (packagesByOrder) {
           for (const r of rows as any[]) {
             r.packages = packagesByOrder.get(parentIdFor(r)) || []
+            // Step 10: the seller's view of the order's fulfillment
+            // state derives from THEIR packages by the same one
+            // derivation the customer surface uses.
+            if (r.packages.length > 0) {
+              r.fulfillment = deriveOrderFulfillment(r.packages)
+            }
           }
         }
       } catch (e) {

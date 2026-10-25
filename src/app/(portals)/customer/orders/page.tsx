@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ShoppingBag, Package, Truck, CircleDollarSign, CreditCard, ReceiptText, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { packageStatusLabel } from '@/lib/fulfillment/tracking-core';
 
 interface OrderItem {
   id: string;
@@ -19,6 +20,23 @@ interface OrderShipment {
   trackingNumber: string;
 }
 
+interface OrderPackageLine {
+  orderItemId: string;
+  name: string | null;
+  quantity: number;
+}
+
+interface OrderPackage {
+  id: string;
+  state: string;
+  trackingNumber: string | null;
+  carrier: string | null;
+  trackingStatus: string | null;
+  trackingUrl: string | null;
+  serviceLevel: string | null;
+  lines: OrderPackageLine[];
+}
+
 interface CustomerOrder {
   id: string;
   status: string;
@@ -32,6 +50,8 @@ interface CustomerOrder {
   placedAt: string | null;
   items: OrderItem[];
   shipments?: OrderShipment[];
+  packages?: OrderPackage[];
+  fulfillment?: { state: string; label: string } | null;
 }
 
 const statusTone = (s: string) =>
@@ -266,10 +286,77 @@ export default function CustomerOrdersPage() {
                 )}
               </div>
 
+              {/* Packages (step 8 plan + step 10 tracking): EVERY
+                  package of the order renders — its own items,
+                  carrier, tracking number (linked to the carrier),
+                  and live status. Partial states read as partial:
+                  the header line carries the derived order state
+                  ("1 of 3 packages delivered") and each package
+                  carries its own. This replaces the single-scalar
+                  tracking line whenever the plan exists. */}
+              {order.packages && order.packages.length > 0 && (
+                <div className="border-t border-border">
+                  <div className="px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      {order.packages.length > 1 ? `${order.packages.length} packages` : 'Package'}
+                    </p>
+                    {order.fulfillment && (
+                      <p className="text-[12px] font-medium text-foreground">{order.fulfillment.label}</p>
+                    )}
+                  </div>
+                  <div className="divide-y divide-border">
+                    {order.packages.map((pkg, i) => (
+                      <div key={pkg.id} className="px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[13px] font-medium text-foreground">
+                            {order.packages!.length > 1 ? `Package ${i + 1} of ${order.packages!.length}` : 'Package'}
+                            {pkg.serviceLevel ? (
+                              <span className="ml-2 text-[11px] font-normal capitalize text-muted-foreground">
+                                {pkg.serviceLevel.replace(/_/g, ' ')}
+                              </span>
+                            ) : null}
+                          </p>
+                          <span className="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase bg-muted text-muted-foreground border-border">
+                            {packageStatusLabel(pkg.state, pkg.trackingStatus)}
+                          </span>
+                        </div>
+                        {pkg.lines.length > 0 && (
+                          <p className="mt-1 text-[12px] text-muted-foreground">
+                            {pkg.lines.map((l) => `${l.name || 'Item'} × ${l.quantity}`).join(' · ')}
+                          </p>
+                        )}
+                        {pkg.trackingNumber && (
+                          <p className="mt-1 text-[12px] text-muted-foreground">
+                            {pkg.carrier ? `${pkg.carrier} · ` : ''}
+                            {pkg.trackingUrl ? (
+                              <a
+                                href={pkg.trackingUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-medium text-primary tabular-nums hover:underline"
+                              >
+                                {pkg.trackingNumber}
+                              </a>
+                            ) : (
+                              <span className="font-medium text-foreground tabular-nums">{pkg.trackingNumber}</span>
+                            )}
+                          </p>
+                        )}
+                        {pkg.trackingNumber && (
+                          <LiveTracking trackingNumber={pkg.trackingNumber} carrier={pkg.carrier || ''} />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Packages: orders fulfilled by more than one seller ship
                   in separate packages — one row per seller's part, with
-                  its own progress and tracking. */}
-              {order.shipments && order.shipments.length > 0 && (
+                  its own progress and tracking. Legacy split display —
+                  only when the fulfillment plan has no packages for
+                  this order. */}
+              {(!order.packages || order.packages.length === 0) && order.shipments && order.shipments.length > 0 && (
                 <div className="border-t border-border">
                   <p className="px-4 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     Packages in this order
@@ -309,7 +396,7 @@ export default function CustomerOrdersPage() {
                       <Truck className="size-3.5" /> {order.shippingAddress}
                     </span>
                   )}
-                  {order.trackingNumber && (
+                  {order.trackingNumber && (!order.packages || order.packages.length === 0) && (
                     <span className="inline-flex items-center gap-1.5 ml-4">
                       Tracking: <span className="font-medium text-foreground tabular-nums">{order.trackingNumber}</span>
                       {order.carrier ? ` (${order.carrier})` : ''}
@@ -321,7 +408,7 @@ export default function CustomerOrdersPage() {
                   <span className="font-bar text-lg font-semibold text-foreground tabular-nums">{order.subtotal}</span>
                 </div>
               </div>
-              {order.trackingNumber && (
+              {order.trackingNumber && (!order.packages || order.packages.length === 0) && (
                 <div className="px-4 py-2.5 border-t border-border">
                   <LiveTracking trackingNumber={order.trackingNumber} carrier={order.carrier} />
                 </div>

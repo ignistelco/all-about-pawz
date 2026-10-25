@@ -11,6 +11,7 @@ import {
   orderCustomer,
   formatOrderDate,
 } from "../_components/OrdersTable"
+import { packageStatusLabel } from "@/lib/fulfillment/tracking-core"
 
 type OrderItem = {
   id: string
@@ -22,7 +23,24 @@ type OrderItem = {
 
 type TimelineEvent = { at: string; title: string; detail?: string }
 
-type Detail = { order: OrderRow & Record<string, any>; items: OrderItem[]; timeline: TimelineEvent[] }
+type SellerPackage = {
+  id: string
+  state: string
+  trackingNumber: string | null
+  carrier: string | null
+  trackingStatus: string | null
+  trackingUrl: string | null
+  serviceLevel: string | null
+  lines: { orderItemId: string; name: string | null; quantity: number }[]
+}
+
+type Detail = {
+  order: OrderRow & Record<string, any>
+  items: OrderItem[]
+  timeline: TimelineEvent[]
+  packages?: SellerPackage[]
+  fulfillment?: { state: string; label: string } | null
+}
 
 function Card({ title, icon: Icon, children }: { title: string; icon: any; children: React.ReactNode }) {
   return (
@@ -447,6 +465,96 @@ function SplitOrder({
   )
 }
 
+// Your fulfillment packages for this order (step 8 plan + step 10
+// tracking): only THIS seller's packages arrive from the API, each
+// with its carrier-observed state from the one derivation the
+// customer surface also reads. Refresh re-asks the carrier through
+// the step-10 recovery door — a tracking event the platform never
+// received lands exactly as if the webhook had delivered it.
+function SellerPackages({ packages, onDone }: { packages: SellerPackage[]; onDone: () => void }) {
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  const refresh = async (pkg: SellerPackage) => {
+    setBusyId(pkg.id)
+    setNote(null)
+    try {
+      const r = await fetch(`/api/seller/packages/${encodeURIComponent(pkg.id)}/tracking/refresh`, {
+        method: "POST",
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.message || d.error || "Tracking refresh failed.")
+      setNote(
+        d.refreshed
+          ? "Carrier status re-checked."
+          : "The carrier didn't return a status just now — the recorded status stands.",
+      )
+      onDone()
+    } catch (e: any) {
+      setNote(e?.message || "Tracking refresh failed.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <Card title="Your packages" icon={PackageCheck}>
+      <div className="divide-y">
+        {packages.map((pkg, i) => (
+          <div key={pkg.id} className="py-3 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">
+                {packages.length > 1 ? `Package ${i + 1} of ${packages.length}` : "Package"}
+                {pkg.serviceLevel ? (
+                  <span className="ml-2 text-xs font-normal capitalize text-muted-foreground">
+                    {pkg.serviceLevel.replace(/_/g, " ")}
+                  </span>
+                ) : null}
+              </p>
+              <span className="inline-flex items-center rounded-full border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
+                {packageStatusLabel(pkg.state, pkg.trackingStatus)}
+              </span>
+            </div>
+            {pkg.lines.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {pkg.lines.map((l) => `${l.name || "Item"} × ${l.quantity}`).join(" · ")}
+              </p>
+            )}
+            {pkg.trackingNumber ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
+                <span className="text-muted-foreground">{pkg.carrier || "Carrier"}</span>
+                {pkg.trackingUrl ? (
+                  <a
+                    href={pkg.trackingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-xs font-medium text-primary hover:underline"
+                  >
+                    {pkg.trackingNumber}
+                  </a>
+                ) : (
+                  <span className="font-mono text-xs">{pkg.trackingNumber}</span>
+                )}
+                <button
+                  type="button"
+                  disabled={busyId === pkg.id}
+                  onClick={() => void refresh(pkg)}
+                  className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                >
+                  {busyId === pkg.id ? "Checking…" : "Refresh tracking"}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">No tracking number yet — buy the label to start tracking.</p>
+            )}
+          </div>
+        ))}
+      </div>
+      {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
+    </Card>
+  )
+}
+
 export default function OrderDetailPage() {
   const params = useParams()
   const id = typeof params?.id === "string" ? params.id : ""
@@ -586,6 +694,17 @@ export default function OrderDetailPage() {
           </Card>
         </div>
       </div>
+
+      {detail.packages && detail.packages.length > 0 && (
+        <div className="mt-4">
+          <SellerPackages packages={detail.packages} onDone={load} />
+          {detail.fulfillment && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Your fulfillment progress: <span className="font-medium text-foreground">{detail.fulfillment.label}</span>
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-4">
         <Card title="Timeline" icon={History}>
