@@ -815,6 +815,12 @@ function ProductCardWithAdd({ product }: { product: Product }) {
             </span>
           )}
         </div>
+        {/* Stock status: the API-level stock join already returns inStock,
+           but the card never showed it — only Sold Out on false. True shows
+           "In stock"; unknown (undefined) shows nothing rather than a claim. */}
+        {product.inStock === true && (
+          <div className="mt-1 text-xs font-medium text-green-700">● In stock</div>
+        )}
       </a>
       {product.inStock === false ? (
         <div

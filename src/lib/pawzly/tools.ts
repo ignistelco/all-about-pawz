@@ -92,6 +92,10 @@ export type ToolExecContext = {
   /** Origin + cookie for the internal booking-checkout call (Book Mode). */
   origin?: string
   cookie?: string
+  /** The shopper's current message, for server-side fallbacks when the model
+   *  omits a tool argument it should have set (e.g. a price ceiling it
+   *  understood in prose but never passed as maxPriceCents). */
+  userMessage?: string
 }
 
 export type ToolResult = {
@@ -266,7 +270,7 @@ export const PAWZSLY_TOOLS = [
         properties: {
           query: { type: "string", description: "2-5 plain words a store search would match, e.g. 'dog treats'." },
           species: { type: "string", enum: ["dog", "cat"], description: "Species the product is for, when known." },
-          maxPriceCents: { type: "number", description: "Only include products at or under this price in cents." },
+          maxPriceCents: { type: "number", description: "Price ceiling IN CENTS (e.g. $50 means 5000, $25.99 means 2599). ALWAYS set this when the shopper names any price ceiling ('under $50', 'less than $30', 'cheap'). Only products at or under this price are returned." },
           category: { type: "string", description: "Category words to fold into the search, e.g. 'food', 'toys'." },
         },
         required: ["query"],
@@ -375,11 +379,34 @@ async function attachStock(cards: ToolCard[]): Promise<ToolCard[]> {
   return cards.filter((c) => c.inStock !== false)
 }
 
-async function toolSearchProducts(args: ToolArgs): Promise<ToolResult> {
+/** Server-side price-ceiling fallback: "under $50", "less than $30",
+ *  "below $25.99", "up to $40", "max $20", "cheaper than $15" → cents.
+ *  Used ONLY when the model did not pass maxPriceCents. Returns null when
+ *  no ceiling phrase is present. */
+function priceCeilingFromMessage(message: string | undefined): number | null {
+  if (!message) return null
+  const m = message
+    .toLowerCase()
+    .match(/(?:under|below|less than|at most|max|cheaper than|up to)\s*\$?\s*(\d+(?:\.\d{1,2})?)/)
+  if (!m) return null
+  const dollars = Number(m[1])
+  if (!Number.isFinite(dollars) || dollars <= 0) return null
+  return Math.round(dollars * 100)
+}
+
+async function toolSearchProducts(args: ToolArgs, ctx?: ToolExecContext): Promise<ToolResult> {
   const query = str(args.query, 80)
   const species = str(args.species, 10).toLowerCase()
   const category = str(args.category, 40)
-  const maxPrice = num(args.maxPriceCents)
+  // Price ceiling: the model's maxPriceCents first; if the model understood
+  // a ceiling in prose ("under $50") but never passed the argument — the
+  // exact failure behind the live "under $50" chat returning $79/$66/$95
+  // cards, since the old post-filter only ran when the argument existed —
+  // derive it server-side from the shopper's message. Deterministic, not
+  // model-dependent. Only the first ceiling phrase wins; "under $50 and
+  // over $20" keeps the under-$50 ceiling.
+  let maxPrice = num(args.maxPriceCents)
+  if (maxPrice == null || maxPrice <= 0) maxPrice = priceCeilingFromMessage(ctx?.userMessage)
   if (query.length < 2) return { text: "No search was run — the query was too short. Ask what they're looking for." }
   const fullQuery = [species === "dog" || species === "cat" ? species : "", category, query]
     .filter(Boolean)
@@ -387,7 +414,7 @@ async function toolSearchProducts(args: ToolArgs): Promise<ToolResult> {
     .replace(/\s+/g, " ")
     .trim()
   let cards: ToolCard[] = []
-  const hits = await searchAlgoliaProducts(fullQuery, 8).catch(() => [] as SearchProductResult[])
+  const hits = await searchAlgoliaProducts(fullQuery, 8, { maxPriceCents: maxPrice }).catch(() => [] as SearchProductResult[])
   cards = hits.map((p) => algoliaCard(p, "Matches what you asked about"))
   if (!cards.length) {
     // Constrained fallback: the enterprise catalog search (the /shop path).
@@ -409,6 +436,9 @@ async function toolSearchProducts(args: ToolArgs): Promise<ToolResult> {
     }
   }
   cards = await attachStock(cards)
+  // Backstop for the enterprise fallback path (its own maxPrice is dollars,
+  // so it is deliberately NOT passed there — this cents comparison is the
+  // guard for that path). The Algolia path is already filtered at the index.
   if (maxPrice != null && maxPrice > 0) cards = cards.filter((c) => c.price <= maxPrice)
   cards = cards.slice(0, 4)
   if (!cards.length) {
@@ -676,7 +706,7 @@ export async function executePawzslyTool(
   try {
     switch (name) {
       case "search_products":
-        result = await toolSearchProducts(args)
+        result = await toolSearchProducts(args, ctx)
         for (const c of result.cards || []) seen.set(c.id, c)
         break
       case "add_to_bag":

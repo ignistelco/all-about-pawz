@@ -120,25 +120,43 @@ export function mapAlgoliaHit(hit: AlgoliaProductHit): SearchProductResult | nul
 /**
  * Type-ahead product search via Algolia. Returns up to `limit` mapped results.
  * Throws on Algolia failure — callers should fall back to the DB RPC.
+ *
+ * opts.maxPriceCents — when set, the ceiling is enforced AT THE INDEX with
+ * numericFilters (price_cents <= max), not only by post-filtering the page
+ * Algolia returns. Post-filtering alone cannot honor a ceiling: the index
+ * ranks expensive items first (customRanking desc(price_cents) is the live
+ * recommendation), so a "dog food under $50" page of 8 could contain zero
+ * items under $50 and the post-filter would empty it. With the numeric
+ * filter, every raw hit is already under the ceiling, so ranking among
+ * cheap items is harmless. The caller-side post-filter stays as a backstop
+ * for the enterprise fallback path, which has no index filter.
  */
 export async function searchAlgoliaProducts(
   query: string,
   limit = 6,
+  opts?: { maxPriceCents?: number | null },
 ): Promise<SearchProductResult[]> {
   const q = query.trim().slice(0, 120)
   if (q.length < 2) return []
+  const maxPrice =
+    opts?.maxPriceCents != null && opts.maxPriceCents > 0
+      ? Math.floor(opts.maxPriceCents)
+      : null
   const client = getAlgoliaClient()
   const res = await client.searchSingleIndex({
     indexName: ALGOLIA_PRODUCTS_INDEX,
     searchParams: {
       query: q,
+      ...(maxPrice != null ? { numericFilters: [`price_cents<=${maxPrice}`] } : {}),
       // Over-fetch raw hits 2x: mapAlgoliaHit drops zero-price and
       // duplicate-slug records AFTER Algolia's page cut, so asking for
       // exactly `limit` raw hits yielded as few as 2 displayable products
       // for the dropdown's 6 slots (live probe 2026-10-22: "dog food"
       // limit 6 → 2 items, limit 8 → 4; "leash" limit 12 → 4). The map
-      // loop below still caps the output at `limit`.
-      hitsPerPage: Math.max(1, Math.min(12, limit * 2)),
+      // loop below still caps the output at `limit`. With a price filter
+      // the page is wider (24) because the filter already guarantees every
+      // raw hit is eligible — mapping drops are the only loss left.
+      hitsPerPage: maxPrice != null ? 24 : Math.max(1, Math.min(12, limit * 2)),
       attributesToRetrieve: [
         "name",
         "slug",

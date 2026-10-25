@@ -318,6 +318,7 @@ async function gatewayWithTools(args: {
             tenantId: TENANT_ID(),
             origin: args.req.nextUrl.origin,
             cookie: args.req.headers.get("cookie") || "",
+            userMessage: args.message,
           },
           seen,
         )
