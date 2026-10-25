@@ -500,7 +500,7 @@ export type EntGridResult = {
 // is 436 nodes and changes rarely, so the parent→children map is loaded
 // once per process (5-min TTL — the same idiom as taxonomy-db's node
 // index) and subtrees expand by JS BFS; the hot statements then take the
-// finished scope as a plain text[] parameter into the GIN ?| filter. The
+// finished scope as a plain text[] parameter into the GIN && overlap filter. The
 // map load mirrors the CTE exactly (no status filter — the recursion never
 // had one). If the map cannot be loaded, expandScopeIds returns null and
 // the statements keep the recursive CTE as the cold path.
@@ -922,7 +922,7 @@ async function buildGridResult(
                 price, compare_at, image, in_stock, is_new, is_best_seller,
                 is_salon_favorite, rating_avg AS review_avg, rating_count AS review_n
            FROM public.shop_grid_cards
-          WHERE taxonomy_node_ids ?| $1::text[]
+          WHERE taxonomy_node_ids && $1::text[]
             AND price IS NOT NULL${where}
           ORDER BY ${orderBy}
           LIMIT ${perPage} OFFSET ${offset}`,
@@ -934,7 +934,7 @@ async function buildGridResult(
       )
       const { rows: countRows } = await client.query(
         `SELECT COUNT(*)::int AS n FROM public.shop_grid_cards
-          WHERE taxonomy_node_ids ?| $1::text[]
+          WHERE taxonomy_node_ids && $1::text[]
             AND price IS NOT NULL${where}`,
         rowsParams,
       )
@@ -1143,7 +1143,7 @@ async function queryEnterpriseFacetRowsUncached(nodeIds: string[]): Promise<
         const { rows } = await client.query(
           `SELECT brand, price, in_stock
              FROM public.shop_grid_cards
-            WHERE taxonomy_node_ids ?| $1::text[]
+            WHERE taxonomy_node_ids && $1::text[]
               AND price IS NOT NULL
             LIMIT 20000`,
           [scopeIds],
