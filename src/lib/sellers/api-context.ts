@@ -10,7 +10,7 @@
 // in one place so new seller routes can't drift from it.
 // ---------------------------------------------------------------------------
 
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPgStrict, TENANT_ID } from "@/lib/crm/enterprise";
 import {
   authedEmail,
   authedSeller,
@@ -48,10 +48,20 @@ export interface SellerContext {
 }
 
 /**
- * Resolve the signed-in seller. Returns null when there is no session;
- * returns { sellerId: "" } shape via `missing: true` when the session is
- * valid but no sellers row matches (an applicant who hasn't been created
- * as a seller yet, or a staff account) — routes decide how to answer.
+ * Resolve the signed-in seller. Returns { ok: false, reason:
+ * "unauthenticated" } when there is no session, and reason "no-seller"
+ * when the session is valid but no sellers row matches (an applicant
+ * who hasn't been created as a seller yet, or a staff account) —
+ * routes decide how to answer.
+ *
+ * The resolution runs on withPgStrict, never withPg: withPg folds a
+ * database failure into null, and null here reads as "no-seller" — so
+ * under load a real, approved seller was answered 404 "Seller not
+ * found" by routes whose only fault was a timed-out lookup (observed
+ * live 2026-10-25 on /api/seller/orders and /api/seller/products while
+ * /api/seller/shell resolved the same seller fine). A failed read must
+ * THROW, not state a verdict the platform never reached; only a
+ * completed lookup that finds nothing may answer "no-seller".
  */
 export async function sellerContext(): Promise<
   | { ok: true; ctx: SellerContext }
@@ -60,7 +70,7 @@ export async function sellerContext(): Promise<
   const email = await authedEmail();
   if (!email) return { ok: false, reason: "unauthenticated" };
   const tenant = TENANT_ID();
-  const found = await withPg(async (c) => {
+  const found = await withPgStrict(async (c) => {
     const sellerId = await authedSeller(c, tenant, email);
     if (sellerId) {
       const { rows } = await c.query(

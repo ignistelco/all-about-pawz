@@ -111,21 +111,28 @@ export default function SellerSocialPage() {
     Promise.all([
       fetch("/api/seller/products", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/seller/social", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/seller/social/accounts").then((r) => r.json()).catch(() => ({})),
-      fetch("/api/seller/social/platforms").then((r) => r.json()).catch(() => ({})),
-      fetch("/api/seller/social/posts").then((r) => r.json()).catch(() => ({})),
+      fetch("/api/seller/social/accounts").then((r) => r.json()),
+      fetch("/api/seller/social/platforms").then((r) => r.json()),
+      fetch("/api/seller/social/posts").then((r) => r.json()),
       fetch("/api/seller/shell", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
     ])
       .then(([products, social, acc, plat, modPosts, shell]) => {
+        // A failed read THROWS (the render below rethrows it to the
+        // seller error boundary). It is never restated as a fact about
+        // the store: this page used to answer ANY social-read failure
+        // with storeAvailable=false — "the publishing module store is
+        // not available yet" — a disguised failure dressed as a state,
+        // and it swallowed the accounts/platforms/posts failures into
+        // empty lists that read as "nothing connected, nothing posted".
         if (products?.error) throw new Error(products.error)
+        if (!social || social.error) throw new Error(social?.error || "Failed to load social push")
+        if (acc?.error) throw new Error(acc.error)
+        if (plat?.error) throw new Error(plat.error)
+        if (modPosts?.error) throw new Error(modPosts.error)
         setListings(Array.isArray(products?.products) ? products.products : [])
-        if (social && !social.error) {
-          setHistory(Array.isArray(social.posts) ? social.posts : [])
-          setStoreAvailable(Boolean(social.recordStoreAvailable))
-          setPinterestState(social.pinterest?.state ?? (social.pinterest?.connected ? "connected" : "not_configured"))
-        } else {
-          setStoreAvailable(false)
-        }
+        setHistory(Array.isArray(social.posts) ? social.posts : [])
+        setStoreAvailable(Boolean(social.recordStoreAvailable))
+        setPinterestState(social.pinterest?.state ?? (social.pinterest?.connected ? "connected" : "not_configured"))
         setAccounts(Array.isArray(acc?.accounts) ? acc.accounts : [])
         setPlatforms(Array.isArray(plat?.platforms) ? plat.platforms : [])
         setPosts(Array.isArray(modPosts?.posts) ? modPosts.posts : [])
@@ -178,7 +185,9 @@ export default function SellerSocialPage() {
     )
   }
   if (error) {
-    return <SellerEmptyState icon={Share2} title="Social push could not load" description={error} />
+    // No designed failure wall: a failed read throws to the seller
+    // segment's error boundary, inside the intact shell.
+    throw new Error(error)
   }
 
   const railItem = (

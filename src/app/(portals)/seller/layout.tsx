@@ -188,6 +188,11 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     products: "catalog",
     messages: "communication",
     settings: "account",
+    // The storefront editor hangs off the store's identity (Profile
+    // links it twice) — without this alias its pages fell back to
+    // whatever section the store last held, and its children bar
+    // showed the wrong section's pages (or none).
+    "shop-page": "account",
   };
   const rawSegment = (pathname || '').split('/')[2];
   const pathSection = (SEGMENT_ALIASES[rawSegment || ""] || rawSegment) as DawgNavSection | undefined;

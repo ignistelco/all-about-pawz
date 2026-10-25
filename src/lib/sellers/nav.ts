@@ -167,6 +167,7 @@ export const SELLER_NAV_CHILDREN: Partial<
     { label: "Tax documents", href: "/seller/payments/tax-docs" },
   ],
   tax: [
+    { label: "Tax identity", href: "/seller/tax/identity" },
     { label: "Classifications", href: "/seller/tax/classifications" },
     { label: "Sales tax", href: "/seller/tax/sales-tax" },
     { label: "Form 1099-K", href: "/seller/tax/1099" },
@@ -256,6 +257,7 @@ export const SELLER_NAV_CHILDREN: Partial<
   ],
   account: [
     { label: "Profile", href: "/seller/settings/profile" },
+    { label: "Shop page", href: "/seller/shop-page" },
     { label: "Company", href: "/seller/settings/company" },
     { label: "Tax identity", href: "/seller/tax/identity" },
     { label: "Contact", href: "/seller/settings/contact" },

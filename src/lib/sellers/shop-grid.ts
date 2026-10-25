@@ -225,7 +225,12 @@ export async function loadShopGridPage(
 const loadShopGridPageShared = unstable_cache(
   async (seller: ShopSeller, isHouse: boolean, offset: number, limit: number) =>
     loadShopGridPageFresh(seller, isHouse, offset, limit),
-  ["shop-grid-v2"],
+  // v3 (2026-10-25): the non-house UNION's parameter-type fix below
+  // changes what this payload contains for every non-house seller
+  // (empty -> their real products) — the key bumps with it, per the
+  // standing cache-key rule, which also retires any v2 entry a failed
+  // read had poisoned with an empty grid.
+  ["shop-grid-v3"],
   { revalidate: 300, tags: ["shop", "grid"] },
 )
 
@@ -236,8 +241,13 @@ async function loadShopGridPageFresh(
   limit: number,
 ): Promise<{ products: ShopGridProduct[]; hasMore: boolean }> {
   const tenant = TENANT_ID()
+  // STRICT read: withPg's fail-soft turned a stalled grid query into
+  // an EMPTY grid — which the shared cache above then served as the
+  // shop's truth for five minutes. A failed read throws (the shop page
+  // errors honestly, the API answers 500); only a completed read may
+  // say a shop is empty. Same rule resolveShopSeller already follows.
   const rows =
-    (await withPg(async (c) => {
+    (await withPgStrict(async (c) => {
       // MATERIALIZED GRID FIRST, house leg only (20261181): the house
       // shop's cards come from shop_grid_cards by seller_id — one
       // indexed read instead of the CARD_SQL join fan-out. Fallback
@@ -285,7 +295,7 @@ async function loadShopGridPageFresh(
             `SELECT * FROM (
                ${CARD_SQL}
                WHERE ci.tenant_id = $1
-                 AND ci.metadata->>'seller_id' = $2
+                 AND ci.metadata->>'seller_id' = $2::text
                  AND ci.active = true
                  AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
                  AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
@@ -313,9 +323,28 @@ async function loadShopGridPageFresh(
                UNION
                ( ${CARD_SQL}
                   WHERE ci.tenant_id = $1
-                    AND ci.metadata->>'seller_id' = $2
+                    -- $2::text PIN (proven defect, 2026-10-25): this
+                    -- UNION is ONE statement in which $2 also appears
+                    -- as $2::uuid (the listings leg above). node-pg
+                    -- sends parameters untyped; Postgres deduced uuid
+                    -- from the cast and the bare text compare died with
+                    -- 42883 "operator does not exist: text = uuid" —
+                    -- so EVERY non-house shop grid read errored, the
+                    -- fail-soft wrapper folded it to an empty grid, and
+                    -- non-house shops rendered zero products while
+                    -- their PDPs sold fine. Literal-substituted SQL can
+                    -- never see this; verified in parameterized form
+                    -- (original: 42883; pinned: the seller's rows).
+                    -- The house CARD_SQL leg above carries the same pin
+                    -- for the same reason (its NOT EXISTS compares
+                    -- $2::uuid too). 'pending_review' joins the status
+                    -- exclusion in THIS leg only: the listings leg
+                    -- already requires an approved listing, and a
+                    -- brand-held / in-review item must not leak onto
+                    -- the public shop through the metadata leg.
+                    AND ci.metadata->>'seller_id' = $2::text
                     AND ci.active = true
-                    AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
+                    AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed', 'pending_review')
                     AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> '' )
              ) u
              ORDER BY u.name ASC, u.id ASC

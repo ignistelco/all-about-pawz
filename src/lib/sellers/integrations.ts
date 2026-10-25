@@ -8,6 +8,17 @@
 // Every integrations route applies the identical gate and the identical
 // 403 body, so no sub-surface can drift into a weaker check. Platform-
 // issued keys only: there is deliberately NO self-serve key issuance.
+//
+// ONE NAMED EXCEPTION (2026-10-25): the data-processing route
+// (/api/seller/integrations/data-processing) is a legal-compliance
+// surface, not an integration feature — every seller who fulfils an
+// order handles buyer personal data and owes the platform a data
+// processing declaration + DPA acceptance, whatever their type. It
+// happens to live under Settings → API Access in the IA, but the
+// type entitlement governs API integration, not legal duties. That
+// route therefore gates on the seller session alone
+// (requireSellerSession below). Every other integrations route keeps
+// requireApiAccess unchanged.
 // ---------------------------------------------------------------------------
 
 import { NextResponse } from "next/server";
@@ -57,6 +68,17 @@ export function missingStore(migration: string) {
 export type GateResult =
   | { ok: true; ctx: SellerContext }
   | { ok: false; res: NextResponse };
+
+/** sellerContext alone — for surfaces every signed-in seller is entitled
+ *  to regardless of type (see the data-processing exception above). */
+export async function requireSellerSession(): Promise<GateResult> {
+  const sc = await sellerContext();
+  if (!sc.ok) {
+    const err = sellerContextError(sc.reason);
+    return { ok: false, res: NextResponse.json({ error: err.error }, { status: err.status }) };
+  }
+  return { ok: true, ctx: sc.ctx };
+}
 
 /** sellerContext + the api-access seller-type gate, identical 403 body. */
 export async function requireApiAccess(): Promise<GateResult> {
