@@ -123,7 +123,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const tenant = resolveTenantId(req)
-  const gate = await requireCapabilityApi("platform.impersonate", { tenantId: tenant })
+  // No tenantId on the capability check (see the enter route): the
+  // tenant bound is the governed record's tenant + caller ownership.
+  const gate = await requireCapabilityApi("platform.impersonate")
   if (gate) return gate
 
   let body: Record<string, any>

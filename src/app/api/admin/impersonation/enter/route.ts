@@ -54,7 +54,12 @@ const IMPERSONATION_TTL_SECONDS = 60 * 60
 
 export async function GET(req: NextRequest) {
   const tenant = resolveTenantId(req)
-  const gate = await requireCapabilityApi("platform.impersonate", { tenantId: tenant })
+  // No tenantId on the capability check: the tenant bound here is the
+  // governed RECORD's tenant (the query below) plus record ownership —
+  // an admin viewing another tenant's desk must not fail the
+  // capability itself for a home-tenant mismatch. The capability says
+  // the actor may impersonate; the record says in which tenant.
+  const gate = await requireCapabilityApi("platform.impersonate")
   if (gate) return gate
   const sessionId = (req.nextUrl.searchParams.get("sessionId") || "").trim()
   if (!UUID_RE.test(sessionId)) {
