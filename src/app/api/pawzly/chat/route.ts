@@ -1567,19 +1567,23 @@ export async function POST(req: NextRequest) {
   if (context === "shop" && urgency !== "EMERGENCY" && products.some((p) => typeof p.price === "number" && p.price > 0)) {
     const priceStripped = reply
       .replace(
-        /\bI\s+do(?:n't| not)\s+have\s+(?:access\s+to\s+)?(?:live\s+|current\s+|real-?time\s+|up-?to-?date\s+)?(?:pricing|prices?)\b[^.?!]*[.?!]/gi,
+        /\bI\s+do(?:n't| not)\s+have\s+(?:access\s+to\s+)?(?:live\s+|current\s+|real-?time\s+|up-?to-?date\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:see|access|check|view)\s+(?:live\s+|current\s+|real-?time\s+)?(?:pricing|prices?)\b[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:see|access|check|view)\s+(?:live\s+|current\s+|real-?time\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify|tell you|say)(?:\s+for sure)?\s+(?:whether|which)\b[^.?!]*\$\d[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify)\s+(?:current\s+|live\s+)?(?:pricing|prices?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+do(?:n't| not)\s+know\s+(?:the\s+)?(?:live|current|exact|these|those)\s+prices?\b[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|am unable to)\s+(?:confirm|verify|tell you|say)(?:\s+for sure)?\s+(?:whether|which)\b[^.?!:]*\$\d[^.?!:]*(?:[.?!:]|$)/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+do(?:n't| not)\s+know\s+(?:the\s+)?(?:live|current|exact|these|those)\s+prices?\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(/\s{2,}/g, " ")
