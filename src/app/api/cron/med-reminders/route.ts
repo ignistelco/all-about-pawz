@@ -11,6 +11,7 @@ import { getTwilioConfig, sendSms } from "@/lib/support/twilio"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/med-reminders — the §9.3 reminder pass. Fires today's

@@ -4,6 +4,7 @@ import { checkAndAlertBudget } from "@/lib/ai/budget-alerts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/ai-budget-alerts — J5 · Budget alerts, the scheduled leg.

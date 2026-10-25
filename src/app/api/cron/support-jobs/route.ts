@@ -5,6 +5,7 @@ import { releaseDueHeldReplies } from "@/lib/support/presend"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/support-jobs — the Support Desk's §13 QUEUE CONSUMER

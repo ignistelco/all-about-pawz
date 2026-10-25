@@ -50,6 +50,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const FREQUENCY_INTERVALS: Record<string, string> = {
   weekly: "1 week",

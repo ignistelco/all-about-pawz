@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/social/host";
 import { runWorker } from "@/lib/social/publish/engine";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // Cron: social publish worker (due scheduled posts + outbox retries +
 // series materialization). Fails CLOSED: no CRON_SECRET, no run.

@@ -4,6 +4,7 @@ import { drainOutbox } from "@/lib/events/drain"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/event-drain — the §1.3 event-bus publisher pass (I-1).
