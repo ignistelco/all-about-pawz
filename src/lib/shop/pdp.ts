@@ -197,30 +197,57 @@ const toMini = (i: EntGridItem): MiniRec => ({
 
 type Scores = { trending: Map<string, number>; best: Map<string, number>; coViewed: Map<string, number>; coBought: Map<string, number> }
 
-/** Real shopper behaviour from the first-party analytics_events log (last 60 days). Empty maps until traffic exists. */
-async function behaviorScores(selfId: string): Promise<Scores> {
-  const out: Scores = { trending: new Map(), best: new Map(), coViewed: new Map(), coBought: new Map() }
+/** The GLOBAL half of the behaviour scores (trending + best sellers):
+ * identical for every product, yet the single-query shape recomputed
+ * it — a full 60-day analytics_events scan — inside every cold PDP
+ * load. Cached 10 minutes (perf root-cause fix, 2026-10-24): these are
+ * merchandising ranking signals, and ten minutes of staleness changes
+ * no decision they feed. The durable fix is the precomputed rollup
+ * (staged with the retention work — it needs a table); this split is
+ * the code-only step that stops the bleeding today. Consumers only
+ * READ these maps (byScore), so sharing the cached instance is safe. */
+async function globalBehaviorScores(): Promise<{ trending: Map<string, number>; best: Map<string, number> }> {
+  const out = { trending: new Map<string, number>(), best: new Map<string, number>() }
   const rows = await pgQuery<{ kind: string; item: string; n: string }>(
     `WITH ev AS (
-       SELECT e.event_name, e.session_id, e.created_at, it->>'item_id' AS item
+       SELECT e.event_name, e.created_at, it->>'item_id' AS item
        FROM analytics_events e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.event_data->'items') = 'array' THEN e.event_data->'items' ELSE '[]'::jsonb END) it
        WHERE e.created_at > now() - interval '60 days'
          AND e.event_name IN ('view_item','add_to_cart','purchase') AND it->>'item_id' IS NOT NULL)
      SELECT 'trending' AS kind, item, count(*)::text AS n FROM ev
        WHERE event_name IN ('view_item','add_to_cart') AND created_at > now() - interval '14 days' GROUP BY item
      UNION ALL
-     SELECT 'best', item, sum(CASE event_name WHEN 'purchase' THEN 5 WHEN 'add_to_cart' THEN 2 ELSE 0 END)::text FROM ev GROUP BY item
-     UNION ALL
-     SELECT 'coViewed', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
-       WHERE a.item = $1 AND b.item <> $1 AND a.event_name = 'view_item' AND b.event_name = 'view_item' GROUP BY b.item
-     UNION ALL
-     SELECT 'coBought', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
-       WHERE a.item = $1 AND b.item <> $1 AND a.event_name IN ('add_to_cart','purchase') AND b.event_name IN ('add_to_cart','purchase') GROUP BY b.item`,
-    [selfId],
+     SELECT 'best', item, sum(CASE event_name WHEN 'purchase' THEN 5 WHEN 'add_to_cart' THEN 2 ELSE 0 END)::text FROM ev GROUP BY item`,
   )
   for (const r of rows) {
     const n = Number(r.n)
-    if (n > 0) out[r.kind as keyof Scores].set(r.item, n)
+    if (n > 0) (out[r.kind as "trending" | "best"]).set(r.item, n)
+  }
+  return out
+}
+
+/** Real shopper behaviour from the first-party analytics_events log (last 60 days). Empty maps until traffic exists. */
+async function behaviorScores(selfId: string): Promise<Scores> {
+  const [global, pairRows] = await Promise.all([
+    cached("pdp:behavior-global", 600_000, globalBehaviorScores),
+    pgQuery<{ kind: string; item: string; n: string }>(
+      `WITH ev AS (
+         SELECT e.event_name, e.session_id, it->>'item_id' AS item
+         FROM analytics_events e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.event_data->'items') = 'array' THEN e.event_data->'items' ELSE '[]'::jsonb END) it
+         WHERE e.created_at > now() - interval '60 days'
+           AND e.event_name IN ('view_item','add_to_cart','purchase') AND it->>'item_id' IS NOT NULL)
+       SELECT 'coViewed' AS kind, b.item, count(DISTINCT b.session_id)::text AS n FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
+         WHERE a.item = $1 AND b.item <> $1 AND a.event_name = 'view_item' AND b.event_name = 'view_item' GROUP BY b.item
+       UNION ALL
+       SELECT 'coBought', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
+         WHERE a.item = $1 AND b.item <> $1 AND a.event_name IN ('add_to_cart','purchase') AND b.event_name IN ('add_to_cart','purchase') GROUP BY b.item`,
+      [selfId],
+    ),
+  ])
+  const out: Scores = { trending: global.trending, best: global.best, coViewed: new Map(), coBought: new Map() }
+  for (const r of pairRows) {
+    const n = Number(r.n)
+    if (n > 0) out[r.kind as "coViewed" | "coBought"].set(r.item, n)
   }
   return out
 }
