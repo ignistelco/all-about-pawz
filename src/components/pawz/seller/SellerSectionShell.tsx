@@ -1,30 +1,28 @@
 'use client'
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { cn } from "@/lib/utils"
 import { LucideIcon } from "lucide-react"
 
-export type SellerTab = {
-  id: string
-  label: string
-  href: string
-  icon?: LucideIcon
-}
+// ---------------------------------------------------------------------------
+// SellerSectionShell — the section frame: ONE section title band, then the
+// page. The section's child pages are navigation, and navigation has ONE
+// home in this portal: the shell's SellerSectionNav bar (driven by the
+// single SELLER_NAV_CHILDREN model), which renders above this frame on
+// every seller page. This shell used to render a SECOND tab row of the
+// section's children under its title — two stacked children bars (the
+// shell bar + this one, its active pill in the portal's old teal) over
+// the page's own header: the header collision the owner photographed.
+// The duplicate row is gone; the children live in the one nav bar.
+// ---------------------------------------------------------------------------
 
 export function SellerSectionShell({
   title,
   description,
-  tabs,
   children,
 }: {
   title: string
   description?: string
-  tabs: SellerTab[]
   children: React.ReactNode
 }) {
-  const pathname = usePathname()
-
   return (
     <div className="min-h-full bg-background">
       <div className="border-b bg-card">
@@ -33,29 +31,6 @@ export function SellerSectionShell({
           {description && (
             <p className="mt-1 text-sm text-muted-foreground">{description}</p>
           )}
-          <nav className="mt-4 flex gap-1 overflow-x-auto">
-            {tabs.map((tab) => {
-              const isActive =
-                pathname === tab.href ||
-                (tab.href !== `/seller/${title.toLowerCase()}` &&
-                  pathname.startsWith(tab.href))
-              return (
-                <Link
-                  key={tab.id}
-                  href={tab.href}
-                  className={cn(
-                    "flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                    isActive
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  {tab.icon && <tab.icon className="h-4 w-4" />}
-                  {tab.label}
-                </Link>
-              )
-            })}
-          </nav>
         </div>
       </div>
       <div className="mx-auto max-w-7xl px-6 py-6 lg:px-8">{children}</div>
