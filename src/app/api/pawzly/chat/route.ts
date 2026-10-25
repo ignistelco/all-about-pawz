@@ -1236,7 +1236,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, hand out, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available. Never claim you don't have live pricing or can't confirm which picks fall under a price limit — the picks shown below the reply carry their prices.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, hand out, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available. Never claim the store doesn't carry or endorse specific products — the picks shown below are products the store carries. Never claim you don't have live pricing or can't confirm which picks fall under a price limit — the picks shown below the reply carry their prices.",
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1530,16 +1530,23 @@ export async function POST(req: NextRequest) {
   // call, so it holds in that state); unknown/empty stays honest.
   if (context === "shop" && urgency !== "EMERGENCY" && products.length > 0) {
     const stripped = reply
+      // Inventory-denial variant ("We don't carry or endorse specific
+      // products") runs FIRST: its colon stop protects the guidance after
+      // a "...shop:" opener from being eaten by the verb patterns below.
       .replace(
-        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select|point to|single out)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\b(?:we|I)\s+do(?:n't| not)\s+(?:[\w-]+\s+){0,3}?specific\s+(?:brands?|products?|items?|picks?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI['’]m\s+unable to\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select)\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|items?)\b[^.?!]*[.?!]/gi,
+        /\bI\s+(?:can't|cannot|am not able to|won't|will not)\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select|point to|single out)\s+(?:any\s+|a\s+|an\s+)?(?:specific\s+)?(?:brands?|products?|items?|bags?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       .replace(
-        /\bI\s+do(?:n't| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!]*[.?!]/gi,
+        /\bI['’]m\s+unable to\s+(?:name|recommend|suggest|list|hand-?pick|hand out|give out|pick out|choose|select)\s+(?:any\s+|a\s+|an\s+)?(?:specific\s+)?(?:brands?|products?|items?|bags?)\b[^.?!:]*(?:[.?!:]|$)/gi,
+        "",
+      )
+      .replace(
+        /\bI\s+do(?:n't| not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:brands?|products?|recommendations?)\b[^.?!:]*(?:[.?!:]|$)/gi,
         "",
       )
       // Catch-all for the verb-of-the-run: ANY sentence disclaiming giving
