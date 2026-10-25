@@ -107,12 +107,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       // Failure-isolated: a plan-store failure must not break the
       // detail surface. Null pre-cutover → field omitted.
       let packages: unknown = undefined
+      let fulfillment: unknown = undefined
       try {
         const q = sellerQueryFnForPgClient(c as any)
         const { readPackagesForSellerOrder } = await import("@/lib/fulfillment/plan")
         packages =
           (await readPackagesForSellerOrder(q, tenant, String(sellerId), String(order.id))) ??
           undefined
+        if (Array.isArray(packages) && packages.length > 0) {
+          // Step 10: same one derivation as the customer surface,
+          // over this seller's own packages only.
+          const { deriveOrderFulfillment } = await import("@/lib/fulfillment/tracking-core")
+          fulfillment = deriveOrderFulfillment(packages as { state: string }[]) ?? undefined
+        }
       } catch (e) {
         console.error(
           "[seller/orders/detail] fulfillment packages read failed:",
@@ -120,7 +127,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         )
       }
 
-      return { order, items, timeline, ...(packages !== undefined ? { packages } : {}) }
+      return {
+        order,
+        items,
+        timeline,
+        ...(packages !== undefined ? { packages } : {}),
+        ...(fulfillment !== undefined ? { fulfillment } : {}),
+      }
     })
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })

@@ -14,6 +14,7 @@
 import type { EventEnvelope, PgExecutor } from "./envelope";
 import { PRODUCED_EVENT_TYPES } from "./registry";
 import { stripeWebhookEffectsConsumer } from "../stripe-webhook/effects";
+import { trackingEffectsConsumer } from "../fulfillment/tracking-effects";
 
 export interface EventConsumer {
   /** Stable subscriber name — part of the consumption row's identity. */
@@ -55,7 +56,16 @@ export const auditMetricsConsumer: EventConsumer = {
  *  registry events; they are worker-internal effect envelopes emitted
  *  onto this same outbox, deduped at emission and send-once guarded
  *  in the consumer. */
-export const EVENT_CONSUMERS: EventConsumer[] = [auditMetricsConsumer, stripeWebhookEffectsConsumer];
+/** The tracking effects consumer (contract step 10) sends the
+ *  shipped / out-for-delivery / delivered / exception customer
+ *  emails the tracking ingest emits — same internal-effect pattern
+ *  as the stripe-webhook consumer: deduped at emission, send-once
+ *  guarded in the consumer. */
+export const EVENT_CONSUMERS: EventConsumer[] = [
+  auditMetricsConsumer,
+  stripeWebhookEffectsConsumer,
+  trackingEffectsConsumer,
+];
 
 export function consumersFor(type: string, consumers: EventConsumer[]): EventConsumer[] {
   return consumers.filter((c) => c.subscribesTo === "*" || c.subscribesTo.includes(type));

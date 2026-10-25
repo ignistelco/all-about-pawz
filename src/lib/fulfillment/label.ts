@@ -394,6 +394,29 @@ export async function resolvePackageShippoAuth(
   return { kind: "seller", sellerId: pkg.sellerId, accessToken: token }
 }
 
+/**
+ * The Shippo auth headers for a package's credential (step 10's
+ * tracking reads run on the same account the label was bought
+ * with). Null when no credential resolves — house key unset, or a
+ * seller whose connection is gone: a tracking READ degrades to the
+ * next source rather than failing, so every resolution error folds
+ * to null here. (Purchases use resolvePackageShippoAuth directly
+ * and surface the typed errors; reads never block on them.)
+ */
+export async function shippoHeadersForPackage(
+  q: SellerQueryFn,
+  pkg: Pick<LabelPackage, "sellerId" | "tenantId">,
+): Promise<Record<string, string> | null> {
+  try {
+    const auth = await resolvePackageShippoAuth(q, pkg)
+    const resolved =
+      auth.kind === "house" ? await houseAuthHeaders() : sellerAuthHeaders(auth.accessToken)
+    return resolved.headers
+  } catch {
+    return null
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Shippo provider (REST — one implementation for both credentials;
 // the auth selects the header set, mirroring shippo-oauth's semantics:

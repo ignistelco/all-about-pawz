@@ -4,6 +4,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/l
 import { repo, ilikeLiteral } from "@/lib/repo";
 import { resolveTenantId } from "@/lib/admin-api";
 import { buildSplitShipmentParts } from "@/lib/orders/split-shipments";
+import { deriveOrderFulfillment } from "@/lib/fulfillment/tracking-core";
 import pg from "pg";
 import { pgQuery, toTransactionPooler } from "@/lib/pg";
 
@@ -210,6 +211,18 @@ export async function GET(req: NextRequest) {
         // every package of the order, not only split parts.
         ...(packagesByOrder
           ? { packages: packagesByOrder.get(String(o.id)) || [] }
+          : {}),
+        // Step 10: the order-level fulfillment state DERIVED from
+        // its packages by the one derivation both surfaces use —
+        // partial states are first-class (one package delivered is
+        // not the order delivered). Omitted when there are no
+        // packages to derive from.
+        ...(packagesByOrder && (packagesByOrder.get(String(o.id)) || []).length > 0
+          ? {
+              fulfillment: deriveOrderFulfillment(
+                (packagesByOrder.get(String(o.id)) || []) as { state: string }[],
+              ),
+            }
           : {}),
         items: [
           ...(items as any[])
