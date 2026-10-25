@@ -24,6 +24,7 @@ import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
 import { type PublicSiteTenant } from "@/lib/site-tenant-shared"
 import { PromoBannerBar } from "@/components/site/islands/promo-banner"
+import { loadSessionBootstrap, refreshSessionBootstrap } from "@/lib/session-bootstrap"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
@@ -392,13 +393,15 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
   const [signingOut, setSigningOut] = useState(false)
   const router = useRouter()
 
+  // Slice 2: session comes from the page's shared bootstrap call (one
+  // per pageview); parsing is unchanged because bootstrap's user IS
+  // the portal-session user.
   useEffect(() => {
     let alive = true
-    fetch("/api/auth/portal-session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
+    loadSessionBootstrap()
       .then((d) => {
         if (alive) {
-          setUser(d && d.user ? d.user : null)
+          setUser(d && d.user ? (d.user as unknown as SessionUser) : null)
           setLoaded(true)
         }
       })
@@ -406,9 +409,8 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
         if (alive) setLoaded(true)
       })
     const onSessionChange = () => {
-      fetch("/api/auth/portal-session", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => alive && setUser(d && d.user ? d.user : null))
+      refreshSessionBootstrap()
+        .then((d) => alive && setUser(d && d.user ? (d.user as unknown as SessionUser) : null))
         .catch(() => {})
     }
     window.addEventListener("pawz:session-changed", onSessionChange)

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { requireAdminApi } from "@/lib/admin/gate"
 import { insertAnalyticsEventRow } from "@/lib/analytics-server"
@@ -10,6 +10,18 @@ import { insertAnalyticsEventRow } from "@/lib/analytics-server"
 //   POST  — client-side `track` library mirrors every booking + ecommerce
 //           event here via navigator.sendBeacon (only fires while the
 //           visitor granted the Performance & Analytics cookie category).
+//           Slice 2 (pageview tax): the POST used to AWAIT up to 25
+//           sequential inserts PLUS the bookings-funnel bridge (with its
+//           own once-per-session scans) before responding — beacon
+//           latency rode the visitor's page. It now responds IMMEDIATELY
+//           and runs the inserts + funnel bridge in after(): Next keeps
+//           the invocation alive until the callback settles, so this is
+//           not a bare fire-and-forget that serverless can freeze
+//           mid-write (the failure mode the checkout alert's after()
+//           comment documents). `inserted` is therefore the count of
+//           validated rows QUEUED, not rows confirmed — sendBeacon never
+//           exposes the response to the caller anyway, so no consumer
+//           can depend on the confirmed count.
 //   GET   — admin read: recent events + per-event counts for the portal's
 //           custom analytics panel. Admin sign-in required.
 // ---------------------------------------------------------------------------
@@ -54,17 +66,48 @@ export async function POST(req: NextRequest) {
 
     if (rows.length === 0) return NextResponse.json({ ok: true, inserted: 0 })
 
+    // Respond NOW; the inserts + funnel bridge run in after() (see the
+    // header). Nothing below this line is awaited on the response path.
+    after(async () => {
+      await runAnalyticsWrites(rows).catch((e) => {
+        console.error("[analytics/events after]", e)
+      })
+    })
+
+    return NextResponse.json({ ok: true, inserted: rows.length })
+  } catch (e) {
+    // Never surface analytics failures to the visitor.
+    console.error("[analytics/events POST]", e)
+    return NextResponse.json({ ok: false }, { status: 200 })
+  }
+}
+
+/** The deferred write half of POST: sequential inserts, then the
+ * bookings-funnel bridge. Runs in after(), never on the response path.
+ * Fail-soft throughout — analytics must never throw back at the visitor. */
+async function runAnalyticsWrites(
+  rows: {
+    event_name: string
+    event_data: unknown
+    page_path: string
+    session_id: string
+    value: number | null
+    currency: string
+  }[],
+): Promise<void> {
+  try {
     // Shared insert helper (src/lib/analytics-server.ts) — the exact same
     // INSERT the server-side logAnalyticsEvent() performs, so beacon rows
     // and authoritative server rows are written identically.
-    const inserted = await withPg(async (client) => {
-      let n = 0
+    await withPg(async (client) => {
       for (const r of rows) {
         await insertAnalyticsEventRow(client, r)
-        n++
       }
-      return n
     })
+  } catch (e) {
+    console.error("[analytics/events inserts]", e)
+    return
+  }
 
     // Bookings-funnel bridge (B.9.2) — crm_funnel_events had readers on
     // the dashboard + analytics reports but NO writer anywhere; the
@@ -79,8 +122,8 @@ export async function POST(req: NextRequest) {
     // written authoritatively server-side by applyBookingPayment when a
     // booking actually confirms (and by POST /api/bookings for direct
     // confirmed creates) — the beacon would double-count the same moment.
-    // Fail-soft: recordFunnelEvent never throws, and this block must
-    // never affect the beacon response.
+    // Fail-soft: recordFunnelEvent never throws, and this block runs
+    // in after() so it can never affect the beacon response.
     try {
       const { recordFunnelEvent } = await import("@/lib/crm/funnel")
       for (const r of rows) {
@@ -120,13 +163,6 @@ export async function POST(req: NextRequest) {
     } catch (e) {
       console.error("[analytics/events funnel bridge]", e)
     }
-
-    return NextResponse.json({ ok: true, inserted: inserted ?? 0 })
-  } catch (e) {
-    // Never surface analytics failures to the visitor.
-    console.error("[analytics/events POST]", e)
-    return NextResponse.json({ ok: false }, { status: 200 })
-  }
 }
 
 export async function GET(req: NextRequest) {

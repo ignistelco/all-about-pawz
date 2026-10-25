@@ -1,16 +1,19 @@
 "use client";
 
 // K1 · Impersonation banner — rendered from the root layout on every
-// page. It reads the live session's impersonation state from
-// /api/impersonation/session: when the session carries the mark, a
-// persistent banner names the target, the admin of record, and the
-// recorded reason, with the End control that closes the governed
+// page. It reads the live session's impersonation state from the page's
+// shared session bootstrap (lib/session-bootstrap, which carries the
+// /api/impersonation/session read server-side): when the session carries
+// the mark, a persistent banner names the target, the admin of record,
+// and the recorded reason, with the End control that closes the governed
 // record and restores the admin's own session. When the record has
 // already been ended from the desk, the banner says so and the same
-// control performs the exit. No mark → renders nothing.
+// control performs the exit. No mark → renders nothing. The End control
+// itself still POSTs to /api/impersonation/session directly.
 
 import { useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
+import { loadSessionBootstrap, refreshSessionBootstrap } from "@/lib/session-bootstrap";
 
 interface ImpersonationState {
   session_id: string;
@@ -26,16 +29,34 @@ export default function ImpersonationBanner() {
   const [state, setState] = useState<ImpersonationState | null>(null);
   const [ending, setEnding] = useState(false);
 
+  // Slice 2 (pageview tax) — NO dedicated fetch anymore. The old
+  // unconditional GET /api/impersonation/session on every pageview was
+  // pure tax for ordinary visitors: the route itself returns
+  // {impersonation: null} without a DB read when the session carries no
+  // claim, so the request bought nothing. The banner now reads the
+  // impersonation section of the page's ONE session bootstrap call
+  // (lib/session-bootstrap), which the site chrome already makes — for
+  // ordinary visitors this component adds ZERO requests, and the
+  // bootstrap performs no DB read at all when no impersonation claim
+  // exists. A server-side cookie gate was deliberately NOT used here:
+  // the session cookie is httpOnly (invisible to this component), and
+  // reading cookies() in the root layout would force every route —
+  // including the CDN-cached ISR shop pages — into dynamic rendering.
+  // The End control still POSTs to /api/impersonation/session directly;
+  // that governed flow is untouched.
   useEffect(() => {
     let live = true;
-    fetch("/api/impersonation/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { impersonation: null }))
-      .then((j) => {
-        if (live) setState(j.impersonation ?? null);
-      })
-      .catch(() => {});
+    const apply = (j: { impersonation?: unknown }) => {
+      if (live) setState((j.impersonation as ImpersonationState | null) ?? null);
+    };
+    loadSessionBootstrap().then(apply).catch(() => {});
+    const onSessionChange = () => {
+      refreshSessionBootstrap().then(apply).catch(() => {});
+    };
+    window.addEventListener("pawz:session-changed", onSessionChange);
     return () => {
       live = false;
+      window.removeEventListener("pawz:session-changed", onSessionChange);
     };
   }, []);
 
