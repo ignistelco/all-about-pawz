@@ -41,12 +41,15 @@ const nextConfig: NextConfig = {
     // production builds must not die. (Bytes: 1000 * 1024 * 1024.)
     // 2026-10-25: DEV builds of this monolith run on a 4GB/no-swap sandbox
     // where a COLD compile of "/" peaks past the kernel's ceiling and dies
-    // silently. Dev-only squeeze: 700MB + the dev filesystem cache, so a
-    // completed compile persists across keeper respawns instead of being
-    // recomputed (and re-dying) from zero each boot. PRODUCTION (Vercel)
-    // keeps the proven 1000MB — this branch only changes NODE_ENV=development.
+    // silently. Confirmed by kernel log: "Out of memory: Killed process
+    // (next-server) anon-rss: 2414364kB" — three concurrent route compiles
+    // spiked total RSS to 2.4GB. Dev-only squeeze: 450MB engine budget +
+    // the dev filesystem cache, so a completed compile persists across
+    // restarts instead of being recomputed (and re-dying) from zero each
+    // boot. PRODUCTION (Vercel) keeps the proven 1000MB — this branch only
+    // changes NODE_ENV=development.
     turbopackMemoryLimit:
-      process.env.NODE_ENV === "development" ? 734003200 : 1048576000,
+      process.env.NODE_ENV === "development" ? 471859200 : 1048576000,
     // Persist Turbopack's dev compile cache to .next — a cold boot then
     // replays the previous session's compile instead of re-deriving the
     // full ~25k-module graph of the landing page inside one process.

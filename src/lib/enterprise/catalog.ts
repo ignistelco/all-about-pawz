@@ -500,7 +500,7 @@ export type EntGridResult = {
 // is 436 nodes and changes rarely, so the parent→children map is loaded
 // once per process (5-min TTL — the same idiom as taxonomy-db's node
 // index) and subtrees expand by JS BFS; the hot statements then take the
-// finished scope as a plain text[] parameter into the GIN ?| filter. The
+// finished scope as a plain text[] parameter into the GIN && overlap filter. The
 // map load mirrors the CTE exactly (no status filter — the recursion never
 // had one). If the map cannot be loaded, expandScopeIds returns null and
 // the statements keep the recursive CTE as the cold path.
