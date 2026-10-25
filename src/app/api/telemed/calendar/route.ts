@@ -27,9 +27,16 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
+  // Discriminated result: a caller who is genuinely not a telemedicine
+  // vet is a 403; a data-layer failure (withPg null) is a 503. The two
+  // used to collapse into the same "not a veterinarian" 403, so a vet
+  // hitting a transient database failure was told their account was not
+  // a vet at all (observed live 2026-10-25, flickering right after a
+  // booking write). Straight-line doctrine: a read succeeds or throws —
+  // it never renders a false state.
   const data = await withPg(async (client) => {
     const vet = await resolveTelemedVet(client, user.authUserId)
-    if (!vet) return null
+    if (!vet) return { kind: "not_a_vet" as const }
     const [consults, shifts] = await Promise.all([
       client.query(
         `SELECT s.id, s.scheduled_at, s.status, s.chief_complaint,
@@ -108,15 +115,21 @@ export async function GET() {
       })),
     ]
     events.sort((a, b) => String(a.startsAt || "").localeCompare(String(b.startsAt || "")))
-    return { events }
+    return { kind: "done" as const, events }
   })
   if (!data) {
+    return NextResponse.json(
+      { error: "Database unavailable." },
+      { status: 503 },
+    )
+  }
+  if (data.kind === "not_a_vet") {
     return NextResponse.json(
       { error: "This account is not a telemedicine veterinarian." },
       { status: 403 },
     )
   }
-  const res = NextResponse.json(data)
+  const res = NextResponse.json({ events: data.events })
   res.headers.set("Cache-Control", "no-store, max-age=0")
   return res
 }
