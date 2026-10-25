@@ -1,4 +1,5 @@
 import Stripe from "stripe"
+import { after } from "next/server"
 import { repo } from "@/lib/repo"
 import { sendBookingConfirmation } from "@/lib/email"
 import { syncCrmAppointment, TENANT_ID } from "@/lib/crm/enterprise"
@@ -133,6 +134,23 @@ export async function applyBookingPayment(opts: {
     }
   } catch { /* non-fatal */ }
 
+  // ------------------------------------------------------------------
+  // Non-durable tail — OFF the response path (owner's offload ruling,
+  // 2026-10-24). The durable core above stays synchronous: the
+  // booking update and the commerce_deposits registry row are the
+  // record. Everything below — the customer signal, the funnel event,
+  // the confirmation email (the enterprise sender's serial round
+  // trips), the CRM sync — is fire-and-improve work that used to
+  // block the Stripe webhook AND the customer's status poll for its
+  // full duration. It now runs via next/server's after() (the
+  // framework's waitUntil surface): the response returns when the
+  // payment is recorded, and the tail completes behind it. Order
+  // inside the tail is preserved from the old inline sequence, and
+  // every step keeps its own best-effort guard. If after() has no
+  // request scope to attach to (a cron/library caller), the tail
+  // runs directly instead of being dropped.
+  // ------------------------------------------------------------------
+  const tail = async () => {
   // The customer's real signal — they booked.
   await setCustomerSignal(booking.email, "ACTIVE").catch(() => {})
 
@@ -202,6 +220,12 @@ export async function applyBookingPayment(opts: {
 
   // CRM registry — best-effort.
   try { if (updated) await syncCrmAppointment(updated) } catch { /* non-fatal */ }
+  }
+  try {
+    after(tail)
+  } catch {
+    void tail()
+  }
 
   return { ok: true, booking: updated || booking, changed: true }
 }
