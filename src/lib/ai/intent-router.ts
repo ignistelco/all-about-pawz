@@ -575,12 +575,16 @@ export async function validateAndMint(
 > {
   const validated = await validateIntent(input, actor);
   if (!validated.ok) {
+    // A denied intent records the actor's OWN lens, never the lens it
+    // claimed and was refused — the claim itself goes in metadata, so
+    // the log can never be read as "the actor acted through that lens".
     const ev = await writeIntentEvent({
       actor,
-      lens: input.lens ?? lensForActor(actor),
+      lens: lensForActor(actor),
       input,
       result: "denied",
       denial: validated.denial,
+      metadata: input.lens ? { claimed_lens: input.lens } : {},
     });
     return { allowed: false, denial: validated.denial, eventId: ev.id, auditDegraded: ev.auditDegraded };
   }

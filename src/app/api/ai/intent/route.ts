@@ -110,7 +110,9 @@ export async function POST(req: Request) {
   const assertedGrant = str(principal.grant_id) ?? str(agent.grant_id) ?? str(body?.grantId);
   const assertedAgent = str(agent.id) ?? str(body?.agentId);
   const denyWithEvent = async (code: string, reason: string) => {
-    const ev = await writeIntentEvent({ actor, lens: input.lens ?? lensForActor(actor), input, result: "denied", denial: { code, reason } });
+    // Denied rows carry the actor's own lens; a claimed lens that did
+    // not match goes in metadata, never in actor_lens.
+    const ev = await writeIntentEvent({ actor, lens: lensForActor(actor), input, result: "denied", denial: { code, reason }, metadata: input.lens ? { claimed_lens: input.lens } : {} });
     return NextResponse.json({ allowed: false, denial: { code, reason }, eventId: ev.id }, { status: 403 });
   };
   if (assertedAccount && assertedAccount !== actor.authUserId) {
