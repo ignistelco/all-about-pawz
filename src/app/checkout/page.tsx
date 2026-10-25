@@ -1,15 +1,32 @@
-import { redirect } from "next/navigation"
+import type { Metadata } from "next"
+import { Suspense } from "react"
+import { CustomCheckout } from "@/components/site/shop/custom-checkout"
 
 // ---------------------------------------------------------------------------
-// /checkout — retired as a payment surface (owner directive 2026-10-24:
-// back to the regular Stripe flow). The custom on-site Elements page
-// that lived here is gone; checkout runs through the shop wizard
-// (/shop?checkout=1: bag → contact → shipping → review), which hands
-// off to the branded Stripe-hosted Checkout page via the authenticated
-// /api/shop/checkout flow. This route remains so every bookmark, email
-// link, and in-app reference lands in the live flow, never a dead page.
+// /checkout — the custom checkout page (Marketplace Closed-Loop Contract
+// steps 3-6), at its canonical home (the slim checkout shell in this
+// folder's layout). ONE bag, ONE checkout: the bag is reviewed on
+// /shop/bag; this single branded page carries express wallets, contact +
+// delivery, rated shipping, promo + gift card as quote inputs, and the
+// Stripe Payment Element — no hosted-page handoff. Guest checkout works;
+// sign-in only pre-fills. /shop/checkout permanent-redirects here
+// (next.config) — one address, one page.
 // ---------------------------------------------------------------------------
+
+export const dynamic = "force-dynamic"
+
+export const metadata: Metadata = {
+  title: "Checkout — All About Pawz",
+  description: "Secure checkout at All About Pawz — one page for your bag, delivery, and payment.",
+  robots: { index: false, follow: false },
+}
 
 export default function CheckoutPage() {
-  redirect("/shop?checkout=1")
+  return (
+    <article className="bg-white">
+      <Suspense fallback={null}>
+        <CustomCheckout />
+      </Suspense>
+    </article>
+  )
 }

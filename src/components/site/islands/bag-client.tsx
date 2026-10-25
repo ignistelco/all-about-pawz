@@ -108,7 +108,7 @@ export function BagClient({
   // checkout works there; the bag is reviewed HERE, and is not
   // reviewed a second time inside checkout.
   const proceedToCheckout = () => {
-    router.push("/shop/checkout")
+    router.push("/checkout")
   }
 
   const byId = useMemo(() => {
