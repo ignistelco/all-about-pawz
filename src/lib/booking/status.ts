@@ -40,13 +40,22 @@ export function bookingSignal(b: any): BookingSignal {
   const status = String(b.status || "").toUpperCase()
   if (status === "CANCELLED" || status === "CANCELED") return "cancelled"
   if (status === "COMPLETED") return "completed"
-  if (status === "ABANDONED") return "abandoned"
-  if (status === "CONFIRMED") {
-    const pay = String(b.paymentStatus || "").toUpperCase()
-    if (pay === "PAID_IN_FULL") return "paid"
+  if (status === "ABANDONED" || status === "EXPIRED") return "abandoned"
+  // M4: the bookings view now also emits the commitment vocabulary for
+  // rows the salon moved (checked_in / in_service / ready / no_show).
+  // A no-show reads as cancelled with a "No-show" label (see signalLabel);
+  // every live (non-terminal) commitment state reads as booked, and a
+  // fully-paid one as paid, exactly as CONFIRMED did before.
+  const pay = String(b.paymentStatus || "").toUpperCase()
+  if (pay === "PAID_IN_FULL") return "paid"
+  if (status === "CONFIRMED" || status === "SCHEDULED" || status === "HELD"
+    || status === "ASSIGNED" || status === "CHECKED_IN" || status === "IN_SERVICE"
+    || status === "READY" || status === "READY_FOR_PICKUP") {
     return "booked"
   }
-  // PENDING_PAYMENT and anything unknown reads as pending
+  if (status === "NO_SHOW") return "cancelled"
+  // PENDING_PAYMENT / PAYMENT_PENDING / precheck / draft and anything
+  // unknown reads as pending
   return "pending"
 }
 
@@ -58,6 +67,12 @@ export function bookingSignal(b: any): BookingSignal {
 export function signalLabel(s: BookingSignal, rawStatus?: any): string {
   const raw = String(rawStatus || "").toUpperCase()
   if (raw === "READY_FOR_PICKUP" || raw === "READY") return "Ready for pickup"
+  // M4: commitment states the view now emits get their own label even
+  // though their signal stays "booked" (checked in / in service) or
+  // "cancelled" (no-show), so every audience labels the same row alike.
+  if (raw === "NO_SHOW") return "No-show"
+  if (raw === "CHECKED_IN") return "Checked in"
+  if (raw === "IN_SERVICE") return "In progress"
   switch (s) {
     case "pending": return "Pending payment"
     case "booked": return "Booked"

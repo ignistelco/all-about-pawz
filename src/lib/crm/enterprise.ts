@@ -114,6 +114,17 @@ export function parseMoney(v: any): number {
 }
 
 // App booking status → crm_appointments.status (his CHECK enum).
+// ---------------------------------------------------------------------------
+// @deprecated (M4, archived — NOT deleted, standing no-deletion rule).
+// The app->CRM status map, superseded by commitmentStatusFromBooking in
+// lib/booking/commitment.ts, the one commitment machine (DOCX §7.5:
+// "delete the three status maps" — archived with this marker instead).
+// Kept exported so any importer outside the live paths still compiles;
+// no live path calls it anymore. Differences from the canonical map, kept
+// here for the record: READY_FOR_PICKUP collapsed to 'completed' (erasing
+// the ready moment — M4's ready state fixes that), PAYMENT_PENDING went
+// to 'precheck' (kept), and anything unknown fell through to 'scheduled'.
+// ---------------------------------------------------------------------------
 export function mapAppointmentStatus(appStatus: any): string {
   // P0-6: Normalize spaces to underscores BEFORE comparing. Kanban writes
   // 'Checked In' (Title Case w/ space) → was uppercased to "CHECKED IN" which
@@ -393,15 +404,26 @@ export async function syncCrmAppointment(booking: any): Promise<AppointmentSyncR
     }
 
     // 3. The appointment row.
+    // M4: the commitment machine owns this mapping now. The view row
+    // carries its commitment_id, so a view read syncs back onto the same
+    // commitment instead of inserting a duplicate by appointment_number.
     const startsAt = salonStartsAt(booking.date, booking.time)
-    const status = mapAppointmentStatus(booking.status)
+    const { commitmentStatusFromBooking } = await import("@/lib/booking/commitment")
+    // A view row carries its precise commitment_status: use it verbatim.
+    // Mapping its legacy view status back would drift held/scheduled
+    // (both read as CONFIRMED) into confirmed on every sync pass.
+    const status = String(booking.commitment_status || "").trim()
+      ? String(booking.commitment_status)
+      : commitmentStatusFromBooking(booking.status)
+    const commitmentId = String(booking.commitment_id || "").trim() || null
     const deposit = parseMoney(booking.depositAmount)
     const total = parseMoney(booking.servicePrice)
     const existing = await client.query(
       `SELECT id::text, status FROM public.crm_appointments
-       WHERE tenant_id = $1 AND (source_appointment_id = $2 OR appointment_number = $3)
+       WHERE tenant_id = $1 AND ($4::uuid IS NOT NULL AND id = $4::uuid
+         OR source_appointment_id = $2 OR appointment_number = $3)
        LIMIT 1`,
-      [tenant, id, appointmentNumber],
+      [tenant, id, appointmentNumber, commitmentId],
     )
     let crmAppointmentId: string
     let statusChanged = false

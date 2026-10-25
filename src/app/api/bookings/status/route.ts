@@ -90,7 +90,16 @@ export async function GET(req: NextRequest) {
       current = verified.booking
     }
 
-    const res = NextResponse.json({ booking: publicBooking(current) })
+    // M4: money facts read from the money tables (additive — the snapshot
+    // paidCents above stays the displayed total; see commitmentMoney).
+    const { commitmentMoney } = await import("@/lib/booking/commitment")
+    const money = await commitmentMoney({
+      bookingId: current.id,
+      commitmentId: (current as any).commitment_id || null,
+      tenantId: (current as any).tenant_id || null,
+    })
+
+    const res = NextResponse.json({ booking: { ...publicBooking(current), money } })
     res.headers.set("Cache-Control", "no-store, max-age=0")
     return res
   } catch (err: any) {

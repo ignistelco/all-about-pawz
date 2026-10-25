@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { repo } from "@/lib/repo";
+import { commitmentLabel } from "@/lib/booking/commitment";
 import { sendUserNotification } from "@/lib/notifications";
 import { syncCrmAppointment } from "@/lib/crm/enterprise";
 import pg from "pg";
@@ -73,7 +74,8 @@ export async function GET(req: NextRequest) {
         serviceName: b.service || "Full Groom",
         staffName: groomer?.name || "Assigned Stylist",
         groomerId: b.groomerId || groomer?.id,
-        status: b.status === "PAYMENT_PENDING" ? "Scheduled" : (b.status || "Scheduled"),
+        status: commitmentLabel((b as any).commitment_status || b.status),
+        rawStatus: b.status,
         paymentStatus: b.paymentStatus || (b.status === "CONFIRMED" ? "Deposit Paid" : "Unpaid"),
         price: parseFloat(String(b.servicePrice || "95").replace(/[^0-9.]/g, "")) || 95,
         depositAmount: parseFloat(String(b.depositAmount || "25").replace(/[^0-9.]/g, "")) || 25,
@@ -86,7 +88,7 @@ export async function GET(req: NextRequest) {
       results = results.filter((b: any) => b.date === date);
     }
     if (status && status !== "ALL") {
-      results = results.filter((b: any) => b.status.toLowerCase() === status.toLowerCase());
+      results = results.filter((b: any) => b.status.toLowerCase() === status.toLowerCase() || String(b.rawStatus || "").toLowerCase() === status.toLowerCase());
     }
     if (groomerId && groomerId !== "ALL") {
       results = results.filter((b: any) => b.groomerId === groomerId);

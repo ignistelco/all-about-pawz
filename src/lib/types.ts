@@ -174,6 +174,7 @@ export type AppointmentStatus =
   | 'Confirmed'
   | 'Checked In'
   | 'In Progress'
+  | 'Ready for pickup'
   | 'Completed'
   | 'Canceled'
   | 'Cancelled'

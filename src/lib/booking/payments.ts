@@ -132,6 +132,48 @@ export async function applyBookingPayment(opts: {
         [tid, depNum, crmCustomerId, (opts.amountCents / 100).toFixed(2), notes],
       )
     }
+    // M4: the same Stripe payment is a money fact in commerce_payments
+    // too (DOCX §3.1: money = the payment). Tenant-correct (the booking's
+    // tenant, never the home tenant) and idempotent on the payment
+    // intent — a webhook + verifier race writes one row, not two. The
+    // payment_number never collides with the manual PAY-<booking8>
+    // convention the resume route rewrites.
+    if (pi && opts.amountCents > 0) {
+      const existing = await pgQuery<{ id: string }>(
+        `SELECT id FROM public.commerce_payments WHERE tenant_id = $1
+           AND (processor_transaction_id = $2 OR external_reference = $2) LIMIT 1`,
+        [tid, pi],
+      ).catch(() => [])
+      if (!existing || existing.length === 0) {
+        let methodId: string | null = null
+        try {
+          const m = await pgQuery<{ id: string }>(
+            `SELECT id FROM public.commerce_payment_methods WHERE tenant_id = $1 AND active = true
+              ORDER BY (code = 'stripe_card') DESC, id LIMIT 1`,
+            [tid],
+          )
+          methodId = m?.[0]?.id ?? null
+        } catch { /* leave null */ }
+        if (methodId) {
+          let payCustomerId: string | null = null
+          try {
+            const cm = await pgQuery<{ id: string }>(
+              `SELECT id FROM public.crm_customers WHERE tenant_id = $1 AND email = $2 LIMIT 1`,
+              [tid, booking.email || ""],
+            )
+            payCustomerId = cm?.[0]?.id ?? null
+          } catch { /* leave null */ }
+          const payNum = `PAY-S${Date.now().toString(36).toUpperCase()}`
+          await pgExec(
+            `INSERT INTO public.commerce_payments
+               (id, tenant_id, payment_number, customer_id, payment_method_id, amount, currency, status,
+                processor_transaction_id, external_reference, created_at)
+             VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', 'succeeded', $6, $6, now())`,
+            [tid, payNum, payCustomerId, methodId, (opts.amountCents / 100).toFixed(2), pi],
+          ).catch(() => {})
+        }
+      }
+    }
   } catch { /* non-fatal */ }
 
   // ------------------------------------------------------------------

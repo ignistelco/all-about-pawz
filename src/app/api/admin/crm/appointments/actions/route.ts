@@ -5,10 +5,14 @@
 // the GlobalCommandPalette dispatches to via mutationKey: 'appointment:actions',
 // including assign_groomer (partner → employee assignment).
 //
-// CHECK constraint on crm_appointments.status allows ONLY:
+// CHECK constraint on crm_appointments.status allows (M4):
 //   precheck | deposit_paid | scheduled | assigned | waiting_checkin |
 //   confirmed | checked_in | in_service | hold | completed | no_show |
-//   cancelled | rescheduled
+//   cancelled | rescheduled | ready | held | draft | expired
+// The pre-M4 values stay in the CHECK for old rows and old readers, but
+// they are NOT states anymore: deposit_paid is a money fact, waiting_checkin
+// is derived (now() vs starts_at), hold is held. The live STATUS_MAP below
+// never writes them; the archived map keeps them for the record.
 //
 // Every handler:
 //   1. Strips the module prefix (apt_check_in → check_in)
@@ -145,15 +149,16 @@ export async function POST(req: NextRequest) {
     // ───────────────────────────────────────────────────────────────────
 
     // Map of action → new status (must match the CHECK enum exactly).
-    // B.1.4.5 Status Flow: the earlier chain states (precheck →
-    // deposit_paid → scheduled → assigned → waiting_checkin → confirmed)
-    // are real CHECK values too, so they are settable transitions with
-    // history, not just the seven palette verbs. Callers may pass
-    // payload.reason to name a grooming sub-step in the history row
-    // (e.g. "Wash Complete" — the DB has no wash_complete status; the
-    // nearest real state is in_service and the step name lives in the
-    // history reason, never in a parallel status store).
-    const STATUS_MAP: Record<string, string> = {
+    // -----------------------------------------------------------------
+    // @deprecated (M4, archived — NOT deleted, standing no-deletion rule).
+    // STATUS_MAP_ARCHIVED_M4 is the pre-M4 map, superseded by the live
+    // STATUS_MAP below + lib/booking/commitment.ts (DOCX §7.5). What it
+    // did wrong, kept here for the record: deposit_paid wrote a money
+    // fact as a state (a refund then re-entered the promise machine),
+    // waiting_checkin wrote a derived value that went stale, and hold
+    // wrote a flag the UI already rendered as Scheduled.
+    // -----------------------------------------------------------------
+    const STATUS_MAP_ARCHIVED_M4: Record<string, string> = {
       check_in: "checked_in",
       in_service: "in_service",
       complete: "completed",
@@ -167,6 +172,78 @@ export async function POST(req: NextRequest) {
       assigned: "assigned",
       waiting_checkin: "waiting_checkin",
     };
+    void STATUS_MAP_ARCHIVED_M4;
+    // Live map (M4): ready is a real state now; hold writes held; the
+    // two non-states are handled as branches below, never as writes.
+    const STATUS_MAP: Record<string, string> = {
+      check_in: "checked_in",
+      in_service: "in_service",
+      complete: "completed",
+      hold: "held",
+      ready: "ready",
+      no_show: "no_show",
+      cancel: "cancelled",
+      confirm: "confirmed",
+      precheck: "precheck",
+      scheduled: "scheduled",
+      assigned: "assigned",
+    };
+
+    // M4 non-state branches — handled before STATUS_MAP, never written.
+    if (shortAction === "deposit_paid") {
+      // A deposit is money, not a state: the payment itself lands in
+      // commerce_payments / commerce_deposits (take_payment, the Stripe
+      // applier). The commitment state a deposit produces is held.
+      const appointmentId = String(payload.appointment_id || "");
+      if (!appointmentId) {
+        return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
+      }
+      const rows = await pgQuery<{ status: string }>(
+        `SELECT status FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+        [appointmentId, tenant],
+      );
+      if (rows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+      }
+      const fromStatus = rows[0].status;
+      const updated = await pgExec(
+        `UPDATE public.crm_appointments SET status = 'held', updated_at = now()
+          WHERE id = $1::uuid AND tenant_id = $2`,
+        [appointmentId, tenant],
+      );
+      if (!updated) {
+        return NextResponse.json({ ok: false, error: "Appointment status could not be updated — the change was not saved" }, { status: 500 });
+      }
+      await pgExec(
+        `INSERT INTO public.crm_appointment_status_history
+           (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+         VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'held', $4::uuid, now(), $5)`,
+        [tenant, appointmentId, fromStatus, historyActorId, "Deposit held (M4: deposit_paid is a money fact, not a state)"],
+      );
+      return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: "held", note: "deposit_paid is a money fact; the commitment state is held" });
+    }
+    if (shortAction === "waiting_checkin") {
+      // Derived, never stored (DOCX §3.2): now() vs starts_at on a booked
+      // commitment that has not checked in. Read-only by construction.
+      const appointmentId = String(payload.appointment_id || "");
+      if (!appointmentId) {
+        return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
+      }
+      const { isWaitingCheckin } = await import("@/lib/booking/commitment");
+      const rows = await pgQuery<{ status: string; starts_at: string | null; checked_in_at: string | null }>(
+        `SELECT status, starts_at::text AS starts_at, checked_in_at::text AS checked_in_at
+           FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+        [appointmentId, tenant],
+      );
+      if (rows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+      }
+      return NextResponse.json({
+        ok: true, appointmentId, derived: true,
+        waiting_checkin: isWaitingCheckin(rows[0].status, rows[0].starts_at, rows[0].checked_in_at),
+        status: rows[0].status,
+      });
+    }
 
     if (STATUS_MAP[shortAction]) {
       const newStatus = STATUS_MAP[shortAction];
@@ -832,6 +909,16 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: `Cannot assign a groomer to a ${appt.status} appointment` }, { status: 409 });
         }
         if (appt.assigned_groomer_id === staffId && appt.status === "assigned") {
+          // Idempotent re-assign: the relation row must exist even when
+          // the column did not change (pre-M4 assignments predate it).
+          await pgExec(
+            `INSERT INTO public.commitment_relations (tenant_id, commitment_id, relation, staff_id)
+               VALUES ($1, $2::uuid, 'assigned_groomer', $3::uuid)
+               ON CONFLICT (tenant_id, commitment_id)
+                 WHERE relation = 'assigned_groomer' AND ended_at IS NULL
+               DO NOTHING`,
+            [tenant, appointmentId, staffId],
+          ).catch(() => {});
           return NextResponse.json({ ok: true, appointmentId, staffId, staffName: staff.display_name, fromStatus: appt.status, toStatus: "assigned", unchanged: true });
         }
         const fromStatus = appt.status;
@@ -842,6 +929,17 @@ export async function POST(req: NextRequest) {
         if (!updated) {
           return NextResponse.json({ ok: false, error: "The assignment could not be saved — nothing changed" }, { status: 500 });
         }
+        // M4: the assignment IS a commitment_relations row (the column
+        // update fires the sync trigger, which writes it). Confirm it
+        // reads back — the response carries the relation, not just the
+        // column, so a missing relation is visible instead of silent.
+        const relationRows = await pgQuery<{ id: string }>(
+          `SELECT id::text AS id FROM public.commitment_relations
+            WHERE tenant_id = $1 AND commitment_id = $2::uuid
+              AND relation = 'assigned_groomer' AND staff_id = $3::uuid AND ended_at IS NULL
+            LIMIT 1`,
+          [tenant, appointmentId, staffId],
+        );
         await pgExec(
           `INSERT INTO public.crm_appointment_status_history
              (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
@@ -856,7 +954,7 @@ export async function POST(req: NextRequest) {
           });
         }
         await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { fromStatus, toStatus: "assigned", staffId, staffName: staff.display_name }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, appointmentId, staffId, staffName: staff.display_name, fromStatus, toStatus: "assigned" });
+        return NextResponse.json({ ok: true, appointmentId, staffId, staffName: staff.display_name, fromStatus, toStatus: "assigned", relationId: relationRows[0]?.id ?? null });
       }
 
       default:

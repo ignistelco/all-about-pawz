@@ -20,8 +20,17 @@ export interface AppointmentExtras {
 
 export type MappedAppointment = AppointmentItem & AppointmentExtras;
 
-// DB status → UI status. 'hold' has no dedicated UI status — it renders
-// as Scheduled (the server keeps the real 'hold' state + history).
+// DB status -> UI status.
+// ---------------------------------------------------------------------------
+// @deprecated (M4, archived — NOT deleted, standing no-deletion rule).
+// APPOINTMENT_STATUS_DISPLAY, superseded by COMMITMENT_STATUS_DISPLAY
+// below + commitmentLabel in lib/booking/commitment.ts (the one machine,
+// DOCX §7.5). Kept exported so existing importers still compile; the live
+// mapper (mapEnrichedAppointment) no longer uses it. Record of what it
+// erased: 'hold' rendered as Scheduled, READY had no entry at all (the
+// ready moment fell through to Scheduled), and 'deposit_paid' rendered
+// as Scheduled — a money fact wearing a state label.
+// ---------------------------------------------------------------------------
 export const APPOINTMENT_STATUS_DISPLAY: Record<string, AppointmentStatus> = {
   precheck: "Scheduled",
   deposit_paid: "Scheduled",
@@ -36,6 +45,29 @@ export const APPOINTMENT_STATUS_DISPLAY: Record<string, AppointmentStatus> = {
   cancelled: "Canceled",
   rescheduled: "Scheduled",
   no_show: "No Show",
+};
+
+// M4 canonical display map: every commitment status, including the three
+// new CHECK values (ready, held, draft) and expired. Ready is its own UI
+// state now — never collapsed into Completed (the M1 bug) or Scheduled.
+export const COMMITMENT_STATUS_DISPLAY: Record<string, AppointmentStatus> = {
+  draft: "Scheduled",
+  precheck: "Scheduled",
+  held: "Scheduled",
+  scheduled: "Scheduled",
+  assigned: "Scheduled",
+  waiting_checkin: "Scheduled",
+  confirmed: "Confirmed",
+  checked_in: "Checked In",
+  in_service: "In Progress",
+  ready: "Ready for pickup",
+  completed: "Completed",
+  cancelled: "Canceled",
+  rescheduled: "Scheduled",
+  no_show: "No Show",
+  expired: "Canceled",
+  hold: "Scheduled",
+  deposit_paid: "Scheduled",
 };
 
 export function mapEnrichedAppointment(a: any): MappedAppointment {
@@ -71,7 +103,7 @@ export function mapEnrichedAppointment(a: any): MappedAppointment {
     staffName: a.groomer_name || "",
     assignedGroomerId: a.assigned_groomer_id || null,
     location: a.location_name || "",
-    status: APPOINTMENT_STATUS_DISPLAY[String(a.status || "scheduled")] || "Scheduled",
+    status: COMMITMENT_STATUS_DISPLAY[String(a.status || "scheduled")] || "Scheduled",
     price: total,
     amountPaid,
     depositAmount: a.deposit_amount != null ? Number(a.deposit_amount) : undefined,
