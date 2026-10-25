@@ -1,37 +1,27 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// All About Pawz — Cookie Notice (Jaizon's cookie-notice.html design,
-// 2026-10-21; copy rebuilt 2026-10-25 per owner directive to lead with the
-// ESSENTIAL / NON-ESSENTIAL distinction and surface the four GDPR consent
-// principles, plus the CCPA "Do Not Sell or Share My Personal Information"
-// opt-out). Bottom-bar panel — Customize (granular toggles inline) /
-// Essential Only / Accept All — presented with the system's BLOCKING
+// All About Pawz: Cookie Notice (Jaizon's cookie-notice.html design,
+// 2026-10-21; copy rewritten 2026-10-25 in plain words: essential
+// cookies always on, optional cookies by choice, one Do Not Sell link
+// at the top). Bottom-bar panel: Customize (granular toggles inline) /
+// Essential Only / Accept All: presented with the system's BLOCKING
 // behavior intact: while no choice is stored, the page behind is grayed
 // out and body scroll is LOCKED (the page freezes) until the visitor
 // chooses. There is no dismiss-without-choosing: no close button, no
 // backdrop-click, no Escape. Until a choice exists, only essential
-// cookies run — Consent Mode v2 defaults deny everything optional, so
+// cookies run: Consent Mode v2 defaults deny everything optional, so
 // GA4 / PostHog / Clarity stay cookie-less and hit-less (the gating lives
 // in consent-boot + the analytics loaders; this component's save path
 // feeds it via pawz:consent-changed).
 //
 // THE COPY MODEL (owner directive, 2026-10-25):
-//   • Essential (necessary) cookies — session, security, and
-//     load-balancing — handle minimal data processing and are often
-//     exempt from strict consent requirements under the GDPR and similar
-//     laws. Always active; no toggle.
-//   • Non-essential cookies collect additional information that enhances
-//     functionality, analytics, or marketing. They are not necessary for
-//     the site to operate, but help optimise performance and user
-//     engagement. Each category is consented to SEPARATELY (granular).
-//   • The four principles are stated on the banner: consent must be
-//     freely given, informed, specific and granular, and revocable —
-//     withdrawn as easily as it was given, any time, via this
-//     banner's Customize panel or the Opt-Out Center (/opt-out).
+//   • Essential cookies keep the site working. Always on; no toggle.
+//   • Optional cookies (Functional, Analytics, Advertising) run only
+//     if the visitor says yes, and can be changed anytime.
 //   • CCPA/CPRA: the "Do Not Sell or Share My Personal Information" link
-//     records the opt-out (advertising denied; `dns` marker on the
-//     consent record). Two surfaces, never conflated (owner
+//     goes to the dedicated page (/opt-out/do-not-sell); the page flow
+//     records the opt-out legally. Two surfaces, never conflated (owner
 //     principle 2026-10-25): the footer DNSMPI control is a LINK TO
 //     A PAGE (/opt-out#do-not-sell), never a popup modal; the cookie
 //     modal belongs to this banner only and is never popped from the
@@ -47,9 +37,9 @@
 // records migrate with advertising = false.
 //
 // PORTALS: admin / groomer / customer portals run on essential
-// cookies only — no banner is rendered there (src/lib/portal-paths.ts).
+// cookies only: no banner is rendered there (src/lib/portal-paths.ts).
 // Re-openable anytime via the `pawz:open-cookie-preferences` window
-// event — including from the Do Not Sell page itself (page → banner
+// event: including from the Do Not Sell page itself (page → banner
 // panel is allowed; footer → modal is not).
 // ---------------------------------------------------------------------------
 
@@ -117,7 +107,7 @@ export function CookieConsent() {
   const [personalization, setPersonalization] = useState(CUSTOMIZE_DEFAULTS.functional);
   const [advertising, setAdvertising] = useState(CUSTOMIZE_DEFAULTS.advertising);
   // Set when the visitor arrives here through the "Do Not Sell or Share"
-  // opt-out (banner link or Opt-Out Center card) — surfaces the confirmation.
+  // opt-out (banner link or Opt-Out Center card): surfaces the confirmation.
   const [optOutNotice, setOptOutNotice] = useState(false);
 
   // Footer / any external controls.
@@ -131,7 +121,7 @@ export function CookieConsent() {
       setSettingsOpen(true);
       setReopened(true);
     };
-    // CCPA/CPRA opt-out — the banner / hub control must honor the
+    // CCPA/CPRA opt-out: the banner / hub control must honor the
     // request immediately (no dark patterns): record essential-only with the
     // dns marker, then open the panel so the visitor sees it worked.
     const optOut = () => {
@@ -154,7 +144,7 @@ export function CookieConsent() {
   }, []);
 
   const hasChoice = hydrated ? !!readConsentCookie() : false;
-  // BLOCKING gate: while no choice is stored, freeze the page — lock
+  // BLOCKING gate: while no choice is stored, freeze the page: lock
   // scroll on both the document element and body; restored the moment a
   // choice is saved (or on unmount).
   const blocking = hydrated && !isPortalPath(pathname) && !hasChoice;
@@ -200,10 +190,8 @@ export function CookieConsent() {
           <p className="pawz-cookie-eyebrow">Your privacy matters</p>
           <h2 className="pawz-cookie-title" id="pawzCookieTitle">A little help from cookies.</h2>
           <p className="pawz-cookie-text" id="pawzCookieText">
-            Essential cookies — sessions, security, load balancing — keep All About
-            Pawz working and are always active. Non-essential cookies (preferences,
-            analytics, marketing) load only with your consent: freely given, informed,
-            granular, and revocable anytime from the Opt-Out Center.
+            Some cookies keep All About Pawz working. Those are always on. The rest
+            only run if you say yes. You can change your mind anytime.
           </p>
           <p className="pawz-cookie-links">
             <Link href="/docs/legal">Cookie &amp; Tracking Policy</Link>
@@ -225,64 +213,44 @@ export function CookieConsent() {
 
         {optOutNotice && (
           <p className="pawz-cookie-notice" role="status">
-            Opt-out recorded — advertising and cross-context sharing are off, and only
+            Opt-out recorded. Advertising and cross-context sharing are off, and only
             essential cookies will run. You can change this anytime below or from the
             Opt-Out Center.
           </p>
         )}
 
         <div className={`pawz-cookie-settings${settingsOpen ? " open" : ""}`}>
-          {/* ESSENTIAL — no toggle, by law and by design. */}
-          <div className="pawz-cookie-grouplabel">Essential (necessary) cookies — always active</div>
+          {/* ESSENTIAL: no toggle, by law and by design. */}
+          <div className="pawz-cookie-grouplabel">Essential cookies. Always on.</div>
           <div className="pawz-cookie-choice essential">
             <span className="pawz-cookie-toggle on" aria-hidden="true" />
             <strong>Essential</strong>
             <small>
-              <strong>Session cookies</strong> maintain user sessions and authentication
-              during browsing. <strong>Security cookies</strong> protect against
-              fraudulent activity or unauthorised access. <strong>Load-balancing
-              cookies</strong> ensure website stability and performance. They handle
-              minimal data processing and are often exempt from strict consent
-              requirements under the GDPR and similar laws. The site cannot run without
-              these — no consent is asked, and none is needed.
+              These keep you signed in, keep the site secure, and keep it running.
+              The site does not work without them.
             </small>
           </div>
 
-          {/* NON-ESSENTIAL — each category consented to separately. */}
-          <div className="pawz-cookie-grouplabel">Non-essential cookies — your choice, category by category</div>
+          {/* NON-ESSENTIAL: each category consented to separately. */}
+          <div className="pawz-cookie-grouplabel">Optional cookies. Your choice.</div>
           <div className="pawz-cookie-choices">
             <div className="pawz-cookie-choice">
               <button type="button" role="switch" aria-checked={personalization} aria-label="Toggle functional cookies" className={`pawz-cookie-toggle${personalization ? " on" : ""}`} onClick={() => setPersonalization((v) => !v)} />
               <strong>Functional</strong>
-              <small>Remembers your preferences and provides enhanced features: language, currency, regional settings, recently viewed items, and interface state. First-party only — never used for advertising profiles.</small>
+              <small>Remembers your settings, like language and currency, and what you recently looked at. Only used on this site, never for ads.</small>
             </div>
             <div className="pawz-cookie-choice">
               <button type="button" role="switch" aria-checked={analytics} aria-label="Toggle analytics cookies" className={`pawz-cookie-toggle${analytics ? " on" : ""}`} onClick={() => setAnalytics((v) => !v)} />
               <strong>Analytics</strong>
-              <small>Collects aggregated usage data so we can measure site performance, diagnose technical failures, and improve the platform. Used only for our internal measurement.</small>
+              <small>Tells us how the site is doing, overall, so we can fix problems and make it better. Only used for our own measurement.</small>
             </div>
             <div className="pawz-cookie-choice">
               <button type="button" role="switch" aria-checked={advertising} aria-label="Toggle advertising cookies" className={`pawz-cookie-toggle${advertising ? " on" : ""}`} onClick={() => setAdvertising((v) => !v)} />
               <strong>Advertising</strong>
-              <small>Used for cross-context behavioral advertising: identifiers that follow behavior across sites to serve targeted advertisements and measure advertising performance. Enabling this is how sale/sharing happens under CCPA — leave it off to keep your data out of ad profiles, or use the Do Not Sell or Share page anytime.</small>
+              <small>Used to show you ads on other sites based on what you do here. Leave it off and your data stays out of ad profiles.</small>
             </div>
           </div>
-          <div className="pawz-cookie-dnsmpi">
-            <Link
-              href="/opt-out/do-not-sell"
-              className="pawz-cookie-btn"
-              aria-label="Do Not Sell or Share My Personal Information"
-            >
-              Do Not Sell or Share My Personal Information
-            </Link>
-            <small>
-              The legal opt-out lives on the Do Not Sell page: file the opt-out
-              and ask for your data there, with a receipt. The toggles above
-              control cookies only.
-            </small>
-          </div>
           <div className="pawz-cookie-save">
-            <p className="pawz-cookie-principles">Freely given · Informed · Specific &amp; granular · Revocable anytime</p>
             <button
               type="button"
               className="pawz-cookie-btn primary"
