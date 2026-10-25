@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { repo } from "@/lib/repo";
-import { commitmentLabel } from "@/lib/booking/commitment";
+import { bookingsListStatus } from "@/lib/booking/commitment";
 import { sendUserNotification } from "@/lib/notifications";
 import { syncCrmAppointment } from "@/lib/crm/enterprise";
 import pg from "pg";
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
         serviceName: b.service || "Full Groom",
         staffName: groomer?.name || "Assigned Stylist",
         groomerId: b.groomerId || groomer?.id,
-        status: commitmentLabel((b as any).commitment_status || b.status),
+        status: bookingsListStatus(b),
         rawStatus: b.status,
         paymentStatus: b.paymentStatus || (b.status === "CONFIRMED" ? "Deposit Paid" : "Unpaid"),
         price: parseFloat(String(b.servicePrice || "95").replace(/[^0-9.]/g, "")) || 95,

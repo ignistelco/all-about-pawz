@@ -120,6 +120,20 @@ export function commitmentStatusFromBooking(appStatus: any): CommitmentStatus {
   }
 }
 
+// The admin bookings list's display status, under the M4 identical-reads
+// rule: rows in the legacy vocabulary render exactly as they did before
+// M4 (PAYMENT_PENDING -> "Scheduled", everything else verbatim), so no
+// existing consumer matching on those strings changes behaviour. Only
+// states that never appeared in this list before (the salon moved the
+// commitment: checked_in / in_service / ready / no_show) get commitment
+// labels — there is no old rendering to preserve for them.
+export function bookingsListStatus(b: any): string {
+  const legacy = String(b?.status || "");
+  if (legacy === "PAYMENT_PENDING") return "Scheduled";
+  if (["CONFIRMED", "CANCELLED", "CANCELED", "Completed", "ABANDONED"].includes(legacy)) return legacy;
+  return commitmentLabel(b?.commitment_status || legacy);
+}
+
 // Commitment status -> legacy bookings-view status (the SQL function
 // m4_commitment_status_to_booking is the same map; keep them in lockstep).
 export function bookingStatusFromCommitment(commitmentStatus: any): string {
