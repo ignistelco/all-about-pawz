@@ -1,6 +1,7 @@
 import Stripe from "stripe"
 import { after } from "next/server"
 import { repo } from "@/lib/repo"
+import { deferWork } from "@/lib/defer"
 import { sendBookingConfirmation } from "@/lib/email"
 import { syncCrmAppointment, TENANT_ID } from "@/lib/crm/enterprise"
 import { setCustomerSignal, bookingSignal, totalCentsOf } from "@/lib/booking/status"
@@ -180,7 +181,15 @@ export async function applyBookingPayment(opts: {
         ? items.map((l: any) => `${l.name}${l.qty > 1 ? ` ×${l.qty}` : ""} — ${centsToDollars(Number(l.lineCents) || 0)}`)
         : [`${booking.service || "Grooming"} — ${booking.servicePrice || ""}`]
       if (booking.email) {
-        await sendBookingConfirmation({
+        // Deferred (perf root-cause fix, 2026-10-24): the confirmation used
+        // to be awaited inline, putting sendEmail's ~6 serial round trips
+        // (provider settings, template resolve, audit create, Resend send,
+        // status update, communications row) on the webhook's 200 and on
+        // the status poll's response. The send itself is unchanged — same
+        // function, same arguments — it just runs after the response via
+        // after(); a failure here was already only logged, never fatal.
+        // Called outside a request scope, deferWork awaits inline instead.
+        await deferWork(() => sendBookingConfirmation({
           customerId: booking.customerId || undefined,
           ownerName: booking.ownerName || "there",
           dogName: booking.dogName,
@@ -213,7 +222,7 @@ export async function applyBookingPayment(opts: {
               ? { deposit: centsToDollars(opts.amountCents) }
               : {}),
           },
-        })
+        }))
       }
     } catch (e: any) { console.error("[applyBookingPayment] confirmation email failed:", e.message) }
   }

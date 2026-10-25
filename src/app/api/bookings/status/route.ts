@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { repo } from "@/lib/repo"
 import { sessionForPortal } from "@/lib/portal-session-scope"
 import { bookingSignal, signalLabel, amountDueCents, abandonStaleBookings, totalCentsOf } from "@/lib/booking/status"
@@ -62,8 +62,18 @@ export async function GET(req: NextRequest) {
     }
     const email = String(user.email || "").toLowerCase()
 
-    // Lazily sweep stale unpaid bookings (real signals stay honest).
-    await abandonStaleBookings().catch(() => {})
+    // Lazily sweep stale unpaid bookings (real signals stay honest) — AFTER
+    // the response, not inside it (perf root-cause fix, 2026-10-24): this
+    // poll is what the customer's browser sits on during checkout, and the
+    // sweep (pending-rows read + a Stripe re-read per stale row) used to
+    // gate every poll. The sweep itself is unchanged and still runs on
+    // every poll, just after the response; the one nuance is a stale unpaid
+    // booking may answer PENDING_PAYMENT once more before the sweep flips
+    // it to ABANDONED — the paid path is unaffected, because the Stripe
+    // verification below still runs inline before the response.
+    after(async () => {
+      await abandonStaleBookings().catch(() => {})
+    })
 
     const booking = await repo.get("bookings", bookingId)
     if (!booking) return NextResponse.json({ error: "not_found" }, { status: 404 })
