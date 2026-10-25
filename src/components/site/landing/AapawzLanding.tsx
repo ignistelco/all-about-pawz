@@ -50,7 +50,19 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/wizard/cart-store';
 import type { LandingBuckets } from '@/components/site/landing/landing-products';
-import { EMPTY_LANDING_BUCKETS } from '@/components/site/landing/landing-products';
+
+// The empty-buckets default lives HERE, not in landing-products.ts:
+// that module is server-only (it reads the catalog through pg), and a
+// runtime import from this client component would drag the server
+// chain into the client bundle — the exact build break this replaces.
+const EMPTY_LANDING_BUCKETS: LandingBuckets = {
+  All: [],
+  Dog: [],
+  Cat: [],
+  Bird: [],
+  Reptiles: [],
+  'Small Animal': [],
+};
 import { MarketProductCard } from '@/components/site/market/MarketProductCard';
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from '@/components/site/account-nav';
 import { loadSessionBootstrap, refreshSessionBootstrap } from '@/lib/session-bootstrap';
