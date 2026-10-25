@@ -191,23 +191,31 @@ export function GlobalSiteHeader({
     window.addEventListener("scroll", onScroll, { passive: true })
     return () => window.removeEventListener("scroll", onScroll)
   }, [])
-  // Spacer = the exact rendered stack height (announcement + nav), kept in
-  // sync on resize so every breakpoint offsets correctly.
+  // Spacer = the exact rendered stack height (nav + zip utility strip),
+  // tracked continuously with a ResizeObserver on the stack itself. The
+  // strip's height changes AFTER mount (the delivery-zip resolves, the
+  // member links wrap), and a one-shot mount measure froze the spacer at
+  // the 104px initial state — on mobile the real stack is ~146px, which
+  // left a white gap between the zip banner and the hero (owner,
+  // 2026-10-25). The observer keeps the spacer — and --headstack-h, which
+  // sticky rails under this stack (docs sidebar, article TOC) offset by —
+  // equal to the stack's true height at all times.
   useEffect(() => {
+    const el = stackRef.current
+    if (!el) return
     const measure = () => {
-      if (stackRef.current) {
-        const h = stackRef.current.offsetHeight
-        setStackHeight(h)
-        // Publish the real stack height so sticky rails under this fixed
-        // stack (docs sidebar, article TOC) offset by the measured height
-        // instead of a guessed constant — a guessed 112px tucked the
-        // developers sidebar behind this ~138px stack (owner, 2026-10-24).
-        document.documentElement.style.setProperty("--headstack-h", `${h}px`)
-      }
+      const h = el.offsetHeight
+      setStackHeight(h)
+      document.documentElement.style.setProperty("--headstack-h", `${h}px`)
     }
     measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
     window.addEventListener("resize", measure)
-    return () => window.removeEventListener("resize", measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener("resize", measure)
+    }
   }, [])
 
   // Pawzsly AI — the REAL left drawer (bottom rail + desktop nav entry).

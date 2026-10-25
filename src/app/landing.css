@@ -704,21 +704,26 @@ body.lock {
 .pawz-landing .textlink:hover span {
   transform: translateX(4px);
 }
-/* Section heads in the reference style (owner reimagine 2026-10-25):
-   bold black uppercase sans, left aligned, no serif, no side paragraph —
-   the "SHOP BY CATEGORY / SHOP THE LATEST" look from her references. */
-.pawz-landing .shophead {
-  display: block;
+/* The bleed sections anchor LEFT like the owner's references: the
+   head and the grids start at the page margin and run to the right
+   edge, instead of floating in the centered 1400px container. */
+.pawz-landing .bleedhead {
+  padding-left: clamp(18px, 2.2vw, 34px);
+  padding-right: 18px;
 }
-.pawz-landing .shophead h2 {
-  font: 800 clamp(21px, 2.6vw, 32px)/1.05 var(--sans);
-  letter-spacing: -.015em;
-  text-transform: uppercase;
-  color: var(--ink);
+/* Section headlines are the page's standard two-tone treatment on
+   every section (owner, 2026-10-25): the .sectionhead serif head with
+   the <em> word in teal — no separate uppercase shop style. */
+/* The three bleed sections stack tight: Shop by Animal's grid runs
+   straight into Shop by Category's head, and Shop by Category's grid
+   sits directly on the sage story section below it — no white
+   padding bands between them. */
+.pawz-landing section#shop {
+  padding-bottom: 0;
 }
-.pawz-landing .shophead h2 em {
-  font-style: normal;
-  color: inherit;
+.pawz-landing section#categories {
+  padding-top: clamp(30px, 4vw, 56px);
+  padding-bottom: 0;
 }
 
 /* Shop-by-animal — FULL-BLEED MOSAIC (owner reimagine 2026-10-25, her
@@ -729,11 +734,12 @@ body.lock {
    side margins is exactly what she called boring. */
 .pawz-landing .animals {
   display: grid;
-  grid-template-columns: 1.18fr 1fr 1fr;
+  grid-template-columns: 1.15fr 1fr 1fr 1fr;
   grid-template-rows: 1fr 1fr;
   gap: 4px;
   height: clamp(470px, 46vw, 660px);
   margin-top: 26px;
+  margin-left: clamp(18px, 2.2vw, 34px);
 }
 .pawz-landing .animal {
   position: relative;
@@ -748,6 +754,10 @@ body.lock {
 .pawz-landing .animal:first-child {
   grid-row: 1 / 3;
 }
+.pawz-landing .animal:last-child {
+  /* Aquatics closes the mosaic as the wide tile (row 2, cols 3–4). */
+  grid-column: span 2;
+}
 .pawz-landing .animalimg {
   position: absolute;
   inset: 0;
@@ -759,6 +769,28 @@ body.lock {
   object-fit: cover;
   display: block;
   transition: transform .8s var(--ease);
+}
+/* Per-photo focal points (set from the actual photographs, 2026-10-25):
+   every tile photo is a portrait shot whose subject's head lives in
+   the top third — a center crop in a landscape tile amputates it
+   (the dog's head on mobile, the parrot's head everywhere). Each
+   tile anchors its crop on its own subject instead. */
+.pawz-landing .animal[data-animal="Dog"] .animalimg img {
+  object-position: 50% 18%;
+}
+.pawz-landing .animal[data-animal="Cat"] .animalimg img {
+  object-position: 50% 22%;
+}
+.pawz-landing .animal[data-animal="Bird"] .animalimg img {
+  object-position: 50% 8%;
+}
+.pawz-landing .animal[data-animal="Reptiles"] .animalimg img {
+  /* The iguana's head fills the LOWER half of its portrait frame —
+     the crop band anchors low or the tile is all fern. */
+  object-position: 50% 62%;
+}
+.pawz-landing .animal[data-animal="Aquatics"] .animalimg img {
+  object-position: 50% 45%;
 }
 .pawz-landing .animal:hover .animalimg img {
   transform: scale(1.045);
@@ -815,6 +847,7 @@ body.lock {
   gap: 4px;
   height: clamp(440px, 42vw, 600px);
   margin-top: 26px;
+  margin-left: clamp(18px, 2.2vw, 34px);
 }
 .pawz-landing .cattile {
   position: relative;
@@ -1826,7 +1859,11 @@ body.lock {
        animals, no side-by-side name plate. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
-    grid-auto-rows: 46vw;
+    /* 54vw rows: at phone width the small tiles land near-square and
+       the wide Dog tile keeps a ~1.7:1 crop — with the per-photo
+       focal points above, no subject's head leaves the frame. The
+       old 46vw letterbox rows are what cut the dog's head off. */
+    grid-auto-rows: 54vw;
     height: auto;
     gap: 4px;
   }
@@ -1835,6 +1872,9 @@ body.lock {
   }
 .pawz-landing .animal:first-child {
     grid-row: auto;
+    grid-column: span 2;
+  }
+.pawz-landing .animal:last-child {
     grid-column: span 2;
   }
 .pawz-landing .animalname {
@@ -1852,7 +1892,7 @@ body.lock {
 .pawz-landing .catmosaic {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
-    grid-auto-rows: 44vw;
+    grid-auto-rows: 60vw;
     height: auto;
   }
 .pawz-landing .cattile.tall {
@@ -2479,6 +2519,9 @@ html:has(.pawz-landing) {
    grid leaves the container and runs edge to edge — hairline column
    gaps instead of white channels — and the filter chips grow to the
    reference pill size (the active one already fills black). */
+.pawz-landing .pawz-market {
+  margin-left: clamp(18px, 2.2vw, 34px);
+}
 .pawz-landing .pawz-market .products.marketgrid {
   gap: 36px 4px;
 }

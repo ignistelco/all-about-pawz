@@ -59,7 +59,7 @@ import { HashProductRedirect } from '@/components/site/market/hash-product-redir
 import { QuickAddModal } from '@/components/site/quick-add-modal';
 import { AdSlot } from '@/components/ads/ad-slot';
 
-type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal';
+type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal' | 'Aquatics';
 type FilterKey = 'All' | AnimalKey;
 
 const ANIMAL_SHOP_HREF: Record<AnimalKey, string> = {
@@ -68,6 +68,7 @@ const ANIMAL_SHOP_HREF: Record<AnimalKey, string> = {
   Bird: '/shop/bird',
   Reptiles: '/shop/reptile',
   'Small Animal': '/shop/small-pet',
+  Aquatics: '/shop/fish',
 };
 
 // The customer-portal tree — the SAME routes the site chrome's account
@@ -486,13 +487,17 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
 
         {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
-          <div className="container">
-            <div className="sectionhead shophead">
+          <div className="bleedhead">
+            <div className="sectionhead">
               <div>
                 <h2>
                   Shop by <em>animal.</em>
                 </h2>
               </div>
+              <p>
+                Different animals. Different needs. A more thoughtful way to
+                find what belongs in their world.
+              </p>
             </div>
           </div>
 
@@ -567,7 +572,7 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
               >
                 <div className="animalimg">
                   <img
-                    src="https://images.unsplash.com/photo-1535591273668-578e31182c4f?auto=format&fit=crop&w=1000&q=80"
+                    src="https://images.unsplash.com/photo-1610629651605-0b181ad69aab?auto=format&fit=crop&w=1000&q=80"
                     alt="Green iguana"
                     referrerPolicy="no-referrer"
                   />
@@ -597,6 +602,25 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
                 </div>
                 <div className="animalnote">Bedding · Habitat · Feed</div>
               </button>
+
+              <button
+                className="animal"
+                data-animal="Aquatics"
+                onClick={() => router.push(ANIMAL_SHOP_HREF['Aquatics'])}
+              >
+                <div className="animalimg">
+                  <img
+                    src="https://images.unsplash.com/photo-1720001586147-0bfee9e5dba2?auto=format&fit=crop&w=1000&q=80"
+                    alt="Goldfish swimming in an aquarium"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="animalname">
+                  <strong>Aquatics</strong>
+                  <span>↗</span>
+                </div>
+                <div className="animalnote">Food · Tanks · Habitat</div>
+              </button>
             </div>
         </section>
 
@@ -608,8 +632,8 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             Treats & Chews 1,993, Cat Litter 56, Cat Toys 44, Dog Beds &
             Bedding 189, Cat Beds 18, Flea & Tick for Cats 19. */}
         <section className="content section" id="categories">
-          <div className="container">
-            <div className="sectionhead shophead">
+          <div className="bleedhead">
+            <div className="sectionhead">
               <div>
                 <h2>
                   Shop by <em>category.</em>
@@ -881,13 +905,17 @@ export function AapawzLanding({ products = [] }: { products?: LandingProduct[] }
             MarketProductCard with exactly 7 elements, no description on the
             card; clicking a card opens the shared PDP quick-look). */}
         <section className="content section" id="products">
-          <div className="container">
-            <div className="sectionhead shophead">
+          <div className="bleedhead">
+            <div className="sectionhead">
               <div>
                 <h2>
                   Good choices for <em>everyday care.</em>
                 </h2>
               </div>
+              <p>
+                Real products from the live marketplace — pricing and stock
+                straight from the catalog, with quick checkout.
+              </p>
             </div>
 
             <div className="toolbar">

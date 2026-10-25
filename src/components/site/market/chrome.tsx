@@ -519,7 +519,6 @@ export function MarketFooter({
             <Link href="/about">About Us</Link>
             <Link href="/advertise">Advertise With Us</Link>
             <Link href="/developers">Developers</Link>
-            <Link href="/affiliate">Become an Affiliate</Link>
           </div>
 
           <div className="footcol">
