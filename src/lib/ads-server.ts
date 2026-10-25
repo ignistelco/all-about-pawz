@@ -234,6 +234,145 @@ export async function unbilledByCampaign(
 }
 
 // ---------------------------------------------------------------------------
+// Billing ledger math — V2 campaigns (migration 20261190).
+// Spend truth is the millicent ledger: ad_campaigns accumulates
+// lifetime_spend_millicents (1 cent = 1000 millicents; the generated
+// lifetime_spend_cents column is millicents / 1000 and is never the
+// charge input). ad_transactions.campaign_id is UUID and cannot hold
+// a v2 integer campaign id, so billed-through lives in
+// ad_v2_campaign_billing, keyed by the v2 campaign id: billed (only
+// succeeded charges advance it) plus pending (an in-flight charge),
+// mirroring the legacy succeeded-plus-pending discipline so a
+// concurrent or retried run can never double-charge. A failed charge
+// clears pending without advancing billed, so it rides the next run.
+// Unbilled millicents convert to whole cents (nearest cent); dust
+// below one cent stays unbilled and rides future accrual — the
+// writer bills charged cents x 1000 millicents, never the raw
+// unbilled figure, so no sub-cent amount is ever written off.
+// Stripe's minimum applies in cents, same threshold as the legacy
+// leg: 50 cents. Report mode reads this math and writes nothing.
+// ---------------------------------------------------------------------------
+
+export const V2_MIN_CHARGE_CENTS = 50;
+
+export interface V2CampaignBilling {
+  campaign_id: number;
+  name: string;
+  status: string;
+  spent_millicents: number;
+  billed_millicents: number;
+  pending_millicents: number;
+  unbilled_millicents: number;
+  unbilled_cents: number;
+  unbilled_dollars: number;
+  chargeable: boolean;
+}
+
+export async function unbilledV2ByCampaign(
+  advertiserId: string,
+): Promise<V2CampaignBilling[]> {
+  const rows = await pgQueryStrict<{
+    campaign_id: string; name: string; status: string;
+    spent_millicents: string; billed_millicents: string;
+    pending_millicents: string;
+  }>(
+    `SELECT c.id::text AS campaign_id, c.name, c.status::text AS status,
+            c.lifetime_spend_millicents::text AS spent_millicents,
+            COALESCE(b.billed_millicents, 0)::text AS billed_millicents,
+            COALESCE(b.pending_millicents, 0)::text AS pending_millicents
+       FROM public.ad_campaigns c
+       LEFT JOIN public.ad_v2_campaign_billing b ON b.campaign_id = c.id
+      WHERE c.advertiser_id = $1
+      ORDER BY c.created_at ASC`,
+    [advertiserId],
+  );
+  return rows.map((r) => {
+    const spent = Number(r.spent_millicents ?? 0);
+    const billed = Number(r.billed_millicents ?? 0);
+    const pending = Number(r.pending_millicents ?? 0);
+    const unbilledMillicents = Math.max(0, spent - billed - pending);
+    const unbilledCents = Math.round(unbilledMillicents / 1000);
+    return {
+      campaign_id: Number(r.campaign_id),
+      name: r.name,
+      status: r.status,
+      spent_millicents: spent,
+      billed_millicents: billed,
+      pending_millicents: pending,
+      unbilled_millicents: unbilledMillicents,
+      unbilled_cents: unbilledCents,
+      unbilled_dollars: unbilledCents / 100,
+      chargeable: unbilledCents >= V2_MIN_CHARGE_CENTS,
+    };
+  });
+}
+
+/**
+ * Claim an in-flight v2 charge: set the marker's pending fields to
+ * the transaction row the caller just inserted. The claim wins only
+ * when no charge is already in flight for the campaign (the WHERE
+ * clause); a lost claim returns false and the caller must fail its
+ * transaction row at once so no orphan pending row lingers.
+ */
+export async function claimV2BillingPending(
+  campaignId: number,
+  accountId: string,
+  millicents: number,
+  transactionId: string,
+): Promise<boolean> {
+  const rows = await pgQueryStrict<{ campaign_id: string }>(
+    `INSERT INTO public.ad_v2_campaign_billing
+       (campaign_id, account_id, pending_millicents, pending_transaction_id, updated_at)
+     VALUES ($1, $2, $3, $4, now())
+     ON CONFLICT (campaign_id) DO UPDATE
+       SET account_id = EXCLUDED.account_id,
+           pending_millicents = EXCLUDED.pending_millicents,
+           pending_transaction_id = EXCLUDED.pending_transaction_id,
+           updated_at = now()
+     WHERE ad_v2_campaign_billing.pending_millicents = 0
+     RETURNING campaign_id::text AS campaign_id`,
+    [campaignId, accountId, millicents, transactionId],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Settle a claimed v2 charge. Success folds pending into billed;
+ * failure clears pending without advancing billed. The
+ * pending_transaction_id guard means a settle can only move the
+ * claim it belongs to — a stale or foreign settle changes nothing.
+ */
+export async function settleV2Billing(
+  campaignId: number,
+  transactionId: string,
+  succeeded: boolean,
+): Promise<void> {
+  if (succeeded) {
+    await pgQueryStrict(
+      `UPDATE public.ad_v2_campaign_billing
+          SET billed_millicents = billed_millicents + pending_millicents,
+              pending_millicents = 0,
+              pending_transaction_id = NULL,
+              last_transaction_id = $2,
+              last_charged_at = now(),
+              updated_at = now()
+        WHERE campaign_id = $1 AND pending_transaction_id = $2`,
+      [campaignId, transactionId],
+    );
+  } else {
+    await pgQueryStrict(
+      `UPDATE public.ad_v2_campaign_billing
+          SET pending_millicents = 0,
+              pending_transaction_id = NULL,
+              last_transaction_id = $2,
+              updated_at = now()
+        WHERE campaign_id = $1 AND pending_transaction_id = $2`,
+      [campaignId, transactionId],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The ad account's Stripe customer — attach-or-create, mirroring
 // lib/stripe-customer.ts's discipline: created once, persisted on the
 // account row, never accepted from a request body. Returns null when
