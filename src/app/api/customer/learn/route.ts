@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { pgQuery } from "@/lib/pg";
+import { pgQueryStrict } from "@/lib/pg";
+import { byCurriculumOrder } from "@/lib/lms/pinned";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 
 // ============================================================================
@@ -69,7 +70,7 @@ export async function GET() {
 
     const [profileRows, enrollmentRows, moduleProgressRows, lessonCounts, catalogRows, streakRows, readingRows] =
       await Promise.all([
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT preferred_name, pronouns, bio, avatar_url, timezone,
                   language_preference, education_level, employment_status,
                   career_goals, marketing_opt_in, updated_at
@@ -77,9 +78,9 @@ export async function GET() {
             WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
           [userId],
         ),
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT e.id, e.status, e.delivery_mode, e.enrolled_at, e.completed_at,
-                  e.last_activity_at, e.progress_percentage,
+                  e.last_activity_at, e.progress_percentage, e.course_version_id,
                   c.id AS course_id, c.title AS course_title, c.code AS course_code,
                   c.slug AS course_slug, c.description AS course_description,
                   c.course_type, c.difficulty_level, c.total_estimated_hours,
@@ -91,13 +92,13 @@ export async function GET() {
                      e.enrolled_at DESC`,
           [userId],
         ),
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT enrollment_id, module_id, status, progress_percentage,
                   lessons_completed, lessons_total
              FROM lms.module_progress WHERE learner_user_id = $1`,
           [userId],
         ),
-        pgQuery<{ enrollment_id: string; completed: number; total: number }>(
+        pgQueryStrict<{ enrollment_id: string; completed: number; total: number }>(
           `SELECT enrollment_id,
                   count(*) FILTER (WHERE status = 'completed')::int AS completed,
                   count(*)::int AS total
@@ -105,7 +106,7 @@ export async function GET() {
             GROUP BY enrollment_id`,
           [userId],
         ),
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT id, title, code, slug, description, course_type, difficulty_level,
                   total_estimated_hours, cover_image_url, category,
                   state_board_approved,
@@ -115,14 +116,14 @@ export async function GET() {
              FROM lms.courses WHERE is_published
             ORDER BY sort_order, title`,
         ),
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT enrollment_id, current_streak_days, longest_streak_days,
                   last_active_date, streak_type
              FROM lms.streak_tracking WHERE learner_user_id = $1
             ORDER BY updated_at DESC`,
           [userId],
         ),
-        pgQuery<Record<string, any>>(
+        pgQueryStrict<Record<string, any>>(
           `SELECT id, content_item_id, course_id, lesson_id, resource_id,
                   reading_status, progress_percentage, current_page, total_pages,
                   current_section, time_spent_seconds, last_read_at, completed_at
@@ -137,7 +138,7 @@ export async function GET() {
     // each with its real lesson count.
     const courseIds = [...new Set(enrollmentRows.map((r) => String(r.course_id)))];
     const moduleRows = courseIds.length
-      ? await pgQuery<Record<string, any>>(
+      ? await pgQueryStrict<Record<string, any>>(
           `SELECT m.id, m.course_id, m.title, m.slug, m.sort_order, m.is_required,
                   m.estimated_minutes,
                   (SELECT count(*)::int FROM lms.lessons l
@@ -162,6 +163,57 @@ export async function GET() {
       const list = modulesByCourse.get(String(m.course_id)) ?? [];
       list.push(m);
       modulesByCourse.set(String(m.course_id), list);
+    }
+
+    // Pinned-version serving (lib/lms/pinned): an enrollment's module
+    // list comes from the version it pins — its modules and lesson
+    // counts are the snapshot's, not the live tables a republish may
+    // have rewritten. Snapshot rows carry draft-time is_published
+    // flags, so lesson counts count every snapshot lesson in the
+    // module (the snapshot IS the published curriculum).
+    const pinnedModulesByCourse = new Map<string, Record<string, any>[]>();
+    const pinnedVersionIds = [
+      ...new Set(
+        enrollmentRows
+          .map((r) => r.course_version_id)
+          .filter(Boolean)
+          .map(String),
+      ),
+    ];
+    if (pinnedVersionIds.length) {
+      const versionRows = await pgQueryStrict<{
+        id: string;
+        content_snapshot: any;
+      }>(
+        `SELECT id::text AS id, content_snapshot
+           FROM lms.course_versions
+          WHERE id = ANY($1::uuid[])`,
+        [pinnedVersionIds],
+      );
+      const snapByVersion = new Map(
+        versionRows.map((v) => [String(v.id), v.content_snapshot]),
+      );
+      for (const e of enrollmentRows) {
+        const snap = e.course_version_id
+          ? snapByVersion.get(String(e.course_version_id))
+          : null;
+        if (!snap || typeof snap !== "object") continue;
+        const mods: Record<string, any>[] = Array.isArray(snap.modules)
+          ? snap.modules
+          : [];
+        const lessons: Record<string, any>[] = Array.isArray(snap.lessons)
+          ? snap.lessons
+          : [];
+        pinnedModulesByCourse.set(
+          String(e.course_id),
+          byCurriculumOrder(mods).map((m) => ({
+            ...m,
+            lessons_count: lessons.filter(
+              (l) => String(l.module_id) === String(m.id),
+            ).length,
+          })),
+        );
+      }
     }
 
     const enrollments = enrollmentRows.map((e) => {
@@ -189,7 +241,11 @@ export async function GET() {
           coverImageUrl: e.cover_image_url ? String(e.cover_image_url) : null,
           category: e.category ? String(e.category) : null,
         },
-        modules: (modulesByCourse.get(String(e.course_id)) ?? []).map((m) => {
+        modules: (
+          pinnedModulesByCourse.get(String(e.course_id)) ??
+          modulesByCourse.get(String(e.course_id)) ??
+          []
+        ).map((m) => {
           const p = progressByKey.get(`${e.id}:${m.id}`);
           return {
             id: String(m.id),
@@ -290,7 +346,7 @@ export async function GET() {
       communityResourceRows,
       resourceDirectoryRows,
     ] = await Promise.all([
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, title, audience_scope, published_at, body
            FROM lms.announcements
           WHERE is_published
@@ -299,7 +355,7 @@ export async function GET() {
           LIMIT 10`,
         [courseIds],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, sender_type, message_body, is_read, created_at
            FROM lms.in_app_messages
           WHERE recipient_id = $1
@@ -307,7 +363,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT c.id, c.title, c.conversation_type, c.last_message_at
            FROM lms.conversations c
            JOIN lms.conversation_participants p
@@ -317,7 +373,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, title, notification_type, category, priority, is_read, created_at
            FROM lms.notification_center
           WHERE user_id = $1
@@ -325,7 +381,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, title, notification_type, priority, is_read, created_at
            FROM lms.user_notifications
           WHERE user_id = $1
@@ -333,14 +389,14 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, category, preferred_channel, enabled
            FROM lms.notification_preferences
           WHERE user_id = $1
           ORDER BY category`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, reminder_type, scheduled_for, delivered
            FROM lms.learner_reminders
           WHERE user_id = $1
@@ -348,7 +404,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, check_in_date, mood_rating, stress_level, sleep_quality, follow_up_status
            FROM lms.learner_wellness_checkins
           WHERE learner_user_id = $1
@@ -356,7 +412,7 @@ export async function GET() {
           LIMIT 10`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, check_in_date, check_in_type, topics_discussed, mood_assessment
            FROM lms.navigator_check_ins
           WHERE learner_user_id = $1
@@ -364,14 +420,14 @@ export async function GET() {
           LIMIT 10`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, resource_name, resource_type, organization_name, service_area
            FROM lms.community_resources
           WHERE is_active
           ORDER BY resource_name
           LIMIT 25`,
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, resource_name, resource_type, provider_organization,
                 contact_phone, contact_email, city, state
            FROM lms.resource_directory
@@ -463,7 +519,7 @@ export async function GET() {
       sharedLinkRows,
       storageUsageRows,
     ] = await Promise.all([
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, name, folder_type, course_id, file_count,
                 total_size_bytes, is_shared
            FROM lms.file_folders
@@ -472,7 +528,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, file_name, file_type, file_size_bytes, upload_status,
                 is_starred, download_count, created_at
            FROM lms.file_uploads
@@ -481,7 +537,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, resource_type, access_level, is_password_protected,
                 expires_at, max_views, current_views, is_active
            FROM lms.shared_links
@@ -490,7 +546,7 @@ export async function GET() {
           LIMIT 25`,
         [userId],
       ),
-      pgQuery<Record<string, any>>(
+      pgQueryStrict<Record<string, any>>(
         `SELECT id, total_files, total_size_bytes, storage_limit_bytes,
                 last_calculated_at
            FROM lms.storage_usage
@@ -621,7 +677,7 @@ export async function POST(req: Request) {
       return noStore({ error: "course_required", message: "Choose a course to enroll in." }, 400);
     }
 
-    const courseRows = await pgQuery<Record<string, any>>(
+    const courseRows = await pgQueryStrict<Record<string, any>>(
       `SELECT id, tenant_id, title, is_published, delivery_modes
          FROM lms.courses WHERE id = $1::uuid`,
       [courseId],
@@ -639,7 +695,7 @@ export async function POST(req: Request) {
 
     // The version the enrollment pins: the current published version,
     // else the highest-numbered published one.
-    const versionRows = await pgQuery<{ id: string }>(
+    const versionRows = await pgQueryStrict<{ id: string }>(
       `SELECT id FROM lms.course_versions
         WHERE course_id = $1::uuid AND status = 'published'
         ORDER BY is_current DESC, version_number DESC
@@ -658,7 +714,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const existingRows = await pgQuery<{ id: string }>(
+    const existingRows = await pgQueryStrict<{ id: string }>(
       `SELECT id FROM lms.enrollments
         WHERE learner_user_id = $1 AND course_id = $2::uuid
           AND status NOT IN ('dropped', 'withdrawn', 'cancelled')
@@ -672,7 +728,7 @@ export async function POST(req: Request) {
     const modes = Array.isArray(course.delivery_modes) ? course.delivery_modes : [];
     const deliveryMode = modes.length ? String(modes[0]) : "self_paced";
 
-    const inserted = await pgQuery<{ id: string }>(
+    const inserted = await pgQueryStrict<{ id: string }>(
       `INSERT INTO lms.enrollments
          (id, tenant_id, learner_user_id, course_id, course_version_id,
           delivery_mode, status, enrolled_at, progress_percentage,

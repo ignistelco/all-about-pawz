@@ -67,7 +67,7 @@ export default function AdminDocsSection({ params }: { params: Promise<{ domain:
   };
 
   if (loading) return <div className="p-6 text-[13px] text-muted-foreground">Loading…</div>;
-  if (error) return <div className="p-6"><p className="text-[13px] text-red-700">{error}</p></div>;
+  if (error) throw new Error(error);
   if (!section) return <div className="p-6"><p className="text-[13px] text-muted-foreground">Section not found.</p></div>;
 
   return (

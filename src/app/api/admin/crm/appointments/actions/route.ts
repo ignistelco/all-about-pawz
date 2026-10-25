@@ -64,7 +64,7 @@ import {
   normalizeTransitionState,
   type LensAudience,
 } from "@/lib/capabilities/transitions";
-import { pgExec, pgQuery } from "@/lib/pg";
+import { pgExec, pgQuery, pgQueryStrict } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
 import { accrueCommissionsForAppointment, runnerFromPool } from "@/lib/crm/commissions";
@@ -72,6 +72,29 @@ import { applyBookingFee, type BookingFeeResult } from "@/lib/crm/booking-fees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Existence reads in this route must NOT inherit pgQuery's soft-failure
+// semantics ([] on error): under a stalled pooler the empty result was
+// reported to the desk as "Appointment not found" / "Staff member not
+// found" for records that exist (observed live 2026-10-25 — requests
+// hanging ~60s returned false 404s; the identical call at ~1s returned
+// the correct transition verdict). A failed existence read surfaces as
+// 503 with nothing changed — the straight-line rule: a read succeeds or
+// it throws, it never disguises a failure as an empty result.
+async function mustRead<T>(text: string, params: unknown[]): Promise<T[] | null> {
+  try {
+    return await pgQueryStrict<T>(text, params);
+  } catch {
+    return null;
+  }
+}
+
+function dbUnavailable() {
+  return NextResponse.json(
+    { ok: false, error: "Database unavailable — nothing was changed." },
+    { status: 503 },
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Customer email context for an appointment — joins the CRM record to the
@@ -256,10 +279,11 @@ export async function POST(req: NextRequest) {
       if (!appointmentId) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
-      const rows = await pgQuery<{ status: string }>(
+      const rows = await mustRead<{ status: string }>(
         `SELECT status FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
+      if (rows === null) return dbUnavailable();
       if (rows.length === 0) {
         return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
       }
@@ -317,11 +341,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
       const { isWaitingCheckin } = await import("@/lib/booking/commitment");
-      const rows = await pgQuery<{ status: string; starts_at: string | null; checked_in_at: string | null }>(
+      const rows = await mustRead<{ status: string; starts_at: string | null; checked_in_at: string | null }>(
         `SELECT status, starts_at::text AS starts_at, checked_in_at::text AS checked_in_at
            FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
+      if (rows === null) return dbUnavailable();
       if (rows.length === 0) {
         return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
       }
@@ -339,10 +364,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
       // Fetch the current status for the history record
-      const currentRows = await pgQuery<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null; assigned_groomer_id: string | null }>(
+      const currentRows = await mustRead<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null; assigned_groomer_id: string | null }>(
         `SELECT status, customer_id, starts_at::text AS starts_at, appointment_number, source_appointment_id, assigned_groomer_id::text AS assigned_groomer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
+      if (currentRows === null) return dbUnavailable();
       if (currentRows.length === 0) {
         return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
       }
@@ -684,7 +710,7 @@ export async function POST(req: NextRequest) {
 
       case "duplicate": {
         const appointmentId = String(payload.appointment_id || "");
-        const origRows = await pgQuery<{
+        const origRows = await mustRead<{
           customer_id: string | null; location_id: string | null; assigned_groomer_id: string | null;
           starts_at: string; ends_at: string; service_type_confirmed: string | null;
           deposit_amount: string | null; subtotal: string | null; total: string | null;
@@ -697,6 +723,7 @@ export async function POST(req: NextRequest) {
              FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
           [appointmentId, tenant],
         );
+        if (origRows === null) return dbUnavailable();
         if (origRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
         }
@@ -894,11 +921,12 @@ export async function POST(req: NextRequest) {
         if (!appointmentId || amountCents <= 0) {
           return NextResponse.json({ ok: false, error: "appointment_id and a positive amount are required" }, { status: 400 });
         }
-        const apptRows = await pgQuery<{ customer_id: string; total: string; amount_paid: string; appointment_number: string | null }>(
+        const apptRows = await mustRead<{ customer_id: string; total: string; amount_paid: string; appointment_number: string | null }>(
           `SELECT customer_id::text, total::text, amount_paid::text, appointment_number
              FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
           [appointmentId, tenant],
         );
+        if (apptRows === null) return dbUnavailable();
         if (apptRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
         }
@@ -984,10 +1012,11 @@ export async function POST(req: NextRequest) {
           thank_you: { set: "thank_you_sent_at = now()", label: "Checkout + Thank You Note" },
         };
         const m = MILESTONE_SQL[shortAction];
-        const cur = await pgQuery<{ status: string }>(
+        const cur = await mustRead<{ status: string }>(
           `SELECT status FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
           [appointmentId, tenant],
         );
+        if (cur === null) return dbUnavailable();
         if (cur.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
         }
@@ -1020,18 +1049,20 @@ export async function POST(req: NextRequest) {
         if (!appointmentId || !serviceId) {
           return NextResponse.json({ ok: false, error: "appointment_id and service_id are required" }, { status: 400 });
         }
-        const svcRows = await pgQuery<{ name: string; price: string }>(
+        const svcRows = await mustRead<{ name: string; price: string }>(
           `SELECT name, default_price::text AS price FROM public.crm_services WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
           [tenant, serviceId],
         );
+        if (svcRows === null) return dbUnavailable();
         if (svcRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Service not found for this tenant" }, { status: 404 });
         }
         const price = Number(svcRows[0].price) || 0;
-        const apptRows = await pgQuery<{ total: string; amount_paid: string }>(
+        const apptRows = await mustRead<{ total: string; amount_paid: string }>(
           `SELECT total::text, amount_paid::text FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
           [appointmentId, tenant],
         );
+        if (apptRows === null) return dbUnavailable();
         if (apptRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
         }
@@ -1076,10 +1107,11 @@ export async function POST(req: NextRequest) {
         if (!appointmentId || !staffId) {
           return NextResponse.json({ ok: false, error: "appointment_id and staff_id are required" }, { status: 400 });
         }
-        const staffRows = await pgQuery<{ id: string; display_name: string | null; role: string | null; is_groomer: boolean; is_active: boolean }>(
+        const staffRows = await mustRead<{ id: string; display_name: string | null; role: string | null; is_groomer: boolean; is_active: boolean }>(
           `SELECT id::text AS id, display_name, role, is_groomer, is_active FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2`,
           [staffId, tenant],
         );
+        if (staffRows === null) return dbUnavailable();
         if (staffRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Staff member not found for this tenant" }, { status: 404 });
         }
@@ -1091,10 +1123,11 @@ export async function POST(req: NextRequest) {
         if (!staff.is_groomer && !groomerRoles.includes(String(staff.role || "").toLowerCase())) {
           return NextResponse.json({ ok: false, error: "Staff member is not a groomer" }, { status: 422 });
         }
-        const apptRows = await pgQuery<{ status: string; customer_id: string | null; assigned_groomer_id: string | null }>(
+        const apptRows = await mustRead<{ status: string; customer_id: string | null; assigned_groomer_id: string | null }>(
           `SELECT status, customer_id, assigned_groomer_id::text AS assigned_groomer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
           [appointmentId, tenant],
         );
+        if (apptRows === null) return dbUnavailable();
         if (apptRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
         }

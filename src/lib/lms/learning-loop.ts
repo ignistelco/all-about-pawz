@@ -56,7 +56,12 @@
 // markup would be an XSS door the moment drafted content lands.
 // ============================================================================
 
-import { getPg, pgQuery } from "@/lib/pg";
+import { getPg, pgQuery, pgQueryStrict } from "@/lib/pg";
+import {
+  pinnedVersionById,
+  byCurriculumOrder,
+  byBlockOrder,
+} from "@/lib/lms/pinned";
 import { signMuxToken, MuxSigningKeyError } from "@/lib/mux";
 import { recordXapiStatement } from "@/lib/lms/xapi";
 
@@ -204,20 +209,22 @@ export async function reconcileProgress(input: {
 
 interface EnrollmentRow {
   id: string;
+  courseVersionId: string | null;
 }
 
 async function activeEnrollment(
   learnerUserId: string,
   courseId: string,
 ): Promise<EnrollmentRow | null> {
-  const rows = await pgQuery<{ id: string }>(
-    `SELECT id FROM lms.enrollments
+  const rows = await pgQueryStrict<{ id: string; course_version_id: string | null }>(
+    `SELECT id, course_version_id FROM lms.enrollments
       WHERE learner_user_id = $1 AND course_id = $2 AND ${ACTIVE_ENROLLMENT}
       ORDER BY enrolled_at ASC
       LIMIT 1`,
     [learnerUserId, courseId],
   );
-  return rows[0] ?? null;
+  const r = rows[0];
+  return r ? { id: r.id, courseVersionId: r.course_version_id } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -279,7 +286,7 @@ export async function getLessonDetail(
   learnerUserId: string,
   lessonId: string,
 ): Promise<LessonDetailResult> {
-  const rows = await pgQuery<Record<string, any>>(
+  const rows = await pgQueryStrict<Record<string, any>>(
     `SELECT l.id, l.title, l.description, l.lesson_type, l.content_body,
             l.estimated_minutes, l.is_required, l.is_published,
             m.id AS module_id, m.title AS module_title,
@@ -291,35 +298,78 @@ export async function getLessonDetail(
       WHERE l.id = $1`,
     [lessonId],
   );
-  const lesson = rows[0];
-  if (!lesson) return { ok: false, reason: "not_found" };
+  const liveLesson = rows[0];
+  if (!liveLesson) return { ok: false, reason: "not_found" };
 
-  const enrollment = await activeEnrollment(learnerUserId, String(lesson.course_id));
+  const enrollment = await activeEnrollment(learnerUserId, String(liveLesson.course_id));
   if (!enrollment) return { ok: false, reason: "not_enrolled" };
 
-  const [blockRows, progressRows, siblingRows, quizRows] = await Promise.all([
-    pgQuery<Record<string, any>>(
-      `SELECT id, block_type, title, body, content, sort_order, is_required
-         FROM lms.content_blocks
-        WHERE lesson_id = $1
-        ORDER BY sort_order, created_at`,
-      [lessonId],
-    ),
-    pgQuery<Record<string, any>>(
+  // Pinned-version serving (lib/lms/pinned): when the enrollment pins a
+  // version, the lesson, its module, its blocks and its siblings come
+  // from that version's snapshot — a later republish must not rewrite
+  // this learner's course. A lesson absent from the pinned snapshot is
+  // not part of this learner's course at all. Progress and quick checks
+  // are not versioned content and keep reading live in both branches.
+  const pinned = enrollment.courseVersionId
+    ? await pinnedVersionById(enrollment.courseVersionId)
+    : null;
+
+  let lesson: Record<string, any>;
+  let blockRows: Record<string, any>[];
+  let siblingRows: Record<string, any>[];
+  if (pinned) {
+    const snapLesson = pinned.lessons.find((l) => String(l.id) === lessonId);
+    if (!snapLesson) return { ok: false, reason: "not_found" };
+    const snapModule = pinned.modules.find(
+      (m) => String(m.id) === String(snapLesson.module_id),
+    );
+    lesson = {
+      ...snapLesson,
+      // The snapshot IS the published curriculum for this learner, even
+      // though the copied rows still carry their draft-time flags.
+      is_published: true,
+      module_title: snapModule?.title ?? liveLesson.module_title,
+      module_published: true,
+      course_id: String(liveLesson.course_id),
+      course_title: pinned.course?.title ?? liveLesson.course_title,
+    };
+    blockRows = byBlockOrder(
+      pinned.blocks.filter((b) => String(b.lesson_id) === lessonId),
+    );
+    siblingRows = byCurriculumOrder(
+      pinned.lessons.filter(
+        (l) => String(l.module_id) === String(snapLesson.module_id),
+      ),
+    ).map((l) => ({ id: l.id, title: l.title, is_published: true }));
+  } else {
+    lesson = liveLesson;
+    [blockRows, siblingRows] = await Promise.all([
+      pgQueryStrict<Record<string, any>>(
+        `SELECT id, block_type, title, body, content, sort_order, is_required
+           FROM lms.content_blocks
+          WHERE lesson_id = $1
+          ORDER BY sort_order, created_at`,
+        [lessonId],
+      ),
+      pgQueryStrict<Record<string, any>>(
+        `SELECT id, title, is_published
+           FROM lms.lessons
+          WHERE module_id = $1
+          ORDER BY sort_order, title`,
+        [String(lesson.module_id)],
+      ),
+    ]);
+  }
+
+  const [progressRows, quizRows] = await Promise.all([
+    pgQueryStrict<Record<string, any>>(
       `SELECT status, progress_percentage, completed_at
          FROM lms.lesson_progress
         WHERE lesson_id = $1 AND learner_user_id = $2
         LIMIT 1`,
       [lessonId, learnerUserId],
     ),
-    pgQuery<Record<string, any>>(
-      `SELECT id, title, is_published
-         FROM lms.lessons
-        WHERE module_id = $1
-        ORDER BY sort_order, title`,
-      [String(lesson.module_id)],
-    ),
-    pgQuery<Record<string, any>>(
+    pgQueryStrict<Record<string, any>>(
       `SELECT id, title, quiz_type, is_published, passing_score
          FROM lms.quizzes
         WHERE lesson_id = $1

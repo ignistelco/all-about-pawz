@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   if (gate) return gate;
   const q = adminQuery(req);
   return adminList(TABLE, {
+    preGated: true,
     tenantId: resolveTenantId(req),
     schema: SCHEMA,
     search: q.search,
@@ -35,5 +36,5 @@ export async function POST(req: NextRequest) {
   }
   // Default next_run_on to starts_on when not provided
   if (!body.next_run_on && body.starts_on) body.next_run_on = body.starts_on;
-  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req), schema: SCHEMA });
+  return adminCreate(TABLE, body, { preGated: true, tenantId: resolveTenantId(req), schema: SCHEMA });
 }

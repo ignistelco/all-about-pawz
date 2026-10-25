@@ -27,9 +27,14 @@ import { requireAdminApi } from "@/lib/admin/gate";
 // requireCapabilityApi (capability + optional module leg) is the gate
 // for migrated routes (admin/permissions, admin/settings/roles, admin
 // crm appointments actions). The generic list/get/create helpers below
-// keep their requireAdminApi gate; their callers' capability gates are
-// what changed, so a generic helper never becomes a second guard
-// system beside the capability one.
+// keep their requireAdminApi gate for callers that bring no gate of
+// their own. ONE DEFINITION PER GATE (workspace rule): a route that
+// has already satisfied its own gate (requireModuleApi /
+// requireCapabilityApi) for this request passes preGated so the helper
+// does not stack a second, DIFFERENT gate on top — the stacked
+// admin-only recheck silently refused module-granted staff (e.g. a
+// tenant accountant) from the very Books lists their route gate had
+// just admitted (found 2026-10-25, Track 4 accountant walk).
 export { requireCapabilityApi } from "@/lib/capabilities/guards";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 import { SESSION_COOKIE_NAME, verifySessionToken, isSupabaseAdmin } from "@/lib/pawz-auth";
@@ -108,6 +113,9 @@ export function resolveTenantId(req?: Request): string {
 }
 
 export interface AdminListOpts {
+  /** The calling route already satisfied its gate for this request —
+   *  the helper must not re-gate with a different definition. */
+  preGated?: boolean;
   schema?: string;
   search?: string;
   searchCols?: string[];
@@ -123,6 +131,8 @@ export interface AdminListOpts {
 }
 
 export interface AdminRowOpts {
+  /** See AdminListOpts.preGated — one definition per gate. */
+  preGated?: boolean;
   schema?: string;
   legacyKey?: string;
   noTenant?: boolean;
@@ -424,7 +434,7 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
   // read route funnels through here, and until now none of them had a
   // code gate — layout-level gating only. A non-admin caller must be
   // refused before any row is read.
-  const gate = await requireAdminApi();
+  const gate = opts.preGated ? null : await requireAdminApi();
   if (gate) return gate;
   const {
     schema = "public",
@@ -482,7 +492,7 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
 export async function adminGet(table: string, id: string, opts: AdminRowOpts = {}) {
   // Admin gate (same as adminList above): every generic admin single-row
   // read funnels through here.
-  const gate = await requireAdminApi();
+  const gate = opts.preGated ? null : await requireAdminApi();
   if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsGet(table, id, opts);
@@ -514,7 +524,7 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
   // code gate — layout-level gating only. A non-admin caller must be
   // refused before any row is written, including on the lms-schema
   // pg-native path below.
-  const gate = await requireAdminApi();
+  const gate = opts.preGated ? null : await requireAdminApi();
   if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsCreate(table, body, opts);
@@ -547,7 +557,7 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
 }
 
 export async function adminUpdate(table: string, id: string, body: any, opts: AdminRowOpts = {}) {
-  const gate = await requireAdminApi();
+  const gate = opts.preGated ? null : await requireAdminApi();
   if (gate) return gate;
   const { schema = "public", legacyKey, noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsUpdate(table, id, body, opts);
@@ -580,7 +590,7 @@ export async function adminUpdate(table: string, id: string, body: any, opts: Ad
 }
 
 export async function adminDelete(table: string, id: string, opts: AdminRowOpts = {}) {
-  const gate = await requireAdminApi();
+  const gate = opts.preGated ? null : await requireAdminApi();
   if (gate) return gate;
   const { schema = "public", noTenant = false, pk = "id" } = opts;
   if (schema === "lms") return lmsDelete(table, id, opts);
@@ -612,7 +622,11 @@ export function adminQuery(req: Request) {
     limit: Number.isFinite(limit) ? limit : 100,
     offset: Number.isFinite(offset) ? offset : 0,
     filters: Object.fromEntries(
-      [...searchParams.entries()].filter(([k]) => !["search", "limit", "offset", "order"].includes(k)),
+      // "include" is a route-level expansion directive (e.g. the journal's
+      // include=lines), never a column filter — passing it through made
+      // PostgREST filter on a nonexistent `include` column and emptied
+      // the Books / General Ledger surface (verified live 2026-10-25).
+      [...searchParams.entries()].filter(([k]) => !["search", "limit", "offset", "order", "include"].includes(k)),
     ),
     order: searchParams.get("order") || undefined,
   };

@@ -53,6 +53,11 @@
 // ============================================================================
 
 import { pgQuery, pgQueryStrict } from "@/lib/pg";
+import {
+  pinnedVersionForEnrollment,
+  byCurriculumOrder,
+  byBlockOrder,
+} from "@/lib/lms/pinned";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { setLessonProgress } from "@/lib/lms/learning-loop";
 import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
@@ -135,7 +140,10 @@ export interface VisibleCourse {
 }
 
 export async function visibleCourses(userId: string): Promise<VisibleCourse[]> {
-  const rows = await pgQuery<Record<string, any>>(
+  // Strict: a failed read must surface as an error at the caller, never
+  // as an empty classroom (pgQuery's []-on-failure made a stalled DB
+  // render as "you have no courses" — observed live 2026-10-25).
+  const rows = await pgQueryStrict<Record<string, any>>(
     `SELECT e.id AS enrollment_id, e.status AS enrollment_status,
             e.enrolled_at, e.tenant_id,
             c.id AS course_id, c.title, c.code, c.category, c.course_type,
@@ -193,7 +201,7 @@ export interface CatalogCourse {
 // gate (a published curriculum version must exist); the enrollment itself
 // runs through POST /api/customer/learn, the same write the portal uses.
 export async function publishedCatalog(userId: string): Promise<CatalogCourse[]> {
-  const rows = await pgQuery<Record<string, any>>(
+  const rows = await pgQueryStrict<Record<string, any>>(
     `SELECT c.id AS course_id, c.title, c.code, c.category, c.course_type,
             c.difficulty_level, c.description, c.state_board_approved,
             (SELECT count(*) FROM lms.modules m WHERE m.course_id = c.id) AS module_count,
@@ -266,19 +274,35 @@ function blockText(block: Record<string, any>): string {
   return "";
 }
 
-export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
+export async function loadCourseWork(
+  courseUuid: string,
+  learnerUserId?: string,
+): Promise<CourseWork> {
+  // Pinned-version serving (lib/lms/pinned): with a learner, the course
+  // structure and lesson content come from the version their enrollment
+  // pins — not the live tables a republish may have rewritten.
+  // Assignments and quizzes are not versioned and keep reading live.
+  // All reads strict: failure throws to the caller's error surface
+  // instead of rendering as an empty course.
+  const pinned = learnerUserId
+    ? await pinnedVersionForEnrollment(learnerUserId, courseUuid)
+    : null;
   const [courseRows, moduleRows, assignmentRows] = await Promise.all([
-    pgQuery<Record<string, any>>(
-      `SELECT description FROM lms.courses WHERE id = $1::uuid LIMIT 1`,
-      [courseUuid],
-    ),
-    pgQuery<Record<string, any>>(
-      `SELECT id, title FROM lms.modules
-        WHERE course_id = $1::uuid
-        ORDER BY sort_order, title`,
-      [courseUuid],
-    ),
-    pgQuery<Record<string, any>>(
+    pinned
+      ? Promise.resolve([{ description: pinned.course?.description ?? null }])
+      : pgQueryStrict<Record<string, any>>(
+          `SELECT description FROM lms.courses WHERE id = $1::uuid LIMIT 1`,
+          [courseUuid],
+        ),
+    pinned
+      ? Promise.resolve(byCurriculumOrder(pinned.modules))
+      : pgQueryStrict<Record<string, any>>(
+          `SELECT id, title FROM lms.modules
+            WHERE course_id = $1::uuid
+            ORDER BY sort_order, title`,
+          [courseUuid],
+        ),
+    pgQueryStrict<Record<string, any>>(
       `SELECT id, title, instructions, assignment_type
          FROM lms.assignments
         WHERE course_id = $1::uuid AND is_published
@@ -292,25 +316,35 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
   const checkItems: WorkItem[] = [];
 
   for (const mod of moduleRows) {
-    const lessons = await pgQuery<Record<string, any>>(
-      `SELECT id, title, content_body, description
-         FROM lms.lessons
-        WHERE module_id = $1::uuid
-        ORDER BY sort_order, title`,
-      [String(mod.id)],
-    );
+    const lessons = pinned
+      ? byCurriculumOrder(
+          pinned.lessons.filter((l) => String(l.module_id) === String(mod.id)),
+        )
+      : await pgQueryStrict<Record<string, any>>(
+          `SELECT id, title, content_body, description
+             FROM lms.lessons
+            WHERE module_id = $1::uuid
+            ORDER BY sort_order, title`,
+          [String(mod.id)],
+        );
     for (const lesson of lessons) {
       const lessonId = String(lesson.id);
       const lessonIndex = sections.length;
       const [blocks, quizzes] = await Promise.all([
-        pgQuery<Record<string, any>>(
-          `SELECT block_type, title, body, content
-             FROM lms.content_blocks
-            WHERE lesson_id = $1::uuid
-            ORDER BY sort_order, created_at`,
-          [lessonId],
-        ),
-        pgQuery<Record<string, any>>(
+        pinned
+          ? Promise.resolve(
+              byBlockOrder(
+                pinned.blocks.filter((b) => String(b.lesson_id) === lessonId),
+              ),
+            )
+          : pgQueryStrict<Record<string, any>>(
+              `SELECT block_type, title, body, content
+                 FROM lms.content_blocks
+                WHERE lesson_id = $1::uuid
+                ORDER BY sort_order, created_at`,
+              [lessonId],
+            ),
+        pgQueryStrict<Record<string, any>>(
           `SELECT id, title FROM lms.quizzes
             WHERE lesson_id = $1::uuid
             ORDER BY created_at`,
@@ -337,7 +371,7 @@ export async function loadCourseWork(courseUuid: string): Promise<CourseWork> {
 
       const checks: string[] = [];
       for (const quiz of quizzes) {
-        const questions = await pgQuery<Record<string, any>>(
+        const questions = await pgQueryStrict<Record<string, any>>(
           `SELECT qb.id AS question_id, qb.question_text
              FROM lms.quiz_questions qq
              JOIN lms.question_bank qb ON qb.id = qq.question_id

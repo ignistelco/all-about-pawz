@@ -40,6 +40,8 @@ export default function LabResultsPage() {
     })().catch(() => setError('Could not load lab results.'));
   }, []);
 
+  // A failed read throws to the error boundary — no designed failure wall (standing rule).
+  if (error) throw new Error(error);
   return (
     <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
       <Link href="/customer/health/telemedicine" className="text-sm text-primary hover:underline">

@@ -11,9 +11,9 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("purchasing", "read");
   if (denied) return denied;
   const id = req.nextUrl.searchParams.get("id");
-  if (id) return adminGet(TABLE, id, { tenantId: resolveTenantId(req),  legacyKey: "vendor" });
+  if (id) return adminGet(TABLE, id, { preGated: true, tenantId: resolveTenantId(req),  legacyKey: "vendor" });
   const q = adminQuery(req);
-  return adminList(TABLE, { tenantId: resolveTenantId(req), 
+  return adminList(TABLE, { preGated: true, tenantId: resolveTenantId(req), 
     search: q.search,
     searchCols: ["name", "code", "email", "contact_name"],
     limit: q.limit,
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("purchasing", "write");
   if (denied) return denied;
   const body = await req.json().catch(() => null);
-  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req),  legacyKey: "vendor" });
+  return adminCreate(TABLE, body, { preGated: true, tenantId: resolveTenantId(req),  legacyKey: "vendor" });
 }
 
 // PATCH /api/admin/vendors?id= -> update
@@ -39,7 +39,7 @@ export async function PATCH(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   const body = await req.json().catch(() => null);
-  return adminUpdate(TABLE, id, body, { tenantId: resolveTenantId(req),  legacyKey: "vendor" });
+  return adminUpdate(TABLE, id, body, { preGated: true, tenantId: resolveTenantId(req),  legacyKey: "vendor" });
 }
 
 // DELETE /api/admin/vendors?id=
@@ -48,5 +48,5 @@ export async function DELETE(req: NextRequest) {
   if (denied) return denied;
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-  return adminDelete(TABLE, id, { tenantId: resolveTenantId(req) });
+  return adminDelete(TABLE, id, { preGated: true, tenantId: resolveTenantId(req) });
 }

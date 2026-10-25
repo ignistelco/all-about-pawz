@@ -75,7 +75,7 @@ export default function AdminDocsDomain({ params }: { params: Promise<{ domain: 
   const audienceLabel = (slug: string) => audiences.find((x) => x.slug === slug)?.label || slug;
 
   if (loading) return <div className="p-6 text-[13px] text-muted-foreground">Loading…</div>;
-  if (error) return <div className="p-6"><p className="text-[13px] text-red-700">{error}</p></div>;
+  if (error) throw new Error(error);
   if (!domain) return <div className="p-6"><p className="text-[13px] text-muted-foreground">Domain not found.</p></div>;
 
   return (

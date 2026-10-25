@@ -4,7 +4,11 @@ import { repo } from "@/lib/repo";
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile";
 import pg from "pg";
 import { toTransactionPooler } from "@/lib/pg";
-import { resolveTenantId } from "@/lib/tenant-id";
+// Caller-scoped tenant resolution (bound selection → session home
+// tenant → master), like every sibling admin route — NOT the env-only
+// platform resolver in lib/tenant-id: a franchise tenant admin must see
+// THEIR deposits registry, not headquarters' (2026-10-25 walk).
+import { resolveTenantId } from "@/lib/admin-api";
 
 // GET /api/admin/deposits
 //
@@ -23,7 +27,7 @@ export async function GET(req: NextRequest) {
   // customer credit — never limbo), so this registry never shows a
   // deposit nobody has decided about. Best-effort, never blocks.
   await reconcilePastDueBookingDeposits(
-    resolveTenantId(),
+    resolveTenantId(req),
   ).catch(() => {});
 
   // ?audit=1 — recent deposit-related audit events from acct_audit_log (real, no fakes)
@@ -31,16 +35,16 @@ export async function GET(req: NextRequest) {
     try {
       const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
       if (!cs) return NextResponse.json({ audit: [] });
-      const TENANT_ID = resolveTenantId();
+      const TENANT_ID = resolveTenantId(req);
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();
       try {
         const res = await client.query(
-          `SELECT id::text, created_at::text AS created_at, action, table_name, record_id,
+          `SELECT id::text, event_time::text AS created_at, action, table_name, record_id,
                   after_data::text AS after_data
              FROM public.acct_audit_log
             WHERE tenant_id = $1 AND table_name = 'commerce_deposits'
-            ORDER BY created_at DESC LIMIT 20`,
+            ORDER BY event_time DESC LIMIT 20`,
           [TENANT_ID],
         );
         const audit = res.rows.map((r: any) => {
@@ -81,7 +85,7 @@ export async function GET(req: NextRequest) {
 
     const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
     if (cs) {
-      const TENANT_ID = resolveTenantId();
+      const TENANT_ID = resolveTenantId(req);
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();
       try {

@@ -35,6 +35,21 @@ export async function requireAdminApi(): Promise<NextResponse | null> {
   // where it actually matters.
   if (process.env.ALLOW_OPEN_ADMIN_API === "1" && process.env.NODE_ENV !== "production") return null
   try {
+    // Impersonation isolation: while a MARKED impersonation session is
+    // the live pawz_session, it is the governing credential for this
+    // gate. The admin of record's own sign-in artifacts — the Supabase
+    // auth cookie the same browser still holds — must not silently
+    // re-confer admin API access, or the entered session is scoped in
+    // name only (verified live 2026-10-25: an impersonated groomer
+    // session read the admin impersonation oversight list through the
+    // leftover Supabase cookie; the same session carrying only the
+    // marked pawz token was correctly refused). A marked session whose
+    // target grant is itself admin still passes via the portal leg.
+    const payload = verifySessionToken((await cookies()).get(SESSION_COOKIE_NAME)?.value)
+    if (payload?.impersonation) {
+      if (await isPortalAdmin()) return null
+      return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 })
+    }
     if (await isAdmin()) return null
     if (await isPortalAdmin()) return null
     return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 })

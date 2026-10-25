@@ -123,7 +123,7 @@ async function snapshot(userId: string, learnerName: string) {
   const assignments: { courseId: number; assignmentKey: string; status: string }[] = [];
   for (const course of courses) {
     const states = statesResult.states.get(course.uuid);
-    const work = await loadCourseWork(course.uuid);
+    const work = await loadCourseWork(course.uuid, userId);
     for (const item of allWorkItems(work)) {
       assignments.push({
         courseId: course.numericId,

@@ -220,7 +220,7 @@ export async function POST(request: NextRequest) {
       return fail("A school-day break is active. Resume that break before starting instructional work.");
     }
 
-    const work = await loadCourseWork(course.uuid);
+    const work = await loadCourseWork(course.uuid, userId);
 
     if (body.command === "OPEN_DAY") {
       const mode = ["SPRINT", "SHIFT", "FULL_DAY"].includes(body.mode) ? body.mode : "SPRINT";

@@ -52,6 +52,8 @@ export default function AdminTelemedCommercialPage() {
     })().catch(() => setError('Could not load the commercial instruments.'));
   }, []);
 
+  // A failed read throws to the error boundary — no designed failure wall (standing rule).
+  if (error) throw new Error(error);
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">
