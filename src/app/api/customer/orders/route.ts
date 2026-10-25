@@ -127,7 +127,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const mine = (orders as any[])
+    const visible = (orders as any[])
       .filter((o: any) => {
         // Checkout-split children (a multi-seller checkout's per-seller
         // fulfillment records) are NOT separate customer orders: the
@@ -152,8 +152,34 @@ export async function GET(req: NextRequest) {
         const at = a.created_at ? new Date(a.created_at).getTime() : 0;
         const bt = b.created_at ? new Date(b.created_at).getTime() : 0;
         return bt - at;
-      })
-      .map((o: any) => ({
+      });
+
+    // Contract step 8: the persisted fulfillment plan of each order —
+    // ALL its packages (one per seller + origin group), each with its
+    // own lines, state, and (once steps 9–10 write them) tracking.
+    // This is the read model the Order History page renders multiple
+    // tracking numbers from; the scalar tracking fields above stay
+    // as the legacy single-package mirror. Failure-isolated: the
+    // orders list must never break on the plan store. Null
+    // pre-cutover (migration 20261195 unapplied) → field omitted.
+    let packagesByOrder: Map<string, unknown[]> | null = null;
+    try {
+      if (visible.length) {
+        const { readPackagesForOrders } = await import("@/lib/fulfillment/plan");
+        const q = async (sql: string, params: unknown[]) =>
+          (await pgQuery(sql, params as any[])) as Record<string, unknown>[];
+        packagesByOrder = await readPackagesForOrders(
+          q as any,
+          tenant,
+          visible.map((o: any) => String(o.id)),
+        );
+      }
+    } catch (e) {
+      console.error("[GET /api/customer/orders] fulfillment packages read failed:", e);
+      packagesByOrder = null;
+    }
+
+    const mine = visible.map((o: any) => ({
         id: o.id,
         status: o.status || "PENDING",
         paymentStatus: o.payment_status || "UNPAID",
@@ -169,8 +195,8 @@ export async function GET(req: NextRequest) {
         notes: o.notes || "",
         placedAt: o.created_at || null,
         createdAt: o.created_at || null,
-        // Split parents carry their per-seller packages; every other
-        // order simply has no parts list.
+        // Split parents carry their per-seller shipment parts; every
+        // other order simply has no parts list.
         ...(childrenByParent.has(String(o.id))
           ? {
               shipments: buildSplitShipmentParts({
@@ -179,6 +205,11 @@ export async function GET(req: NextRequest) {
                 sellerNames,
               }),
             }
+          : {}),
+        // The persisted fulfillment packages (step 8 read model) —
+        // every package of the order, not only split parts.
+        ...(packagesByOrder
+          ? { packages: packagesByOrder.get(String(o.id)) || [] }
           : {}),
         items: [
           ...(items as any[])

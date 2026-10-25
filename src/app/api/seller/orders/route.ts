@@ -73,6 +73,8 @@ export async function GET(req: NextRequest) {
                 (ROUND((regexp_match(COALESCE(NULLIF(o.total_amount, ''), o.subtotal, ''), '[0-9]+(?:\\.[0-9]+)?'))[1]::numeric * 100))::int AS total_cents,
                 o.status, o.payment_status, o.fulfillment_status,
                 o.created_at, o.customer_email,
+                o.metadata->>'split_from' AS split_from,
+                o.metadata->>'split_by' AS split_by,
                 COALESCE(so.is_late, false) AS is_late
            FROM public.commerce_orders o
            LEFT JOIN public.seller_orders so
@@ -83,6 +85,38 @@ export async function GET(req: NextRequest) {
           LIMIT 100`,
         [seller.id, status]
       )
+
+      // Contract step 8: this seller's fulfillment packages ride each
+      // order. Packages persist on the CUSTOMER (parent) order and
+      // name their seller, so a checkout-split child resolves to its
+      // parent here; the read is scoped to THIS seller in SQL — a
+      // seller never receives another seller's packages. Failure-
+      // isolated like the lateness leg above: a plan-store failure
+      // must not break the orders list. Returns null pre-cutover
+      // (migration 20261195 unapplied), in which case the field is
+      // omitted entirely rather than rendered as a false empty.
+      try {
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as any[])).rows as Record<string, unknown>[]
+        const { readPackagesForOrders } = await import("@/lib/fulfillment/plan")
+        const parentIdFor = (r: any) =>
+          r.split_from && r.split_by === "checkout" ? String(r.split_from) : String(r.id)
+        const parentIds = [...new Set(rows.map(parentIdFor))]
+        const packagesByOrder = await readPackagesForOrders(q, tenant, parentIds, {
+          sellerId: String(seller.id),
+        })
+        if (packagesByOrder) {
+          for (const r of rows as any[]) {
+            r.packages = packagesByOrder.get(parentIdFor(r)) || []
+          }
+        }
+      } catch (e) {
+        console.error(
+          "[seller/orders] fulfillment packages read failed:",
+          e instanceof Error ? e.message : e,
+        )
+      }
+
       return { orders: rows, operations_paused: operationsPaused }
     })
 

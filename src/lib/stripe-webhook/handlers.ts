@@ -1030,6 +1030,41 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] destination charge stamp failed:", e?.message)
       }
 
+      // 2d. FULFILLMENT PLAN (contract step 8) — persist the order's
+      //     seller/origin/package plan now that it is finalized paid:
+      //     one package per fulfillment group, built from the order's
+      //     OWN snapshots (the accepted quote's groups for
+      //     custom-checkout orders; the persisted lines + attribution
+      //     under the house origin default for legacy-session
+      //     orders), lines relational with exact quantities, born
+      //     awaiting_eligibility and advanced to ready_for_label when
+      //     their seller order exists. It runs AFTER the attribution
+      //     backfill above so those seller orders exist, and on EVERY
+      //     finalization (claiming or re-driven): plan creation keys
+      //     on (order, group) identity, so re-drives insert nothing
+      //     twice and only advance what improved. Failure-isolated
+      //     like the other steps, logged loudly — a missing plan is a
+      //     seller-surface defect, never a reason to strand a payment.
+      //     Until migration 20261195 is applied live, the writer's
+      //     probe reports the store absent and this step no-ops.
+      try {
+        const { ensureFulfillmentPlan } = await import("@/lib/fulfillment/plan")
+        const { sellerQueryFnForPgClient } = await import("@/lib/sellers/order-split")
+        await withPg(async (c) => {
+          const plan = await ensureFulfillmentPlan(sellerQueryFnForPgClient(c as any), {
+            tenantId: TENANT_ID(),
+            orderId: String(commerceOrderId),
+          })
+          if (plan.available && ((plan.inserted ?? 0) > 0 || (plan.advanced ?? 0) > 0)) {
+            console.log(
+              `[stripe/webhook] fulfillment plan: order=${commerceOrderId} source=${plan.source} packages=${plan.packages} inserted=${plan.inserted} advanced=${plan.advanced}`,
+            )
+          }
+        })
+      } catch (e: any) {
+        console.error("[stripe/webhook] fulfillment plan failed:", e?.message)
+      }
+
       // 3. Decrement inventory + log fulfillment event.
       // Claim-gated (step 7): only the finalization that flipped the
       // order runs these. The decrement ALSO dedupes on its source

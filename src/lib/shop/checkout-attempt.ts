@@ -170,6 +170,29 @@ function sessionEmailFor(body: Record<string, unknown>, owner: OwnerScope): stri
   ).toLowerCase()
 }
 
+/** Contract step 8 on the no-Stripe path: persist the fulfillment
+ *  plan for a paid gift-card-only order. No Stripe event ever fires
+ *  for these orders, so the webhook's finalization step (handlers.ts
+ *  2d) never sees them — this finalize is their finalization. Seller
+ *  attribution/split ran at order creation here, so the seller
+ *  orders the plan names already exist. Idempotent (plan creation
+ *  keys on order + group identity) and failure-isolated: a plan
+ *  failure must not strand a completed gift-card payment, and a
+ *  later finalize call re-converges it. */
+async function ensurePlanForGiftCardOrder(orderId: string): Promise<void> {
+  try {
+    const { ensureFulfillmentPlan } = await import("@/lib/fulfillment/plan")
+    const { pgQuery } = await import("@/lib/pg")
+    await ensureFulfillmentPlan(
+      async (sql, params) =>
+        (await pgQuery(sql, params as any[])) as Record<string, unknown>[],
+      { tenantId: TENANT_ID, orderId },
+    )
+  } catch (e: any) {
+    console.error("[shop/checkout] fulfillment plan failed:", e?.message)
+  }
+}
+
 /** Finalize a gift-card-only order (the card covers the whole total,
  *  so there is no Stripe payment): the same paid-flip + debit +
  *  receipt the unified intent route runs, driven entirely from the
@@ -183,7 +206,13 @@ async function finalizeGiftCardOnlyOrder(
   try {
     const row = await loadOrder(orderId)
     if (!row) return { ok: false, error: "We couldn't record your order. You have not been charged — try again." }
-    if (row.payment_status === "paid") return { ok: true }
+    if (row.payment_status === "paid") {
+      // Already finalized by an earlier call — still converge the
+      // step-8 fulfillment plan, so a plan failure on the first pass
+      // is retried by any later finalize.
+      await ensurePlanForGiftCardOrder(orderId)
+      return { ok: true }
+    }
     const meta = (row.metadata || {}) as any
     const items = Array.isArray(meta.cart_items) ? meta.cart_items : []
     await finalizeQuickOrderPaid({
@@ -192,6 +221,7 @@ async function finalizeGiftCardOnlyOrder(
       providerRef: `giftcard_${orderId}`,
     })
     await redeemGiftCardForOrder(orderId)
+    await ensurePlanForGiftCardOrder(orderId)
     try {
       const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
       await enrollCustomer({ email: ctx.email, source: "purchase" })

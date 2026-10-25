@@ -100,7 +100,27 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (String(order.status).toLowerCase() === "cancelled")
         timeline.push({ at: order.created_at, title: "Order cancelled" })
 
-      return { order, items, timeline }
+      // Contract step 8: this seller's fulfillment packages for the
+      // order (persisted on the customer/parent order at payment
+      // finalization; readPackagesForSellerOrder resolves the parent
+      // for a checkout-split child and scopes to this seller).
+      // Failure-isolated: a plan-store failure must not break the
+      // detail surface. Null pre-cutover → field omitted.
+      let packages: unknown = undefined
+      try {
+        const q = sellerQueryFnForPgClient(c as any)
+        const { readPackagesForSellerOrder } = await import("@/lib/fulfillment/plan")
+        packages =
+          (await readPackagesForSellerOrder(q, tenant, String(sellerId), String(order.id))) ??
+          undefined
+      } catch (e) {
+        console.error(
+          "[seller/orders/detail] fulfillment packages read failed:",
+          e instanceof Error ? e.message : e,
+        )
+      }
+
+      return { order, items, timeline, ...(packages !== undefined ? { packages } : {}) }
     })
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
