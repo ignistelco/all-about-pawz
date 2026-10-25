@@ -36,7 +36,7 @@ CREATE TABLE public.fulfillment_label_attempts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   package_id uuid NOT NULL REFERENCES public.fulfillment_packages(id) ON DELETE CASCADE,
-  order_id uuid NOT NULL REFERENCES public.commerce_orders(id) ON DELETE CASCADE,
+  order_id text NOT NULL REFERENCES public.commerce_orders(id) ON DELETE CASCADE,
   attempt_key text NOT NULL,
   provider text NOT NULL DEFAULT 'shippo',
   status text NOT NULL DEFAULT 'started'

@@ -45,8 +45,8 @@
 CREATE TABLE public.fulfillment_packages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
-  order_id uuid NOT NULL REFERENCES public.commerce_orders(id) ON DELETE CASCADE,
-  seller_order_id uuid REFERENCES public.commerce_orders(id) ON DELETE SET NULL,
+  order_id text NOT NULL REFERENCES public.commerce_orders(id) ON DELETE CASCADE,
+  seller_order_id text REFERENCES public.commerce_orders(id) ON DELETE SET NULL,
   seller_id uuid,
   group_key text NOT NULL,
   source text NOT NULL DEFAULT 'quote'
@@ -89,7 +89,7 @@ CREATE TABLE public.fulfillment_package_lines (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   package_id uuid NOT NULL REFERENCES public.fulfillment_packages(id) ON DELETE CASCADE,
-  order_item_id uuid NOT NULL REFERENCES public.commerce_order_items(id) ON DELETE CASCADE,
+  order_item_id text NOT NULL REFERENCES public.commerce_order_items(id) ON DELETE CASCADE,
   quantity integer NOT NULL CHECK (quantity > 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (package_id, order_item_id)
