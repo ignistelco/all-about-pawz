@@ -96,6 +96,38 @@ export function MarketPlpGrid({
     }
   }, [])
 
+  // Direct arrivals on a filtered URL (refresh, back button, a shared
+  // link) are served the bare category page's cached shell: the proxy
+  // rewrite to the /shop-filtered twin engages for client navigations,
+  // not for the cached document, so the grid can disagree with the URL
+  // (proven 2026-10-25: two controlled browser loads of ?brand=KONG
+  // rendered the unfiltered 1,702-product grid with no chip). When the
+  // URL carries filter params but the server rendered none of them,
+  // re-request the route ONCE through the client router — that fetch
+  // goes through the rewrite and remounts this page from the filtered
+  // twin, the same remount the first drawer toggle performs. The
+  // session flag (keyed by the exact URL) makes it one-shot: on the
+  // twin the applied state is populated (or the flag is already set for
+  // sort-only URLs, whose applied count is legitimately zero), so it
+  // can never loop.
+  useEffect(() => {
+    try {
+      if (!applied) return
+      if (appliedCount > 0) return
+      if (!hasFilterParams()) return
+      const key = `marketFilterRescue:${window.location.pathname}${window.location.search}`
+      if (sessionStorage.getItem(key)) return
+      sessionStorage.setItem(key, "1")
+      router.replace(`${window.location.pathname}${window.location.search}`, { scroll: false })
+    } catch {
+      // sessionStorage unavailable — the first manual filter toggle
+      // still lands the shopper on the filtered twin.
+    }
+    // Mount-only by design: this judges the SERVER render against the
+    // URL once, at arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const openDrawer = () => {
     try {
       sessionStorage.setItem(DRAWER_FLAG, "1")
