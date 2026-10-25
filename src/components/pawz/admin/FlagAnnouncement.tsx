@@ -2,7 +2,8 @@
 
 // K5 · FlagAnnouncement — the feature-flag consumer surface. One
 // instance per portal shell (and one global maintenance instance in
-// the root layout): it reads /api/portal/flags and, when its flag key
+// the root layout): it reads the flags section of the page's shared
+// session bootstrap (lib/session-bootstrap) and, when its flag key
 // is enabled for the caller's audience, renders the flag's recorded
 // description as an announcement bar. Flag absent or off → renders
 // nothing (the store's contract: absence reads OFF). Announcements
@@ -10,16 +11,12 @@
 
 import { useEffect, useState } from "react";
 import { Megaphone } from "lucide-react";
+import { loadSessionBootstrap } from "@/lib/session-bootstrap";
 
-let flagsPromise: Promise<any> | null = null;
-function loadFlags() {
-  if (!flagsPromise) {
-    flagsPromise = fetch("/api/portal/flags", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { flags: {}, details: [] }))
-      .catch(() => ({ flags: {}, details: [] }));
-  }
-  return flagsPromise;
-}
+// Slice 2: flags arrive on the page's ONE session bootstrap call —
+// no separate /api/portal/flags request per pageview. Parsing is
+// unchanged: bootstrap's flags/details sections ARE the flags
+// endpoint's body, and its flag rows ride that endpoint's 60s cache.
 
 export default function FlagAnnouncement({
   flagKey,
@@ -32,7 +29,7 @@ export default function FlagAnnouncement({
 
   useEffect(() => {
     let live = true;
-    loadFlags().then((j) => {
+    loadSessionBootstrap().then((j) => {
       if (!live) return;
       if (j?.flags?.[flagKey]) {
         const d = (j.details || []).find((x: any) => x.key === flagKey);

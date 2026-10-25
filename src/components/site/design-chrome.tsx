@@ -83,6 +83,7 @@ import { MarketFooter } from "@/components/site/market/chrome"
 import { QuickAddModal } from "@/components/site/quick-add-modal"
 import { GlobalSiteHeader } from "@/components/site/global-header"
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
+import { loadSessionBootstrap, refreshSessionBootstrap } from "@/lib/session-bootstrap"
 
 // The customer-portal tree — the SAME routes the site chrome's account
 // drawer and the portal sidebar render, so this drawer is the real map,
@@ -159,26 +160,25 @@ export function DesignChrome({
   const cartHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0
 
-  // ---- REAL session (same no-store fetch the landing + market chrome
-  // use). Signed out => the account icon routes to the real sign-in flow;
+  // ---- REAL session (the page's shared session bootstrap — Slice 2:
+  //      one call per pageview instead of a portal-session fetch per
+  //      mounted chrome component; parsing via portalSessionUserFrom
+  //      is unchanged because bootstrap's user IS the portal-session
+  //      user). Signed out => the account icon routes to the real sign-in flow;
   // signed in => the account drawer opens with the real portal routes. ----
   const [sessionUser, setSessionUser] = useState<DesignSessionUser>(null)
   useEffect(() => {
-    const ctrl = new AbortController()
-    fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
+    loadSessionBootstrap()
       .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {})
     // Re-fetch on sign-in/out anywhere in the app (original behavior).
     const onSessionChange = () => {
-      fetch("/api/auth/portal-session", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      refreshSessionBootstrap()
         .then((d) => setSessionUser(portalSessionUserFrom(d)))
         .catch(() => {})
     }
     window.addEventListener("pawz:session-changed", onSessionChange)
     return () => {
-      ctrl.abort()
       window.removeEventListener("pawz:session-changed", onSessionChange)
     }
   }, [])

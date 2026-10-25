@@ -10,6 +10,7 @@ import { useMarketChrome } from "./chrome"
 import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
 import { AdSlot } from "@/components/ads/ad-slot"
 import { portalSessionUserFrom, type PortalSessionUser } from "@/components/site/account-nav"
+import { loadSessionBootstrap } from "@/lib/session-bootstrap"
 
 // ---------------------------------------------------------------------------
 // ProductRouteView — the /products/[slug] ROUTE page body (owner spec
@@ -130,13 +131,13 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
   const [reviewStatus, setReviewStatus] = useState("")
   const [reviewBusy, setReviewBusy] = useState(false)
 
+  // Slice 2: session comes from the page's shared bootstrap call
+  // (one per pageview); portalSessionUserFrom parsing is unchanged
+  // because bootstrap's user IS the portal-session user.
   useEffect(() => {
-    const ctrl = new AbortController()
-    fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
+    loadSessionBootstrap()
       .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {})
-    return () => ctrl.abort()
   }, [])
 
   const handleSubmitReview = async () => {

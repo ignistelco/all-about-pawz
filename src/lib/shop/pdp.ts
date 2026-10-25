@@ -20,6 +20,7 @@ import { loadSoldByForItems } from "@/lib/sellers/sold-by"
 import { soldByAttribution } from "@/lib/shop/types"
 import { getCatalogProductBySlug, getCatalogProductBySlugStrict, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { pgQuery } from "@/lib/pg"
+import { readBehaviorScores } from "@/lib/shop/pdp-behavior-rollup"
 import { subtreeNodeIds } from "@/lib/shop/taxonomy-db"
 import { repo } from "@/lib/repo"
 import { cached } from "@/lib/cache"
@@ -72,6 +73,20 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
   // No timeout race: statement costs are bounded at the pg layer (lib/pg
   // query_timeout; statement timeouts are not retried), and the tracked
   // loader below reports the failure verdict itself.
+  return loadPdpShared(slug)
+}
+
+// THE one PDP load (perf root-cause fix, 2026-10-24): generateMetadata
+// enters through loadPdpData and the page through loadPdpDataResult —
+// but only the metadata twin was cached, so every cold render ran the
+// full ~10-query tracked load TWICE, the second time deliberately
+// bypassing this wrapper. Both doors now share this single cached
+// promise: one cold load per slug per 5 minutes, total. The verdict
+// contract is unchanged — "error" still throws out of the loader (a
+// rejection is never cached, and the result-shaped door converts it
+// back to the error verdict), and "missing" caches as null exactly
+// as loadPdpData always did.
+async function loadPdpShared(slug: string): Promise<PdpData | null> {
   return cached(`pdp:${slug.toLowerCase()}`, 300_000, async () => {
     const r = await loadPdpDataUncachedTracked(slug)
     if (r.status === "ok") return r.data
@@ -99,8 +114,13 @@ export async function loadPdpDataResult(slug: string): Promise<PdpLoadResult> {
   // statement at the pg layer; the tracked loader reports missing vs
   // error itself, and an unexpected throw converts to the error verdict
   // here so the route can throw instead of caching anything.
+  // The load itself is the SHARED cached one (loadPdpShared): this door
+  // no longer runs a second, uncached copy of the tracked load beside
+  // generateMetadata's — the error verdict comes from the shared
+  // loader's throw, which cached() never stores.
   try {
-    return await loadPdpDataUncachedTracked(slug)
+    const data = await loadPdpShared(slug)
+    return data ? { status: "ok", data } : { status: "missing" }
   } catch (err) {
     console.error("[pdp] loadPdpDataResult failed:", err instanceof Error ? err.message : String(err))
     return { status: "error" }
@@ -178,32 +198,15 @@ const toMini = (i: EntGridItem): MiniRec => ({
 
 type Scores = { trending: Map<string, number>; best: Map<string, number>; coViewed: Map<string, number>; coBought: Map<string, number> }
 
-/** Real shopper behaviour from the first-party analytics_events log (last 60 days). Empty maps until traffic exists. */
+/** Real shopper behaviour from the precomputed rollup
+ *  (lib/shop/pdp-behavior-rollup, refreshed by
+ *  /api/cron/pdp-behavior-rollup): the durable fix for the 60-day
+ *  analytics_events scan. The interim split (cached global half +
+ *  raw per-product pair self-join) is retired — the PDP now reads
+ *  the rollup, never the raw log. Empty maps until the first
+ *  refresh lands (or traffic exists), exactly as before. */
 async function behaviorScores(selfId: string): Promise<Scores> {
-  const out: Scores = { trending: new Map(), best: new Map(), coViewed: new Map(), coBought: new Map() }
-  const rows = await pgQuery<{ kind: string; item: string; n: string }>(
-    `WITH ev AS (
-       SELECT e.event_name, e.session_id, e.created_at, it->>'item_id' AS item
-       FROM analytics_events e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.event_data->'items') = 'array' THEN e.event_data->'items' ELSE '[]'::jsonb END) it
-       WHERE e.created_at > now() - interval '60 days'
-         AND e.event_name IN ('view_item','add_to_cart','purchase') AND it->>'item_id' IS NOT NULL)
-     SELECT 'trending' AS kind, item, count(*)::text AS n FROM ev
-       WHERE event_name IN ('view_item','add_to_cart') AND created_at > now() - interval '14 days' GROUP BY item
-     UNION ALL
-     SELECT 'best', item, sum(CASE event_name WHEN 'purchase' THEN 5 WHEN 'add_to_cart' THEN 2 ELSE 0 END)::text FROM ev GROUP BY item
-     UNION ALL
-     SELECT 'coViewed', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
-       WHERE a.item = $1 AND b.item <> $1 AND a.event_name = 'view_item' AND b.event_name = 'view_item' GROUP BY b.item
-     UNION ALL
-     SELECT 'coBought', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
-       WHERE a.item = $1 AND b.item <> $1 AND a.event_name IN ('add_to_cart','purchase') AND b.event_name IN ('add_to_cart','purchase') GROUP BY b.item`,
-    [selfId],
-  )
-  for (const r of rows) {
-    const n = Number(r.n)
-    if (n > 0) out[r.kind as keyof Scores].set(r.item, n)
-  }
-  return out
+  return readBehaviorScores(pgQuery, selfId)
 }
 
 /** Highest behaviour score first; items without data keep their original order after the scored ones. */

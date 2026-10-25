@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { withPg } from "@/lib/crm/enterprise";
+import { cached } from "@/lib/cache";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { listFeatureFlags, type FlagAudience } from "@/lib/admin/feature-flags";
-import { cached } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +57,15 @@ export async function GET(req: NextRequest) {
     : "global";
   const tenant = (user as any)?.homeTenantId || resolveTenantId(req);
   try {
-    const rows = await cached(`flags:tenant-rows:${tenant}`, 15_000, () =>
+    // The flag ROWS are cached per tenant for 60s (perf root-cause fix,
+    // 2026-10-24): every pageview used to pay a real database query here
+    // just to resolve a maintenance banner. Flags change on admin action,
+    // so a minute of propagation is the right price; the caller's
+    // audience resolution stays per-request, computed from the cached
+    // rows exactly as before. A failed read throws out of the loader
+    // (never cached — cached() never parks a rejection, so recovery is
+    // automatic) and lands on the absence contract in the catch below.
+    const rows = await cached(`portal-flags:${tenant}`, 60_000, () =>
       readFlagRowsUncached(tenant),
     );
     const mine = rows.filter((r) => r.audience === audience || r.audience === "global");
@@ -72,8 +80,12 @@ export async function GET(req: NextRequest) {
       details.push({ key, audience: winner.audience, description: winner.description });
     }
     return NextResponse.json({ audience, flags, details });
-  } catch {
-    // Empty flags — the absence contract — never an error response.
+  } catch (e: any) {
+    // DEGRADE, NEVER ERROR — this read powers an announcement banner; on
+    // total failure it answers 200 with empty flags (the store's own
+    // contract: "absence everywhere reads OFF"), so a database episode can
+    // never error the consumer surface.
+    console.warn("[flags] read failed, serving empty flags:", e?.message || String(e));
     return NextResponse.json({ audience, flags: {}, details: [] });
   }
 }

@@ -8,6 +8,7 @@ import { releaseDueHeldReplies } from "@/lib/support/presend"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/support-sweep — the Support Desk's background sweep

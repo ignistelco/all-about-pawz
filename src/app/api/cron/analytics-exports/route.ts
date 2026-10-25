@@ -6,6 +6,7 @@ import { runGovernedExplorerQuery, rowsToCsv } from "@/lib/analytics/explorer-ru
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/analytics-exports — I4 SCHEDULED EXPORTS runner.

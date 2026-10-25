@@ -28,6 +28,7 @@ import {
 import { useCart } from "@/lib/wizard/cart-store"
 import { GlobalSiteHeader } from "@/components/site/global-header"
 import { portalSessionUserFrom, WorkConsoleSlot, type PortalSessionUser } from "@/components/site/account-nav"
+import { loadSessionBootstrap, refreshSessionBootstrap } from "@/lib/session-bootstrap"
 import { HashProductRedirect } from "./hash-product-redirect"
 import { QuickAddModal } from "@/components/site/quick-add-modal"
 
@@ -134,27 +135,27 @@ export function MarketChrome({ children }: { children: React.ReactNode }) {
   const cartHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const cartCount = cartHydrated ? cartItems.reduce((n, i) => n + i.quantity, 0) : 0
 
-  // ---- REAL session (same no-store fetch the site chrome uses). The FULL
+  // ---- REAL session (the page's shared session bootstrap — Slice 2:
+  //      one call per pageview instead of a portal-session fetch per
+  //      mounted chrome component; parsing via portalSessionUserFrom
+  //      is unchanged because bootstrap's user IS the portal-session
+  //      user). The FULL
   //      user object (role / scope / membershipRole / application) is kept
   //      so the account drawer can offer the role-aware work console — the
   //      original repo's "everybody is a customer + role-switch" logic. ----
   const [sessionUser, setSessionUser] = useState<MarketSessionUser>(null)
   useEffect(() => {
-    const ctrl = new AbortController()
-    fetch("/api/auth/portal-session", { cache: "no-store", signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
+    loadSessionBootstrap()
       .then((d) => setSessionUser(portalSessionUserFrom(d)))
       .catch(() => {})
     // Re-fetch on sign-in/out anywhere in the app (original behavior).
     const onSessionChange = () => {
-      fetch("/api/auth/portal-session", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      refreshSessionBootstrap()
         .then((d) => setSessionUser(portalSessionUserFrom(d)))
         .catch(() => {})
     }
     window.addEventListener("pawz:session-changed", onSessionChange)
     return () => {
-      ctrl.abort()
       window.removeEventListener("pawz:session-changed", onSessionChange)
     }
   }, [])

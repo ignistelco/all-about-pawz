@@ -27,6 +27,7 @@ import { requireAdminApi } from "@/lib/admin/gate"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 function prettyDate(d: Date): string {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })

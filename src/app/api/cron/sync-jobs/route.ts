@@ -4,6 +4,7 @@ import { isMissingSyncJobsTable } from "@/lib/sync/jobs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/sync-jobs — the sync triangle's runner pass.

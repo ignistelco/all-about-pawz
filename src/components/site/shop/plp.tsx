@@ -177,15 +177,34 @@ export async function Plp({
   let result: { items: Array<Record<string, unknown>>; total: number; page: number; pages: number }
   let gridItems: Array<Record<string, unknown>>
 
+  // Market-skin sidebar trees, launched BEFORE either data branch (not
+  // after the grid): branch resolution + unified tree depend only on
+  // currentPath. The .catch fallbacks are the same ones the market
+  // branch used when it awaited them late — a sidebar failure never
+  // darkens the page. Site skin never creates this promise.
+  const marketSidebarPromise =
+    skin === "market"
+      ? Promise.all([
+          getCategorySidebar(currentPath).catch(() => null),
+          getUnifiedMarketTree().catch(() => []),
+        ])
+      : null
+
   if (isTax) {
     // ---- LIVE catalog: facets + products straight from Supabase ----
-    const [facets, dbSections, taxResult] = await Promise.all([
-      getTaxFacets(scope.nodeIds),
-      getNodeFacetSections(scope.rootId),
-      Promise.resolve(state),
-    ])
-    filterSections = taxonomyFilterSections(facets, dbSections)
-    const tax = await queryTaxProducts({
+    // SLICE 6 parallelism: the facet rows, the grid rows, and (market
+    // skin) the sidebar trees are INDEPENDENT — none consumes another's
+    // output (the grid filters on URL state only; the sidebar trees on
+    // the path only). Previously the chain ran serially: facets awaited,
+    // then the grid awaited, then (market skin) the sidebar awaited —
+    // so a cold PLP paid facet latency + grid latency + sidebar latency
+    // end to end. All promises are launched before the first await, so
+    // the cold render pays max(latencies), not their sum. Error surface
+    // is unchanged: a rejection in any leg still rejects the render
+    // (Promise.all), exactly as the serial chain threw.
+    const facetsPromise = getTaxFacets(scope.nodeIds)
+    const dbSectionsPromise = getNodeFacetSections(scope.rootId)
+    const taxPromise = queryTaxProducts({
       nodeIds: scope.nodeIds,
       sort: state.sort,
       page: state.page,
@@ -205,15 +224,17 @@ export async function Plp({
         ),
       },
     })
+    const [facets, dbSections, tax] = await Promise.all([facetsPromise, dbSectionsPromise, taxPromise])
+    filterSections = taxonomyFilterSections(facets, dbSections)
     result = tax
     gridItems = tax.items.map((t) => taxProductToCard(t, fallbackImage)) as unknown as Array<Record<string, unknown>>
   } else {
-    const [merch, sections] = await Promise.all([
-      getMerchCollections(),
-      getFilterSections(scopeIds, currentPath),
-    ])
-    filterSections = sections
-    const legacy = await queryProducts({
+    // Legacy branch: merch collections, filter sections, and the grid
+    // query are likewise independent (scope/path/URL state only), so
+    // they launch together instead of merch+sections → grid serially.
+    const merchPromise = getMerchCollections()
+    const sectionsPromise = getFilterSections(scopeIds, currentPath)
+    const legacyPromise = queryProducts({
       scopeIds,
       merch: scope.kind === "merch" ? scope.merch : null,
       filters: state.filters,
@@ -222,6 +243,8 @@ export async function Plp({
       perPage,
       categoryFilter,
     })
+    const [merch, sections, legacy] = await Promise.all([merchPromise, sectionsPromise, legacyPromise])
+    filterSections = sections
     result = legacy as unknown as { items: Array<Record<string, unknown>>; total: number; page: number; pages: number }
     // Legacy items carry `stock` (null = untracked). Derive the card's
     // inStock with the same rule the legacy catalog's own facet counts
@@ -292,10 +315,12 @@ export async function Plp({
     // Education blog), whose current-page trail starts expanded with the
     // active row accented. A branch-resolver failure falls back to the
     // unified tree too — a sidebar failure never darkens the page.
-    const [branchSidebar, unifiedTree] = await Promise.all([
-      getCategorySidebar(currentPath).catch(() => null),
-      getUnifiedMarketTree().catch(() => []),
-    ])
+    // Sidebar trees were launched up top, alongside the grid — this
+    // await only collects them (slice 6 parallelism). The fallbacks
+    // below (branch → unified tree) are unchanged.
+    const [branchSidebar, unifiedTree] = marketSidebarPromise
+      ? await marketSidebarPromise
+      : [null, [] as Awaited<ReturnType<typeof getUnifiedMarketTree>>]
 
     const marketItems: MarketGridItem[] = gridItems.map((p) =>
       toMarketGridItem(p as Parameters<typeof toMarketGridItem>[0], {

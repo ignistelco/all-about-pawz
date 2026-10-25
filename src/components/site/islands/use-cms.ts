@@ -3,41 +3,22 @@
 import { useState, useEffect } from "react"
 
 // ---------------------------------------------------------------------------
-// CMS data architecture — render from local state, update via push.
+// CMS data architecture — render from local state, reconcile via fetch.
 //
 // RENDER: Components render immediately from baked-in defaults. No fetch,
 // no loading spinner, no layout shift, no white flash. The data IS the
 // component on first paint.
 //
-// UPDATE: When an admin pushes a change to Supabase, Supabase fires a
-// webhook to /api/revalidate which calls revalidatePath. Optionally, a
-// Supabase real-time subscription updates local state in-place for
-// instant updates without a page reload.
+// UPDATE: On mount each hook reconciles once from /api/cms/* (no-store):
+// real rows replace the baked-in defaults. There is deliberately NO
+// Supabase Realtime subscription here: these hooks render PUBLIC
+// marketing pages, and a socket per visitor per resource is a
+// deployment-wide cost for content that changes only when an admin
+// publishes. Admin pushes already call /api/revalidate, so the next
+// navigation serves the fresh copy. Public pages open zero Realtime
+// sockets; portal/authenticated surfaces keep their own subscriptions
+// elsewhere (live interaction is a separate, deliberately live surface).
 // ---------------------------------------------------------------------------
-
-// ─── Realtime gate ────────────────────────────────────────────────────────
-
-// REALTIME GATE (2026-10-24): these hooks used to open a Supabase
-// Realtime `postgres_changes` WebSocket PER VISITOR PER RESOURCE on every
-// public page that mounts a CMS island (home islands, services, pricing,
-// FAQs, gallery, policies, contact) — a fleet-wide per-pageview socket tax
-// against the database project, for updates that only ever matter to
-// someone ACTIVELY previewing CMS edits. Public freshness does not need a
-// socket: the admin's publish flow already fires /api/revalidate
-// (revalidatePath), so the next render — and this hook's reconcile fetch
-// on mount — pick the change up. The channel now opens ONLY for an
-// explicit preview session: the URL carries ?cms_preview=1 or the
-// pawz_cms_preview cookie is set (the admin portal's Preview action).
-// Everyone else renders reconciled data and opens no socket.
-function cmsPreviewActive(): boolean {
-  if (typeof window === "undefined") return false
-  try {
-    if (new URLSearchParams(window.location.search).get("cms_preview") === "1") return true
-    return document.cookie.includes("pawz_cms_preview=1")
-  } catch {
-    return false
-  }
-}
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
@@ -173,36 +154,37 @@ const DEFAULTS: Record<string, any[]> = {
 
 // ─── Hooks ──────────────────────────────────────────────────────────────────
 
+// One settings fetch per page load, shared by every island that calls
+// useCmsSettings (hero copy, subtitle, contact details, gallery chrome
+// can mount several of them on one page). A failed read leaves the
+// baked-in defaults standing; it is never retried in-page.
+let settingsRequest: Promise<Record<string, string> | null> | null = null
+function fetchCmsSettings(): Promise<Record<string, string> | null> {
+  if (!settingsRequest) {
+    settingsRequest = fetch("/api/cms/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d && typeof d === "object" && !Array.isArray(d) ? (d as Record<string, string>) : null))
+      .catch(() => null)
+  }
+  return settingsRequest
+}
+
 export function useCmsSettings(initialData: CmsSettings = DEFAULT_SETTINGS) {
   const [settings, setSettings] = useState<CmsSettings>(initialData)
 
   useEffect(() => {
-    // Supabase real-time subscription — preview-session push only (see the
-    // REALTIME GATE note above). The admin changes data while previewing →
-    // Supabase pushes → we update local state silently.
-    if (!cmsPreviewActive()) return
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !supabaseKey || supabaseUrl.startsWith("your-")) return
-
-    let channel: any = null
-    import("@supabase/supabase-js").then(({ createClient }) => {
-      const supabase = createClient(supabaseUrl, supabaseKey)
-      channel = supabase
-        .channel("cms_settings_changes")
-        .on(
-          "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "cms_global_content" },
-          (payload: any) => {
-            if (payload.new?.content_key && payload.new?.value_text) {
-              setSettings((prev) => ({ ...prev, [payload.new.content_key]: payload.new.value_text }))
-            }
-          }
-        )
-        .subscribe()
+    // No Realtime socket (see header): the admin-published copy arrives
+    // via this one fetch of /api/cms/settings — the same endpoint the
+    // site chrome already reads on every public page — merged over the
+    // baked-in defaults. An admin push revalidates, so the next
+    // navigation serves the fresh copy.
+    let alive = true
+    fetchCmsSettings().then((rows) => {
+      if (alive && rows) setSettings((prev) => ({ ...prev, ...rows }))
     })
-
-    return () => { if (channel) channel.unsubscribe() }
+    return () => {
+      alive = false
+    }
   }, [])
 
   return { settings, loading: false }
@@ -212,8 +194,8 @@ export function useCms<T = any>(resource: string): { data: T[]; loading: boolean
   // The DB is the source of truth, the defaults are only the instant paint.
   // On mount we reconcile from /api/cms/{resource} (no-store): real rows
   // replace the baked-in defaults; a failed/empty read leaves them standing.
-  // The realtime subscription below then keeps them live while the page is
-  // open (an admin push re-fetches instantly).
+  // No Realtime socket follows (see header): the next navigation after an
+  // admin push serves the fresh copy via /api/revalidate.
   const [data, setData] = useState<T[]>(() => (DEFAULTS[resource] as T[]) || [])
 
   useEffect(() => {
@@ -233,35 +215,6 @@ export function useCms<T = any>(resource: string): { data: T[]; loading: boolean
     return () => {
       alive = false
     }
-  }, [resource])
-
-  useEffect(() => {
-    // Preview-session push only (REALTIME GATE): the mount-time reconcile
-    // fetch above is the public update path.
-    if (!cmsPreviewActive()) return
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !supabaseKey || supabaseUrl.startsWith("your-")) return
-
-    let channel: any = null
-    import("@supabase/supabase-js").then(({ createClient }) => {
-      const supabase = createClient(supabaseUrl, supabaseKey)
-      channel = supabase
-        .channel(`cms_${resource}_changes`)
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: resource },
-          () => {
-            fetch(`/api/cms/${resource}`)
-              .then((r) => (r.ok ? r.json() : []))
-              .then((rows) => { if (Array.isArray(rows)) setData(rows as T[]) })
-              .catch(() => {})
-          }
-        )
-        .subscribe()
-    })
-
-    return () => { if (channel) channel.unsubscribe() }
   }, [resource])
 
   return { data, loading: false }

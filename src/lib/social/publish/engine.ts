@@ -206,7 +206,14 @@ export async function runWorker(admin: Admin, limit = 25): Promise<{ scheduled: 
   const seriesCreated = await materializeSeries(admin).catch(() => 0);
   const { data: due } = await admin.from("social_posts").select("id, tenant_id, seller_id").eq("status", "scheduled").lte("scheduled_at", nowIso).limit(limit);
   for (const p of due ?? []) {
-    await admin.from("social_posts").update({ status: "publishing" }).eq("id", p.id);
+    // Conditional claim (perf/queue hardening, 2026-10-24): the status
+    // flip must WIN against the status we read — two overlapping worker
+    // runs used to both flip and both enqueue, double-publishing the
+    // post. Only the run whose update actually transitions the row
+    // enqueues it.
+    const { data: claimedPost } = await admin.from("social_posts")
+      .update({ status: "publishing" }).eq("id", p.id).eq("status", "scheduled").select("id");
+    if (!claimedPost || claimedPost.length === 0) continue;
     await enqueuePublish(admin, p.tenant_id, p.seller_id, p.id);
   }
   const { data: events } = await admin.from("social_outbox_events")
@@ -214,7 +221,20 @@ export async function runWorker(admin: Admin, limit = 25): Promise<{ scheduled: 
     .order("next_attempt_at").limit(limit);
   let processed = 0;
   for (const ev of events ?? []) {
-    await admin.from("social_outbox_events").update({ status: "processing", attempts: (ev.attempts ?? 0) + 1 }).eq("id", ev.id);
+    // Compare-and-swap claim (perf/queue hardening, 2026-10-24): the
+    // claim update is guarded by the (status, attempts) pair we read,
+    // and the claim itself mutates both — so exactly one of two racing
+    // workers transitions the row; the loser's update matches nothing
+    // and it skips the event. This is the SKIP LOCKED guarantee in the
+    // PostgREST idiom this engine is written in (the old unguarded
+    // flip let overlapping runs process the same event twice).
+    let claim = admin.from("social_outbox_events")
+      .update({ status: "processing", attempts: (ev.attempts ?? 0) + 1 })
+      .eq("id", ev.id)
+      .eq("status", ev.status);
+    claim = ev.attempts == null ? claim.is("attempts", null) : claim.eq("attempts", ev.attempts);
+    const { data: claimed } = await claim.select("id");
+    if (!claimed || claimed.length === 0) continue;
     try {
       const payload = (ev.payload ?? {}) as any;
       if (payload.postId) await processPost(admin, payload.postId);

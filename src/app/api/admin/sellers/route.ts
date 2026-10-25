@@ -8,6 +8,7 @@ import { provisionSellerGrants, linkSellerPortalUser } from "@/lib/sellers/provi
 import { notifySeller } from "@/lib/sellers/notify"
 import { bustPublicShopFaces } from "@/lib/sellers/public-bust"
 import { sendEmail } from "@/lib/email"
+import { deferWork } from "@/lib/defer"
 import { SITE_URL } from "@/lib/site-url"
 
 export const dynamic = "force-dynamic"
@@ -26,7 +27,7 @@ async function sendRejectionEmail(opts: {
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   try {
-    await sendEmail({
+    await deferWork(() => sendEmail({
       to: opts.to,
       tenantId: opts.tenantId,
       template: "seller_application_rejected",
@@ -40,7 +41,7 @@ async function sendRejectionEmail(opts: {
       ]
         .filter(Boolean)
         .join("\n"),
-    })
+    }))
   } catch {
     /* the audited decision stands even if the notice cannot be sent */
   }
@@ -61,7 +62,7 @@ async function sendApprovalEmail(opts: {
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   try {
-    await sendEmail({
+    await deferWork(() => sendEmail({
       to: opts.to,
       tenantId: opts.tenantId,
       template: "seller_application_approved",
@@ -75,7 +76,7 @@ async function sendApprovalEmail(opts: {
       ]
         .filter(Boolean)
         .join("\n"),
-    })
+    }))
   } catch {
     /* the audited decision stands even if the notice cannot be sent */
   }

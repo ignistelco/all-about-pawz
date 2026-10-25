@@ -25,11 +25,22 @@ export async function POST(req: NextRequest) {
 
     // Revalidate the pages that use CMS data. If the body includes a
     // specific path, revalidate that. Otherwise revalidate all public pages.
+    // SLICE 6 (ISR-first): the old default list stopped at "/shop" — a
+    // webhook with no paths left every category PLP (/shop/[...slug])
+    // and every PDP (/products/[slug]) stale until the 24h revalidate
+    // expired, even though both routes are ISR (revalidate 86400).
+    // The catch-all/product patterns below match the centralized
+    // revalidateShop() set (src/lib/admin/revalidate-shop.ts) so the
+    // webhook path and the admin-save path bust the same surface.
+    // Dynamic patterns need the "page" type; literal paths do not.
     const pathsToRevalidate: string[] = body?.paths || [
       "/",
       "/services",
       "/pricing",
       "/shop",
+      "/shop/[...slug]",
+      "/products/[slug]",
+      "/seller/[slug]",
       "/gallery",
       "/about",
       "/faq",
@@ -37,7 +48,8 @@ export async function POST(req: NextRequest) {
     ]
 
     for (const path of pathsToRevalidate) {
-      revalidatePath(path)
+      if (path.includes("[")) revalidatePath(path, "page")
+      else revalidatePath(path)
     }
 
     return NextResponse.json({

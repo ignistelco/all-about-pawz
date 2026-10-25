@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo, type CmsResource } from "@/lib/repo"
 import { sendBookingConfirmation, sendConsultationRequest } from "@/lib/email"
-import { offload } from "@/lib/offload"
+import { deferWork } from "@/lib/defer"
 import { captureServerEvent, logAnalyticsEvent } from "@/lib/analytics-server"
 import { requireAdminApi } from "@/lib/admin/gate"
 import { pgQuery } from "@/lib/pg"
@@ -211,13 +211,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
 
   // ---- Email notifications (fail-soft, OFFLOADED 2026-10-24) ----
   // Bare fire-and-forget promises can be frozen by the platform the moment
-  // this response flushes (the send silently never happens). offload()
+  // this response flushes (the send silently never happens). deferWork()
   // keeps the invocation alive until the send settles — same response
   // timing, guaranteed delivery attempt.
   if (resource === "bookings") {
-    offload(sendBookingConfirmation(rec as any), "cms-booking-confirm-email")
+    deferWork(() => sendBookingConfirmation(rec as any))
   } else if (resource === "consultations") {
-    offload(sendConsultationRequest(rec as any), "cms-consultation-email")
+    deferWork(() => sendConsultationRequest(rec as any))
 
     // Authoritative generate_lead — the consultation was actually submitted
     // and persisted (server-side, independent of cookie consent). Fail-safe:

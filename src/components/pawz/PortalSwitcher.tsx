@@ -16,6 +16,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { loadSessionBootstrap } from '@/lib/session-bootstrap';
 
 // ============================================================================
 // PortalSwitcher (X1) — the account menu's portal switcher.
@@ -70,10 +71,12 @@ export function PortalSwitcher() {
     let alive = true;
     (async () => {
       try {
-        const res = await fetch('/api/auth/portal-session', { cache: 'no-store' });
-        const data = await res.json().catch(() => null);
+        // Slice 2: grants come from the page's shared bootstrap call
+        // (one per pageview); parsing is unchanged because bootstrap's
+        // user IS the portal-session user.
+        const data = await loadSessionBootstrap();
         if (!alive) return;
-        const user = data?.user;
+        const user = (data as { user?: { scope?: string; grants?: HeldGrant[] } | null })?.user;
         if (!user) {
           setFailed(true);
           return;

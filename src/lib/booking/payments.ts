@@ -1,5 +1,6 @@
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
+import { deferWork } from "@/lib/defer"
 import { sendBookingConfirmation } from "@/lib/email"
 import { syncCrmAppointment, TENANT_ID } from "@/lib/crm/enterprise"
 import { setCustomerSignal, bookingSignal, totalCentsOf } from "@/lib/booking/status"
@@ -34,8 +35,16 @@ export async function applyBookingPayment(opts: {
   let booking: any = null
   try {
     if (opts.stripeSessionId) {
-      const rows = (await repo.list("bookings")) as any[]
-      booking = rows.find((b) => b.stripeCheckoutSessionId === opts.stripeSessionId) || null
+      // Scoped read (perf root-cause fix, 2026-10-24): this used to pull
+      // the ENTIRE bookings table through repo.list and find the row in
+      // memory — on the webhook + status-poll path, per payment. The
+      // session id is the authoritative link; ask the database for just
+      // that row (listWhere pushes the predicate into the query).
+      const rows = (await repo.listWhere(
+        "bookings",
+        `stripeCheckoutSessionId=eq.${encodeURIComponent(opts.stripeSessionId)}`,
+      )) as any[]
+      booking = rows[0] || null
     }
     if (!booking && opts.bookingId) {
       booking = await repo.get("bookings", opts.bookingId)
@@ -125,6 +134,23 @@ export async function applyBookingPayment(opts: {
     }
   } catch { /* non-fatal */ }
 
+  // ------------------------------------------------------------------
+  // Non-durable tail — OFF the response path (owner's offload ruling,
+  // 2026-10-24). The durable core above stays synchronous: the
+  // booking update and the commerce_deposits registry row are the
+  // record. Everything below — the customer signal, the funnel event,
+  // the confirmation email (the enterprise sender's serial round
+  // trips), the CRM sync — is fire-and-improve work that used to
+  // block the Stripe webhook AND the customer's status poll for its
+  // full duration. It now runs deferred via lib/defer's deferWork
+  // (after(), the framework's waitUntil surface): the response
+  // returns when the payment is recorded, and the tail completes
+  // behind it. Order inside the tail is preserved from the old
+  // inline sequence, and every step keeps its own best-effort guard.
+  // Outside a request scope, deferWork awaits the tail inline —
+  // it is never dropped.
+  // ------------------------------------------------------------------
+  const tail = async () => {
   // The customer's real signal — they booked.
   await setCustomerSignal(booking.email, "ACTIVE").catch(() => {})
 
@@ -154,6 +180,12 @@ export async function applyBookingPayment(opts: {
         ? items.map((l: any) => `${l.name}${l.qty > 1 ? ` ×${l.qty}` : ""} — ${centsToDollars(Number(l.lineCents) || 0)}`)
         : [`${booking.service || "Grooming"} — ${booking.servicePrice || ""}`]
       if (booking.email) {
+        // The send itself is unchanged — same function, same arguments.
+        // It runs inside the deferred tail (below), so sendEmail's ~6
+        // serial round trips (provider settings, template resolve,
+        // audit create, Resend send, status update, communications
+        // row) no longer sit on the webhook's 200 or the status poll's
+        // response; a failure here was already only logged, never fatal.
         await sendBookingConfirmation({
           customerId: booking.customerId || undefined,
           ownerName: booking.ownerName || "there",
@@ -194,6 +226,11 @@ export async function applyBookingPayment(opts: {
 
   // CRM registry — best-effort.
   try { if (updated) await syncCrmAppointment(updated) } catch { /* non-fatal */ }
+  }
+  // One deferral layer for the whole tail, through the shared helper
+  // (lib/defer): after() when a request scope exists, inline await
+  // when it doesn't — the tail is never dropped either way.
+  await deferWork(tail)
 
   return { ok: true, booking: updated || booking, changed: true }
 }

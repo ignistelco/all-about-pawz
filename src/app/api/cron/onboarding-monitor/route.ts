@@ -2,6 +2,7 @@ import { timingSafeEqual } from "crypto";
 import { runOnboardingMonitoring } from "@/lib/onboarding/monitoring";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // Cron: onboarding monitoring (spec §6 — expiry reminders at 30/14/7
 // days, capability lapse → RESTRICTED, grace period → SUSPENDED,

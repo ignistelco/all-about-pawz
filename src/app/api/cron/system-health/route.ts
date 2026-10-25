@@ -4,6 +4,7 @@ import { runHealthChecks } from "@/lib/admin/health-checks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // ---------------------------------------------------------------------------
 // GET /api/cron/system-health — K6 · the scheduled health-check runner.
