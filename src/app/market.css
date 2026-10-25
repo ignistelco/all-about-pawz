@@ -457,6 +457,49 @@ html:has(.pawz-market) {
   background: #f1f7f6;
   color: #116f68;
 }
+/* Category branch rail — the Help Center sidebar's construction
+   (owner directive 2026-10-25): link rows with chevron expanders,
+   children nested behind THE LINE (a hairline border-l), only the
+   active trail open. */
+.pawz-market .category-branch .branch-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pawz-market .category-branch .branch-row .sidebar-category,
+.pawz-market .category-branch .branch-row .sidebar-subcategory {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pawz-market .category-branch .branch-expander {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  color: #828991;
+}
+.pawz-market .category-branch .branch-expander:hover {
+  color: #176e69;
+  background: #f1f7f6;
+}
+.pawz-market .category-branch .branch-expander .side-chevron {
+  display: block;
+  line-height: 1;
+  transition: transform 0.2s;
+}
+.pawz-market .category-branch .branch-expander .side-chevron.open {
+  transform: rotate(180deg);
+}
+.pawz-market .category-branch .branch-children {
+  margin-left: 22px;
+  border-left: 1px solid #e3e5e0;
+  padding-left: 8px;
+}
 .pawz-market .catalog-results-title{font-size:10.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;margin:0 0 16px}
 .catalog-results {
   min-width: 0;

@@ -26,7 +26,7 @@ import "server-only"
 // and the item's own primary image.
 // ---------------------------------------------------------------------------
 
-import { getTaxonomyTree, resolveTaxPath, getTaxFacets, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
+import { getTaxonomyTree, resolveTaxPath, DEPT_TWINS } from "@/lib/shop/taxonomy-db"
 import { unstable_cache } from "next/cache"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
@@ -843,22 +843,31 @@ export type CategoryBranchNode = {
   href: string
   active: boolean
   productCount: number | null
+  /** Icon from the category icon set (animal + department rows carry
+   *  one; deeper rows are text, the platform's sidebar pattern). */
+  iconKey: string | null
   children: CategoryBranchNode[]
 }
 
 export type CategorySidebarData = {
-  /** Ancestor rows above the branch root (e.g. "Dogs" on a department page). */
-  ancestors: { label: string; href: string }[]
-  /** The branch root — the current page's category, children under it. */
+  /** The branch root — the page's ANIMAL, its whole branch under it. */
   root: CategoryBranchNode
-  /** Sidebar icon key for the root row (the animal's icon). */
-  iconKey: string
-  /** The drill-down's final level (owner spec): the brands carried in the
-   *  CURRENT category, each a link that filters the current page's grid
-   *  to that brand — the same ?brand= param the filter drawer produces. */
-  brands: { name: string; count: number; href: string }[]
-  /** Display label of the current category the brands belong to. */
-  brandsLabel: string
+}
+
+/** The category icon set's department mapping, by slug keyword. The set
+ *  (market-ui SIDEBAR_ICONS) was drawn for these department concepts:
+ *  food, health, grooming, bedding, apparel, training, travel. */
+function iconForSlug(slug: string): string {
+  const s = slug.toLowerCase()
+  if (/food|treat|feed|dining|bowl|nutrition/.test(s)) return "food"
+  if (/health|wellness|dental|flea|tick|vet|pharma|care/.test(s)) return "health"
+  if (/groom|bath|clean|waste|litter|hygiene/.test(s)) return "grooming"
+  if (/bed|furniture|scratch|condo|perch|habitat|crate|containment/.test(s)) return "bedding"
+  if (/cloth|apparel|collar|leash|harness|costume/.test(s)) return "apparel"
+  if (/train|behav/.test(s)) return "training"
+  if (/travel|carrier|transport/.test(s)) return "travel"
+  if (/toy|play/.test(s)) return "grid"
+  return "more"
 }
 
 function branchNode(
@@ -868,16 +877,18 @@ function branchNode(
   active: boolean,
   productCount: number | null,
   children: CategoryBranchNode[] = [],
+  iconKey: string | null = null,
 ): CategoryBranchNode {
-  return { key, label, href, active, productCount, children }
+  return { key, label, href, active, productCount, iconKey, children }
 }
 
 /** An L3 subcategory node with its L4 children (href-exact active marks).
  *  NAV PRUNING (owner, 2026-10-25: "We shouldn't have any inactive
  *  categories"): a node with ZERO products in its subtree (productCount
  *  is the subtree rollup) never renders as a nav row — it is a dead-end
- *  destination. The ACTIVE node is exempt: the page you are on keeps its
- *  row. Returns null for a pruned node; callers filter nulls out. */
+ *  destination. The active TRAIL is exempt: the chain the page you are
+ *  on lives under always keeps its rows. Returns null for a pruned
+ *  node; callers filter nulls out. */
 function subBranch(
   animalSlug: string,
   groupSlug: string,
@@ -886,9 +897,10 @@ function subBranch(
 ): CategoryBranchNode | null {
   const href = `/shop/${animalSlug}/${groupSlug}/${s.slug}`
   const active = current === href
-  if (!active && s.productCount <= 0) return null
+  const onTrail = active || current.startsWith(`${href}/`)
+  if (!onTrail && s.productCount <= 0) return null
   const l4 = (s.children ?? [])
-    .filter((c) => (c.productCount ?? 1) > 0 || current === `${href}/${c.slug}`)
+    .filter((c) => (c.productCount ?? 1) > 0 || current === `${href}/${c.slug}` || current.startsWith(`${href}/${c.slug}/`))
     .map((c) =>
       branchNode(
         `${animalSlug}/${groupSlug}/${s.slug}/${c.slug}`,
@@ -941,98 +953,54 @@ export async function getCategorySidebar(path: string): Promise<CategorySidebarD
   const groups = canonicalGroups(animal.groups)
   if (groups.length === 0) return null
 
-  // The drill-down's brands level (owner spec: animal → subcategories →
-  // sub-subcategories → the BRANDS associated with that category). Scope =
-  // the resolver's subtree id set for the deepest resolved node; on an
-  // animal landing the resolver scopes to the animal node alone, so the
-  // scope expands to the animal's whole shaped subtree. Each brand links
-  // back to THIS page with the drawer's own ?brand= filter applied.
-  const brandsLabel = resolved.sub?.name ?? resolved.group?.name ?? animalName
-  const brandScopeIds =
-    resolved.group || resolved.sub
-      ? resolved.nodeIds
-      : [
-          animal.id,
-          ...animal.groups.flatMap((g) => [
-            g.id,
-            ...g.subcategories.flatMap((s) => [s.id, ...(s.children ?? []).map((c) => c.id)]),
-          ]),
-        ]
-  const brandFacets = await getTaxFacets(brandScopeIds)
-  const brands = brandFacets.brands.map((b) => ({
-    name: b.name,
-    count: b.count,
-    href: `${current}?brand=${encodeURIComponent(b.name)}`,
-  }))
+  // Brands are a filter group: they live in the filter system, not the
+  // category rail (the facet query that used to run here for a rail
+  // brands block is gone with it — one less per-page query).
 
-  // Monolithic taxonomy (bird/reptile/fish/small-animal): the animal is the
-  // root at every depth; children = the single group's L3 subs. Same tree
-  // the /shop landing sidebar shows for these animals.
-  if (groups.length === 1) {
-    const g = groups[0]
-    const children = subBranches(animal.slug, g.slug, g.subcategories, current)
-    return {
-      ancestors: [],
-      root: branchNode(
-        animal.slug,
-        animalName,
-        animalHref,
-        current === animalHref,
-        animal.productCount,
-        children,
-      ),
-      iconKey,
-      brands,
-      brandsLabel,
-    }
-  }
+  // The rail is the page's whole ANIMAL BRANCH as a tree (owner's
+  // canonical model, restated 2026-10-25): the animal at the root, its
+  // departments under it, each department's subcategories under that,
+  // L4 leaves at the bottom — parents first, the current category's
+  // chain marked. The component renders it in the Help Center
+  // sidebar's construction (link rows + chevron expanders, children
+  // nested behind a hairline line, only the active trail open), so the
+  // rail shows the branch's SHAPE, never a flat dump of every
+  // descendant.
+  const children =
+    groups.length === 1
+      ? // Monolithic taxonomy (bird/reptile/fish/small-animal): one
+        // group whose slug repeats the animal's — its subcategories
+        // hang directly off the animal.
+        subBranches(animal.slug, groups[0].slug, groups[0].subcategories, current)
+      : groups
+          .filter(
+            (g) =>
+              g.productCount > 0 ||
+              current === `${animalHref}/${g.slug}` ||
+              current.startsWith(`${animalHref}/${g.slug}/`),
+          )
+          .map((g) =>
+            branchNode(
+              `${animal.slug}/${g.slug}`,
+              g.name,
+              `${animalHref}/${g.slug}`,
+              current === `${animalHref}/${g.slug}`,
+              g.productCount,
+              subBranches(animal.slug, g.slug, g.subcategories, current),
+              iconForSlug(g.slug),
+            ),
+          )
 
-  // Rich taxonomy (dog/cat).
-  if (!resolved.group) {
-    // Animal landing — root = the animal with its departments as children.
-    // Departments with zero products in their subtree are pruned from the
-    // nav (owner: no inactive categories); the current page is the animal
-    // itself here, so no group row is ever the active one on this path.
-    const children = groups
-      .filter((g) => g.productCount > 0)
-      .map((g) =>
-        branchNode(
-          `${animal.slug}/${g.slug}`,
-          g.name,
-          `${animalHref}/${g.slug}`,
-          current === `${animalHref}/${g.slug}`,
-          g.productCount,
-          subBranches(animal.slug, g.slug, g.subcategories, current),
-        ),
-      )
-    return {
-      ancestors: [],
-      root: branchNode(animal.slug, animalName, animalHref, current === animalHref, animal.productCount, children),
-      iconKey,
-      brands,
-      brandsLabel,
-    }
-  }
-
-  // Department or deeper — root = the department with its L3 (+L4) children;
-  // the current sub (or L4) row carries the active mark. This is the owner's
-  // exact description: "the category associated with grooming supplies shows
-  // at the top level with the children under it."
-  const g = resolved.group
-  const groupHref = `${animalHref}/${g.slug}`
   return {
-    ancestors: [{ label: animalName, href: animalHref }],
     root: branchNode(
-      `${animal.slug}/${g.slug}`,
-      g.name,
-      groupHref,
-      current === groupHref,
-      g.productCount,
-      subBranches(animal.slug, g.slug, g.subcategories, current),
+      animal.slug,
+      animalName,
+      animalHref,
+      current === animalHref,
+      animal.productCount,
+      children,
+      iconKey,
     ),
-    iconKey,
-    brands,
-    brandsLabel,
   }
 }
 
