@@ -1,5 +1,4 @@
 import Stripe from "stripe"
-import { after } from "next/server"
 import { repo } from "@/lib/repo"
 import { deferWork } from "@/lib/defer"
 import { sendBookingConfirmation } from "@/lib/email"
@@ -143,13 +142,13 @@ export async function applyBookingPayment(opts: {
   // the confirmation email (the enterprise sender's serial round
   // trips), the CRM sync — is fire-and-improve work that used to
   // block the Stripe webhook AND the customer's status poll for its
-  // full duration. It now runs via next/server's after() (the
-  // framework's waitUntil surface): the response returns when the
-  // payment is recorded, and the tail completes behind it. Order
-  // inside the tail is preserved from the old inline sequence, and
-  // every step keeps its own best-effort guard. If after() has no
-  // request scope to attach to (a cron/library caller), the tail
-  // runs directly instead of being dropped.
+  // full duration. It now runs deferred via lib/defer's deferWork
+  // (after(), the framework's waitUntil surface): the response
+  // returns when the payment is recorded, and the tail completes
+  // behind it. Order inside the tail is preserved from the old
+  // inline sequence, and every step keeps its own best-effort guard.
+  // Outside a request scope, deferWork awaits the tail inline —
+  // it is never dropped.
   // ------------------------------------------------------------------
   const tail = async () => {
   // The customer's real signal — they booked.
@@ -181,15 +180,13 @@ export async function applyBookingPayment(opts: {
         ? items.map((l: any) => `${l.name}${l.qty > 1 ? ` ×${l.qty}` : ""} — ${centsToDollars(Number(l.lineCents) || 0)}`)
         : [`${booking.service || "Grooming"} — ${booking.servicePrice || ""}`]
       if (booking.email) {
-        // Deferred (perf root-cause fix, 2026-10-24): the confirmation used
-        // to be awaited inline, putting sendEmail's ~6 serial round trips
-        // (provider settings, template resolve, audit create, Resend send,
-        // status update, communications row) on the webhook's 200 and on
-        // the status poll's response. The send itself is unchanged — same
-        // function, same arguments — it just runs after the response via
-        // after(); a failure here was already only logged, never fatal.
-        // Called outside a request scope, deferWork awaits inline instead.
-        await deferWork(() => sendBookingConfirmation({
+        // The send itself is unchanged — same function, same arguments.
+        // It runs inside the deferred tail (below), so sendEmail's ~6
+        // serial round trips (provider settings, template resolve,
+        // audit create, Resend send, status update, communications
+        // row) no longer sit on the webhook's 200 or the status poll's
+        // response; a failure here was already only logged, never fatal.
+        await sendBookingConfirmation({
           customerId: booking.customerId || undefined,
           ownerName: booking.ownerName || "there",
           dogName: booking.dogName,
@@ -222,7 +219,7 @@ export async function applyBookingPayment(opts: {
               ? { deposit: centsToDollars(opts.amountCents) }
               : {}),
           },
-        }))
+        })
       }
     } catch (e: any) { console.error("[applyBookingPayment] confirmation email failed:", e.message) }
   }
@@ -230,11 +227,10 @@ export async function applyBookingPayment(opts: {
   // CRM registry — best-effort.
   try { if (updated) await syncCrmAppointment(updated) } catch { /* non-fatal */ }
   }
-  try {
-    after(tail)
-  } catch {
-    void tail()
-  }
+  // One deferral layer for the whole tail, through the shared helper
+  // (lib/defer): after() when a request scope exists, inline await
+  // when it doesn't — the tail is never dropped either way.
+  await deferWork(tail)
 
   return { ok: true, booking: updated || booking, changed: true }
 }
