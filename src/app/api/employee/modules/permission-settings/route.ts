@@ -15,7 +15,9 @@ export const dynamic = "force-dynamic";
 //
 // §7.13 carries M4 — the same grant machinery whose ADMIN face is
 // Admin → Staff / Users & Access (the writers of
-// platform_module_permissions live there: /api/admin/permissions).
+// portal_module_permissions live there: /api/admin/permissions — M3
+// survivor name; the platform_module_permissions name is a view over
+// it, and this route reads the surviving store directly).
 // This surface is the employee's OWN view of that state, and only
 // that: which parts of the portal are theirs, which §7 modules they
 // hold and at what level (none | read | write | full — the store's
@@ -105,13 +107,21 @@ export async function GET(req: NextRequest) {
       const staffId = String(staff.id);
       const ownerRole = staff.role === "owner";
 
+      // M3: grants live in portal_module_permissions (module_key,
+      // permission_level 'all' == 'full'); the granter is an auth id
+      // there, so the display name resolves through portal_users, not
+      // through a staff FK that never held auth ids.
       const g = await client.query(
-        `SELECT p.module_code, p.access_level, p.granted_at::text AS granted_at,
+        `SELECT p.module_key AS module_code,
+                CASE p.permission_level WHEN 'all' THEN 'full' ELSE p.permission_level END AS access_level,
+                p.created_at::text AS granted_at,
                 gb.display_name AS granted_by_name
-           FROM public.platform_module_permissions p
-           LEFT JOIN public.crm_staff gb
-             ON gb.tenant_id = p.tenant_id AND gb.id = p.granted_by
-          WHERE p.tenant_id = $1 AND p.staff_id = $2::uuid`,
+           FROM public.portal_module_permissions p
+           JOIN public.portal_users pu
+             ON pu.id = p.portal_user_id AND pu.tenant_id = p.tenant_id
+           JOIN public.crm_staff s2 ON s2.user_id = pu.user_id AND s2.tenant_id = p.tenant_id
+           LEFT JOIN public.portal_users gb ON gb.user_id = p.granted_by AND gb.tenant_id = p.tenant_id
+          WHERE p.tenant_id = $1 AND s2.id = $2::uuid`,
         [tenant, staffId],
       );
       const byCode = new Map(

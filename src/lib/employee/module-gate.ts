@@ -3,8 +3,9 @@ import type { Client } from "pg";
 // ============================================================================
 // Employee module gate — the employee-side mirror of requireModuleApi
 // (src/lib/admin/modules.ts), over the SAME grant store the admin grant
-// flow writes (platform_module_permissions, assigned per staff member in
-// Admin → Staff).
+// flow writes (M3: portal_module_permissions, assigned per staff member
+// in Admin → Staff, read here through the staff member's portal
+// identity).
 //
 // requireModuleApi itself is never reused here: it first requires an
 // ADMIN session (requireAdminApi), and employees do not hold one — they
@@ -60,20 +61,27 @@ export async function resolveEmployeeModule(
   userId: string,
   moduleCode: string,
 ): Promise<EmployeeModuleGate | null> {
+  // M3: portal_module_permissions via the staff member's portal
+  // identity ('all' == 'full'); a staff member with no portal row
+  // holds no grant here, exactly as the old 0-row store behaved.
   const r = await client.query(
-    `SELECT s.id::text AS id, s.role, p.access_level
+    `SELECT s.id::text AS id, s.role,
+            (SELECT p.permission_level FROM public.portal_module_permissions p
+               JOIN public.portal_users pu
+                 ON pu.id = p.portal_user_id AND pu.tenant_id = s.tenant_id
+              WHERE pu.user_id = s.user_id AND p.module_key = $3
+              ORDER BY pu.is_active DESC LIMIT 1) AS access_level
        FROM public.crm_staff s
-       LEFT JOIN public.platform_module_permissions p
-         ON p.staff_id = s.id AND p.module_code = $3
       WHERE s.tenant_id = $1 AND s.user_id = $2::uuid
       LIMIT 1`,
     [tenant, userId, moduleCode],
   );
   const row = r.rows[0];
   if (!row) return null;
+  const rawLevel = row.access_level === "all" ? "full" : row.access_level;
   const level: EmployeeAccessLevel =
     row.role === "owner"
       ? "full"
-      : ((row.access_level as EmployeeAccessLevel | null) ?? "none");
+      : ((rawLevel as EmployeeAccessLevel | null) ?? "none");
   return { staffId: String(row.id), role: row.role ?? null, level };
 }

@@ -33,6 +33,17 @@ import { TENANT_ID } from "@/lib/crm/enterprise"
 // course directly. A draft becomes enrollable only when admin runs the
 // existing publish bridge (POST /api/admin/lms/publish), which
 // snapshots a published course_version.
+//
+// M3: the teach actor now carries its CAPABILITY set (roles.ts).
+// Authoring is content.draft + content.inspect + evidence.verify
+// under an instructor lens (DOCX §2.7) — WITHOUT content.publish,
+// which stays admin-only per the paragraph above (the DOCX's publish
+// verb for authoring is deliberately NOT granted here; granting it
+// would open the vet publish endpoint this file forbids). Every teach
+// actor holds content.draft by construction (instructor, vet and
+// contributor all draft), so canAuthorCourse's draft requirement
+// preserves every previously-allowed author and still refuses every
+// previously-refused caller (teachSession returns null for them).
 // ============================================================================
 
 export interface TeachActor {
@@ -42,6 +53,8 @@ export interface TeachActor {
   isVet: boolean
   isContributor: boolean
   vetId: string | null
+  /** M3 capability set for this actor (roles.ts derivation). */
+  capabilities: string[]
 }
 
 export async function teachSession(): Promise<TeachActor | null> {
@@ -65,6 +78,14 @@ export async function teachSession(): Promise<TeachActor | null> {
       [authUserId],
     ).catch(() => [] as { n: number }[]),
   ])
+  // M3: capabilities by teach identity. Instructors and contributors
+  // draft + inspect + verify evidence; vets additionally hold the vet
+  // role set's clinical verbs. Publish is never included (see header).
+  const { capabilitiesForRole } = await import("@/lib/capabilities/roles")
+  const caps = new Set<string>(["content.draft", "content.inspect", "evidence.verify"])
+  if (vet.length > 0) {
+    for (const c of capabilitiesForRole("vet")) caps.add(c)
+  }
   const actor: TeachActor = {
     authUserId,
     email: user.email ?? null,
@@ -72,6 +93,7 @@ export async function teachSession(): Promise<TeachActor | null> {
     isVet: vet.length > 0,
     isContributor: (contrib[0]?.n ?? 0) > 0,
     vetId: vet[0]?.id ? String(vet[0].id) : null,
+    capabilities: [...caps],
   }
   if (!actor.isInstructor && !actor.isVet && !actor.isContributor) return null
   return actor
@@ -95,6 +117,12 @@ export async function canAuthorCourse(
   actor: TeachActor,
   courseId: string,
 ): Promise<boolean> {
+  // M3: authoring requires the draft capability (held by every teach
+  // actor by construction) AND the course-scope SQL check below. The
+  // capability leg cannot newly deny a teach actor; it exists so a
+  // caller that somehow holds a TeachActor without draft rights (a
+  // future actor shape) is refused here instead of at the write.
+  if (!actor.capabilities?.includes("content.draft")) return false
   const ids = await teachCourseIds(actor)
   return ids.includes(courseId)
 }

@@ -28,12 +28,14 @@ export async function GET(req: NextRequest) {
 
       // Resolve the staff ID: direct, or via the linked auth user.
       let resolvedStaffId: string | null = null;
+      let resolvedStaffRole: string | null = null;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
-          `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+          `SELECT id::text, role FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
           [tenant, userId]
         );
         resolvedStaffId = s.rows[0]?.id || null;
+        resolvedStaffRole = s.rows[0]?.role ?? null;
       }
       if (!resolvedStaffId) {
         return NextResponse.json({ appointments: [], total: 0 });
@@ -162,6 +164,69 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "Appointment not found or not assigned to you" }, { status: 404 });
       }
       const fromStatus = cur.rows[0].status as string;
+
+      // M3: provider-lens capability + transition-matrix gate. The
+      // appointment query above already enforces assigned-to-me (the
+      // matrix's ◐ self condition for the provider lens), so self is
+      // evidenced here by construction. Capability: the staff role
+      // must map to a defined role holding commitment.transition
+      // (groomer, salon hats — an accountant staffer, who holds no
+      // transition verb, is refused even when assigned). Matrix:
+      //   check_in — booked-equivalence: precheck/held/assigned read
+      //     as the scheduled row's ◐ self (same as the admin route);
+      //   in_service — the matrix provider row, verbatim;
+      //   hold/resume — flag acts (transitions.ts), not matrix moves;
+      //   complete — the collapse exception: the provider who did the
+      //     work finishes it in one act (in_service → ready →
+      //     completed), with the front-desk release as the
+      //     operator-visible ready moment.
+      // The route's own from-lists still run after this gate (409s
+      // unchanged); this gate only ADDS the capability/matrix refusal
+      // (403), it never widens a from-list.
+      {
+        const { definedRolesForWord } = await import("@/lib/capabilities/guards");
+        const { capabilitiesForRole } = await import("@/lib/capabilities/roles");
+        const { checkCommitmentTransition, checkCommitmentFlagAction, normalizeTransitionState } = await import("@/lib/capabilities/transitions");
+        const roles = definedRolesForWord(resolvedStaffRole, "employee");
+        const holdsTransition = roles.some((r) => (capabilitiesForRole(r) as readonly string[]).includes("commitment.transition"));
+        const capabilityDenied = (capability: string) =>
+          NextResponse.json({ ok: false, error: `This actor does not hold ${capability}.`, code: "capability_denied", capability }, { status: 403 });
+        if (transition) {
+          if (!holdsTransition) return capabilityDenied("commitment.transition");
+          const fromNorm = normalizeTransitionState(fromStatus);
+          const toNorm = normalizeTransitionState(transition.to);
+          let allowed = false;
+          let reason = "";
+          if (action === "hold" || action === "resume") {
+            const v = checkCommitmentFlagAction(action as "hold" | "resume", "provider");
+            allowed = v.allowed; reason = v.reason;
+          } else if (action === "complete" && ["in_service", "checked_in", "hold"].includes(fromNorm)) {
+            allowed = true; // complete-collapse (see header above)
+          } else {
+            const effectiveFrom = action === "check_in" && ["precheck", "held", "assigned"].includes(fromNorm) ? "scheduled" : fromNorm;
+            const v = checkCommitmentTransition(effectiveFrom, toNorm, "provider", { isSelf: true });
+            allowed = v.allowed; reason = v.reason;
+          }
+          if (!allowed) {
+            return NextResponse.json(
+              { ok: false, error: reason || "Move refused by the transition matrix.", code: "transition_denied", from: fromStatus, to: transition.to, lens: "provider" },
+              { status: 403 },
+            );
+          }
+        } else {
+          const NON_TRANSITION_CAPABILITY: Record<string, string> = {
+            release: "commitment.converse",
+            sub_step: "fulfillment.amend",
+            send_images: "commitment.converse",
+            send_thank_you: "commitment.converse",
+          };
+          const needed = NON_TRANSITION_CAPABILITY[action];
+          if (needed) {
+            const holds = roles.some((r) => (capabilitiesForRole(r) as readonly string[]).includes(needed));
+            if (!holds) return capabilityDenied(needed);
+          }
+        }
+      }
 
       // RELEASE TO FRONT DESK (SA-131) — the groom is complete and the pet
       // is waiting at the desk. Not a status change: it stamps the pickup

@@ -26,7 +26,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 // an employee granted Inventory gets the orders table. The check
 // mirrors the platform gate (requireModuleApi in
 // src/lib/admin/modules.ts) over the same store the admin grant flow
-// writes (POST /api/admin/permissions → platform_module_permissions):
+// writes (POST /api/admin/permissions → portal_module_permissions, M3):
 // a grant row for this staff member with module_code 'inventory' at
 // read level or above ('none' is not a grant); an 'owner' staff record
 // is full access, as in requireModuleApi. Staff without the Inventory
@@ -82,9 +82,11 @@ export async function GET(req: NextRequest) {
       const s = await client.query(
         `SELECT s.id::text AS id, s.role,
                 EXISTS (
-                  SELECT 1 FROM public.platform_module_permissions p
-                   WHERE p.staff_id = s.id AND p.module_code = 'inventory'
-                     AND p.access_level IN ('read', 'write', 'full')
+                  SELECT 1 FROM public.portal_module_permissions p
+                    JOIN public.portal_users pu
+                      ON pu.id = p.portal_user_id AND pu.tenant_id = s.tenant_id
+                   WHERE pu.user_id = s.user_id AND p.module_key = 'inventory'
+                     AND p.permission_level IN ('read', 'write', 'all')
                 ) AS inventory_granted
            FROM public.crm_staff s
           WHERE s.tenant_id = $1 AND s.user_id = $2::uuid

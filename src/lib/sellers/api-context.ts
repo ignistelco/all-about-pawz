@@ -125,9 +125,18 @@ export async function sellerContext(): Promise<
 }
 
 /**
- * Section guard for /api/seller routes: owners pass; team members pass
- * only when their role (src/lib/sellers/team.ts) opens the section.
- * Returns a 403 NextResponse to return early, or null to proceed.
+ * Section guard for /api/seller routes — M3 capability version.
+ * Owners pass; team members pass only when their team role's
+ * CAPABILITY subset (lib/capabilities/roles.ts, derived from
+ * ROLE_SECTIONS in team.ts via SECTION_CAPABILITIES) contains every
+ * capability the section requires. The derivation is exact over every
+ * section this guard actually guards (see roles.ts), so a member who
+ * passed under roleAllowsSection still passes, and a member who was
+ * denied still fails with the SAME 403 body, code and message as
+ * before — the test moved from a section list to capabilities, the
+ * refusal did not move. Baseline sections (dashboard, communication,
+ * docs, account) need no capability and pass for every team member,
+ * exactly as before. Unknown roles hold nothing beyond baseline.
  * Usage: const denied = await sellerSectionGuard("payments");
  *        if (denied) return denied;
  */
@@ -141,13 +150,24 @@ export async function sellerSectionGuard(
     return NextResponse.json({ error: err.error }, { status: err.status });
   }
   if (res.ctx.access.kind === "owner") return null;
-  const { roleAllowsSection, TEAM_ROLE_LABELS, isTeamRole } = await import(
+  const { TEAM_ROLE_LABELS, isTeamRole, ROLE_SECTIONS } = await import(
     "@/lib/sellers/team"
   );
-  if (roleAllowsSection(res.ctx.access.role, section)) return null;
-  const label = isTeamRole(res.ctx.access.role)
-    ? TEAM_ROLE_LABELS[res.ctx.access.role]
-    : res.ctx.access.role;
+  const { SECTION_CAPABILITIES, teamRoleCapabilities } = await import(
+    "@/lib/capabilities/roles"
+  );
+  const role = res.ctx.access.role;
+  const BASELINE = ["dashboard", "communication", "docs", "account"];
+  if ((BASELINE as string[]).includes(section)) return null;
+  // Owner/admin team roles hold the full seller set (ROLE_SECTIONS
+  // "all") — they pass every section, as before.
+  if (isTeamRole(role) && ROLE_SECTIONS[role] === "all") return null;
+  const needed = SECTION_CAPABILITIES[section] ?? null;
+  const held = isTeamRole(role)
+    ? teamRoleCapabilities(role, ROLE_SECTIONS[role])
+    : [];
+  if (needed && needed.every((cap) => (held as readonly string[]).includes(cap))) return null;
+  const label = isTeamRole(role) ? TEAM_ROLE_LABELS[role] : role;
   return NextResponse.json(
     {
       error: `Your team role (${label}) doesn't include this section. Ask your store owner if you need access.`,

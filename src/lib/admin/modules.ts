@@ -6,10 +6,14 @@ import { getCurrentUser } from "@/lib/auth/server"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { isModuleDeniedForTenant } from "@/lib/franchise-access"
 
-// Module permissions: the owner assigns these per employee in Admin → Staff
-// (platform_module_permissions). Admins always pass. An employee passes when
-// their crm_staff record carries a grant at or above the required level.
-// "owner" staff records are treated as full access.
+// Module permissions (M3): the owner assigns these per employee in
+// Admin → Staff, and the surviving store is portal_module_permissions
+// (migration 20261187 — the platform_module_permissions name is now a
+// compatibility VIEW over it). Admins always pass. An employee passes
+// when their portal identity carries a grant at or above the required
+// level. "owner" staff records are treated as full access. Decision
+// logic and denial shape are UNCHANGED from the platform-store version:
+// this file only changes which store the grant is read from.
 export type ModuleCode =
   | "customers" | "appointments" | "communications" | "payments" | "invoices" | "deposits"
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
@@ -41,9 +45,10 @@ export type ModuleCode =
   | "social"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
- * the ModuleCode union above AND the platform_module_permissions
- * module_code CHECK (widened to this full set by migration
- * 20261024_platform_module_permission_codes.sql). */
+ * the ModuleCode union above. (M3: the old platform_module_permissions
+ * module_code CHECK no longer constrains writes — portal_module_permissions
+ * carries no code CHECK — but this list is still the grantable set the
+ * admin UI offers, so a code outside it is never assigned.) */
 export const MODULE_CODES: ModuleCode[] = [
   "accounting", "administration", "ai_ops", "analytics", "appointments", "cms",
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
@@ -67,11 +72,18 @@ export async function requireModuleApi(module: ModuleCode, level: AccessLevel): 
     if (email) {
       const masterTenantId = TENANT_ID()
       const granted = await withPg(async (c) => {
+        // M3: grants live in portal_module_permissions, keyed by the
+        // staff member's portal identity (module_key, permission_level
+        // 'all' == platform 'full'). The staff row is still resolved by
+        // email exactly as before; only the grant join changes.
         const { rows } = await c.query(
-          `SELECT s.role, s.tenant_id::text AS tenant_id, p.access_level
+          `SELECT s.role, s.tenant_id::text AS tenant_id,
+                  (SELECT p.permission_level FROM public.portal_module_permissions p
+                     JOIN public.portal_users pu
+                       ON pu.id = p.portal_user_id AND pu.tenant_id = s.tenant_id
+                    WHERE pu.user_id = s.user_id AND p.module_key = $2
+                    ORDER BY pu.is_active DESC LIMIT 1) AS access_level
              FROM public.crm_staff s
-             LEFT JOIN public.platform_module_permissions p
-               ON p.staff_id = s.id AND p.module_code = $2
             WHERE lower(s.email) = $1 AND s.is_active
             ORDER BY (s.tenant_id = $3) DESC
             LIMIT 1`,
@@ -85,7 +97,8 @@ export async function requireModuleApi(module: ModuleCode, level: AccessLevel): 
         // of any module grant. Master-tenant records are unaffected.
         if (isModuleDeniedForTenant(module, r.tenant_id, masterTenantId)) return false
         if (r.role === "owner") return true
-        return (RANK[r.access_level || "none"] ?? 0) >= RANK[level]
+        const level = r.access_level === "all" ? "full" : (r.access_level as string | null)
+        return (RANK[level || "none"] ?? 0) >= RANK[level]
       })
       if (granted) return null
     }

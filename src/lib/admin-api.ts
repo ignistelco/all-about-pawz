@@ -23,6 +23,14 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { pgQuery, pgQueryStrict } from "@/lib/pg";
 import { requireAdminApi } from "@/lib/admin/gate";
+// M3: new admin routes gate on CAPABILITIES, not just admin-ness —
+// requireCapabilityApi (capability + optional module leg) is the gate
+// for migrated routes (admin/permissions, admin/settings/roles, admin
+// crm appointments actions). The generic list/get/create helpers below
+// keep their requireAdminApi gate; their callers' capability gates are
+// what changed, so a generic helper never becomes a second guard
+// system beside the capability one.
+export { requireCapabilityApi } from "@/lib/capabilities/guards";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 import { SESSION_COOKIE_NAME, verifySessionToken, isSupabaseAdmin } from "@/lib/pawz-auth";
 import { getCurrentUser } from "@/lib/auth/server";

@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireCapabilityApi } from "@/lib/capabilities/guards";
+import { portalUserIdForStaff, platformLevelToPortal } from "@/lib/capabilities/module-grants";
 import { getCurrentUser } from "@/lib/auth/server";
 import { ensureCrmStaffForUser, withPg } from "@/lib/crm/enterprise";
 
-// The owner's platform_module_permissions table is THE module-permission
-// registry. Its CHECK constraint allows exactly the codes below (the set
-// src/lib/admin/modules.ts gates routes on; widened by migration
-// 20261024_platform_module_permission_codes.sql), and access_level ∈
-// none/read/write/full. Grants attach to crm_staff rows (his model:
-// permissions hang off staff records, staff records link to auth users
-// via crm_staff.user_id).
+// M3: the module-permission store is portal_module_permissions (the
+// surviving name — migration 20261187; platform_module_permissions is
+// now a compatibility view over it). The codes below are the set
+// src/lib/admin/modules.ts gates routes on, and the UI vocabulary is
+// still none/read/write/full ('full' is stored as portal 'all').
+// Grants attach to the target's PORTAL identity (portal_users row for
+// their auth user in this tenant, created on demand by
+// portalUserIdForStaff when salon staff have none); crm_staff rows
+// remain the staff identity, not the grant store.
 const MODULES = [
   { code: 'accounting', label: 'Accounting', module: 'ACCOUNTING' },
   { code: 'customers', label: 'Customers', module: 'CRM' },
@@ -44,7 +47,10 @@ const VALID_CODES = new Set(MODULES.map((m) => m.code));
 const VALID_LEVELS = new Set(["none", "read", "write", "full"]);
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  // Capability gate: staff-permission editing is org management
+  // (org.amend, held by platform admins and both salon hats). Denial
+  // shape is identical to the old requireAdminApi denial (401).
+  const gate = await requireCapabilityApi("org.amend");
   if (gate) return gate;
 
   try {
@@ -57,8 +63,10 @@ export async function GET(req: NextRequest) {
         const r = await client.query(
           `SELECT s.id::text AS id, s.display_name, s.email, s.role, s.is_active,
                   s.user_id::text AS user_id,
-                  (SELECT count(*)::int FROM public.platform_module_permissions p
-                    WHERE p.staff_id = s.id AND p.access_level <> 'none') AS grant_count
+                  (SELECT count(*)::int FROM public.portal_module_permissions p
+                     JOIN public.portal_users pu
+                       ON pu.id = p.portal_user_id AND pu.tenant_id = s.tenant_id
+                    WHERE pu.user_id = s.user_id AND p.permission_level <> 'none') AS grant_count
              FROM public.crm_staff s
             WHERE s.tenant_id = $1
             ORDER BY s.role = 'owner' DESC, s.display_name NULLS LAST, s.email NULLS LAST
@@ -84,10 +92,17 @@ export async function GET(req: NextRequest) {
         if (staff.rows[0]) {
           hasStaffRecord = true;
           staffRole = staff.rows[0].role || "staff";
+          // M3: read the surviving store through the staff member's
+          // portal identity, in the UI's vocabulary (all -> full) so
+          // the response shape is unchanged.
           const res = await client.query(
-            `SELECT module_code, access_level FROM public.platform_module_permissions
-             WHERE tenant_id = $1 AND staff_id = $2::uuid`,
-            [resolveTenantId(req), staff.rows[0].id],
+            `SELECT p.module_key AS module_code,
+                    CASE p.permission_level WHEN 'all' THEN 'full' ELSE p.permission_level END AS access_level
+               FROM public.portal_module_permissions p
+               JOIN public.portal_users pu
+                 ON pu.id = p.portal_user_id AND pu.tenant_id = $1
+              WHERE p.tenant_id = $1 AND pu.user_id = $2::uuid`,
+            [resolveTenantId(req), userId],
           );
           userPerms = res.rows;
         }
@@ -114,7 +129,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireCapabilityApi("org.amend");
   if (gate) return gate;
 
   try {
@@ -146,30 +161,41 @@ export async function POST(req: NextRequest) {
       const staffId = await ensureCrmStaffForUser(client, { userId, displayName, email });
       if (!staffId) return false;
 
-      // granted_by → the acting admin's own crm_staff record.
-      let grantedBy: string | null = null;
-      if (actor?.id) {
-        grantedBy = await ensureCrmStaffForUser(client, {
-          userId: actor.id,
-          displayName: (actor.user_metadata?.full_name as string) || null,
-          email: actor.email || null,
-        });
-      }
-
-      if (accessLevel === "none") {
+      // M3: the grant lands in portal_module_permissions, keyed by
+      // the target's portal identity (created on demand for salon
+      // staff without one). granted_by is the acting admin's auth id
+      // — the portal store carries no staff FK for it. The staff row
+      // above is still ensured (staff identity), it is just no longer
+      // the grant store.
+      const portalUserId = await portalUserIdForStaff(client, {
+        tenantId: resolveTenantId(req),
+        userId,
+        email,
+        displayName,
+      });
+      if (!portalUserId) return false;
+      const portalLevel = platformLevelToPortal(accessLevel);
+      if (portalLevel === "none") {
         await client.query(
-          `DELETE FROM public.platform_module_permissions
-           WHERE tenant_id = $1 AND staff_id = $2::uuid AND module_code = $3`,
-          [resolveTenantId(req), staffId, moduleCode],
+          `DELETE FROM public.portal_module_permissions
+           WHERE tenant_id = $1 AND portal_user_id = $2::uuid AND module_key = $3`,
+          [resolveTenantId(req), portalUserId, moduleCode],
         );
       } else {
         await client.query(
-          `INSERT INTO public.platform_module_permissions
-             (tenant_id, staff_id, module_code, access_level, granted_by)
-           VALUES ($1, $2::uuid, $3, $4, $5::uuid)
-           ON CONFLICT (staff_id, module_code)
-           DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()`,
-          [resolveTenantId(req), staffId, moduleCode, accessLevel, grantedBy],
+          `INSERT INTO public.portal_module_permissions
+             (tenant_id, portal_user_id, module_key, permission_level, granted_by)
+           SELECT $1::uuid, $2::uuid, $3, $4, $5::uuid
+            WHERE NOT EXISTS (
+              SELECT 1 FROM public.portal_module_permissions
+               WHERE tenant_id = $1::uuid AND portal_user_id = $2::uuid AND module_key = $3)`,
+          [resolveTenantId(req), portalUserId, moduleCode, portalLevel, actor?.id ?? null],
+        );
+        await client.query(
+          `UPDATE public.portal_module_permissions
+              SET permission_level = $4, granted_by = $5::uuid, updated_at = now()
+            WHERE tenant_id = $1::uuid AND portal_user_id = $2::uuid AND module_key = $3`,
+          [resolveTenantId(req), portalUserId, moduleCode, portalLevel, actor?.id ?? null],
         );
       }
       return true;
@@ -186,7 +212,7 @@ export async function POST(req: NextRequest) {
 // Bulk save: PUT { userId, permissions: { [moduleCode]: 'none'|'read'|'write'|'full' }, isOwner?: boolean }
 // Replaces the user's full permission set in one call. Owner toggle sets role='owner' on crm_staff (bypasses all checks).
 export async function PUT(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireCapabilityApi("org.amend");
   if (gate) return gate;
 
   try {
@@ -211,14 +237,8 @@ export async function PUT(req: NextRequest) {
       const staffId = await ensureCrmStaffForUser(client, { userId, displayName, email });
       if (!staffId) return false;
 
-      let grantedBy: string | null = null;
-      if (actor?.id) {
-        grantedBy = await ensureCrmStaffForUser(client, {
-          userId: actor.id,
-          displayName: (actor.user_metadata?.full_name as string) || null,
-          email: actor.email || null,
-        });
-      }
+      // M3: granted_by is the acting admin's auth id (see POST).
+      const grantedBy: string | null = actor?.id ?? null;
 
       // Owner toggle: role='owner' bypasses every requireModuleApi check.
       if (typeof isOwner === "boolean") {
@@ -234,20 +254,37 @@ export async function PUT(req: NextRequest) {
           let level = rawLevel === "edit" ? "write" : rawLevel;
           if (!level) level = "write";
           if (!VALID_LEVELS.has(level)) continue;
-          if (level === "none") {
+          // M3: bulk save writes the surviving store through the
+          // target's portal identity (created on demand).
+          const portalUserId = await portalUserIdForStaff(client, {
+            tenantId: resolveTenantId(req),
+            userId,
+            email,
+            displayName,
+          });
+          if (!portalUserId) continue;
+          const portalLevel = platformLevelToPortal(level);
+          if (portalLevel === "none") {
             await client.query(
-              `DELETE FROM public.platform_module_permissions
-               WHERE tenant_id = $1 AND staff_id = $2::uuid AND module_code = $3`,
-              [resolveTenantId(req), staffId, moduleCode],
+              `DELETE FROM public.portal_module_permissions
+               WHERE tenant_id = $1 AND portal_user_id = $2::uuid AND module_key = $3`,
+              [resolveTenantId(req), portalUserId, moduleCode],
             );
           } else {
             await client.query(
-              `INSERT INTO public.platform_module_permissions
-                 (tenant_id, staff_id, module_code, access_level, granted_by)
-               VALUES ($1, $2::uuid, $3, $4, $5::uuid)
-               ON CONFLICT (staff_id, module_code)
-               DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()`,
-              [resolveTenantId(req), staffId, moduleCode, level, grantedBy],
+              `INSERT INTO public.portal_module_permissions
+                 (tenant_id, portal_user_id, module_key, permission_level, granted_by)
+               SELECT $1::uuid, $2::uuid, $3, $4, $5::uuid
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM public.portal_module_permissions
+                   WHERE tenant_id = $1::uuid AND portal_user_id = $2::uuid AND module_key = $3)`,
+              [resolveTenantId(req), portalUserId, moduleCode, portalLevel, grantedBy],
+            );
+            await client.query(
+              `UPDATE public.portal_module_permissions
+                  SET permission_level = $4, granted_by = $5::uuid, updated_at = now()
+                WHERE tenant_id = $1::uuid AND portal_user_id = $2::uuid AND module_key = $3`,
+              [resolveTenantId(req), portalUserId, moduleCode, portalLevel, grantedBy],
             );
           }
         }

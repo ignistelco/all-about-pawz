@@ -25,6 +25,10 @@ import {
   projectCommitment,
   type LensRows,
 } from "@/lib/booking/lenses"
+import {
+  checkCommitmentTransition,
+  normalizeTransitionState,
+} from "@/lib/capabilities/transitions"
 
 // "No rule" as a VALUE (a tenant whose stored rule is off/absent) —
 // the pure helpers below take it as their default. It is never a
@@ -305,11 +309,22 @@ export async function POST(req: NextRequest) {
     const lensRows = await loadCommitmentLensRows()
 
     // ---- RESCHEDULE ----
+    // M3: reschedule is commitment.amend for the owner lens (the
+    // customer set holds it; ownership was already proven above, and
+    // the session is customer-portal-scoped). An amend may not move a
+    // visit that has started or finished: the state rule below refuses
+    // checked_in / in_service / ready / terminal rows with the same
+    // 409 family the slot check uses. The slot check keeps precedence
+    // (it ran first before M3, and still does).
     if (action === "reschedule") {
       const date = String(body.date || "")
       const time = String(body.time || "")
       const slot = await checkSlotAvailable(date, time, booking.id)
       if (!slot.ok) return NextResponse.json({ error: slot.reason }, { status: 409 })
+      const rescheduleFrom = normalizeTransitionState(booking.status)
+      if (["checked_in", "in_service", "ready", "cancelled", "no_show", "completed", "expired"].includes(rescheduleFrom)) {
+        return NextResponse.json({ error: `This appointment cannot be rescheduled once it is ${rescheduleFrom}.` }, { status: 409 })
+      }
 
       const oldDate = booking.date
       const oldTime = booking.time
@@ -348,9 +363,19 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- CANCEL ----
+    // M3: the DOCX §3.3 owner row — cancel is ◐ policy (before
+    // check-in only). The shared matrix verdict runs here, so the
+    // owner column is enforced by the same code as the admin route's.
+    // Terminal rows keep the pre-existing 409; a started visit now
+    // refuses with the policy reason instead of silently cancelling
+    // mid-service (the salon cancels those — operator column).
     if (action === "cancel") {
       if (["cancelled", "completed"].includes(bookingSignal(booking))) {
         return NextResponse.json({ error: "This appointment is already cancelled." }, { status: 409 })
+      }
+      const cancelVerdict = checkCommitmentTransition(booking.status, "cancelled", "owner", {})
+      if (!cancelVerdict.allowed) {
+        return NextResponse.json({ error: cancelVerdict.reason }, { status: 409 })
       }
       const updated = await repo.update("bookings", booking.id, { status: "CANCELLED" })
 

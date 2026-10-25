@@ -188,11 +188,10 @@ export async function GET(req: NextRequest) {
             actionPermissions: Object.fromEntries(acts.rows.map((a: any) => [a.action_key, a.is_allowed])),
           };
 
-          // The employee-shell truth for this person: their crm_staff
-          // record's platform_module_permissions, in portal vocabulary.
-          // Saving module permissions above mirrors into this store
-          // (module-grant-sync), so this is what the employee portal
-          // will actually render/enforce — shown to the admin as-is.
+          // The employee-shell truth for this person: their portal
+          // grants (M3: portal_module_permissions IS the store the
+          // employee gate enforces — no mirror needed anymore), in
+          // portal vocabulary — shown to the admin as-is.
           const staffView = await platformGrantsForStaff(client, pu.tenant_id, pu.user_id);
           detail.staffLinked = !!staffView;
           detail.staffId = staffView?.staffId ?? null;
@@ -401,12 +400,11 @@ export async function PUT(req: NextRequest) {
         }
         await audit("module", "bulk", null, `${Object.keys(modulePermissions).length} modules set`);
 
-        // Mirror onto platform_module_permissions — the store the
-        // employee module gate (and requireModuleApi) actually enforces.
-        // Without this, Settings → Users assignments never reached the
-        // employee shell (census finding: the platform store stood at
-        // 0 rows). Sync is keyed on the target's crm_staff record in
-        // this tenant; franchise guardrails apply inside the sync.
+        // M3: no mirror — the portal rows saved above ARE the store
+        // the employee module gate (and requireModuleApi) enforce.
+        // syncPortalGrantsToStaff is now a read-back report (what the
+        // employee shell will enforce for this person); franchise
+        // guardrails apply inside the report.
         const puRow = await client.query(
           `SELECT user_id::text AS user_id FROM public.portal_users WHERE id=$1::uuid LIMIT 1`,
           [puId],

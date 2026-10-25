@@ -1011,7 +1011,10 @@ export async function POST(req: NextRequest) {
 
       case "edit_role": {
         // Grant or revoke a module permission for a staff member.
-        // Uses platform_module_permissions table.
+        // M3: writes portal_module_permissions (the surviving store)
+        // through the staff member's portal identity; the response
+        // shape (permId, staffId, moduleCode, accessLevel) is unchanged
+        // — accessLevel stays in the UI vocabulary (full, not all).
         const staffId = String(payload.staff_id || "");
         const moduleCode = String(payload.module_code || "");
         const accessLevel = String(payload.access_level || "read");
@@ -1026,40 +1029,66 @@ export async function POST(req: NextRequest) {
         if (!["none", "read", "write", "full"].includes(accessLevel)) {
           return NextResponse.json({ ok: false, error: "access_level must be one of none/read/write/full" }, { status: 400 });
         }
+        // M3: resolve the staff member's portal identity (created on
+        // demand for salon staff without one — module-grants.ts).
+        const { portalUserIdForStaff, platformLevelToPortal } = await import("@/lib/capabilities/module-grants");
+        const staffRow = await pgQuery<{ user_id: string; email: string | null; display_name: string | null }>(
+          `SELECT user_id::text AS user_id, email, display_name FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [staffId, tenant],
+        );
+        const portalUserId = staffRow[0]
+          ? await (async () => {
+              const { withPg } = await import("@/lib/crm/enterprise");
+              return withPg(async (client) =>
+                portalUserIdForStaff(client, {
+                  tenantId: tenant,
+                  userId: staffRow[0].user_id,
+                  email: staffRow[0].email,
+                  displayName: staffRow[0].display_name,
+                }),
+              );
+            })()
+          : null;
+        if (!portalUserId) {
+          return NextResponse.json({ ok: false, error: "Staff member has no portal identity to attach the grant to" }, { status: 500 });
+        }
+        const portalLevel = platformLevelToPortal(accessLevel);
         if (action2 === "revoke") {
           const deleted = await pgExec(
-            `DELETE FROM public.platform_module_permissions WHERE staff_id = $1::uuid AND module_code = $2 AND tenant_id = $3`,
-            [staffId, moduleCode, tenant],
+            `DELETE FROM public.portal_module_permissions WHERE portal_user_id = $1::uuid AND module_key = $2 AND tenant_id = $3`,
+            [portalUserId, moduleCode, tenant],
           );
-          await auditAction({ action: "edit_role_revoke", domain: "crm", tableName: "platform_module_permissions", recordId: staffId, afterData: { moduleCode, accessLevel, deleted }, actorUserId: actorId, ipAddress: ip });
+          await auditAction({ action: "edit_role_revoke", domain: "crm", tableName: "portal_module_permissions", recordId: staffId, afterData: { moduleCode, accessLevel, deleted }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, staffId, moduleCode, action: "revoked", deleted });
         }
-        // granted_by is FK'd to crm_staff(tenant_id, id) — the actor id from
-        // the session is an auth.users id, NOT a staff id, and passing it
-        // raw violated the FK on every grant (proven live: 23503). Resolve
-        // the actor's own staff record in this tenant, the same way
-        // /api/admin/permissions does; when the actor has no staff record,
-        // granted_by stays NULL (the audit row still names the actor).
-        let grantedBy: string | null = null;
-        if (actorId) {
-          const granter = await pgQuery<{ id: string }>(
-            `SELECT id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
-            [tenant, actorId],
-          );
-          grantedBy = granter[0]?.id ?? null;
-        }
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.platform_module_permissions (id, tenant_id, staff_id, module_code, access_level, granted_by, granted_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now())
-           ON CONFLICT (staff_id, module_code) DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()
-           RETURNING id`,
-          [tenant, staffId, moduleCode, accessLevel, grantedBy],
+        // M3: granted_by in the surviving store is the actor's auth id
+        // (no staff FK there — the old staff-FK violation this comment
+        // described cannot recur). Upsert via update-then-insert: the
+        // portal store carries no unique constraint on its key.
+        const grantedBy: string | null = actorId ?? null;
+        const updated = await pgQuery<{ id: string }>(
+          `UPDATE public.portal_module_permissions
+              SET permission_level = $4, granted_by = $5::uuid, updated_at = now()
+            WHERE tenant_id = $1 AND portal_user_id = $2::uuid AND module_key = $3
+            RETURNING id`,
+          [tenant, portalUserId, moduleCode, portalLevel, grantedBy],
         );
+        const rows = updated.length
+          ? updated
+          : await pgQuery<{ id: string }>(
+              `INSERT INTO public.portal_module_permissions (id, tenant_id, portal_user_id, module_key, permission_level, granted_by, created_at)
+               SELECT gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now()
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM public.portal_module_permissions
+                   WHERE tenant_id = $1 AND portal_user_id = $2::uuid AND module_key = $3)
+               RETURNING id`,
+              [tenant, portalUserId, moduleCode, portalLevel, grantedBy],
+            );
         const permId = rows[0]?.id ?? null;
         if (!permId) {
           return NextResponse.json({ ok: false, error: `Permission for ${moduleCode} could not be granted — the grant was not saved` }, { status: 500 });
         }
-        await auditAction({ action: "edit_role_grant", domain: "crm", tableName: "platform_module_permissions", recordId: permId, afterData: { staffId, moduleCode, accessLevel }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action: "edit_role_grant", domain: "crm", tableName: "portal_module_permissions", recordId: permId, afterData: { staffId, moduleCode, accessLevel }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, permId, staffId, moduleCode, accessLevel, message: `Permission ${accessLevel} granted for ${moduleCode}` });
       }
 

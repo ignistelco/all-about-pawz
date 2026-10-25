@@ -1,6 +1,7 @@
 // ============================================================================
 // Admin Settings types — tenant settings, admin users, roles & permissions.
-// Source tables: platform_* (incl. platform_quick_action_registry), tenant_*,
+// Source tables: platform_* (incl. platform_quick_action_registry — M3: a
+// read-only view over its archive, not a live table), tenant_*,
 //   crm_staff, permissions.
 // Agent B builds /api/admin/settings/* routes. These types define the contract.
 // ============================================================================

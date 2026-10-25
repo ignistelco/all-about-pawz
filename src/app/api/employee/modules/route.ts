@@ -7,8 +7,10 @@ import { employeeUserId } from "@/lib/employee/staff";
 // GET /api/employee/modules — B.7.7 Permission-Based Modules, employee side.
 //
 // The modules an employee can be granted are grant rows in
-// platform_module_permissions, assigned per staff member in Admin →
-// Staff; the admin APIs enforce them via requireModuleApi. The twelve
+// portal_module_permissions (M3 survivor name), assigned per staff
+// member in Admin → Staff; the admin APIs enforce them via
+// requireModuleApi. This route reads the surviving store through the
+// staff member's portal identity ('all' surfaces as 'full'). The twelve
 // below are Master Tree B.7.7's; 'support' rides the same store under
 // the platform's own module code (the desk's code) — Sunny's §7 doors
 // ruling (2026-10-14) puts the support WORK surface in this portal for
@@ -74,11 +76,15 @@ export async function GET(req: NextRequest) {
 
       const codes = EMPLOYEE_MODULES.map((m) => m.code);
       const r = await client.query(
-        `SELECT module_code, access_level
-           FROM public.platform_module_permissions
-          WHERE staff_id = $1::uuid AND module_code = ANY($2::text[])
-            AND access_level <> 'none'`,
-        [staffId, codes],
+        `SELECT p.module_key AS module_code,
+                CASE p.permission_level WHEN 'all' THEN 'full' ELSE p.permission_level END AS access_level
+           FROM public.portal_module_permissions p
+           JOIN public.portal_users pu
+             ON pu.id = p.portal_user_id AND pu.tenant_id = $1
+          WHERE pu.user_id = (SELECT user_id FROM public.crm_staff WHERE id = $2::uuid)
+            AND p.module_key = ANY($3::text[])
+            AND p.permission_level <> 'none'`,
+        [tenant, staffId, codes],
       );
       const byCode = new Map(r.rows.map((row: any) => [String(row.module_code), String(row.access_level)]));
       const modules = EMPLOYEE_MODULES

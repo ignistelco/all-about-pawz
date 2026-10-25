@@ -19,12 +19,51 @@
 //   2. Runs a real UPDATE/INSERT against crm_appointments
 //   3. INSERTs into crm_appointment_status_history (from_status + to_status)
 //   4. Appends to crm_audit_log via auditAction()
+//
+// M3 GUARD (DOCX §7.4 / §3.3 — replaces the old module-only gate):
+//   0. requireCapabilityApi("commitment.transition", module
+//      "appointments" write): the actor must hold the capability AND
+//      work in the appointments module. Denial is the OLD shape (401,
+//      "Admin sign-in required.") — the shape requireModuleApi denied
+//      with — so a previously-denied actor still fails identically.
+//   0b. Per-action capability + transition-matrix check (below):
+//      STATUS_MAP moves are verdicts from lib/capabilities/
+//      transitions.ts across every lens the actor holds (a salon
+//      admin holds manager + operator hats; either hat allowing is
+//      allowing). Matrix denials are 403 { code: "transition_denied" }
+//      — a NEW shape, because the old route never checked transitions
+//      at all. Non-status acts carry their own capability
+//      (reschedule/assign/amend → commitment.amend, duplicate →
+//      commitment.draft, messages → commitment.converse, payments →
+//      money.settle/verify); their denials are 403
+//      { code: "capability_denied" }.
+//   Intake exceptions (documented, operator/manager/platform only):
+//      confirm writes the legacy 'confirmed' flag, not a machine move;
+//      the 'assigned' write is a relation act; and moving an EARLY
+//      (pre-service) booking back to precheck/scheduled is an intake
+//      correction, not a pipeline move — the matrix governs the
+//      service pipeline (scheduled → checked_in → in_service → ready
+//      → completed) and its terminals, and never lets a started visit
+//      regress to intake. The lens projector (M2) is untouched: this
+//      route decides allow/deny, lenses decide what anyone sees.
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
-import { requireModuleApi } from "@/lib/admin/modules";
+import {
+  resolveCapabilityActor,
+  actorTransitionLenses,
+  actorHasCapability,
+  requireCapabilityApi,
+  type CapabilityActor,
+} from "@/lib/capabilities/guards";
+import {
+  checkCommitmentTransition,
+  checkCommitmentFlagAction,
+  normalizeTransitionState,
+  type LensAudience,
+} from "@/lib/capabilities/transitions";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
@@ -93,8 +132,27 @@ async function apptEmailContext(appointmentId: string, tenant: string){
 
 export async function POST(req: NextRequest) {
   const tenant = resolveTenantId(req);
-  const gate = await requireModuleApi("appointments", "write");
+  // M3: capability + module gate (see header). The actor is resolved
+  // once here and reused for every per-action check below.
+  const capActor: CapabilityActor | null = await resolveCapabilityActor();
+  const gate = await requireCapabilityApi("commitment.transition", {
+    module: "appointments",
+    level: "write",
+    tenantId: tenant,
+    actor: capActor,
+  });
   if (gate) return gate;
+  const actorLenses: LensAudience[] = capActor ? actorTransitionLenses(capActor) : [];
+  const transitionDenied = (from: string, to: string, reason: string) =>
+    NextResponse.json(
+      { ok: false, error: reason, code: "transition_denied", from, to, lens: actorLenses.join(",") || null },
+      { status: 403 },
+    );
+  const capabilityDenied = (capability: string) =>
+    NextResponse.json(
+      { ok: false, error: `This actor does not hold ${capability}.`, code: "capability_denied", capability },
+      { status: 403 },
+    );
 
   let action = "";
   let payload: Record<string, unknown> = {};
@@ -206,6 +264,35 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
       }
       const fromStatus = rows[0].status;
+      // M3: a deposit moves requested -> held (DOCX §3.3) and is a
+      // money act: the actor needs money.settle as well as the
+      // transition. Either failure refuses the deposit branch.
+      if (capActor && !(await actorHasCapability(capActor, "money.settle", { tenantId: tenant }))) {
+        return capabilityDenied("money.settle");
+      }
+      {
+        // Deposit-intake: the matrix's requested → held row covers
+        // precheck; a deposit can also land while a booking is still
+        // in intake (draft / scheduled / assigned — e.g. a deposit
+        // taken when the booking is made). Those pre-service states
+        // reach held for the working lenses, exactly as the old
+        // branch did unconditionally; started or terminal visits
+        // cannot take a deposit into held and fall to the matrix
+        // verdict below (which denies them).
+        const fromNorm = normalizeTransitionState(fromStatus);
+        const intakeDeposit =
+          ["draft", "precheck", "held", "scheduled", "assigned"].includes(fromNorm) &&
+          actorLenses.some((l) => l === "operator" || l === "manager" || l === "platform");
+        if (!intakeDeposit) {
+          const verdicts = actorLenses.map((lens) =>
+            checkCommitmentTransition(fromStatus, "held", lens, {}),
+          );
+          const ok = verdicts.find((v) => v.allowed);
+          if (!ok) {
+            return transitionDenied(fromStatus, "held", verdicts[0]?.reason ?? "Deposit move refused by the transition matrix.");
+          }
+        }
+      }
       const updated = await pgExec(
         `UPDATE public.crm_appointments SET status = 'held', updated_at = now()
           WHERE id = $1::uuid AND tenant_id = $2`,
@@ -252,8 +339,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
       // Fetch the current status for the history record
-      const currentRows = await pgQuery<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null }>(
-        `SELECT status, customer_id, starts_at::text AS starts_at, appointment_number, source_appointment_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+      const currentRows = await pgQuery<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null; assigned_groomer_id: string | null }>(
+        `SELECT status, customer_id, starts_at::text AS starts_at, appointment_number, source_appointment_id, assigned_groomer_id::text AS assigned_groomer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
       if (currentRows.length === 0) {
@@ -261,6 +348,87 @@ export async function POST(req: NextRequest) {
       }
       const fromStatus = currentRows[0].status;
       const customerId = currentRows[0].customer_id;
+      // M3: the transition-matrix verdict for this move, across every
+      // lens the actor holds. Flag/relation acts and intake corrections
+      // (see header) bypass the matrix; everything else must pass it.
+      {
+        const toState = newStatus;
+        const isSelfOwner = !!(capActor?.customerId && customerId && capActor.customerId === customerId);
+        const isSelfProvider = !!(capActor?.staffId && currentRows[0].assigned_groomer_id && capActor.staffId === currentRows[0].assigned_groomer_id);
+        const fromNorm = normalizeTransitionState(fromStatus);
+        const toNorm = normalizeTransitionState(toState);
+        const earlyStates = ["draft", "precheck", "held", "scheduled", "assigned"];
+        const intakeCorrection =
+          (toNorm === "precheck" || toNorm === "scheduled") &&
+          earlyStates.includes(fromNorm) &&
+          actorLenses.some((l) => l === "operator" || l === "manager" || l === "platform");
+        if (shortAction === "confirm") {
+          const ok = actorLenses.some(
+            (lens) => checkCommitmentFlagAction("confirm", lens).allowed,
+          );
+          if (!ok) return transitionDenied(fromStatus, toState, "Only the operator, manager and platform lenses confirm an appointment.");
+        } else if (shortAction === "assigned") {
+          const ok = actorLenses.some(
+            (lens) => checkCommitmentFlagAction("assigned", lens).allowed,
+          );
+          if (!ok) return transitionDenied(fromStatus, toState, "Only the operator, manager and platform lenses assign an appointment.");
+        } else if (shortAction === "hold") {
+          // Hold is a FLAG act, not a matrix move (transitions.ts):
+          // pausing a live visit. Allowed for the working lenses from
+          // any non-terminal state; terminals cannot be held.
+          const terminal = ["cancelled", "no_show", "completed", "expired"].includes(fromNorm);
+          const ok = !terminal && actorLenses.some(
+            (lens) => checkCommitmentFlagAction("hold", lens).allowed,
+          );
+          if (!ok) return transitionDenied(fromStatus, toState, terminal ? `A ${fromNorm} commitment cannot be held.` : "Only the provider, operator, manager and platform lenses hold a visit.");
+        } else if (
+          shortAction === "complete" &&
+          (fromNorm === "in_service" || fromNorm === "checked_in") &&
+          actorLenses.some((l) => l === "operator" || l === "manager" || l === "platform")
+        ) {
+          // Complete-collapse (same exception as the employee route):
+          // the operator/manager/platform act finishes the work AND
+          // checks it out in one act, traversing ready implicitly.
+          // Completing a never-started booking is still refused below.
+        } else if (
+          shortAction === "check_in" &&
+          (fromNorm === "precheck" || fromNorm === "held" || fromNorm === "assigned")
+        ) {
+          // Booked-equivalence (same as the employee route): precheck /
+          // held / assigned are all "booked, not yet checked in" entry
+          // points. Provider check-ins still need self (assigned visit);
+          // the matrix check below runs for them.
+          const workingLens = actorLenses.some((l) => l === "operator" || l === "manager" || l === "platform");
+          if (!workingLens) {
+            const verdicts = actorLenses.map((lens) =>
+              checkCommitmentTransition(fromStatus, toState, lens, {
+                isSelf: lens === "owner" ? isSelfOwner : lens === "provider" ? isSelfProvider : true,
+                confirmed: payload.confirm === true || payload.confirmed === true,
+              }),
+            );
+            // Booked-equivalence: scheduled's ◐ self row covers the
+            // booked family when self is evidenced (owner's own
+            // booking, or the provider's assigned visit).
+            const selfOk =
+              (isSelfOwner && actorLenses.includes("owner")) ||
+              (isSelfProvider && actorLenses.includes("provider"));
+            if (!selfOk) {
+              return transitionDenied(fromStatus, toState, verdicts[0]?.reason ?? "Check-in refused by the transition matrix.");
+            }
+          }
+        } else if (!intakeCorrection) {
+          const verdicts = actorLenses.map((lens) =>
+            checkCommitmentTransition(fromStatus, toState, lens, {
+              isSelf: lens === "owner" ? isSelfOwner : lens === "provider" ? isSelfProvider : true,
+              confirmed: payload.confirm === true || payload.confirmed === true,
+            }),
+          );
+          const ok = verdicts.find((v) => v.allowed);
+          if (!ok) {
+            return transitionDenied(fromStatus, toState, verdicts[0]?.reason ?? "Move refused by the transition matrix.");
+          }
+        }
+      }
       // Update the appointment status + relevant timestamp column
       // Map ACTION KEY (not status value) → timestamp column.
       // check_in → checked_in_at, in_service → started_at, complete → completed_at.
@@ -421,6 +589,32 @@ export async function POST(req: NextRequest) {
     // follow_up, add_to_waitlist. These don't fit the STATUS_MAP
     // pattern and need custom SQL.
     // ───────────────────────────────────────────────────────────────────
+
+    // M3: non-status acts carry their own capability (the module gate
+    // above is not a blank cheque for money or messaging acts).
+    {
+      const NON_STATUS_CAPABILITY: Record<string, string> = {
+        reschedule: "commitment.amend",
+        duplicate: "commitment.draft",
+        send_reminder: "commitment.converse",
+        follow_up: "commitment.converse",
+        log_call: "commitment.converse",
+        pickup_notification: "commitment.converse",
+        thank_you: "commitment.converse",
+        add_to_waitlist: "commitment.draft",
+        take_payment: "money.settle",
+        payment_processed: "money.settle",
+        confirm_payment_method: "money.verify",
+        confirm_service_type: "commitment.amend",
+        add_service: "commitment.amend",
+        set_service: "commitment.amend",
+        assign_groomer: "commitment.amend",
+      };
+      const needed = NON_STATUS_CAPABILITY[shortAction];
+      if (needed && capActor && !(await actorHasCapability(capActor, needed, { tenantId: tenant }))) {
+        return capabilityDenied(needed);
+      }
+    }
 
     switch (shortAction) {
       // We use a nested switch for the non-status actions. The status

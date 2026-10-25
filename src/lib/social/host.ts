@@ -10,7 +10,7 @@ export interface SocialActor {
   tenantId: string;      // TENANT_ID() of the active tenant
   sellerId: string;      // public.sellers.id — whose accounts/posts these are
   userId: string;        // actor id for audit/connected_by (seller id on seller surfaces)
-  roles: string[];       // module grants (platform_module_permissions) for this actor
+  roles: string[];       // actor roles (M3: "seller" for seller-portal actors; module grants live in portal_module_permissions)
 }
 
 /** Build the actor for a seller-portal request, or null when there is no

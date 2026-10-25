@@ -104,6 +104,11 @@ export interface CabinetActor {
   actorId: string
   email: string
   displayName: string
+  /** M3 capability set for this actor (roles.ts). Vets hold the vet
+   *  set; pet owners hold the customer set. Additive only — no
+   *  existing CabinetActor consumer reads this field yet, and adding
+   *  it changes no resolution outcome. */
+  capabilities: string[]
 }
 
 export type ActorResolution =
@@ -112,7 +117,13 @@ export type ActorResolution =
   | { kind: "not_participant" }
   | { kind: "unavailable" }
 
-/** Vet audience: pawz-auth session → veterinarians.user_id roster row. */
+/** Vet audience: pawz-auth session → veterinarians.user_id roster row.
+ *  M3: the resolved vet carries the vet capability set, and resolution
+ *  refuses (not_participant) when the vet lacks commitment.inspect —
+ *  which no roster vet does, since the vet set includes it by
+ *  construction. The rxSessionUser identity step itself is unchanged;
+ *  the capability check is the one new leg, and it cannot newly deny
+ *  a roster vet. */
 export async function resolveCabinetVet(): Promise<ActorResolution> {
   const user = await rxSessionUser()
   if (!user) return { kind: "no_session" }
@@ -123,6 +134,9 @@ export async function resolveCabinetVet(): Promise<ActorResolution> {
   if (!found) return { kind: "unavailable" }
   const vet = found.vet
   if (!vet) return { kind: "not_participant" }
+  const { capabilitiesForRole } = await import("@/lib/capabilities/roles")
+  const capabilities = [...capabilitiesForRole("vet")]
+  if (!capabilities.includes("commitment.inspect")) return { kind: "not_participant" }
   return {
     kind: "ok",
     actor: {
@@ -132,6 +146,7 @@ export async function resolveCabinetVet(): Promise<ActorResolution> {
       actorId: vet.id,
       email: user.email ?? "",
       displayName: vet.displayName,
+      capabilities,
     },
   }
 }
@@ -143,6 +158,9 @@ export async function resolveCabinetOwner(): Promise<ActorResolution> {
   if (!identity || !identity.crmCustomerId || !user.authUserId) {
     return { kind: "not_participant" }
   }
+  // M3: pet owners hold the customer capability set (same additive
+  // annotation as the vet leg above).
+  const { capabilitiesForRole } = await import("@/lib/capabilities/roles")
   return {
     kind: "ok",
     actor: {
@@ -152,6 +170,7 @@ export async function resolveCabinetOwner(): Promise<ActorResolution> {
       actorId: identity.crmCustomerId,
       email: identity.email,
       displayName: identity.email,
+      capabilities: [...capabilitiesForRole("customer")],
     },
   }
 }
