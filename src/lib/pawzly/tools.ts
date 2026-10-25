@@ -383,7 +383,7 @@ async function attachStock(cards: ToolCard[]): Promise<ToolCard[]> {
  *  "below $25.99", "up to $40", "max $20", "cheaper than $15" → cents.
  *  Used ONLY when the model did not pass maxPriceCents. Returns null when
  *  no ceiling phrase is present. */
-function priceCeilingFromMessage(message: string | undefined): number | null {
+export function priceCeilingFromMessage(message: string | undefined): number | null {
   if (!message) return null
   const m = message
     .toLowerCase()

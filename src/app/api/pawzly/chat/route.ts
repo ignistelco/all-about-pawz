@@ -27,6 +27,7 @@ import { logAiInvocation } from "@/lib/ai/log-invocation"
 import {
   PAWZSLY_TOOLS,
   executePawzslyTool,
+  priceCeilingFromMessage,
   type ToolAction,
   type ToolCard,
 } from "@/lib/pawzly/tools"
@@ -1288,10 +1289,22 @@ export async function POST(req: NextRequest) {
   // names/brands of supplier junk. Shop context only: Tele-triage stays a
   // clinical conversation, no product picks.
   if (urgency !== "EMERGENCY" && context === "shop" && !toolDriven) {
+    // Price ceiling on THIS path too, not just the tool loop: 32109fef
+    // filtered only toolSearchProducts, but when the tool loop returns
+    // null (free-model rotation / budget spent) this section serves the
+    // cards — and its two searches passed no ceiling, so "under $50"
+    // came back $79/$66/$95. The ceiling is derived deterministically
+    // from the shopper's own message, same parser the tool path uses;
+    // the cents filter after the stock join is the backstop for any
+    // unfiltered source.
+    const ceiling = priceCeilingFromMessage(message)
+    const ceilingOpts = ceiling != null ? { maxPriceCents: ceiling } : undefined
+    const underCeiling = (cards: typeof products) =>
+      ceiling != null ? cards.filter((p) => p.price <= ceiling) : cards
     const pick = await productQuery(message, reply, pets, deadline)
     if (pick) {
-      const hits = await searchAlgoliaProducts(pick.query, 4)
-      products = await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about")))
+      const hits = await searchAlgoliaProducts(pick.query, 4, ceilingOpts)
+      products = underCeiling(await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about"))))
     }
     // Deterministic backstop (owner report 2026-10-22: conversational
     // shopping returned advice with products: []): the picker is an LLM
@@ -1308,9 +1321,9 @@ export async function POST(req: NextRequest) {
         const sp =
           species ?? (/\b(cat|kitten|kitty)\b/i.test(message) ? "cat" : /\b(dog|puppy|labrador|retriever|poodle|bulldog|shepherd|corgi|dachshund)\b/i.test(message) ? "dog" : null)
         const q = `${sp ? `${sp} ` : ""}${noun.toLowerCase()}`
-        const hits = await searchAlgoliaProducts(q, 4)
+        const hits = await searchAlgoliaProducts(q, 4, ceilingOpts)
         if (hits.length) {
-          products = await attachStock(hits.map((p) => toProductCard(p, "Matches what you asked about")))
+          products = underCeiling(await attachStock(hits.map((p) => toProductCard(p, "Matches what you asked about"))))
         }
       }
     }
