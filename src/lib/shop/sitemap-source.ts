@@ -37,6 +37,8 @@ import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/
 import { SHOP_SEO_COPY } from "@/lib/shop/seo-copy"
 import { flattenTaxonomyDb, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { resolveTenantId } from "@/lib/tenant-id";
+import { loadBreedSlugRows } from "@/lib/pets/breed-library";
+import { assignBreedSlugs } from "@/lib/pets/breed-library-core";
 
 // GATE: Tier 1 (v_sitemap) is disabled until Wave 1 pages have real content.
 // Flip to true per-wave when pages pass §11a (products + unique copy).
@@ -114,6 +116,7 @@ const STATIC_ROUTES: RouteDef[] = [
 // Learning Academy routes
 const LEARN_ROUTES: RouteDef[] = [
   { path: "/learn",                          label: "Learning Academy",              pageType: "learn",     changeFrequency: "monthly", priority: 0.7 },
+  { path: "/learn/breeds",                   label: "Breed Library",                 pageType: "learn",     changeFrequency: "weekly",  priority: 0.7 },
   { path: "/learn/courses",                  label: "Course Catalog",                pageType: "learn",     changeFrequency: "weekly",  priority: 0.7 },
   { path: "/learn/enroll",                   label: "Enroll",                        pageType: "learn",     changeFrequency: "monthly", priority: 0.6 },
   // Individual courses (15 from footer)
@@ -464,6 +467,27 @@ async function policyEntries(): Promise<SitemapEntry[]> {
 }
 
 // ---------------------------------------------------------------------------
+// Breed Library — /learn/breeds/<dog|cat>/<slug> for every catalogue
+// row. The slug assignment is the SAME function the pages resolve
+// with (lib/pets/breed-library-core), run over the same rows, so the
+// sitemap never advertises a URL the detail route can't serve. Like
+// dbCategoryEntries, a read failure throws rather than silently
+// publishing a sitemap with no breeds.
+// ---------------------------------------------------------------------------
+async function breedLibraryEntries(now: Date): Promise<SitemapEntry[]> {
+  const rows = await loadBreedSlugRows()
+  return assignBreedSlugs(rows).map((r) => ({
+    loc: `${BASE}${r.path}`,
+    path: r.path,
+    lastModified: now,
+    changeFrequency: "monthly" as const,
+    priority: 0.6,
+    pageType: "breed",
+    label: `${r.name} — Breed Profile`,
+  }))
+}
+
+// ---------------------------------------------------------------------------
 // buildSitemap — the single entry point both /sitemap.xml and /sitemap
 // call. Returns the full URL set with no duplicates, sorted by priority
 // descending then by path. Excludes filter-param URLs (none are generated
@@ -570,6 +594,9 @@ export async function buildSitemap(
     .map((r) => ({ ...r, loc: `${BASE}${r.path}`, lastModified: now }))
   // Category pages — parents and children straight from the live taxonomy.
   const categoryEntries = await dbCategoryEntries(now)
+  // Breed Library detail pages — the full catalogue, slugs assigned by
+  // the same core the routes resolve with.
+  const breedEntries = await breedLibraryEntries(now)
   // Pawzsly U — the imported education library is the canonical guide surface:
   // every guide slug plus every product-category path.
   const guideEntries: SitemapEntry[] = [
@@ -592,7 +619,7 @@ export async function buildSitemap(
   })
 
   // Merge + dedupe by path + exclude known redirects.
-  const all = [...staticEntries, ...locationEntries, ...taxonomyEntries, ...categoryEntries, ...learnEntries, ...collectionEntries, ...guideEntries, ...vSitemap, ...catalogEntries, ...policyEntriesResolved]
+  const all = [...staticEntries, ...locationEntries, ...taxonomyEntries, ...categoryEntries, ...learnEntries, ...breedEntries, ...collectionEntries, ...guideEntries, ...vSitemap, ...catalogEntries, ...policyEntriesResolved]
   // Only URLs that render a real page are advertised: every category path is
   // resolved against the live taxonomy; unpublished or unknown ones are dropped.
   const isTaxonomyPath = (path: string) =>
@@ -651,7 +678,7 @@ export async function buildSitemapSections() {
     serving: entries.filter((e) => e.pageType === "location"),
     policies: entries.filter((e) => e.pageType === "policy"),
     guides: entries.filter((e) => e.pageType === "guide"),
-    learn: entries.filter((e) => e.pageType === "learn" || e.pageType === "course"),
+    learn: entries.filter((e) => e.pageType === "learn" || e.pageType === "course" || e.pageType === "breed"),
     seller: entries.filter((e) => e.path === "/seller"),
     total: entries.length,
   }
