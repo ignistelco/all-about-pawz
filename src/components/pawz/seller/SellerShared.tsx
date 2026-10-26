@@ -26,7 +26,7 @@ export function SellerEmptyState({
       {actionLabel && actionHref && (
         <Link
           href={actionHref}
-          className="mt-6 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="mt-6 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {actionLabel}
         </Link>
@@ -55,7 +55,7 @@ export function SellerPageHeader({
       {actionLabel && actionHref && (
         <Link
           href={actionHref}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {actionLabel}
         </Link>

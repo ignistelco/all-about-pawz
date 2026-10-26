@@ -116,27 +116,27 @@ export const LegalWaiversScreen: React.FC<ScreenProps> = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <a href="/admin/policies" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium">
+          <a href="/admin/policies" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium">
             <ExternalLink className="size-4" /> Full Policy Manager
           </a>
-          <button onClick={() => setShowAdd(!showAdd)} className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+          <button onClick={() => setShowAdd(!showAdd)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
             <Plus className="size-4" /> Add Policy / Waiver
           </button>
         </div>
       </div>
 
       {loadError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> Policies failed to load ({loadError}).
         </div>
       )}
       {msg && (
-        <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
+        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
           <CheckCircle2 className="size-4 text-success" /> {msg}
         </div>
       )}
       {err && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> {err}
         </div>
       )}
@@ -146,15 +146,15 @@ export const LegalWaiversScreen: React.FC<ScreenProps> = () => {
           <h3 className="text-[15px] font-semibold text-foreground">New Policy / Waiver</h3>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">Title *</label>
-            <input type="text" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Grooming Liability Waiver" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+            <input type="text" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Grooming Liability Waiver" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
           </div>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">Text *</label>
-            <textarea value={newBody} onChange={(e) => setNewBody(e.target.value)} rows={6} className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+            <textarea value={newBody} onChange={(e) => setNewBody(e.target.value)} rows={6} className="w-full bg-background border border-input rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
           </div>
           <div className="flex justify-end gap-2">
-            <button onClick={() => setShowAdd(false)} className="h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-[13px] font-medium cursor-pointer">Cancel</button>
-            <button onClick={add} disabled={busy || !newTitle.trim() || !newBody.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
+            <button onClick={() => setShowAdd(false)} className="h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-accent text-[13px] font-medium cursor-pointer">Cancel</button>
+            <button onClick={add} disabled={busy || !newTitle.trim() || !newBody.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
               <Save className="size-4" /> Save to Policies
             </button>
           </div>
@@ -177,11 +177,11 @@ export const LegalWaiversScreen: React.FC<ScreenProps> = () => {
                 value={edits[p.id] ?? p.body}
                 onChange={(e) => setEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
                 rows={6}
-                className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full bg-background border border-input rounded-lg px-3 py-2 text-[13px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
               />
               <div className="flex items-center justify-between">
                 <p className="text-[11px] text-muted-foreground">Public page: /policies/{p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}</p>
-                <button onClick={() => save(p)} disabled={busy} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
+                <button onClick={() => save(p)} disabled={busy} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
                   <Save className="size-4" /> Save Policy
                 </button>
               </div>

@@ -146,7 +146,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
         </div>
         <button
           onClick={() => setShowAddForm(!showAddForm)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer"
         >
           <Plus className="size-4" />
           Add Location
@@ -154,7 +154,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
           <AlertTriangle className="size-4 shrink-0" /> {error}
         </div>
       )}
@@ -173,7 +173,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. Main Location"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -186,7 +186,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newAddress}
                   onChange={(e) => setNewAddress(e.target.value)}
                   placeholder="699 Waring Rd"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -198,7 +198,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newCity}
                   onChange={(e) => setNewCity(e.target.value)}
                   placeholder="Memphis"
-                  className="w-full px-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full px-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
               <div>
@@ -208,7 +208,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newState}
                   onChange={(e) => setNewState(e.target.value)}
                   placeholder="TN"
-                  className="w-full px-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full px-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
               <div>
@@ -218,7 +218,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newZip}
                   onChange={(e) => setNewZip(e.target.value)}
                   placeholder="38122"
-                  className="w-full px-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full px-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -231,7 +231,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="(901) 555-0100"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -240,7 +240,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
               <select
                 value={newType}
                 onChange={(e) => setNewType(e.target.value)}
-                className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="internal">Internal (own shop)</option>
                 <option value="franchise">Franchise</option>
@@ -248,8 +248,8 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button onClick={() => setShowAddForm(false)} className="inline-flex items-center h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer">Cancel</button>
-            <button onClick={handleAddLocation} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer">
+            <button onClick={() => setShowAddForm(false)} className="inline-flex items-center h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer">Cancel</button>
+            <button onClick={handleAddLocation} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer">
               <Plus className="size-4" /> Add Location
             </button>
           </div>
@@ -258,7 +258,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
 
       {/* Saved toast */}
       {saved && (
-        <div className="fixed top-4 right-4 z-50 bg-card text-foreground border border-border rounded-md shadow-popover px-4 py-2.5 text-[13px] font-medium flex items-center gap-2">
+        <div className="fixed top-4 right-4 z-50 bg-card text-foreground border border-border rounded-lg shadow-popover px-4 py-2.5 text-[13px] font-medium flex items-center gap-2">
           <CheckCircle2 className="size-4 text-success" />
           Location updated
         </div>
@@ -314,7 +314,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                         {!isSelected && (
                           <button
                             onClick={() => handleSwitchLocation(loc.name)}
-                            className="inline-flex items-center justify-center size-7 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer transition-colors"
+                            className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                             title="Set as the active branch in this session"
                           >
                             <CheckCircle2 className="size-3.5" />
@@ -322,7 +322,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                         )}
                         <button
                           onClick={() => handleDeleteLocation(loc)}
-                          className="inline-flex items-center justify-center size-7 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
+                          className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
                           title="Delete location"
                         >
                           <Trash2 className="size-3.5" />

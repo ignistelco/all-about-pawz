@@ -240,8 +240,8 @@ export function PromotionDealForm({
   return (
     <div className="space-y-4">
       {heading && <h3 className="text-[15px] font-semibold text-foreground">{heading}</h3>}
-      {msg && <p className="flex items-center gap-2 text-[13px] text-foreground bg-success/5 border border-success/30 rounded-md px-3 py-2"><CheckCircle2 className="size-4 text-success" /> {msg}</p>}
-      {err && <p className="flex items-center gap-2 text-[13px] text-destructive bg-destructive/5 border border-destructive/30 rounded-md px-3 py-2"><AlertCircle className="size-4" /> {err}</p>}
+      {msg && <p className="flex items-center gap-2 text-[13px] text-foreground bg-success/5 border border-success/30 rounded-lg px-3 py-2"><CheckCircle2 className="size-4 text-success" /> {msg}</p>}
+      {err && <p className="flex items-center gap-2 text-[13px] text-destructive bg-destructive/5 border border-destructive/30 rounded-lg px-3 py-2"><AlertCircle className="size-4" /> {err}</p>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>

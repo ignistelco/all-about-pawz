@@ -78,7 +78,7 @@ export default function BulkEditorPage() {
         description="Adjust prices across many listings at once. Each saved price posts immediately."
       />
       {notice && (
-        <div className="rounded-md border bg-muted/40 p-3 text-sm">{notice}</div>
+        <div className="rounded-lg border bg-muted/40 p-3 text-sm">{notice}</div>
       )}
       {products === null && !error ? (
         <SellerLoading />
@@ -116,7 +116,7 @@ export default function BulkEditorPage() {
                         type="number"
                         min="0"
                         step="0.01"
-                        className="w-28 rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary"
+                        className="w-28 rounded-lg border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary"
                       />
                     </div>
                   </td>
@@ -132,7 +132,7 @@ export default function BulkEditorPage() {
               type="button"
               onClick={save}
               disabled={saving || changed.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               Save prices

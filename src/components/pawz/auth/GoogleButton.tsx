@@ -60,7 +60,7 @@ export function GoogleButton({
       type="button"
       onClick={go}
       disabled={leaving}
-      className="w-full py-2.5 px-4 bg-card hover:bg-muted/40 active:bg-muted/40 border border-border rounded-md text-foreground text-[13px] font-semibold flex items-center justify-center gap-3 transition shadow-2xs cursor-pointer mb-3 disabled:opacity-60"
+      className="w-full py-2.5 px-4 bg-card hover:bg-muted/40 active:bg-muted/40 border border-border rounded-lg text-foreground text-[13px] font-semibold flex items-center justify-center gap-3 transition shadow-2xs cursor-pointer mb-3 disabled:opacity-60"
     >
       {leaving ? (
         <span className="inline-block w-4 h-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin" />

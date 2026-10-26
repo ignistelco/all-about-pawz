@@ -491,14 +491,14 @@ export default function EmployeeHrPage() {
                 <FileText className="size-4 text-muted-foreground" /> My documents
               </h2>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <select value={docType} onChange={(e) => setDocType(e.target.value)} className="rounded-md border px-2 py-1.5 text-[12px]">
+                <select value={docType} onChange={(e) => setDocType(e.target.value)} className="rounded-lg border px-2 py-1.5 text-[12px]">
                   <option value="certification">Certification</option>
                   <option value="offer_letter">Offer letter</option>
                   <option value="handbook_acknowledgement">Handbook acknowledgement</option>
                   <option value="identification">Identification</option>
                   <option value="other">Other</option>
                 </select>
-                <button type="button" disabled={docBusy} onClick={() => docInputRef.current?.click()} className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">
+                <button type="button" disabled={docBusy} onClick={() => docInputRef.current?.click()} className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">
                   {docBusy ? 'Uploading…' : 'Upload document'}
                 </button>
                 <input ref={docInputRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.txt" className="hidden" onChange={(e) => { uploadDocument(e.target.files?.[0] || null); e.target.value = ''; }} />

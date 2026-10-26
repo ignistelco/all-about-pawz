@@ -114,13 +114,13 @@ export function MarketplaceMonitor() {
             value={q}
             onChange={(e) => { setQ(e.target.value); setPage(0); }}
             placeholder="Search by seller, SKU, or product"
-            className="h-9 w-72 max-w-full rounded-md border border-border bg-background pl-8 pr-3 text-sm"
+            className="h-9 w-72 max-w-full rounded-lg border border-border bg-background pl-8 pr-3 text-sm"
           />
         </div>
         <select
           value={status}
           onChange={(e) => { setStatus(e.target.value); setPage(0); }}
-          className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+          className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
           aria-label="Filter by listing status"
         >
           <option value="">All statuses</option>
@@ -131,7 +131,7 @@ export function MarketplaceMonitor() {
         {seller && (
           <button
             onClick={() => setSeller('')}
-            className="inline-flex h-9 items-center gap-1 rounded-md border border-border px-3 text-xs font-semibold hover:bg-muted"
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 text-xs font-semibold hover:bg-muted"
           >
             Seller filter on — clear
           </button>
@@ -152,9 +152,9 @@ export function MarketplaceMonitor() {
       </p>
 
       {/* Partner quick-action launcher — §2.4 (vii) */}
-      <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2.5">
+      <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold"><Zap className="size-3.5" /> Partner quick actions</span>
-        <select value={pType} onChange={(e) => setPType(e.target.value as PartnerType)} className="h-8 rounded-md border border-border bg-background px-2 text-xs" aria-label="Partner type">
+        <select value={pType} onChange={(e) => setPType(e.target.value as PartnerType)} className="h-8 rounded-lg border border-border bg-background px-2 text-xs" aria-label="Partner type">
           <option value="seller">Sellers</option>
           <option value="groomer">3rd-party groomers</option>
           <option value="pharmacy">Pharmacy</option>
@@ -162,9 +162,9 @@ export function MarketplaceMonitor() {
         </select>
         <div className="relative">
           <Search className="absolute left-2 top-2 size-3.5 text-muted-foreground" />
-          <input value={pQ} onChange={(e) => setPQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') searchPartners(); }} placeholder="Partner name" className="h-8 w-52 max-w-full rounded-md border border-border bg-background pl-7 pr-2 text-xs" />
+          <input value={pQ} onChange={(e) => setPQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') searchPartners(); }} placeholder="Partner name" className="h-8 w-52 max-w-full rounded-lg border border-border bg-background pl-7 pr-2 text-xs" />
         </div>
-        <button onClick={searchPartners} disabled={pBusy} className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40">
+        <button onClick={searchPartners} disabled={pBusy} className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40">
           {pBusy ? 'Searching…' : 'Find partner'}
         </button>
         {pHits && (
@@ -184,7 +184,7 @@ export function MarketplaceMonitor() {
       </div>
 
       {error && (
-        <p className="mx-4 mt-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           <AlertTriangle className="size-4" /> {error}
           <button onClick={load} className="ml-auto inline-flex items-center gap-1 rounded border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted">
             <RefreshCw className="size-3.5" /> Retry
@@ -208,9 +208,9 @@ export function MarketplaceMonitor() {
                   <div className="flex items-center gap-3">
                     {r.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.image} alt={r.title} className="size-11 rounded-md border border-border object-cover" loading="lazy" />
+                      <img src={r.image} alt={r.title} className="size-11 rounded-lg border border-border object-cover" loading="lazy" />
                     ) : (
-                      <span className="flex size-11 items-center justify-center rounded-md border border-border bg-muted">
+                      <span className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted">
                         <Package className="size-5 text-muted-foreground" />
                       </span>
                     )}

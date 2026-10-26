@@ -67,7 +67,7 @@ export default function SupplierOrdersPage() {
       <div className="flex gap-2">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)}
-            className={cn('px-3 py-1.5 rounded-md text-sm border', tab === t.id ? 'bg-primary text-primary-foreground' : 'bg-card')}>
+            className={cn('px-3 py-1.5 rounded-lg text-sm border', tab === t.id ? 'bg-primary text-primary-foreground' : 'bg-card')}>
             {t.label} <span className="opacity-70">({counts[t.id] || 0})</span>
           </button>
         ))}
@@ -83,7 +83,7 @@ export default function SupplierOrdersPage() {
             </div>
             {(o.order_url || o.site_url) && (
               <a href={(o.order_url || o.site_url)!} target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-md border hover:bg-muted">
+                className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg border hover:bg-muted">
                 Open {o.supplier_name || 'supplier'} <ExternalLink className="size-3.5" />
               </a>
             )}
@@ -100,7 +100,7 @@ export default function SupplierOrdersPage() {
           <div className="flex items-start justify-between gap-3 text-sm">
             <div><span className="text-muted-foreground">Ship to: </span>{o.ship_to || 'Pickup / not provided'}</div>
             {o.ship_to && (
-              <button onClick={() => navigator.clipboard.writeText(o.ship_to!)} className="inline-flex items-center gap-1 text-xs px-2 py-1 border rounded-md">
+              <button onClick={() => navigator.clipboard.writeText(o.ship_to!)} className="inline-flex items-center gap-1 text-xs px-2 py-1 border rounded-lg">
                 <Copy className="size-3" /> Copy address
               </button>
             )}
@@ -108,24 +108,24 @@ export default function SupplierOrdersPage() {
           {o.status === 'to_order' && (
             <div className="flex flex-wrap gap-2">
               {o.supplier_id === 'cj-dropshipping' && (
-                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/push-order', 'CJ push')} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Push to CJ automatically</button>
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/push-order', 'CJ push')} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm">Push to CJ automatically</button>
               )}
               {o.supplier_id === 'koleimports' && (
-                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/kole/push-order', 'Kole push')} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Push to Kole automatically</button>
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/kole/push-order', 'Kole push')} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm">Push to Kole automatically</button>
               )}
-              <input placeholder="Supplier order number" value={f(o.id, 'ref')} onChange={(e) => setF(o.id, 'ref', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
-              <button onClick={() => act(o.id, 'mark_ordered', { supplier_order_ref: f(o.id, 'ref') })} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Mark ordered</button>
-              <button onClick={() => confirm('Cancel this supplier order?') && act(o.id, 'cancel')} className="px-3 py-1.5 rounded-md border text-sm">Cancel</button>
+              <input placeholder="Supplier order number" value={f(o.id, 'ref')} onChange={(e) => setF(o.id, 'ref', e.target.value)} className="border rounded-lg px-2 py-1.5 text-sm bg-background" />
+              <button onClick={() => act(o.id, 'mark_ordered', { supplier_order_ref: f(o.id, 'ref') })} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm">Mark ordered</button>
+              <button onClick={() => confirm('Cancel this supplier order?') && act(o.id, 'cancel')} className="px-3 py-1.5 rounded-lg border text-sm">Cancel</button>
             </div>
           )}
           {o.status === 'ordered' && (
             <div className="flex flex-wrap gap-2 items-center">
               <span className="text-xs text-muted-foreground">Supplier ref {o.supplier_order_ref}</span>
-              <input placeholder="Carrier (UPS, USPS…)" value={f(o.id, 'carrier')} onChange={(e) => setF(o.id, 'carrier', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
-              <input placeholder="Tracking number" value={f(o.id, 'trk')} onChange={(e) => setF(o.id, 'trk', e.target.value)} className="border rounded-md px-2 py-1.5 text-sm bg-background" />
-              <button onClick={() => act(o.id, 'mark_shipped', { tracking_number: f(o.id, 'trk'), carrier: f(o.id, 'carrier') })} className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm">Mark shipped &amp; email customer</button>
+              <input placeholder="Carrier (UPS, USPS…)" value={f(o.id, 'carrier')} onChange={(e) => setF(o.id, 'carrier', e.target.value)} className="border rounded-lg px-2 py-1.5 text-sm bg-background" />
+              <input placeholder="Tracking number" value={f(o.id, 'trk')} onChange={(e) => setF(o.id, 'trk', e.target.value)} className="border rounded-lg px-2 py-1.5 text-sm bg-background" />
+              <button onClick={() => act(o.id, 'mark_shipped', { tracking_number: f(o.id, 'trk'), carrier: f(o.id, 'carrier') })} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm">Mark shipped &amp; email customer</button>
               {o.supplier_id === 'cj-dropshipping' && (
-                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/sync-tracking', 'CJ tracking sync')} className="px-3 py-1.5 rounded-md border text-sm">Sync tracking from CJ</button>
+                <button onClick={() => pushTo(o.id, '/api/admin/suppliers/cj/sync-tracking', 'CJ tracking sync')} className="px-3 py-1.5 rounded-lg border text-sm">Sync tracking from CJ</button>
               )}
             </div>
           )}

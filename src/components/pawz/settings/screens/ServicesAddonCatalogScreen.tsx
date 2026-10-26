@@ -360,7 +360,7 @@ const GiftCardsBlockPanel: React.FC<{ showToast: (msg: string, isError?: boolean
     } finally { setSaving(false); }
   };
 
-  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-md';
+  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-lg';
   return (
     <div className="border border-border bg-card p-5 mt-6 space-y-4">
       <div className="flex items-center justify-between border-b border-border pb-3">
@@ -402,7 +402,7 @@ const GiftCardsBlockPanel: React.FC<{ showToast: (msg: string, isError?: boolean
           </div>
           <div className="flex justify-end">
             <button onClick={save} disabled={saving}
-              className="border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+              className="border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-[12px] uppercase font-semibold rounded-lg disabled:opacity-50 cursor-pointer">
               {saving ? 'Saving…' : 'Save Block'}
             </button>
           </div>

@@ -69,12 +69,12 @@ export default function InventoryReplenishmentPage() {
           type="button"
           onClick={recompute}
           disabled={recomputing}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {recomputing ? "Recomputing…" : "Recompute now"}
         </button>
       </div>
-      {notice && <p className="rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       <SellerTable
       rows={data.recommendations}
       empty={

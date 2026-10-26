@@ -51,8 +51,8 @@ export function SellerStatusBadge({ status }: { status: string }) {
     new: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     submitted: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     suspended: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-    closed: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-    rejected: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    closed: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
+    rejected: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
   };
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.closed}`}>
@@ -278,7 +278,7 @@ export default function SellersPage() {
             <button
               key={s}
               onClick={() => setStatus(s)}
-              className={`px-3 py-1.5 rounded-md text-[12px] font-medium capitalize cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-[12px] font-medium capitalize cursor-pointer ${
                 status === s ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -288,7 +288,7 @@ export default function SellersPage() {
           {/* A1 · Reactivations — suspended/closed sellers with prior approved history */}
           <button
             onClick={() => setStatus('reactivations')}
-            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-[12px] font-medium cursor-pointer ${
               status === 'reactivations' ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
             title="Suspended or closed sellers who were previously approved — the reactivation population"

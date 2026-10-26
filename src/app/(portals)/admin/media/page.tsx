@@ -113,7 +113,7 @@ export default function MediaLibraryPage() {
           <input ref={fileRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
           <button onClick={() => fileRef.current?.click()} disabled={uploading}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
             <Upload className="size-4" /> {uploading ? 'Uploading…' : `Upload${prefix ? ` to ${prefix}` : ''}`}
           </button>
         </div>
@@ -123,17 +123,17 @@ export default function MediaLibraryPage() {
       {notice && <div className="text-[13px] text-muted-foreground">{notice}</div>}
 
       <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-        <button onClick={() => setPrefix('')} className={`rounded-md border px-2.5 py-1 font-medium ${prefix === '' ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>All folders</button>
+        <button onClick={() => setPrefix('')} className={`rounded-lg border px-2.5 py-1 font-medium ${prefix === '' ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>All folders</button>
         {folders.map((f) => (
           <button key={f} onClick={() => setPrefix(f)}
-            className={`rounded-md border px-2.5 py-1 font-medium ${prefix === f || prefix.startsWith(f + '/') ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>{f}</button>
+            className={`rounded-lg border px-2.5 py-1 font-medium ${prefix === f || prefix.startsWith(f + '/') ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>{f}</button>
         ))}
         {crumbs.length > 1 && (
-          <button onClick={() => setPrefix(crumbs.slice(0, -1).join('/'))} className="rounded-md border px-2.5 py-1 font-medium hover:bg-muted">↑ {crumbs.slice(0, -1).join('/')}</button>
+          <button onClick={() => setPrefix(crumbs.slice(0, -1).join('/'))} className="rounded-lg border px-2.5 py-1 font-medium hover:bg-muted">↑ {crumbs.slice(0, -1).join('/')}</button>
         )}
         {subfolders.map((sf) => (
           <button key={sf} onClick={() => setPrefix(prefix ? `${prefix}/${sf}` : sf)}
-            className="rounded-md border border-dashed px-2.5 py-1 font-medium hover:bg-muted">{sf}/</button>
+            className="rounded-lg border border-dashed px-2.5 py-1 font-medium hover:bg-muted">{sf}/</button>
         ))}
       </div>
 
@@ -157,10 +157,10 @@ export default function MediaLibraryPage() {
                     {it.updated_at ? ` · ${new Date(it.updated_at).toLocaleDateString()}` : ''}
                   </p>
                   <div className="flex gap-2 mt-2">
-                    <button onClick={() => copy(it.url)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                    <button onClick={() => copy(it.url)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-muted">
                       <Copy className="size-3" /> Copy URL
                     </button>
-                    <button onClick={() => del(it)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-muted">
+                    <button onClick={() => del(it)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-muted">
                       <Trash2 className="size-3" /> Delete
                     </button>
                   </div>
@@ -181,8 +181,8 @@ export default function MediaLibraryPage() {
           </div>
           <form onSubmit={(e) => { e.preventDefault(); void loadLibrary(); }} className="flex gap-2">
             <input value={libraryQ} onChange={(e) => setLibraryQ(e.target.value)} placeholder="Search title, seller, URL…"
-              className="rounded-md border border-input bg-transparent px-2.5 py-1.5 text-[13px] w-56" />
-            <button type="submit" className="rounded-md border px-3 py-1.5 text-[13px] font-medium hover:bg-muted">Search</button>
+              className="rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-[13px] w-56" />
+            <button type="submit" className="rounded-lg border px-3 py-1.5 text-[13px] font-medium hover:bg-muted">Search</button>
           </form>
         </div>
         {libraryLoading ? <p className="text-[13px] text-muted-foreground">Loading…</p>
@@ -211,11 +211,11 @@ export default function MediaLibraryPage() {
                       </p>
                     )}
                     <div className="flex gap-2 mt-2">
-                      <button onClick={() => copy(m.url)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                      <button onClick={() => copy(m.url)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-muted">
                         <Copy className="size-3" /> Copy URL
                       </button>
                       {m.store === 'governed' && (
-                        <a href="/admin/trust-safety/moderation/photos" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                        <a href="/admin/trust-safety/moderation/photos" className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-muted">
                           Moderate
                         </a>
                       )}

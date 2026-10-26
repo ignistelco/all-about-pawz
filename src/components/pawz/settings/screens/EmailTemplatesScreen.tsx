@@ -304,7 +304,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
           </div>
           <button
             onClick={retry}
-            className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-semibold uppercase tracking-wider hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors inline-flex items-center gap-2 cursor-pointer rounded-md"
+            className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-semibold uppercase tracking-wider hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors inline-flex items-center gap-2 cursor-pointer rounded-lg"
           >
             <RefreshCw className="size-3.5" />
             Retry
@@ -456,7 +456,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter templates…"
-                className="w-full pl-8 pr-3 h-8 bg-card border border-input rounded-md text-[12px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full pl-8 pr-3 h-8 bg-card border border-input rounded-lg text-[12px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
           </div>
@@ -487,7 +487,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                         key={t.id}
                         onClick={() => setSelectedId(t.id)}
                         title={`${t.name} — ${t.subject}`}
-                        className={`w-full text-left px-2.5 py-2 border rounded-md flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        className={`w-full text-left px-2.5 py-2 border rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                           isActive
                             ? 'bg-gold/15 border-gold/40'
                             : 'border-transparent hover:bg-muted/40 hover:border-border'
@@ -583,12 +583,12 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                     Subject line
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <div className="flex-1 min-w-[240px] bg-cream border border-gold/25 px-3 py-2 text-[13px] font-medium text-ink truncate rounded-md">
+                    <div className="flex-1 min-w-[240px] bg-cream border border-gold/25 px-3 py-2 text-[13px] font-medium text-ink truncate rounded-lg">
                       {selected.subject}
                     </div>
                     <button
                       onClick={() => handleCopy('subject')}
-                      className={`h-9 px-3 border text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer rounded-md transition-colors ${
+                      className={`h-9 px-3 border text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer rounded-lg transition-colors ${
                         copiedKind === 'subject'
                           ? 'bg-success/10 border-success/40 text-success'
                           : 'bg-card border-border text-foreground hover:bg-muted/40'
@@ -609,7 +609,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                     <span className="text-[10px] uppercase font-semibold text-muted-foreground">
                       Preview
                     </span>
-                    <div className="flex items-center border border-border rounded-md overflow-hidden">
+                    <div className="flex items-center border border-border rounded-lg overflow-hidden">
                       <button
                         onClick={() => setViewport('desktop')}
                         className={`h-8 px-3 text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -640,7 +640,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
 
                   <button
                     onClick={() => handleCopy('html')}
-                    className={`h-9 px-4 border text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer rounded-md transition-colors ${
+                    className={`h-9 px-4 border text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer rounded-lg transition-colors ${
                       copiedKind === 'html'
                         ? 'bg-success text-white border-success'
                         : 'bg-card text-brand-teal border-border hover:border-brand-teal/60 hover:bg-brand-teal/5'
@@ -710,13 +710,13 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                             if (e.key === 'Enter') sendTest();
                           }}
                           placeholder="brea@allaboutpawz901.com"
-                          className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                          className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                         />
                       </div>
                       <button
                         onClick={sendTest}
                         disabled={sending}
-                        className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors rounded-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors rounded-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         {sending ? (
                           <RefreshCw className="size-3.5 animate-spin" />
@@ -732,7 +732,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                       email.
                     </p>
                     {sentMessageId !== null && (
-                      <div className="flex items-start gap-2 border border-success/30 bg-success/10 px-3 py-2 text-[12px] text-success rounded-md">
+                      <div className="flex items-start gap-2 border border-success/30 bg-success/10 px-3 py-2 text-[12px] text-success rounded-lg">
                         <Check className="size-3.5 shrink-0 mt-0.5" />
                         <span>
                           Test email sent
@@ -747,7 +747,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                       </div>
                     )}
                     {sendError && (
-                      <div className="flex items-start gap-2 border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive rounded-md">
+                      <div className="flex items-start gap-2 border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive rounded-lg">
                         <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
                         <span>{sendError}</span>
                       </div>
@@ -791,7 +791,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
               ) : (
                 /* Supabase install instructions — amber callout */
                 <div className="p-4 border-b border-border bg-card">
-                  <div className="border border-warning/30 bg-warning/10 rounded-md">
+                  <div className="border border-warning/30 bg-warning/10 rounded-lg">
                     <div className="px-4 py-2.5 border-b border-warning/20 flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
                         <ClipboardPaste className="size-4 text-warning shrink-0" />

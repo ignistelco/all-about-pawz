@@ -86,7 +86,7 @@ export default function MessageFlagsPage() {
       <div className="flex items-center gap-2">
         {STATES.map((s) => (
           <button key={s} onClick={() => setState(s)}
-            className={`rounded-md border px-3 py-1.5 text-[12px] font-medium capitalize ${state === s ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>
+            className={`rounded-lg border px-3 py-1.5 text-[12px] font-medium capitalize ${state === s ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>
             {s}{counts ? ` (${s === 'all' ? counts.total : counts[s as keyof Counts]})` : ''}
           </button>
         ))}
@@ -119,14 +119,14 @@ export default function MessageFlagsPage() {
                       {f.status === 'open' && (
                         <>
                           <button disabled={busyId === f.id} onClick={() => act(f.id, 'actioned')}
-                            className="rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Actioned</button>
+                            className="rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Actioned</button>
                           <button disabled={busyId === f.id} onClick={() => act(f.id, 'dismiss')}
-                            className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Dismiss</button>
+                            className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Dismiss</button>
                         </>
                       )}
                       {f.status !== 'open' && (
                         <button disabled={busyId === f.id} onClick={() => act(f.id, 'reopen')}
-                          className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Reopen</button>
+                          className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Reopen</button>
                       )}
                     </div>
                   </div>

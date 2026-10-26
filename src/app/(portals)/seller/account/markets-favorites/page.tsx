@@ -125,7 +125,7 @@ export default function MarketsFavoritesPage() {
 
       {notice && (
         <div
-          className={`flex items-start gap-2 rounded-md border p-3 text-sm ${
+          className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
             notice.kind === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -149,7 +149,7 @@ export default function MarketsFavoritesPage() {
             <label
               key={region.id}
               className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors",
+                "flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors",
                 regions[region.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40",
               )}
             >
@@ -171,7 +171,7 @@ export default function MarketsFavoritesPage() {
           <button
             type="submit"
             disabled={saving === "markets"}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving === "markets" ? "Saving…" : "Save regions"}
           </button>
@@ -193,7 +193,7 @@ export default function MarketsFavoritesPage() {
             <label
               key={p.id}
               className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors",
+                "flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors",
                 placements[p.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40",
               )}
             >
@@ -247,7 +247,7 @@ export default function MarketsFavoritesPage() {
           <button
             type="submit"
             disabled={saving === "favorites"}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving === "favorites" ? "Saving…" : "Save favorites"}
           </button>

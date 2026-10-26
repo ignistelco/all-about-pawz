@@ -41,7 +41,7 @@ export const md: Record<string, any> = {
   a: ({ node, ...p }: any) => <a className="text-orange-600 underline" {...p} />,
   code: ({ node, inline, ...p }: any) =>
     inline ? <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]" {...p} /> : <code className="font-mono text-[12px]" {...p} />,
-  pre: ({ node, ...p }: any) => <pre className="my-2 overflow-x-auto rounded-lg bg-stone-900 p-3 text-stone-100" {...p} />,
+  pre: ({ node, ...p }: any) => <pre className="my-2 overflow-x-auto rounded-lg bg-neutral-900 p-3 text-neutral-100" {...p} />,
 };
 
 export async function api(url: string, init?: RequestInit) {
@@ -58,11 +58,11 @@ export function slugify(s: string) {
 /** [empty] = section has no article row yet (EVERY-NODE pattern). */
 export function StatusPill({ status }: { status: string | null }) {
   if (!status)
-    return <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-semibold text-stone-600">[empty]</span>;
+    return <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-semibold text-neutral-600">[empty]</span>;
   if (status === 'published')
     return <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800">Published</span>;
   if (status === 'retired')
-    return <span className="rounded-full bg-stone-300 px-2 py-0.5 text-[11px] font-semibold text-stone-700">Retired</span>;
+    return <span className="rounded-full bg-neutral-300 px-2 py-0.5 text-[11px] font-semibold text-neutral-700">Retired</span>;
   return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Draft</span>;
 }
 
@@ -74,7 +74,7 @@ export function TypeBadge({ t }: { t: string }) {
     faq: 'bg-teal-100 text-teal-800',
     reference: 'bg-brand-teal/10 text-brand-teal',
   };
-  const cls = map[t] || 'bg-stone-200 text-stone-700';
+  const cls = map[t] || 'bg-neutral-200 text-neutral-700';
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{t}</span>;
 }
 
@@ -86,7 +86,7 @@ export function Modal({ children, onClose, wide }: { children: React.ReactNode; 
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-end -mt-2 -mr-2">
-          <button onClick={onClose} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground cursor-pointer" aria-label="Close">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground cursor-pointer" aria-label="Close">
             <X className="size-4" />
           </button>
         </div>

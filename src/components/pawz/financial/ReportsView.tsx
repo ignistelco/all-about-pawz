@@ -253,8 +253,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
     } catch (e) { console.error('PDF export failed:', e); }
   };
 
-  const reportBtnCls = 'bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer';
-  const exportBtnCls = 'bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] font-semibold cursor-pointer rounded-md flex items-center gap-1.5 disabled:opacity-50';
+  const reportBtnCls = 'bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer';
+  const exportBtnCls = 'bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] font-semibold cursor-pointer rounded-lg flex items-center gap-1.5 disabled:opacity-50';
 
   const ExportButtons = ({ data, title, name }: { data: unknown; title: string; name: string }) => (
     <>
@@ -315,7 +315,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
       </div>
 
       {reportError && (
-        <div className="mx-6 mt-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 flex items-center justify-between">
+        <div className="mx-6 mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-4 flex items-center justify-between">
           <p className="text-[12px] text-destructive">{reportError}</p>
           <button onClick={() => setReportError(null)} className="text-[11px] underline text-muted-foreground hover:text-foreground">Dismiss</button>
         </div>
@@ -806,7 +806,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                       <button
                         type="submit"
                         disabled={disputeBusy}
-                        className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-md w-full disabled:opacity-50"
+                        className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-lg w-full disabled:opacity-50"
                       >
                         {disputeBusy ? 'RECORDING…' : 'RECORD EVIDENCE & MARK UNDER REVIEW'}
                       </button>
@@ -815,7 +815,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                         onClick={handleDisputeStripeSubmit}
                         disabled={disputeBusy || !disp.processor_dispute_id}
                         title={disp.processor_dispute_id ? 'Assemble the evidence pack and submit it to Stripe' : 'This dispute has no Stripe dispute id — local record only'}
-                        className="bg-card hover:bg-muted/40 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-md w-full disabled:opacity-50"
+                        className="bg-card hover:bg-muted/40 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-lg w-full disabled:opacity-50"
                       >
                         {disputeBusy ? 'WORKING…' : 'SUBMIT EVIDENCE TO STRIPE'}
                       </button>

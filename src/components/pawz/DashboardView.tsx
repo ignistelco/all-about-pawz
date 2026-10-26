@@ -436,7 +436,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() =>
                           onToggleAppointmentStatus?.(appt.id)
                         }
-                        className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-accent/40 -mx-2 px-2 rounded-md"
+                        className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-accent/40 -mx-2 px-2 rounded-lg"
                       >
                         <span
                           className={cn(

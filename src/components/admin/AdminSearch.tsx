@@ -117,7 +117,7 @@ export function AdminSearch({ query, onNavigate }: { query: string; onNavigate?:
             <button
               key={hit.id}
               onClick={() => onNavigate?.(group.type, hit.id, hit)}
-              className="w-full text-left px-2.5 py-2 rounded-md hover:bg-accent hover:text-accent-foreground text-foreground transition-colors border border-transparent hover:border-border cursor-pointer"
+              className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-accent hover:text-accent-foreground text-foreground transition-colors border border-transparent hover:border-border cursor-pointer"
             >
               <div className="text-[13px] font-medium truncate">{hitTitle(group.type, hit)}</div>
               <div className="text-[11px] text-muted-foreground truncate">{hitSubtitle(group.type, hit)}</div>

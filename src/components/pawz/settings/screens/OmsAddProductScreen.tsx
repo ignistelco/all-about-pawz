@@ -236,7 +236,7 @@ export const OmsAddProductScreen: React.FC<ScreenProps> = ({
                 type="checkbox"
                 checked={trackInventory}
                 onChange={(e) => setTrackInventory(e.target.checked)}
-                className="w-4 h-4 rounded-md accent-black cursor-pointer"
+                className="w-4 h-4 rounded-lg accent-black cursor-pointer"
               />
             </label>
 
@@ -249,7 +249,7 @@ export const OmsAddProductScreen: React.FC<ScreenProps> = ({
                 type="checkbox"
                 checked={isTaxable}
                 onChange={(e) => setIsTaxable(e.target.checked)}
-                className="w-4 h-4 rounded-md accent-black cursor-pointer"
+                className="w-4 h-4 rounded-lg accent-black cursor-pointer"
               />
             </label>
           </div>

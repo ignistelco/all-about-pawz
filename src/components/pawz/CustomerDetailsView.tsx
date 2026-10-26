@@ -370,7 +370,7 @@ function CustomerIntelligencePanel({ crmId }: { crmId: string }) {
             <button
               onClick={applySuggested}
               disabled={applying}
-              className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
+              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
             >
               {applying ? 'Applying…' : 'Apply Suggested Stage'}
             </button>
@@ -493,7 +493,7 @@ function PetTagRow({ petId }: { petId: string }) {
           <Plus className="w-2.5 h-2.5" /> Tag
         </button>
         {open && (
-          <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
+          <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-lg shadow-lg py-1 max-h-48 overflow-y-auto">
             {available.length === 0 && <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>}
             {available.map((t) => (
               <button
@@ -2072,7 +2072,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     <div className="min-w-0 flex-1 flex flex-col h-screen overflow-hidden bg-card antialiased font-sans text-[13px] sm:text-sm text-foreground" data-purpose="customer-profile-container">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-primary text-primary-foreground px-4 py-3 rounded-md shadow-2xl flex items-center gap-2.5 text-[13px] tabular-nums border border-border animate-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-5 right-5 z-50 bg-primary text-primary-foreground px-4 py-3 rounded-lg shadow-2xl flex items-center gap-2.5 text-[13px] tabular-nums border border-border animate-in slide-in-from-bottom-3 duration-200">
           <Check className="w-4 h-4 text-success" />
           <span>{toastMessage}</span>
         </div>
@@ -2479,7 +2479,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       <Plus className="w-3 h-3" /> Add Tag
                     </button>
                     {tagPickerOpen && (
-                      <div className="absolute z-50 mt-1 w-48 bg-background border border-border rounded-md shadow-lg py-1 max-h-56 overflow-y-auto">
+                      <div className="absolute z-50 mt-1 w-48 bg-background border border-border rounded-lg shadow-lg py-1 max-h-56 overflow-y-auto">
                         {availableTags.length === 0 && (
                           <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>
                         )}
@@ -2510,7 +2510,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <button
                   onClick={saveLeadInfo}
                   disabled={leadSaving || !crmId}
-                  className="px-3 py-1.5 text-[12px] font-semibold rounded-md border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
+                  className="px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
                 >
                   {leadSaving ? 'Saving…' : leadSavedTick ? 'Saved ✓' : 'Save Lead Info'}
                 </button>
@@ -2521,7 +2521,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <select
                     value={leadInfo.lead_source_id}
                     onChange={(e) => setLeadInfo({ ...leadInfo, lead_source_id: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   >
                     <option value="">— Select —</option>
                     {leadSources.map((s) => (
@@ -2534,7 +2534,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <select
                     value={leadInfo.lead_status}
                     onChange={(e) => setLeadInfo({ ...leadInfo, lead_status: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   >
                     <option value="">— Select —</option>
                     <option value="new">New</option>
@@ -2549,7 +2549,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <select
                     value={leadInfo.lead_owner_id}
                     onChange={(e) => setLeadInfo({ ...leadInfo, lead_owner_id: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   >
                     <option value="">— Unassigned —</option>
                     {staffOptions.map((s) => (
@@ -2565,7 +2565,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <select
                     value={leadInfo.preferred_location_id}
                     onChange={(e) => setLeadInfo({ ...leadInfo, preferred_location_id: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   >
                     <option value="">— No location assigned —</option>
                     {locationOptions.map((l) => (
@@ -2582,7 +2582,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     type="date"
                     value={leadInfo.next_follow_up_at}
                     onChange={(e) => setLeadInfo({ ...leadInfo, next_follow_up_at: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   />
                 </label>
                 <label className="block">
@@ -2591,7 +2591,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     type="date"
                     value={leadInfo.first_contact_at}
                     onChange={(e) => setLeadInfo({ ...leadInfo, first_contact_at: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   />
                 </label>
                 <label className="block">
@@ -2600,7 +2600,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     type="date"
                     value={leadInfo.conversion_date}
                     onChange={(e) => setLeadInfo({ ...leadInfo, conversion_date: e.target.value })}
-                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                    className="mt-1 w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
                   />
                 </label>
                 <div className="sm:col-span-2 flex items-center justify-between pt-1 border-t border-border/60">
@@ -3153,7 +3153,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 className="bg-card rounded-xl border border-border shadow-2xs overflow-hidden flex flex-col justify-between"
               >
                 <div className="p-5 flex gap-4">
-                  <div className="relative w-20 h-20 rounded-xl overflow-hidden ring-1 ring-slate-200 shrink-0">
+                  <div className="relative w-20 h-20 rounded-xl overflow-hidden ring-1 ring-neutral-200 shrink-0">
                     <Image
                       src={pet.imageUrl}
                       alt={pet.name}
@@ -3315,7 +3315,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <button
                     key={filterOpt}
                     onClick={() => setApptStatusFilter(filterOpt)}
-                    className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
                       apptStatusFilter === filterOpt
                         ? 'bg-card text-primary font-semibold shadow-2xs'
                         : 'hover:text-foreground'
@@ -3698,7 +3698,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     value={paymentSearch}
                     onChange={(e) => setPaymentSearch(e.target.value)}
                     placeholder="Search payments..."
-                    className="pl-8 pr-3 py-1.5 text-[13px] bg-muted/40 border border-border rounded-lg text-foreground placeholder-slate-400 focus:bg-card focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary w-52"
+                    className="pl-8 pr-3 py-1.5 text-[13px] bg-muted/40 border border-border rounded-lg text-foreground placeholder-neutral-400 focus:bg-card focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary w-52"
                   />
                   <Search className="w-3.5 h-3.5 text-muted-foreground/70 absolute left-2.5 top-2.5" />
                 </div>
@@ -4007,7 +4007,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     value={noteContent}
                     onChange={(e) => setNoteContent(e.target.value)}
                     placeholder="Type client or grooming notes here..."
-                    className="w-full text-[13px] rounded-lg border border-border placeholder-slate-400 focus:border-primary focus:ring-1 focus:ring-primary resize-none p-3"
+                    className="w-full text-[13px] rounded-lg border border-border placeholder-neutral-400 focus:border-primary focus:ring-1 focus:ring-primary resize-none p-3"
                   />
                 </div>
                 <div>

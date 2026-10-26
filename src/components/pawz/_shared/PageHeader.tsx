@@ -212,7 +212,7 @@ export function FilterSelect({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="appearance-none bg-background border border-input hover:border-primary/40 rounded-md pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="appearance-none bg-background border border-input hover:border-primary/40 rounded-lg pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {children}
       </select>
@@ -257,7 +257,7 @@ export function ViewSwitcher({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-0.5 p-0.5 rounded-md border border-border bg-muted/40",
+        "inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-border bg-muted/40",
         className,
       )}
     >

@@ -46,9 +46,9 @@ interface VetThread {
 }
 interface MyVet { id: string; name: string | null; photo_url: string | null }
 
-const inputCls = 'h-9 flex-1 rounded-md border border-border bg-background px-3 text-[13px]';
+const inputCls = 'h-9 flex-1 rounded-lg border border-border bg-background px-3 text-[13px]';
 const sendBtnCls =
-  'inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-40';
+  'inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-40';
 
 function Bubble({ mine, text, meta }: { mine: boolean; text: string; meta: string }) {
   return (
@@ -321,7 +321,7 @@ export default function CustomerMessagesPage() {
             </p>
             <Link
               href="/customer/health/telemedicine/book"
-              className="mt-3 inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground"
+              className="mt-3 inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground"
             >
               Book a Vet Visit
             </Link>

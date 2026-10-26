@@ -91,7 +91,7 @@ export default function AdDestinations() {
         {data.destinations.length > 0 && (
           <a
             href="/api/seller/advertising/destinations?format=csv"
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted/40"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted/40"
           >
             <Download className="h-4 w-4" /> Export CSV
           </a>
@@ -105,7 +105,7 @@ export default function AdDestinations() {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
             <span className="font-medium">Campaign</span>
-            <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2">
+            <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)} className="w-full rounded-lg border bg-background px-3 py-2">
               <option value="">Choose a campaign…</option>
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -114,22 +114,22 @@ export default function AdDestinations() {
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Destination URL</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2" placeholder="https://…" />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} className="w-full rounded-lg border bg-background px-3 py-2" placeholder="https://…" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Headline (optional)</span>
-            <input value={headline} onChange={(e) => setHeadline(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2" />
+            <input value={headline} onChange={(e) => setHeadline(e.target.value)} className="w-full rounded-lg border bg-background px-3 py-2" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Description (optional)</span>
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2" />
+            <input value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-lg border bg-background px-3 py-2" />
           </label>
         </div>
         <button
           type="button"
           disabled={busy === "create" || !campaignId || !url.trim()}
           onClick={create}
-          className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           <Plus className="h-4 w-4" /> {busy === "create" ? "Saving…" : "Save destination"}
         </button>

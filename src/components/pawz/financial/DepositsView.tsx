@@ -374,7 +374,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
+                className="w-full bg-background border border-input rounded-lg pl-9 pr-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
                 placeholder="Search dep ID, customer, pet breed..."
                 type="text"
               />
@@ -433,7 +433,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setShowCollectModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Collect Deposit</span>
             </button>
@@ -450,7 +450,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   .catch((e) => alert(e instanceof Error ? e.message : 'Apply failed'))
                   .finally(() => setBusyDepositId(null));
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground h-9 px-3.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground h-9 px-3.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Apply to Invoice</span>
             </button>
@@ -534,7 +534,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                       <select
                         onChange={(e) => { handleActionChange(dep, e.target.value); e.target.value = 'Action: Select'; }}
                         disabled={busyDepositId === dep.id}
-                        className="bg-background text-foreground border border-input hover:border-primary/40 rounded-md h-7 px-2 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        className="bg-background text-foreground border border-input hover:border-primary/40 rounded-lg h-7 px-2 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                         aria-label={`Actions for deposit ${dep.id}`}
                         defaultValue="Action: Select"
                       >
@@ -565,9 +565,9 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <span>Source: <span className="text-success font-semibold">commerce_deposits (live)</span></span>
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Prev</button>
-              <button className="px-3 h-7 rounded-md bg-primary text-primary-foreground text-[11px] font-medium transition-colors cursor-pointer">{String(safePage).padStart(2, '0')}</button>
-              <button onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={safePage >= pageCount} className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Next</button>
+              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 h-7 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Prev</button>
+              <button className="px-3 h-7 rounded-lg bg-primary text-primary-foreground text-[11px] font-medium transition-colors cursor-pointer">{String(safePage).padStart(2, '0')}</button>
+              <button onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={safePage >= pageCount} className="px-3 h-7 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Next</button>
             </div>
           </div>
         </div>
@@ -597,7 +597,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     <input
                       checked={policies.enforce_24h === 'true'}
                       onChange={(e) => setPolicies((p) => ({ ...p, enforce_24h: e.target.checked ? 'true' : 'false' }))}
-                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                      className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">ENFORCE_24H</span>
                   </label>
                 </div>
@@ -612,7 +612,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     <input
                       checked={policies.auto_revenue_sweep === 'true'}
                       onChange={(e) => setPolicies((p) => ({ ...p, auto_revenue_sweep: e.target.checked ? 'true' : 'false' }))}
-                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                      className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">AUTO_REVENUE_SWEEP</span>
                   </label>
                 </div>
@@ -627,7 +627,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     <input
                       checked={policies.vault_enabled === 'true'}
                       onChange={(e) => setPolicies((p) => ({ ...p, vault_enabled: e.target.checked ? 'true' : 'false' }))}
-                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                      className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">VAULT_ENABLED</span>
                   </label>
                 </div>
@@ -641,7 +641,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   <input
                     value={policies.default_deposit_cents}
                     onChange={(e) => setPolicies((p) => ({ ...p, default_deposit_cents: e.target.value.replace(/[^0-9]/g, '') }))}
-                    className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums"
+                    className="w-28 bg-background border border-input rounded-lg px-3 h-9 text-[13px] tabular-nums"
                     inputMode="numeric"
                   />
                 </div>
@@ -652,7 +652,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <button
                 onClick={savePolicies}
                 disabled={policiesBusy}
-                className="bg-primary text-primary-foreground hover:bg-muted hover:text-foreground border border-border px-4 py-1.5 text-[12px] uppercase tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
+                className="bg-primary text-primary-foreground hover:bg-muted hover:text-foreground border border-border px-4 py-1.5 text-[12px] uppercase tracking-wider transition-colors rounded-lg cursor-pointer disabled:opacity-50"
               >
                 {policiesBusy ? 'SAVING…' : 'UPDATE POLICY REGISTRY'}
               </button>
@@ -714,7 +714,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                 <select
                   value={collectCustomerId}
                   onChange={(e) => setCollectCustomerId(e.target.value)}
-                  className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md"
+                  className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg"
                 >
                   <option value="">— Select a customer —</option>
                   {customers.map((c) => (
@@ -728,11 +728,11 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">DEPOSIT AMOUNT ($USD) //*</label>
-                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" value={collectAmount} onChange={(e) => setCollectAmount(e.target.value)} />
+                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg" type="text" value={collectAmount} onChange={(e) => setCollectAmount(e.target.value)} />
                 </div>
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">APPOINTMENT ID (OPTIONAL)</label>
-                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" value={collectApptId} onChange={(e) => setCollectApptId(e.target.value)} placeholder="Appointment UUID, if linked" />
+                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg" type="text" value={collectApptId} onChange={(e) => setCollectApptId(e.target.value)} placeholder="Appointment UUID, if linked" />
                 </div>
               </div>
               <div>
@@ -757,7 +757,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
             <div className="p-4 bg-muted/40 border-t border-border flex items-center justify-between">
               <button 
                 onClick={() => setShowCollectModal(false)}
-                className="border border-border bg-card hover:bg-muted px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer"
+                className="border border-border bg-card hover:bg-muted px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-lg cursor-pointer"
               >
                 ABORT
               </button>
@@ -785,7 +785,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   }
                 }}
                 disabled={collectBusy}
-                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
               >
                 {collectBusy ? 'PROCESSING…' : 'CONFIRM ESCROW HOLD'}
               </button>
@@ -830,7 +830,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   });
                   if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
                 }}
-                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-lg cursor-pointer"
               >Print</button>
             </div>
           </div>

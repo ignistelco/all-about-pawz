@@ -185,7 +185,7 @@ export function CategoryTreePanel({
         </p>
 
         {!live && (
-          <p className="mt-3 rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
+          <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
             The LMS database didn&apos;t answer, so no categories can be shown right
             now. Nothing here is cached or invented — the tree fills in from live
             course rows when the database is back.
@@ -215,7 +215,7 @@ export function CategoryTreePanel({
                   {renaming === name ? (
                     <span className="flex shrink-0 items-center gap-1">
                       <input
-                        className="w-32 rounded-md border bg-background px-2 py-1 text-[12px]"
+                        className="w-32 rounded-lg border bg-background px-2 py-1 text-[12px]"
                         value={renameTo}
                         onChange={(e) => setRenameTo(e.target.value)}
                         placeholder="New name"
@@ -646,7 +646,7 @@ export function LmsAuthoringToolSurface() {
 
       {loading && <p className="text-[13px] text-muted-foreground">Loading the catalog…</p>}
       {!loading && !coursesLive && (
-        <p className="rounded-md bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-400">
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-400">
           The LMS database didn&apos;t answer, so the authoring tool is standing by with
           nothing shown rather than stale or invented content. It reads live the
           moment the database is back.

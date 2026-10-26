@@ -112,12 +112,12 @@ export default function ShippingTemplatesPage() {
         title="Shipping templates"
         description="Reusable rate and service presets applied to your listings."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mb-4">
         <button
           onClick={() => { setEditingId(null); setName(""); setCarrier(""); setServiceLevel(""); setRateType("flat"); setBaseRate(""); setFreeOver(""); setAdding(true) }}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" /> New template
         </button>
@@ -156,18 +156,18 @@ export default function ShippingTemplatesPage() {
                 </p>
               )}
               <div className="mt-3 flex flex-wrap gap-1.5">
-                <button onClick={() => openEdit(t)} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">Edit</button>
+                <button onClick={() => openEdit(t)} className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted">Edit</button>
                 <button
                   onClick={() => patchTemplate(t, { action: "toggle" }, "Template updated.")}
                   disabled={busyId !== null}
-                  className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                 >
                   {busyId === String(t.id) ? "Working…" : t.is_active === false ? "Activate" : "Deactivate"}
                 </button>
                 <button
                   onClick={() => deleteTemplate(t)}
                   disabled={busyId !== null}
-                  className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
                 >
                   Delete
                 </button>
@@ -193,7 +193,7 @@ export default function ShippingTemplatesPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Standard USPS Ground"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
               </label>
               <label className="block">
@@ -202,7 +202,7 @@ export default function ShippingTemplatesPage() {
                   value={carrier}
                   onChange={(e) => setCarrier(e.target.value)}
                   placeholder="e.g. USPS"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
               </label>
               <label className="block">
@@ -211,7 +211,7 @@ export default function ShippingTemplatesPage() {
                   value={serviceLevel}
                   onChange={(e) => setServiceLevel(e.target.value)}
                   placeholder="e.g. Ground Advantage"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
               </label>
               <label className="block">
@@ -219,7 +219,7 @@ export default function ShippingTemplatesPage() {
                 <select
                   value={rateType}
                   onChange={(e) => setRateType(e.target.value)}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="flat">Flat rate</option>
                   <option value="calculated">Calculated at checkout</option>
@@ -236,7 +236,7 @@ export default function ShippingTemplatesPage() {
                     value={baseRate}
                     onChange={(e) => setBaseRate(e.target.value)}
                     placeholder="0.00"
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                   />
                 </label>
                 <label className="block">
@@ -248,7 +248,7 @@ export default function ShippingTemplatesPage() {
                     value={freeOver}
                     onChange={(e) => setFreeOver(e.target.value)}
                     placeholder="Optional"
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                   />
                 </label>
               </div>
@@ -256,14 +256,14 @@ export default function ShippingTemplatesPage() {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => { setAdding(false); setEditingId(null) }}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
               >
                 Cancel
               </button>
               <button
                 onClick={save}
                 disabled={saving || !name.trim()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />} {editingId ? "Save changes" : "Save template"}
               </button>

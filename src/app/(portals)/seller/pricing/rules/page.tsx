@@ -192,14 +192,14 @@ export default function PricingRulesPage() {
                         <button
                           type="button"
                           onClick={() => toggleStrategy(r)}
-                          className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                          className="rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted"
                         >
                           {r.is_active === false ? "Activate" : "Deactivate"}
                         </button>
                         <button
                           type="button"
                           onClick={() => removeStrategy(r)}
-                          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
+                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
                         >
                           <Trash2 className="h-3 w-3" /> Delete
                         </button>
@@ -212,8 +212,8 @@ export default function PricingRulesPage() {
               />
             </div>
             <div className="mt-5 grid gap-3 border-t pt-4 sm:grid-cols-3">
-              <input value={strategyName} onChange={(e) => setStrategyName(e.target.value)} placeholder="Strategy name" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-              <select value={strategyType} onChange={(e) => setStrategyType(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" aria-label="Strategy type">
+              <input value={strategyName} onChange={(e) => setStrategyName(e.target.value)} placeholder="Strategy name" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <select value={strategyType} onChange={(e) => setStrategyType(e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" aria-label="Strategy type">
                 <option value="manual">Manual</option>
                 <option value="match_lowest">Match lowest</option>
                 <option value="undercut_lowest">Undercut lowest</option>
@@ -223,7 +223,7 @@ export default function PricingRulesPage() {
                 type="button"
                 onClick={createStrategy}
                 disabled={strategyBusy}
-                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" /> Add strategy
               </button>
@@ -261,7 +261,7 @@ export default function PricingRulesPage() {
                         <button
                           type="button"
                           onClick={() => remove(r.id)}
-                          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
+                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
                         >
                           <Trash2 className="h-3 w-3" /> Delete
                         </button>
@@ -275,21 +275,21 @@ export default function PricingRulesPage() {
             )}
 
             <div className="mt-5 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rule name" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-              <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" aria-label="Repricer strategy">
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rule name" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" aria-label="Repricer strategy">
                 <option value="match_lowest">Match the lowest competing price</option>
                 <option value="undercut_lowest">Undercut the lowest competing price</option>
               </select>
               {strategy === "undercut_lowest" ? (
-                <input value={undercut} onChange={(e) => setUndercut(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Undercut by $" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+                <input value={undercut} onChange={(e) => setUndercut(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Undercut by $" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
               ) : (
                 <span className="hidden lg:block" />
               )}
-              <input value={condition} onChange={(e) => setCondition(e.target.value)} placeholder="When… (note, e.g. competitor drops price)" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-              <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="Then… (note, e.g. match, minus $1)" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <input value={condition} onChange={(e) => setCondition(e.target.value)} placeholder="When… (note, e.g. competitor drops price)" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="Then… (note, e.g. match, minus $1)" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
               <span className="hidden lg:block" />
-              <input value={minPrice} onChange={(e) => setMinPrice(e.target.value)} type="number" min="0" step="0.01" placeholder="Min price $ (floor)" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-              <input value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} type="number" min="0" step="0.01" placeholder="Max price $ (ceiling)" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <input value={minPrice} onChange={(e) => setMinPrice(e.target.value)} type="number" min="0" step="0.01" placeholder="Min price $ (floor)" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <input value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} type="number" min="0" step="0.01" placeholder="Max price $ (ceiling)" className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
             </div>
             {formError && <p className="mt-2 text-sm text-destructive">{formError}</p>}
             <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -297,7 +297,7 @@ export default function PricingRulesPage() {
                 type="button"
                 onClick={create}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" /> Add rule
               </button>
@@ -305,7 +305,7 @@ export default function PricingRulesPage() {
                 type="button"
                 onClick={runRepricer}
                 disabled={running || data.autopriceRules.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
                 <Play className="h-4 w-4" /> {running ? "Running…" : "Run repricer now"}
               </button>
@@ -313,7 +313,7 @@ export default function PricingRulesPage() {
                 Runs every active rule with a strategy against your live listings and writes the new prices immediately.
               </span>
             </div>
-            {runError && <p className="mt-3 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{runError}</p>}
+            {runError && <p className="mt-3 rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{runError}</p>}
             {runResult && (
               <div className="mt-4 rounded-lg border bg-muted/30 p-4 text-sm">
                 <p className="font-medium">

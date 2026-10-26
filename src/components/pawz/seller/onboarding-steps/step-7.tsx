@@ -63,7 +63,7 @@ export default function GlobalMarketsPage() {
           <label
             key={region.id}
             className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors",
+              "flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors",
               selected[region.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40"
             )}
           >
@@ -94,7 +94,7 @@ export default function GlobalMarketsPage() {
             whether a category requires Seller Pro.
           </p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-lg border">
             {(catalog.data?.categoryPermissions || []).map((cp, i) => (
               <li key={String(cp.id ?? i)} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span className="font-medium">{String(cp.category_key || "").replace(/_/g, " ")}</span>

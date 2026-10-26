@@ -187,7 +187,7 @@ export default function InsurancePage() {
               <select
                 value={form.sessionId}
                 onChange={(e) => setForm((f) => ({ ...f, sessionId: e.target.value }))}
-                className="w-full h-9 rounded-md border border-border bg-background px-2 text-[13px]"
+                className="w-full h-9 rounded-lg border border-border bg-background px-2 text-[13px]"
               >
                 <option value="">Choose a consult…</option>
                 {eligible.map((e) => (
@@ -203,7 +203,7 @@ export default function InsurancePage() {
                 value={form.insurerName}
                 onChange={(e) => setForm((f) => ({ ...f, insurerName: e.target.value }))}
                 placeholder="Your insurance carrier"
-                className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]"
+                className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]"
               />
             </label>
             <label className="text-[12px] font-medium space-y-1">
@@ -211,7 +211,7 @@ export default function InsurancePage() {
               <input
                 value={form.policyNumber}
                 onChange={(e) => setForm((f) => ({ ...f, policyNumber: e.target.value }))}
-                className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]"
+                className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]"
               />
             </label>
             <label className="text-[12px] font-medium space-y-1">
@@ -221,7 +221,7 @@ export default function InsurancePage() {
                 onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
                 inputMode="decimal"
                 placeholder="Usually the consult fee"
-                className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]"
+                className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]"
               />
             </label>
           </div>
@@ -230,13 +230,13 @@ export default function InsurancePage() {
             onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
             rows={2}
             placeholder="Anything the insurer should know (optional)"
-            className="w-full rounded-md border border-border bg-background px-3 py-2 text-[13px]"
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]"
           />
           <button
             type="button"
             disabled={busy}
             onClick={() => void fileClaim()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal disabled:opacity-40"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal disabled:opacity-40"
           >
             <FilePlus2 className="size-3.5" /> {busy ? 'Filing…' : 'File claim'}
           </button>
@@ -275,7 +275,7 @@ export default function InsurancePage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void submitClaim(c.id)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11px] font-bold uppercase tracking-wide text-primary-foreground disabled:opacity-40"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[11px] font-bold uppercase tracking-wide text-primary-foreground disabled:opacity-40"
                 >
                   <Send className="size-3" /> Submit claim
                 </button>

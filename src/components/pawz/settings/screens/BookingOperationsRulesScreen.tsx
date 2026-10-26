@@ -80,7 +80,7 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
         <button
           onClick={handleSave}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer',
+            'inline-flex items-center gap-1.5 rounded-lg h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer',
             saved ? 'bg-success text-success-foreground' : 'bg-primary text-primary-foreground hover:bg-primary/90'
           )}
         >
@@ -89,7 +89,7 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
       </div>
 
       {saveError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
           <AlertTriangle className="size-4 shrink-0" /> Save was not confirmed by the server — your changes are not persisted yet.
         </div>
       )}
@@ -113,7 +113,7 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
                     onChange={(e) => update(field.key, parseFloat(e.target.value) || 0)}
                     placeholder={field.placeholder}
                     className={cn(
-                      'w-full h-9 bg-background border border-input rounded-md text-[13px] text-foreground tabular-nums focus:outline-none focus:ring-2 focus:ring-ring',
+                      'w-full h-9 bg-background border border-input rounded-lg text-[13px] text-foreground tabular-nums focus:outline-none focus:ring-2 focus:ring-ring',
                       field.prefix ? 'pl-7 pr-9' : 'pl-9 pr-3'
                     )}
                   />
@@ -158,7 +158,7 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
             value={form.booking_required_vaccines || ''}
             onChange={(e) => update('booking_required_vaccines', e.target.value)}
             placeholder="Rabies, DHPP, Bordetella"
-            className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
         <p className="text-[11px] text-muted-foreground mt-1">Comma-separated list of required vaccinations for booking.</p>
@@ -170,20 +170,20 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">Invoice Due (days)</label>
-            <input type="number" value={form.invoice_due_days ?? ''} onChange={(e) => update('invoice_due_days', parseInt(e.target.value))} className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+            <input type="number" value={form.invoice_due_days ?? ''} onChange={(e) => update('invoice_due_days', parseInt(e.target.value))} className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
           </div>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">Late Fee (%)</label>
-            <input type="number" step="0.1" value={form.invoice_late_fee_percent ?? ''} onChange={(e) => update('invoice_late_fee_percent', parseFloat(e.target.value))} className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+            <input type="number" step="0.1" value={form.invoice_late_fee_percent ?? ''} onChange={(e) => update('invoice_late_fee_percent', parseFloat(e.target.value))} className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
           </div>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">Late Fee Grace (days)</label>
-            <input type="number" value={form.invoice_late_fee_days ?? ''} onChange={(e) => update('invoice_late_fee_days', parseInt(e.target.value))} className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+            <input type="number" value={form.invoice_late_fee_days ?? ''} onChange={(e) => update('invoice_late_fee_days', parseInt(e.target.value))} className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
           </div>
         </div>
         <div className="mt-3">
           <label className="text-[12px] font-medium text-muted-foreground block mb-1">Auto-Remind Schedule (days before due)</label>
-          <input type="text" value={form.invoice_auto_remind_days || ''} onChange={(e) => update('invoice_auto_remind_days', e.target.value)} placeholder="3,7,14" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+          <input type="text" value={form.invoice_auto_remind_days || ''} onChange={(e) => update('invoice_auto_remind_days', e.target.value)} placeholder="3,7,14" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
         </div>
       </div>
     </div>

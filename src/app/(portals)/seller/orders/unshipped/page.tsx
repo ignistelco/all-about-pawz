@@ -14,13 +14,13 @@ export default function OrdersUnshippedPage() {
       <div className="mb-4 flex gap-2">
         <Link
           href="/seller/orders/bulk-acknowledge"
-          className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         >
           Bulk acknowledge
         </Link>
         <Link
           href="/seller/orders/bulk-ship"
-          className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         >
           Bulk ship
         </Link>

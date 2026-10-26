@@ -249,7 +249,7 @@ export default function SellerPaymentsPage() {
                     type="number"
                     min="0"
                     step="0.01"
-                    className="mt-1 block w-32 rounded-md border px-2 py-1.5 text-[13px]"
+                    className="mt-1 block w-32 rounded-lg border px-2 py-1.5 text-[13px]"
                     placeholder="0.00"
                   />
                 </label>
@@ -258,19 +258,19 @@ export default function SellerPaymentsPage() {
                   <input
                     value={holdNote}
                     onChange={(e) => setHoldNote(e.target.value)}
-                    className="mt-1 block w-56 rounded-md border px-2 py-1.5 text-[13px]"
+                    className="mt-1 block w-56 rounded-lg border px-2 py-1.5 text-[13px]"
                     placeholder="Reason (recorded in the ledger)"
                   />
                 </label>
                 <button
-                  className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
                   disabled={acting}
                   onClick={() => holdAction('place_hold')}
                 >
                   Place hold
                 </button>
                 <button
-                  className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
                   disabled={acting}
                   onClick={() => holdAction('release_hold')}
                 >
@@ -301,19 +301,19 @@ export default function SellerPaymentsPage() {
                       min="0"
                       max="100"
                       step="0.5"
-                      className="mt-1 block w-28 rounded-md border px-2 py-1.5 text-[13px]"
+                      className="mt-1 block w-28 rounded-lg border px-2 py-1.5 text-[13px]"
                       placeholder="e.g. 10"
                     />
                   </label>
                   <button
-                    className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                    className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
                     disabled={acting}
                     onClick={() => reserveAction(false)}
                   >
                     Set reserve
                   </button>
                   <button
-                    className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+                    className="rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
                     disabled={acting}
                     onClick={() => reserveAction(true)}
                   >

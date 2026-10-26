@@ -159,7 +159,7 @@ export function NotificationBell() {
           aria-label={unread > 0 ? `Notifications — ${unread} unread` : 'Notifications'}
           aria-haspopup="dialog"
           className={cn(
-            'relative rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+            'relative rounded-lg hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
             'h-9 w-9 flex items-center justify-center transition-colors duration-150',
             'text-topbar-foreground cursor-pointer',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-topbar',

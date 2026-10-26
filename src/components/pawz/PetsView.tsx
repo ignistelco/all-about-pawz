@@ -86,7 +86,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
         </div>
         <button
           onClick={onAddPet}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <Plus className="size-4" />
           Add Pet Profile
@@ -109,7 +109,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by name, breed, or owner..."
-                className="bg-background border border-input rounded-md pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
+                className="bg-background border border-input rounded-lg pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
               />
             </div>
             <div className="relative inline-flex">
@@ -117,7 +117,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                 aria-label="Filter by vaccination status"
                 value={vaccinationFilter}
                 onChange={(e) => setVaccinationFilter(e.target.value)}
-                className="appearance-none bg-background border border-input hover:border-primary/40 rounded-md pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="appearance-none bg-background border border-input hover:border-primary/40 rounded-lg pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="all">All Vaccination Statuses</option>
                 <option value="uptodate">Up to Date</option>
@@ -187,7 +187,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                     </span>
                   </div>
 
-                  <div className="space-y-1.5 text-[12px] text-foreground bg-muted/40 border border-border rounded-md p-3">
+                  <div className="space-y-1.5 text-[12px] text-foreground bg-muted/40 border border-border rounded-lg p-3">
                     <div className="flex items-center gap-2">
                       <User className="size-3.5 text-muted-foreground" />
                       <span>Owner: <strong className="text-foreground font-medium">{pet.ownerName}</strong></span>
@@ -198,7 +198,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                     </div>
                   </div>
 
-                  <div className="p-3 border border-border rounded-md text-[11px] text-foreground bg-background">
+                  <div className="p-3 border border-border rounded-lg text-[11px] text-foreground bg-background">
                     <p className="font-semibold uppercase text-[10px] tracking-wider text-muted-foreground mb-1">
                       Styling &amp; Medical Notes
                     </p>

@@ -1216,7 +1216,7 @@ export default function PosPage() {
                     const isAttached = attachedBooking?.id === b.id;
                     return (
                       <button key={b.id} onClick={() => addBookingToCart(b)} disabled={isAttached}
-                        className={cn('w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border text-left cursor-pointer',
+                        className={cn('w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border text-left cursor-pointer',
                           isAttached ? 'border-success bg-success/10' : 'border-border bg-card hover:bg-muted')}>
                         <span className="text-[11px] font-medium">{b.appointment_number} · {fmtAppt(b.starts_at)}</span>
                         <span className="text-[11px] text-muted-foreground whitespace-nowrap">

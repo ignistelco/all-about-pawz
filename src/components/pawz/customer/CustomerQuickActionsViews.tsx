@@ -285,7 +285,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                           <select
                             value={selectedInvoiceId}
                             onChange={(e) => { setSelectedInvoiceId(e.target.value); setAmountTouched(false); }}
-                            className="mt-2 text-[13px] w-full rounded-md border-border py-1.5 px-2 bg-card"
+                            className="mt-2 text-[13px] w-full rounded-lg border-border py-1.5 px-2 bg-card"
                           >
                             {openInvoices.map((inv) => (
                               <option key={inv.id} value={inv.id}>
@@ -331,7 +331,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                           step="0.01"
                           value={appointmentAmount}
                           onChange={(e) => setAppointmentAmount(e.target.value)}
-                          className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
+                          className="w-full text-[13px] rounded-lg border-border py-1.5 px-2 text-foreground"
                           placeholder="0.00"
                         />
                       </div>
@@ -366,7 +366,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                           step="0.01"
                           value={customAmount}
                           onChange={(e) => setCustomAmount(e.target.value)}
-                          className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
+                          className="w-full text-[13px] rounded-lg border-border py-1.5 px-2 text-foreground"
                           placeholder="0.00"
                         />
                       </div>
@@ -474,7 +474,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
               <label className="block text-[13px] font-medium text-muted-foreground mb-1.5" htmlFor="amount-paid">
                 Amount Paid
               </label>
-              <div className="relative rounded-md shadow-sm">
+              <div className="relative rounded-lg shadow-sm">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                   <span className="text-muted-foreground/70 sm:text-[13px]">$</span>
                 </div>
@@ -483,7 +483,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                   id="amount-paid"
                   value={amountPaid}
                   onChange={(e) => { setAmountPaid(e.target.value); setAmountTouched(true); }}
-                  className="block w-full rounded-md border-border pl-7 pr-3 py-1.5 text-[13px] text-right font-medium text-foreground focus:border-primary focus:ring-primary"
+                  className="block w-full rounded-lg border-border pl-7 pr-3 py-1.5 text-[13px] text-right font-medium text-foreground focus:border-primary focus:ring-primary"
                 />
               </div>
             </div>
@@ -1049,7 +1049,7 @@ export const QuickActionNewAppointmentView: React.FC<CustomerQuickActionsProps> 
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Add any notes about this appointment..."
-                    className="w-full text-[13px] rounded-lg border-border p-2.5 focus:border-primary focus:ring-1 focus:ring-primary text-foreground placeholder-slate-400 bg-card"
+                    className="w-full text-[13px] rounded-lg border-border p-2.5 focus:border-primary focus:ring-1 focus:ring-primary text-foreground placeholder-neutral-400 bg-card"
                   ></textarea>
                 </div>
               </div>
@@ -1267,7 +1267,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={petName}
                   onChange={(e) => setPetName(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                   required
                 />
               </div>
@@ -1281,7 +1281,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   id="species"
                   value={species}
                   onChange={(e) => setSpecies(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
                 >
                   <option>Dog</option>
                   <option>Cat</option>
@@ -1299,7 +1299,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={breed}
                   onChange={(e) => setBreed(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                   required
                 />
               </div>
@@ -1313,7 +1313,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   id="gender"
                   value={gender}
                   onChange={(e) => setGender(e.target.value as 'Male' | 'Female')}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -1325,13 +1325,13 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                 <label className="block text-[13px] font-medium text-foreground mb-1" htmlFor="dob">
                   Date of Birth <span className="text-destructive">*</span>
                 </label>
-                <div className="relative rounded-md shadow-sm">
+                <div className="relative rounded-lg shadow-sm">
                   <input
                     id="dob"
                     type="text"
                     value={dob}
                     onChange={(e) => setDob(e.target.value)}
-                    className="w-full text-[13px] rounded-md border-border pr-9 focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                    className="w-full text-[13px] rounded-lg border-border pr-9 focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                   />
                   <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-muted-foreground/70">
                     <Calendar className="w-4 h-4 stroke-2" />
@@ -1349,7 +1349,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={color}
                   onChange={(e) => setColor(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
 
@@ -1363,7 +1363,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={microchip}
                   onChange={(e) => setMicrochip(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
             </div>
@@ -1382,7 +1382,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={allergies}
                   onChange={(e) => setAllergies(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
 
@@ -1396,7 +1396,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={medicalConditions}
                   onChange={(e) => setMedicalConditions(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
 
@@ -1410,7 +1410,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   type="text"
                   value={medications}
                   onChange={(e) => setMedications(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
 
@@ -1424,7 +1424,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   rows={2}
                   value={behaviorNotes}
                   onChange={(e) => setBehaviorNotes(e.target.value)}
-                  className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                  className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                 />
               </div>
 
@@ -1435,7 +1435,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                   <select
                     value={vaccineStatus}
                     onChange={(e) => setVaccineStatus(e.target.value as 'Up to date' | 'Expiring Soon' | 'Expired')}
-                    className="flex-1 text-[13px] rounded-md border-border bg-card py-1.5 px-3 font-medium text-success"
+                    className="flex-1 text-[13px] rounded-lg border-border bg-card py-1.5 px-3 font-medium text-success"
                   >
                     <option value="Up to date">Up to date</option>
                     <option value="Expiring Soon">Expiring Soon</option>
@@ -1467,7 +1467,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                     id="preferred-services"
                     value={preferredService}
                     onChange={(e) => setPreferredService(e.target.value)}
-                    className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
+                    className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
                   >
                     <option>Full Groom</option>
                     <option>Bath &amp; Brush</option>
@@ -1483,7 +1483,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                     id="preferred-groomer"
                     value={preferredGroomer}
                     onChange={(e) => setPreferredGroomer(e.target.value)}
-                    className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
+                    className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground bg-card"
                   >
                     <option>No Preference</option>
                     <option>Sarah M.</option>
@@ -1500,7 +1500,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
                     type="text"
                     value={generalNotes}
                     onChange={(e) => setGeneralNotes(e.target.value)}
-                    className="w-full text-[13px] rounded-md border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
+                    className="w-full text-[13px] rounded-lg border-border shadow-sm focus:border-primary focus:ring-primary py-2 px-3 text-foreground"
                   />
                 </div>
               </div>
@@ -1698,7 +1698,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
                 <button
                   type="button"
                   onClick={() => setChannel('SMS')}
-                  className={`px-5 py-1.5 text-[13px] font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-5 py-1.5 text-[13px] font-semibold rounded-lg transition cursor-pointer ${
                     channel === 'SMS'
                       ? 'bg-card text-primary shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -1709,7 +1709,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
                 <button
                   type="button"
                   onClick={() => setChannel('Email')}
-                  className={`px-5 py-1.5 text-[13px] font-medium rounded-md transition cursor-pointer ${
+                  className={`px-5 py-1.5 text-[13px] font-medium rounded-lg transition cursor-pointer ${
                     channel === 'Email'
                       ? 'bg-card text-primary shadow-sm font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -2138,7 +2138,7 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
                         <td className="py-3.5 px-4 text-muted-foreground">{docDateLabel(doc.uploadedAt)}</td>
                         <td className="py-3.5 px-4 text-muted-foreground">{docDateLabel(doc.expiresAt)}</td>
                         <td className="py-3.5 px-4">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${docBadgeClass(doc.status)}`}>
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold ${docBadgeClass(doc.status)}`}>
                             {docStatusLabel(doc.status)}
                           </span>
                         </td>
@@ -2239,7 +2239,7 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
                     value={uploadName}
                     onChange={(e) => setUploadName(e.target.value)}
                     placeholder={uploadFile ? uploadFile.name : 'e.g. Rabies certificate'}
-                    className="block w-full rounded-md border-border px-3 py-2 text-[13px] font-medium text-foreground focus:border-primary focus:ring-primary bg-card"
+                    className="block w-full rounded-lg border-border px-3 py-2 text-[13px] font-medium text-foreground focus:border-primary focus:ring-primary bg-card"
                   />
                 </div>
 

@@ -53,7 +53,7 @@ async function cmsAction(action: string, payload: Record<string, unknown>) {
   return j as Record<string, any>;
 }
 
-const inputCls = 'w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring';
+const inputCls = 'w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring';
 const labelCls = 'text-[12px] font-medium text-muted-foreground block mb-1';
 
 export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, saveSettingsToDb }) => {
@@ -205,23 +205,23 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           <h2 className="text-xl font-semibold tracking-tight text-foreground">CMS Management</h2>
           <p className="text-[13px] text-muted-foreground mt-1">Pages, banners, gallery, navigation, global content, and SEO — every control writes the exact store the public website reads.</p>
         </div>
-        <button onClick={() => window.open('/', '_blank')} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+        <button onClick={() => window.open('/', '_blank')} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer">
           <ExternalLink className="size-4" /> View Public Website
         </button>
       </div>
 
       {loadError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> CMS data failed to load ({loadError}).
         </div>
       )}
       {msg && (
-        <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
+        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
           <CheckCircle2 className="size-4 text-success" /> {msg}
         </div>
       )}
       {err && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> {err}
         </div>
       )}
@@ -243,7 +243,7 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           </div>
         </div>
         <div className="flex justify-end">
-          <button onClick={saveBranding} className="h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer">Save Branding</button>
+          <button onClick={saveBranding} className="h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer">Save Branding</button>
         </div>
       </section>
 
@@ -263,12 +263,12 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
                     <input type="text" value={ed.title} onChange={(e) => setEd({ title: e.target.value })} className={inputCls} />
                     <p className="text-[11px] text-muted-foreground mt-1">/{p.slug}{p.pageType ? ` · ${p.pageType}` : ''} · updated {new Date(p.updatedAt).toLocaleDateString()}</p>
                   </div>
-                  <select value={ed.status} onChange={(e) => setEd({ status: e.target.value })} className="h-9 bg-background border border-input rounded-md px-2 text-[13px] cursor-pointer">
+                  <select value={ed.status} onChange={(e) => setEd({ status: e.target.value })} className="h-9 bg-background border border-input rounded-lg px-2 text-[13px] cursor-pointer">
                     <option value="draft">Draft</option>
                     <option value="published">Published</option>
                     <option value="archived">Archived</option>
                   </select>
-                  <button onClick={() => savePage(p.id, p.slug)} disabled={busy} className="h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Save Page</button>
+                  <button onClick={() => savePage(p.id, p.slug)} disabled={busy} className="h-9 px-3.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Save Page</button>
                 </div>
               );
             })}
@@ -320,7 +320,7 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           <div><label className={labelCls}>Button URL</label><input type="text" value={bCtaUrl} onChange={(e) => setBCtaUrl(e.target.value)} placeholder="/book" className={inputCls} /></div>
         </div>
         <div className="flex justify-end">
-          <button onClick={addBanner} disabled={busy || !bTitle.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Publish Banner</button>
+          <button onClick={addBanner} disabled={busy || !bTitle.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Publish Banner</button>
         </div>
       </section>
 
@@ -346,7 +346,7 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           <div><label className={labelCls}>Pet Name</label><input type="text" value={gPet} onChange={(e) => setGPet(e.target.value)} className={inputCls} /></div>
         </div>
         <div className="flex justify-end">
-          <button onClick={addGalleryPhoto} disabled={busy || !gUrl.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Add Photo</button>
+          <button onClick={addGalleryPhoto} disabled={busy || !gUrl.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Add Photo</button>
         </div>
       </section>
 
@@ -363,9 +363,9 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
               return (
                 <div key={n.id} className="py-2.5 flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground w-20 text-center">{n.menuType}</span>
-                  <input type="text" value={ed.label} onChange={(e) => setEd({ label: e.target.value })} className="h-9 flex-1 min-w-32 bg-background border border-input rounded-md px-3 text-[13px]" />
-                  <input type="text" value={ed.url} onChange={(e) => setEd({ url: e.target.value })} className="h-9 flex-1 min-w-32 bg-background border border-input rounded-md px-3 text-[13px]" />
-                  <button onClick={() => saveNavItem(n.id)} disabled={busy} className="h-9 px-3 rounded-md border border-border bg-background hover:bg-accent text-[12px] font-medium cursor-pointer disabled:opacity-50">Save</button>
+                  <input type="text" value={ed.label} onChange={(e) => setEd({ label: e.target.value })} className="h-9 flex-1 min-w-32 bg-background border border-input rounded-lg px-3 text-[13px]" />
+                  <input type="text" value={ed.url} onChange={(e) => setEd({ url: e.target.value })} className="h-9 flex-1 min-w-32 bg-background border border-input rounded-lg px-3 text-[13px]" />
+                  <button onClick={() => saveNavItem(n.id)} disabled={busy} className="h-9 px-3 rounded-lg border border-border bg-background hover:bg-accent text-[12px] font-medium cursor-pointer disabled:opacity-50">Save</button>
                 </div>
               );
             })}
@@ -383,7 +383,7 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           <div><label className={labelCls}>Label *</label><input type="text" value={nLabel} onChange={(e) => setNLabel(e.target.value)} className={inputCls} /></div>
           <div><label className={labelCls}>URL *</label><input type="text" value={nUrl} onChange={(e) => setNUrl(e.target.value)} placeholder="/shop" className={inputCls} /></div>
           <div className="flex items-end">
-            <button onClick={addNavItem} disabled={busy || !nLabel.trim() || !nUrl.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Add Item</button>
+            <button onClick={addNavItem} disabled={busy || !nLabel.trim() || !nUrl.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50"><Plus className="size-4" /> Add Item</button>
           </div>
         </div>
       </section>
@@ -401,8 +401,8 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
                   <p className="text-[13px] font-medium text-foreground">{g.contentKey}</p>
                   <p className="text-[11px] text-muted-foreground">{g.contentType}</p>
                 </div>
-                <textarea value={gcEdits[g.id] ?? ''} onChange={(e) => setGcEdits((prev) => ({ ...prev, [g.id]: e.target.value }))} rows={2} className="flex-1 min-w-56 bg-background border border-input rounded-md px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
-                <button onClick={() => saveGlobalContent(g.id)} disabled={busy} className="h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save</button>
+                <textarea value={gcEdits[g.id] ?? ''} onChange={(e) => setGcEdits((prev) => ({ ...prev, [g.id]: e.target.value }))} rows={2} className="flex-1 min-w-56 bg-background border border-input rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+                <button onClick={() => saveGlobalContent(g.id)} disabled={busy} className="h-9 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save</button>
               </div>
             ))}
           </div>
@@ -426,11 +426,11 @@ export const CmsBookingWizardScreen: React.FC<ScreenProps> = ({ systemSettings, 
           <div><label className={labelCls}>Canonical URL</label><input type="text" value={seoCanonical} onChange={(e) => setSeoCanonical(e.target.value)} placeholder="https://aapawz.com/" className={inputCls} /></div>
           <div><label className={labelCls}>Meta Title</label><input type="text" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} className={inputCls} /></div>
           <div><label className={labelCls}>OG Title</label><input type="text" value={seoOgTitle} onChange={(e) => setSeoOgTitle(e.target.value)} className={inputCls} /></div>
-          <div className="md:col-span-2"><label className={labelCls}>Meta Description</label><textarea value={seoDesc} onChange={(e) => setSeoDesc(e.target.value)} rows={2} className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" /></div>
-          <div className="md:col-span-2"><label className={labelCls}>OG Description</label><textarea value={seoOgDesc} onChange={(e) => setSeoOgDesc(e.target.value)} rows={2} className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" /></div>
+          <div className="md:col-span-2"><label className={labelCls}>Meta Description</label><textarea value={seoDesc} onChange={(e) => setSeoDesc(e.target.value)} rows={2} className="w-full bg-background border border-input rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" /></div>
+          <div className="md:col-span-2"><label className={labelCls}>OG Description</label><textarea value={seoOgDesc} onChange={(e) => setSeoOgDesc(e.target.value)} rows={2} className="w-full bg-background border border-input rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" /></div>
         </div>
         <div className="flex justify-end">
-          <button onClick={saveSeo} disabled={busy} className="h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Save SEO</button>
+          <button onClick={saveSeo} disabled={busy} className="h-9 px-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Save SEO</button>
         </div>
       </section>
     </div>

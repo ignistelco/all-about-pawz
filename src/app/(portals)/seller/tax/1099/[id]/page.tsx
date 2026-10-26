@@ -50,14 +50,14 @@ export default function TaxDocumentPage({ params }: { params: Promise<{ id: stri
       <div className="flex flex-wrap gap-2 print:hidden">
         <Link
           href="/seller/tax/1099"
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         >
           <ArrowLeft className="h-4 w-4" /> All documents
         </Link>
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Printer className="h-4 w-4" /> Print / save as PDF
         </button>

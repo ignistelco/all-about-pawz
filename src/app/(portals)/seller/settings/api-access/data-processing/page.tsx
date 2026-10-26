@@ -74,10 +74,10 @@ export default function DataProcessingPage() {
                 <label key={cat} className="flex items-center gap-1.5"><input type="checkbox" checked={cats.includes(cat)} onChange={(e) => setCats(e.target.checked ? [...cats, cat] : cats.filter((x) => x !== cat))} />{cat}</label>
               ))}</div>
             </fieldset>
-            <label className="block text-sm">Purposes<textarea value={purposes} onChange={(e) => setPurposes(e.target.value)} rows={2} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="Why you process this data (e.g. fulfilling orders, arranging delivery)" /></label>
-            <label className="block text-sm">Sub-processors<textarea value={subprocessors} onChange={(e) => setSubprocessors(e.target.value)} rows={2} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="Services that process this data on your behalf, if any" /></label>
-            <label className="block text-sm">Retention<input value={retention} onChange={(e) => setRetention(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="How long you keep it (e.g. order records for 6 years, then deleted)" /></label>
-            <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Save declaration</button>
+            <label className="block text-sm">Purposes<textarea value={purposes} onChange={(e) => setPurposes(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="Why you process this data (e.g. fulfilling orders, arranging delivery)" /></label>
+            <label className="block text-sm">Sub-processors<textarea value={subprocessors} onChange={(e) => setSubprocessors(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="Services that process this data on your behalf, if any" /></label>
+            <label className="block text-sm">Retention<input value={retention} onChange={(e) => setRetention(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="How long you keep it (e.g. order records for 6 years, then deleted)" /></label>
+            <button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Save declaration</button>
             {declaration && <span className="ml-3 text-sm text-muted-foreground">Declaration on file.</span>}
             {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
           </form>
@@ -87,8 +87,8 @@ export default function DataProcessingPage() {
               <>
                 <p className="text-sm text-muted-foreground">Published addendum: <span className="text-foreground">{addendum.title}</span>{addendum.version ? ` · version ${addendum.version}` : ""}</p>
                 <form onSubmit={sign} className="flex flex-wrap items-end gap-3">
-                  <label className="text-sm">Signer name<input required value={signer} onChange={(e) => setSigner(e.target.value)} className="mt-1 block rounded-md border bg-background px-3 py-2" placeholder="Full name signing for your business" /></label>
-                  <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Sign addendum</button>
+                  <label className="text-sm">Signer name<input required value={signer} onChange={(e) => setSigner(e.target.value)} className="mt-1 block rounded-lg border bg-background px-3 py-2" placeholder="Full name signing for your business" /></label>
+                  <button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Sign addendum</button>
                 </form>
               </>
             ) : (

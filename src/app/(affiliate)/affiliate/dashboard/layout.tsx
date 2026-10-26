@@ -24,5 +24,10 @@ export default async function AffiliateDashboardLayout({
   if (!user) {
     redirect("/affiliate/signin?next=/affiliate/dashboard");
   }
-  return <DesignChrome>{children}</DesignChrome>;
+  return (
+    <DesignChrome>
+      <link rel="stylesheet" href="/fonts/fonts.css" />
+      {children}
+    </DesignChrome>
+  );
 }

@@ -166,13 +166,13 @@ export default function MedRemindersPage() {
                   <div className="flex shrink-0 gap-2 text-xs">
                     <button
                       onClick={() => toggle(r)}
-                      className="rounded-md border border-border px-2 py-1 hover:bg-muted"
+                      className="rounded-lg border border-border px-2 py-1 hover:bg-muted"
                     >
                       {r.isActive ? 'Pause' : 'Resume'}
                     </button>
                     <button
                       onClick={() => remove(r)}
-                      className="rounded-md border border-border px-2 py-1 text-red-600 hover:bg-red-50"
+                      className="rounded-lg border border-border px-2 py-1 text-red-600 hover:bg-red-50"
                     >
                       Delete
                     </button>

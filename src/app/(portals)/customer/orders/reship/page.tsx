@@ -153,7 +153,7 @@ export default function ReshipPage() {
                   type="button"
                   disabled={busyId === o.id || chosen.size === 0}
                   onClick={() => void submit(o)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Send className="size-3.5" /> {busyId === o.id ? 'Requesting…' : 'Request reship'}
                 </button>

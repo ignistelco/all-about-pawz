@@ -33,7 +33,7 @@ function YesNo({ value, yes = 'Yes', no = 'No' }: { value: boolean; yes?: string
   return (
     <span
       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-        value ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-600'
+        value ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-100 text-neutral-600'
       }`}
     >
       {value ? yes : no}
@@ -84,7 +84,7 @@ export default function ScopeOfPracticePage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search states…"
-            className="rounded-md border bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="rounded-lg border bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </label>
         <span className="text-sm text-muted-foreground">

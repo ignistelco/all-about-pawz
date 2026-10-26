@@ -1,3 +1,15 @@
+/* DM Sans — the Ad Center (--font-sans in (adportal)/globals.css) body face,
+   wired 2026-10-26 for the portal unification: every portal now resolves
+   the same stack the /ads shell uses. The woff2 shipped in this folder all
+   along; only the @font-face declaration was missing. */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/fonts/dm-sans.woff2) format('woff2');
+}
+
 /* ---------------------------------------------------------------------------
    Self-hosted fonts (defect census, Class F).
    These @font-face rules replace every Google Fonts stylesheet link and

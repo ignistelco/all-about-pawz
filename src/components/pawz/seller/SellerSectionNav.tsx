@@ -38,7 +38,7 @@ function SectionNavInner({ section }: { section: DawgNavSection }) {
   }
 
   return (
-    <nav aria-label="Section pages" className="border-b border-border bg-background px-4 lg:px-6">
+    <nav aria-label="Section pages" className="border-b border-border bg-background px-5">
       <ul className="custom-scrollbar flex items-center gap-1 overflow-x-auto py-2">
         {children.map((child) => {
           const active = child.href === activeHref
@@ -48,7 +48,7 @@ function SectionNavInner({ section }: { section: DawgNavSection }) {
                 href={child.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "block rounded-md px-2.5 py-1.5 text-[13px] whitespace-nowrap transition-colors",
+                  "block rounded-lg px-2.5 py-1.5 text-[13px] whitespace-nowrap transition-colors",
                   active
                     ? "bg-muted font-medium text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"

@@ -56,36 +56,36 @@ export default function NewsletterPage() {
           <h1 className="text-xl font-bold flex items-center gap-2">
             <Mail className="h-5 w-5" /> Newsletter subscribers
           </h1>
-          <p className="text-sm text-zinc-500">
+          <p className="text-sm text-neutral-500">
             The marketing list — every signup from the footer band and the site forms, newest first.
           </p>
         </div>
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search email, source…"
-            className="rounded-lg border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            className="rounded-lg border border-neutral-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-zinc-900">
+        <span className="rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-neutral-900">
           {rows.length} total
         </span>
         {bySource.map(([source, n]) => (
-          <span key={source} className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          <span key={source} className="rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
             {source} ({n})
           </span>
         ))}
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="mt-4 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800">
         <table className="w-full text-sm">
-          <thead className="bg-zinc-50 dark:bg-zinc-900/60">
-            <tr className="text-left text-xs uppercase tracking-wide text-zinc-500">
+          <thead className="bg-neutral-50 dark:bg-neutral-900/60">
+            <tr className="text-left text-xs uppercase tracking-wide text-neutral-500">
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Confirmed</th>
@@ -94,25 +94,25 @@ export default function NewsletterPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-zinc-400">Loading…</td></tr>
+              <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-400">Loading…</td></tr>
             ) : error ? (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-zinc-400">{error}</td></tr>
+              <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-400">{error}</td></tr>
             ) : shown.length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-zinc-400">No subscribers match.</td></tr>
+              <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-400">No subscribers match.</td></tr>
             ) : (
               shown.map((s) => (
-                <tr key={s.id} className="border-t border-zinc-100 dark:border-zinc-800/60">
+                <tr key={s.id} className="border-t border-neutral-100 dark:border-neutral-800/60">
                   <td className="px-4 py-3 font-medium">{s.email}</td>
-                  <td className="px-4 py-3 text-zinc-500">{s.source || 'site'}</td>
-                  <td className="px-4 py-3 text-zinc-500">{s.confirmed ? 'Yes' : '—'}</td>
-                  <td className="px-4 py-3 text-zinc-500">{new Date(s.created_at).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-neutral-500">{s.source || 'site'}</td>
+                  <td className="px-4 py-3 text-neutral-500">{s.confirmed ? 'Yes' : '—'}</td>
+                  <td className="px-4 py-3 text-neutral-500">{new Date(s.created_at).toLocaleString()}</td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-zinc-400">Showing up to the 500 most recent subscribers.</p>
+      <p className="mt-3 text-xs text-neutral-400">Showing up to the 500 most recent subscribers.</p>
     </div>
   );
 }

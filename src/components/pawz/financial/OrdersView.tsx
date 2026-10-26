@@ -482,7 +482,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search order #, SKU, customer, or pet..."
-              className="w-full h-8 pl-8 pr-3 text-[13px] bg-card border border-border text-foreground placeholder-gray-400 focus:outline-none"
+              className="w-full h-8 pl-8 pr-3 text-[13px] bg-card border border-border text-foreground placeholder-neutral-400 focus:outline-none"
             />
           </div>
 
@@ -512,7 +512,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 type="checkbox"
                 checked={selectedOrders.length === orders.length && orders.length > 0}
                 onChange={handleSelectAll}
-                className="rounded-md border-border accent-primary"
+                className="rounded-lg border-border accent-primary"
               />
               <span>{selectedOrders.length} Selected</span>
             </label>
@@ -574,7 +574,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => handleToggleSelect(ord.id)}
-                        className="rounded-md border-border accent-primary cursor-pointer"
+                        className="rounded-lg border-border accent-primary cursor-pointer"
                       />
                     </td>
                     <td className="py-3 px-3 border-r border-border">

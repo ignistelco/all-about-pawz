@@ -92,7 +92,7 @@ export function PortalChildrenNav() {
   return (
     <nav
       aria-label={`${group.label} sections`}
-      className="flex flex-wrap items-center gap-1 border-b border-border bg-background px-4 py-2"
+      className="flex flex-wrap items-center gap-1 border-b border-border bg-background px-5 py-2"
     >
       {links.map((l) => {
         const active =
@@ -103,7 +103,7 @@ export function PortalChildrenNav() {
             key={l.href}
             href={l.href}
             className={cn(
-              "rounded-md px-2.5 py-1 text-[13px] transition-colors",
+              "rounded-lg px-2.5 py-1 text-[13px] transition-colors",
               active
                 ? "font-medium text-primary"
                 : "text-muted-foreground hover:text-foreground",

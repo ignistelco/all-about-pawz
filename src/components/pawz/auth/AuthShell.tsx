@@ -117,7 +117,7 @@ export function AuthShell({ badge, title, subtitle, children }: AuthShellProps) 
 /** The error banner every door renders above its forms (dumb). */
 export function DoorErrorBanner({ message }: { message: string }) {
   return (
-    <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2.5 text-xs text-destructive">
+    <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-2.5 text-xs text-destructive">
       <AlertCircleIcon />
       <span className="leading-snug">{message}</span>
     </div>

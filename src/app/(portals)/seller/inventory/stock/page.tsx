@@ -188,7 +188,7 @@ export default function InventoryStockPage() {
       <div className="flex justify-end">
         <a
           href="/api/seller/inventory/export"
-          className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
         >
           Export inventory CSV
         </a>
@@ -213,13 +213,13 @@ export default function InventoryStockPage() {
                   onChange={(e) => setInitQty((q) => ({ ...q, [l.id]: e.target.value }))}
                   placeholder="0"
                   aria-label={`Initial quantity for ${l.sku}`}
-                  className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm"
+                  className="w-24 rounded-lg border bg-background px-2 py-1.5 text-sm"
                 />
                 <button
                   type="button"
                   onClick={() => initializeStock(l)}
                   disabled={saving}
-                  className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   Initialize stock
                 </button>
@@ -243,7 +243,7 @@ export default function InventoryStockPage() {
               value={bulkValue}
               onChange={(e) => setBulkValue(e.target.value)}
               placeholder="0"
-              className="mt-1 block w-32 rounded-md border bg-background px-3 py-2 text-sm"
+              className="mt-1 block w-32 rounded-lg border bg-background px-3 py-2 text-sm"
               disabled={list.length === 0}
             />
           </div>
@@ -251,7 +251,7 @@ export default function InventoryStockPage() {
             type="button"
             onClick={applyBulk}
             disabled={list.length === 0 || saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             Apply to selected ({selected.size})
           </button>
@@ -311,7 +311,7 @@ export default function InventoryStockPage() {
                     onChange={(e) => setDraft(row.id, e.target.value)}
                     placeholder={String(row.quantity)}
                     aria-label={`New quantity for ${row.sku}`}
-                    className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm"
+                    className="w-24 rounded-lg border bg-background px-2 py-1.5 text-sm"
                   />
                 </td>
                 <td className="px-4 py-3">
@@ -319,7 +319,7 @@ export default function InventoryStockPage() {
                     type="button"
                     onClick={() => commitDraft(row)}
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium",
+                      "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium",
                       drafts[row.id] !== undefined
                         ? "bg-primary text-primary-foreground hover:bg-primary/90"
                         : "text-muted-foreground"

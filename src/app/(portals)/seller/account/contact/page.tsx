@@ -67,7 +67,7 @@ export default function ContactPage() {
       />
       {notice && (
         <div
-          className={`mb-4 flex items-start gap-2 rounded-md border p-3 text-sm ${
+          className={`mb-4 flex items-start gap-2 rounded-lg border p-3 text-sm ${
             notice.kind === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -93,7 +93,7 @@ export default function ContactPage() {
             id="contact-email"
             value={email}
             readOnly
-            className="w-full rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground outline-none"
+            className="w-full rounded-lg border bg-muted/50 px-3 py-2 text-sm text-muted-foreground outline-none"
           />
           <p className="mt-1 text-xs text-muted-foreground">
             This is your sign-in and the address platform notifications are sent to. To change it,
@@ -109,14 +109,14 @@ export default function ContactPage() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="(555) 555-5555"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div className="flex justify-end">
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save contact"}
           </button>

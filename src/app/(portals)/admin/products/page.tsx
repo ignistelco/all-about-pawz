@@ -340,7 +340,7 @@ export default function ProductsPage({
               setSourceFilter(f.id);
               setPage(1);
             }}
-            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-[12px] font-medium cursor-pointer ${
               sourceFilter === f.id ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -475,7 +475,7 @@ export default function ProductsPage({
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1 || loading}
-            className="px-3 py-1.5 rounded-md border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
           >
             ← Prev
           </button>
@@ -485,7 +485,7 @@ export default function ProductsPage({
           <button
             onClick={() => setPage((p) => p + 1)}
             disabled={loading || page >= Math.ceil(total / PAGE_SIZE)}
-            className="px-3 py-1.5 rounded-md border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
           >
             Next →
           </button>

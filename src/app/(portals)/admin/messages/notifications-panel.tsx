@@ -79,10 +79,10 @@ export default function SupportNotificationsPanel() {
   };
 
   return (
-    <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+    <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+        className="flex w-full items-center justify-between rounded-lg bg-neutral-100 px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-200"
       >
         <span className="flex items-center gap-1.5">
           <Bell className="h-3.5 w-3.5" /> My notifications
@@ -93,17 +93,17 @@ export default function SupportNotificationsPanel() {
           </span>
         )}
       </button>
-      <p className="mt-1 text-[11px] leading-snug text-stone-400">
+      <p className="mt-1 text-[11px] leading-snug text-neutral-400">
         Assignments, SLA warnings and escalations addressed to you (§12).
       </p>
       {open && (
         <div className="mt-2">
           {error && <p className="px-1 text-xs text-red-600">{error}</p>}
           {!error && items === null && (
-            <p className="px-1 text-xs text-stone-400">Loading…</p>
+            <p className="px-1 text-xs text-neutral-400">Loading…</p>
           )}
           {!error && items !== null && items.length === 0 && (
-            <p className="px-1 text-xs text-stone-400">
+            <p className="px-1 text-xs text-neutral-400">
               No notifications yet — assignments, SLA warnings and escalations land here.
             </p>
           )}
@@ -122,7 +122,7 @@ export default function SupportNotificationsPanel() {
                   <li key={n.id}>
                     <button
                       onClick={() => { if (!n.readAt) markRead(n.id); }}
-                      className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-stone-50 ${n.readAt ? 'text-stone-500' : 'bg-orange-50/60 text-stone-700'}`}
+                      className={`w-full rounded-lg px-2 py-1.5 text-left hover:bg-neutral-50 ${n.readAt ? 'text-neutral-500' : 'bg-orange-50/60 text-neutral-700'}`}
                     >
                       <span className="flex items-center justify-between gap-2">
                         <span className={`text-xs ${n.readAt ? '' : 'font-semibold'}`}>
@@ -130,7 +130,7 @@ export default function SupportNotificationsPanel() {
                         </span>
                         {!n.readAt && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-600" />}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-stone-400">
+                      <span className="mt-0.5 block text-[11px] text-neutral-400">
                         {(n.ticketRef ?? n.ref ?? 'Support')}{' · '}
                         {new Date(n.createdAt).toLocaleString()}
                       </span>

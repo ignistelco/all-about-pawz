@@ -91,7 +91,7 @@ export default function Step3Page() {
         <div className="space-y-4" key="seeded">
           <h3 className="text-sm font-semibold">Payout bank account</h3>
           {hasAccountOnFile && (
-            <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+            <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
               Bank account on file ending in{" "}
               <span className="font-medium text-foreground">••••{seed.accountLast4}</span>
               {seed.routingLast4 ? (

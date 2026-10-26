@@ -143,7 +143,7 @@ export default function UsersPage() {
         <button
           type="button"
           onClick={() => setShowForm((s) => !s)}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           Invite user
         </button>
@@ -151,7 +151,7 @@ export default function UsersPage() {
 
       {notice && (
         <div
-          className={`mb-4 flex items-start gap-2 rounded-md border p-3 text-sm ${
+          className={`mb-4 flex items-start gap-2 rounded-lg border p-3 text-sm ${
             notice.kind === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -185,7 +185,7 @@ export default function UsersPage() {
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="teammate@yourbusiness.com"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
               />
             </div>
             <div>
@@ -198,7 +198,7 @@ export default function UsersPage() {
                 value={inviteName}
                 onChange={(e) => setInviteName(e.target.value)}
                 placeholder="Teammate name"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
               />
             </div>
             <div>
@@ -209,7 +209,7 @@ export default function UsersPage() {
                 id="invite-role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -224,7 +224,7 @@ export default function UsersPage() {
             <button
               type="submit"
               disabled={sending}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {sending ? "Inviting…" : "Invite user"}
             </button>
@@ -253,7 +253,7 @@ export default function UsersPage() {
                     aria-label="Member name"
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="rounded-md border bg-background px-2 py-1 text-sm outline-none focus:border-primary"
+                    className="rounded-lg border bg-background px-2 py-1 text-sm outline-none focus:border-primary"
                   />
                   <button
                     type="button"
@@ -288,7 +288,7 @@ export default function UsersPage() {
                 value={field(t, "role") === "—" ? "sales" : field(t, "role")}
                 disabled={busyId === String(t.id)}
                 onChange={(e) => changeRole(String(t.id), e.target.value)}
-                className="rounded-md border bg-background px-2 py-1 text-sm capitalize outline-none focus:border-primary disabled:opacity-50"
+                className="rounded-lg border bg-background px-2 py-1 text-sm capitalize outline-none focus:border-primary disabled:opacity-50"
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>

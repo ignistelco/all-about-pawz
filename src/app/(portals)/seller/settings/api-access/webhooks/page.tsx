@@ -68,13 +68,13 @@ export default function WebhooksPage() {
         <>
           <form onSubmit={create} className="space-y-3 rounded-xl border bg-card p-6">
             <h2 className="font-semibold">Add a webhook</h2>
-            <label className="block text-sm">Endpoint URL (https)<input required value={url} onChange={(e) => setUrl(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="https://example.com/webhooks" /></label>
+            <label className="block text-sm">Endpoint URL (https)<input required value={url} onChange={(e) => setUrl(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="https://example.com/webhooks" /></label>
             <fieldset className="text-sm"><legend className="mb-1">Events</legend>
               <div className="flex flex-wrap gap-3">{eventList.map((ev) => (
                 <label key={ev} className="flex items-center gap-1.5"><input type="checkbox" checked={chosen.includes(ev)} onChange={(e) => setChosen(e.target.checked ? [...chosen, ev] : chosen.filter((x) => x !== ev))} />{ev}</label>
               ))}</div>
             </fieldset>
-            <button disabled={busy || chosen.length === 0} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Create webhook</button>
+            <button disabled={busy || chosen.length === 0} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Create webhook</button>
             {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
           </form>
           {hooks.length === 0 ? (
@@ -86,9 +86,9 @@ export default function WebhooksPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium break-all">{h.url} <span className={`ml-1 rounded px-1.5 py-0.5 text-xs ${h.active ? "bg-green-100 text-green-800" : "bg-muted text-muted-foreground"}`}>{h.active ? "active" : "paused"}</span></p>
                     <div className="flex gap-2">
-                      <button disabled={busy} onClick={() => test(h.id)} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50">Send test</button>
-                      <button disabled={busy} onClick={() => toggle(h)} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50">{h.active ? "Pause" : "Resume"}</button>
-                      <button disabled={busy} onClick={() => remove(h.id)} className="rounded-md border px-3 py-1.5 text-sm text-destructive disabled:opacity-50">Delete</button>
+                      <button disabled={busy} onClick={() => test(h.id)} className="rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50">Send test</button>
+                      <button disabled={busy} onClick={() => toggle(h)} className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50">{h.active ? "Pause" : "Resume"}</button>
+                      <button disabled={busy} onClick={() => remove(h.id)} className="rounded-lg border px-3 py-1.5 text-sm text-destructive disabled:opacity-50">Delete</button>
                     </div>
                   </div>
                   <p className="text-sm text-muted-foreground">Events: {(h.events || []).join(", ") || "—"}</p>

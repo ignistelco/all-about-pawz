@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutGrid, UserPlus, Scale, ShieldCheck, Stethoscope, LogOut, X } from 'lucide-react';
+import { LayoutGrid, UserPlus, Scale, ShieldCheck, LogOut, X } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { Header } from '@/components/pawz/Header';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
@@ -148,7 +148,7 @@ export default function TelemedLayout({ children }: { children: React.ReactNode 
 
   const railLinkClass = (active: boolean) =>
     cn(
-      'group/item relative flex w-full items-center rounded-md text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
+      'group/item relative flex w-full items-center rounded-lg text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
       isSidebarCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2',
       active
         ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
@@ -169,30 +169,29 @@ export default function TelemedLayout({ children }: { children: React.ReactNode 
       <aside
         className={cn(
           'fixed top-0 bottom-0 left-0 z-50 flex flex-col flex-shrink-0 h-screen overflow-hidden select-none bg-sidebar text-sidebar-foreground transition-[width,transform] duration-200 ease-in-out',
-          mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0',
-          isSidebarCollapsed ? 'lg:w-16' : 'lg:w-64'
+          mobileOpen ? 'translate-x-0 w-60' : '-translate-x-full lg:translate-x-0',
+          isSidebarCollapsed ? 'lg:w-16' : 'lg:w-60'
         )}
       >
         <div
           className={cn(
-            'sticky top-0 z-10 flex items-center justify-between flex-shrink-0 bg-sidebar/95 backdrop-blur-sm',
-            isSidebarCollapsed ? 'flex-col gap-2 p-3' : 'p-3.5'
+            'sticky top-0 z-10 flex items-center justify-between flex-shrink-0 border-b border-sidebar-border bg-sidebar',
+            isSidebarCollapsed ? 'flex-col gap-2 px-3 h-14' : 'h-14 px-5'
           )}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex items-center justify-center size-9 rounded-lg bg-sidebar-accent text-sidebar-accent-foreground shrink-0">
-              <Stethoscope className="size-5" />
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icons/icon-512.png" alt="All About Pawz" className="h-9 w-9 shrink-0 rounded-full object-contain" />
             {!isSidebarCollapsed && (
               <span className="min-w-0">
-                <span className="block text-[13px] font-bold leading-tight truncate">All About Pawz</span>
-                <span className="block text-[11px] text-sidebar-foreground/70 leading-tight">Telemedicine</span>
+                <span className="block text-[15px] font-semibold tracking-tight leading-tight truncate">all about pawz</span>
+                <span className="block text-[10px] font-medium text-sidebar-foreground/60 leading-tight">Telemedicine</span>
               </span>
             )}
           </div>
           <button
             onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1.5 rounded-md hover:bg-sidebar-accent cursor-pointer"
+            className="lg:hidden p-1.5 rounded-lg hover:bg-sidebar-accent cursor-pointer"
             aria-label="Close menu"
           >
             <X className="size-4" />
@@ -239,7 +238,7 @@ export default function TelemedLayout({ children }: { children: React.ReactNode 
       <main
         className={cn(
           'flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground',
-          isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-64',
+          isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-60',
           'transition-[margin] duration-200 ease-in-out'
         )}
       >

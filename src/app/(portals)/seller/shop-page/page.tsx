@@ -195,7 +195,7 @@ export default function SellerShopPageScreen() {
           <img
             src={data.seller.bannerUrl}
             alt="Your current shop banner"
-            className="mt-3 aspect-[16/5] w-full rounded-md object-cover"
+            className="mt-3 aspect-[16/5] w-full rounded-lg object-cover"
           />
         )}
         <div className="mt-3 flex items-center gap-3">
@@ -214,7 +214,7 @@ export default function SellerShopPageScreen() {
             type="button"
             disabled={bannerBusy}
             onClick={() => bannerInput.current?.click()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
           >
             {bannerBusy ? "Uploading…" : data.seller.bannerUrl ? "Replace banner" : "Upload banner"}
           </button>
@@ -233,14 +233,14 @@ export default function SellerShopPageScreen() {
           rows={3}
           maxLength={600}
           placeholder="Tell shoppers what your shop is about…"
-          className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm"
+          className="mt-3 w-full rounded-lg border bg-background px-3 py-2 text-sm"
         />
         <div className="mt-3 flex items-center gap-3">
           <button
             type="button"
             disabled={savingDesc}
             onClick={() => void saveDescription()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
           >
             {savingDesc ? "Saving…" : "Save description"}
           </button>
@@ -259,7 +259,7 @@ export default function SellerShopPageScreen() {
             value={videoTitle}
             onChange={(e) => setVideoTitle(e.target.value)}
             placeholder="Video title"
-            className="w-64 rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-64 rounded-lg border bg-background px-3 py-2 text-sm"
           />
           <input
             ref={videoInput}
@@ -276,7 +276,7 @@ export default function SellerShopPageScreen() {
             type="button"
             disabled={videoBusy}
             onClick={() => videoInput.current?.click()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
           >
             {videoBusy ? "Uploading…" : "Upload a video"}
           </button>
@@ -319,7 +319,7 @@ export default function SellerShopPageScreen() {
         </p>
         <Link
           href="/seller/live"
-          className="mt-3 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="mt-3 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           Open the Go Live console
         </Link>

@@ -94,7 +94,7 @@ export function EmailPasswordForm({
           onChange={(e) => setEmail(e.target.value)}
           placeholder={placeholder || 'you@example.com'}
           autoComplete="username"
-          className="w-full bg-card border border-border rounded-md px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border transition"
+          className="w-full bg-card border border-border rounded-lg px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border transition"
         />
       </div>
 
@@ -111,7 +111,7 @@ export function EmailPasswordForm({
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
             autoComplete="current-password"
-            className="w-full bg-card border border-border rounded-md px-3.5 pr-10 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border transition"
+            className="w-full bg-card border border-border rounded-lg px-3.5 pr-10 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border transition"
           />
           <button
             type="button"
@@ -130,7 +130,7 @@ export function EmailPasswordForm({
 
       {/* Error banner (server answer or initial ?error= gate message) */}
       {errorMessage && (
-        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2.5 text-xs text-destructive">
+        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-2.5 text-xs text-destructive">
           <AlertCircle />
           <span className="leading-snug">{errorMessage}</span>
         </div>
@@ -141,7 +141,7 @@ export function EmailPasswordForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full py-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-medium text-[13px] tracking-[0.18em] uppercase rounded-md transition shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-60"
+          className="w-full py-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-medium text-[13px] tracking-[0.18em] uppercase rounded-lg transition shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-60"
         >
           {isSubmitting ? (
             <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -337,7 +337,7 @@ function ForgotPasswordLink({ defaultEmail, portal }: { defaultEmail: string; po
             </div>
 
             {error && (
-              <div className="p-2.5 bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2 text-[12px] text-destructive">
+              <div className="p-2.5 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-2 text-[12px] text-destructive">
                 <AlertCircleIcon className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                 <span className="leading-snug">{error}</span>
               </div>

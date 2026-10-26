@@ -212,28 +212,28 @@ export const ServicesView: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={() => promptCreate('package')}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <Plus className="size-4" />
             Add Package
           </button>
           <button
             onClick={() => promptCreate('addon')}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <Plus className="size-4" />
             Add Add-on
           </button>
           <button
             onClick={() => { const next = !showPricingRules; setShowPricingRules(next); if (next) loadSurcharges(); }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <DollarSign className="size-4" />
             Edit Pricing Rules
           </button>
           <button
             onClick={() => promptCreate('service')}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <Plus className="size-4" />
             Add New Service
@@ -257,7 +257,7 @@ export const ServicesView: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by name or description..."
-                className="bg-background border border-input rounded-md pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
+                className="bg-background border border-input rounded-lg pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
               />
             </div>
           </div>
@@ -287,10 +287,10 @@ export const ServicesView: React.FC = () => {
                         <p className="text-[11px] text-muted-foreground capitalize">{(s.surchargeType || 'other').replace(/_/g, ' ')}</p>
                       </div>
                       <label className="text-[11px] text-muted-foreground">Amount $
-                        <input type="number" step="0.01" min="0" value={ed.amount} onChange={(e) => setEd({ amount: e.target.value })} className="ml-1.5 w-24 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums" />
+                        <input type="number" step="0.01" min="0" value={ed.amount} onChange={(e) => setEd({ amount: e.target.value })} className="ml-1.5 w-24 h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums" />
                       </label>
                       <label className="text-[11px] text-muted-foreground">Percent %
-                        <input type="number" step="0.1" min="0" value={ed.percent} onChange={(e) => setEd({ percent: e.target.value })} className="ml-1.5 w-20 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums" />
+                        <input type="number" step="0.1" min="0" value={ed.percent} onChange={(e) => setEd({ percent: e.target.value })} className="ml-1.5 w-20 h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums" />
                       </label>
                       <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
                         <input type="checkbox" checked={ed.autoApply} onChange={(e) => setEd({ autoApply: e.target.checked })} className="size-4 accent-primary" /> Auto-apply
@@ -298,7 +298,7 @@ export const ServicesView: React.FC = () => {
                       <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
                         <input type="checkbox" checked={ed.isActive} onChange={(e) => setEd({ isActive: e.target.checked })} className="size-4 accent-primary" /> Active
                       </label>
-                      <button onClick={() => saveSurchargeRule(s.id)} disabled={editPricingRules.isPending} className="h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save Rule</button>
+                      <button onClick={() => saveSurchargeRule(s.id)} disabled={editPricingRules.isPending} className="h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save Rule</button>
                     </div>
                   );
                 })}
@@ -391,7 +391,7 @@ export const ServicesView: React.FC = () => {
                   </span>
                   <button
                     onClick={() => promptEditPrice(srv)}
-                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <DollarSign className="size-3.5" />
                     Edit Pricing

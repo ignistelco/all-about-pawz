@@ -14,14 +14,14 @@ export function PortalShellSkeleton() {
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans" aria-busy="true" aria-label="Loading portal">
       {/* Sidebar rail */}
-      <div className="hidden lg:flex w-64 shrink-0 flex-col border-r border-border bg-sidebar">
+      <div className="hidden lg:flex w-60 shrink-0 flex-col border-r border-border bg-sidebar">
         <div className="h-16 flex items-center gap-2 px-4 border-b border-border">
           <div className="size-8 rounded-lg bg-muted animate-pulse" />
           <div className="h-4 w-32 rounded bg-muted animate-pulse" />
         </div>
         <div className="p-3 space-y-1.5">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-8 rounded-md bg-muted/70 animate-pulse" style={{ animationDelay: `${i * 60}ms` }} />
+            <div key={i} className="h-8 rounded-lg bg-muted/70 animate-pulse" style={{ animationDelay: `${i * 60}ms` }} />
           ))}
         </div>
       </div>

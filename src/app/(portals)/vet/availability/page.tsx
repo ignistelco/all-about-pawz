@@ -22,7 +22,7 @@ type Shift = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 function fmtRange(s: Shift) {
   const a = new Date(s.startTime);
@@ -114,8 +114,8 @@ export default function VetAvailabilityPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Availability</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Availability</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         The windows you offer for telemedicine consults, per state. Routing
         prefers vets with an upcoming window but never requires one — these
         windows are how clients find you first.
@@ -128,7 +128,7 @@ export default function VetAvailabilityPage() {
       ) : null}
 
       {coverage ? (
-        <div className="mt-6 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
+        <div className="mt-6 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
           <strong>Coverage, next 7 days:</strong> {coverage.hours} hours declared
           {coverage.states.length > 0 ? ` across ${coverage.states.join(', ')}` : ''}.
           {coverage.hours === 0
@@ -137,10 +137,10 @@ export default function VetAvailabilityPage() {
         </div>
       ) : null}
 
-      <form onSubmit={declare} className="mt-6 space-y-3 rounded-lg border border-gray-200 p-4">
-        <h2 className="text-sm font-semibold text-gray-900">Declare a window</h2>
+      <form onSubmit={declare} className="mt-6 space-y-3 rounded-lg border border-neutral-200 p-4">
+        <h2 className="text-sm font-semibold text-neutral-900">Declare a window</h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             State (two letters)
             <input
               className={inputCls}
@@ -151,7 +151,7 @@ export default function VetAvailabilityPage() {
               required
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Starts
             <input
               type="datetime-local"
@@ -161,7 +161,7 @@ export default function VetAvailabilityPage() {
               required
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Ends
             <input
               type="datetime-local"
@@ -172,7 +172,7 @@ export default function VetAvailabilityPage() {
             />
           </label>
         </div>
-        <p className="text-xs text-gray-400">
+        <p className="text-xs text-neutral-400">
           Windows start in the future and run at most 24 hours.
         </p>
         <button
@@ -184,26 +184,26 @@ export default function VetAvailabilityPage() {
         </button>
       </form>
 
-      <h2 className="mt-10 text-base font-semibold text-gray-900">Upcoming windows</h2>
+      <h2 className="mt-10 text-base font-semibold text-neutral-900">Upcoming windows</h2>
       {shifts === null ? (
-        <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        <p className="mt-3 text-sm text-neutral-500">Loading…</p>
       ) : upcoming.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        <p className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
           No upcoming windows declared.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+        <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
           {upcoming.map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-gray-700">
-                <span className="font-medium text-gray-900">{s.stateCode}</span> · {fmtRange(s)}
+              <span className="text-neutral-700">
+                <span className="font-medium text-neutral-900">{s.stateCode}</span> · {fmtRange(s)}
                 {s.isBooked ? ' · booked' : s.bookable ? ' · bookable' : ' · not bookable'}
               </span>
               {!s.isBooked ? (
                 <button
                   onClick={() => withdraw(s.id)}
                   disabled={busy}
-                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                 >
                   Withdraw
                 </button>
@@ -215,11 +215,11 @@ export default function VetAvailabilityPage() {
 
       {past.length > 0 ? (
         <>
-          <h2 className="mt-8 text-base font-semibold text-gray-900">Past windows</h2>
-          <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <h2 className="mt-8 text-base font-semibold text-neutral-900">Past windows</h2>
+          <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {past.slice(0, 20).map((s) => (
-              <li key={s.id} className="px-4 py-3 text-gray-500">
-                <span className="font-medium text-gray-700">{s.stateCode}</span> · {fmtRange(s)}
+              <li key={s.id} className="px-4 py-3 text-neutral-500">
+                <span className="font-medium text-neutral-700">{s.stateCode}</span> · {fmtRange(s)}
                 {s.isBooked ? ' · was booked' : ''}
               </li>
             ))}

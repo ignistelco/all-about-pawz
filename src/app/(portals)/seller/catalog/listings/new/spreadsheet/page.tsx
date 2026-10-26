@@ -156,14 +156,14 @@ export default function SpreadsheetUploadPage() {
         <div className="mt-3 flex flex-wrap gap-2">
           <a
             href="/api/seller/imports/template"
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             <Download className="h-4 w-4" /> Download the template
           </a>
           <button
             type="button"
             onClick={() => setShowGuide((s) => !s)}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             {showGuide ? "Hide the column guide" : "Column guide"}
           </button>
@@ -215,7 +215,7 @@ export default function SpreadsheetUploadPage() {
         />
       </div>
 
-      {error && <div className="rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</div>}
+      {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</div>}
 
       {preview && !result && (
         <div className="rounded-xl border bg-card p-5">
@@ -234,7 +234,7 @@ export default function SpreadsheetUploadPage() {
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {preview.headers.map((h, i) => (
-                  <span key={i} className="rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                  <span key={i} className="rounded-lg bg-muted px-2 py-1 font-mono text-xs">
                     {h || "(empty)"}
                   </span>
                 ))}
@@ -272,7 +272,7 @@ export default function SpreadsheetUploadPage() {
               type="button"
               onClick={runValidate}
               disabled={busy !== null}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
               {busy === "validate" ? "Validating…" : "Validate (dry run)"}
             </button>
@@ -281,7 +281,7 @@ export default function SpreadsheetUploadPage() {
               onClick={runImport}
               disabled={busy !== null || !dryRun}
               title={!dryRun ? "Validate first — the import button unlocks after a dry run" : undefined}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {busy === "import" ? "Importing…" : `Import ${preview.rows.length} rows`}
             </button>
@@ -336,7 +336,7 @@ export default function SpreadsheetUploadPage() {
         </div>
       )}
 
-      <div className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
+      <div className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
           Bulk import requires the bulk-import grant on your seller account. If it isn&apos;t

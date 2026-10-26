@@ -513,11 +513,11 @@ export function InventoryTabs() {
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder={tab === 'feed' ? 'Search listings, SKU, or seller' : 'Search name, SKU, brand, or seller'}
-              className="h-9 w-64 max-w-full rounded-md border border-border bg-background pl-8 pr-3 text-sm" />
+              className="h-9 w-64 max-w-full rounded-lg border border-border bg-background pl-8 pr-3 text-sm" />
           </div>
           {tab !== 'feed' && (
             <button onClick={openAdder} disabled={readOnly}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
               <Plus className="size-4" /> Add Inventory
             </button>
           )}
@@ -558,9 +558,9 @@ export function InventoryTabs() {
         </button>
       </div>
       )}
-      {msg && <p className="mx-4 mt-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{msg}</p>}
+      {msg && <p className="mx-4 mt-3 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{msg}</p>}
       {staleAt !== null && (
-        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
           <AlertTriangle className="size-4 shrink-0 text-warning" />
           <span>
             {error} Last saved copy: {new Date(staleAt).toLocaleString()}.
@@ -571,7 +571,7 @@ export function InventoryTabs() {
         </div>
       )}
       {error && staleAt === null && data && (
-        <p className="mx-4 mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>
+        <p className="mx-4 mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>
       )}
 
       {/* Marketplace Feed (§2.4.1/§2.4.4) — seller_listings monitored and
@@ -579,7 +579,7 @@ export function InventoryTabs() {
           (suppress) with a cause, unsuspend, and flag → trust case. */}
       {tab === 'feed' && (
         <div className="p-4">
-          {feedMsg && <p className="mb-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{feedMsg}</p>}
+          {feedMsg && <p className="mb-3 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">{feedMsg}</p>}
           <div className="mb-3 flex flex-wrap gap-2 text-xs">
             <span className="rounded-full bg-muted px-2.5 py-1">Listings: {feed ? Object.values(feed.counts).reduce((a, b) => a + b, 0) : '—'}</span>
             <span className="rounded-full bg-muted px-2.5 py-1">Pending review: {feed?.counts['pending_review'] ?? 0}</span>
@@ -589,7 +589,7 @@ export function InventoryTabs() {
           {feedLoading && !feed ? (
             <div className="space-y-3" aria-label="Loading marketplace feed">
               {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="h-12 animate-pulse rounded-md border border-border bg-muted/30" />
+                <div key={i} className="h-12 animate-pulse rounded-lg border border-border bg-muted/30" />
               ))}
             </div>
           ) : !feed || feed.rows.length === 0 ? (
@@ -683,7 +683,7 @@ export function InventoryTabs() {
       {tab !== 'feed' && (!data && loading ? (
         <div className="space-y-3 p-4" aria-label="Loading inventory">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-12 animate-pulse rounded-md border border-border bg-muted/30" />
+            <div key={i} className="h-12 animate-pulse rounded-lg border border-border bg-muted/30" />
           ))}
         </div>
       ) : !data && error ? (
@@ -693,7 +693,7 @@ export function InventoryTabs() {
           <p className="mt-1 max-w-md text-xs text-muted-foreground">
             {error} No saved copy exists in this browser yet — once inventory loads here once, a saved copy will be kept for outages.
           </p>
-          <button onClick={load} className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">
+          <button onClick={load} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">
             <RefreshCw className="size-3.5" /> Retry
           </button>
         </div>
@@ -719,9 +719,9 @@ export function InventoryTabs() {
                           className="shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
                           {r.image ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={r.image} alt={r.name} className="size-11 rounded-md border border-border object-cover" loading="lazy" />
+                            <img src={r.image} alt={r.name} className="size-11 rounded-lg border border-border object-cover" loading="lazy" />
                           ) : (
-                            <span className="flex size-11 items-center justify-center rounded-md border border-border bg-muted">
+                            <span className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted">
                               <Package className="size-5 text-muted-foreground" />
                             </span>
                           )}
@@ -798,7 +798,7 @@ export function InventoryTabs() {
                   Find any product in the catalog, enter how many you have, and it goes on your shelves — in the register and the shop, from the same count.
                 </p>
               </div>
-              <button onClick={() => setAdder(null)} className="cursor-pointer rounded-md p-1 hover:bg-accent" aria-label="Close">
+              <button onClick={() => setAdder(null)} className="cursor-pointer rounded-lg p-1 hover:bg-accent" aria-label="Close">
                 <X className="size-4" />
               </button>
             </div>
@@ -811,7 +811,7 @@ export function InventoryTabs() {
                   value={adder.q}
                   onChange={(e) => searchPicker(e.target.value)}
                   placeholder="Search the catalog by name or SKU…"
-                  className="w-full rounded-md border border-input bg-background py-2 pl-8 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-input bg-background py-2 pl-8 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
               {adder.searching && (
@@ -820,7 +820,7 @@ export function InventoryTabs() {
                 </p>
               )}
               {!adder.picked && adder.results.length > 0 && (
-                <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                   {adder.results.map((p) => (
                     <li key={p.id}>
                       <button
@@ -849,7 +849,7 @@ export function InventoryTabs() {
               )}
               {adder.picked && (
                 <div className="space-y-4">
-                  <div className="flex items-center gap-3 rounded-md border border-border bg-muted/30 px-3 py-2.5">
+                  <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
                     {adder.picked.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={adder.picked.image} alt={adder.picked.name} className="size-11 shrink-0 rounded border border-border object-cover" />
@@ -874,7 +874,7 @@ export function InventoryTabs() {
                       autoFocus
                       value={adder.qty}
                       onChange={(e) => setAdder({ ...adder, qty: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     {adder.qty !== '' && Number.isFinite(Number(adder.qty)) && Number(adder.qty) > 0 && (
                       <span className="mt-1 block text-xs tabular-nums text-muted-foreground">
@@ -893,14 +893,14 @@ export function InventoryTabs() {
             <div className="flex justify-end gap-2 border-t border-border p-4">
               <button
                 onClick={() => setAdder(null)}
-                className="cursor-pointer rounded-md border border-border bg-background px-4 py-2 text-xs font-medium hover:bg-accent"
+                className="cursor-pointer rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium hover:bg-accent"
               >
                 Cancel
               </button>
               <button
                 onClick={saveAdder}
                 disabled={!adder.picked || adder.saving}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
                 {adder.saving && <Loader2 className="size-3.5 animate-spin" />}
                 Add to in-store stock
@@ -920,7 +920,7 @@ export function InventoryTabs() {
                 <p className="mt-0.5 text-xs text-muted-foreground">{imageEd.row.name}</p>
                 <p className="text-xs tabular-nums text-muted-foreground">{imageEd.row.sku}</p>
               </div>
-              <button onClick={() => setImageEd(null)} className="cursor-pointer rounded-md p-1 hover:bg-accent" aria-label="Close">
+              <button onClick={() => setImageEd(null)} className="cursor-pointer rounded-lg p-1 hover:bg-accent" aria-label="Close">
                 <X className="size-4" />
               </button>
             </div>
@@ -930,10 +930,10 @@ export function InventoryTabs() {
                 <img
                   src={imageEd.file ? URL.createObjectURL(imageEd.file) : imageEd.url}
                   alt={imageEd.row.name}
-                  className="h-48 w-full rounded-md border border-border object-cover"
+                  className="h-48 w-full rounded-lg border border-border object-cover"
                 />
               ) : (
-                <div className="flex h-48 w-full items-center justify-center rounded-md border border-border bg-muted">
+                <div className="flex h-48 w-full items-center justify-center rounded-lg border border-border bg-muted">
                   <Package className="size-8 text-muted-foreground" />
                 </div>
               )}
@@ -953,7 +953,7 @@ export function InventoryTabs() {
                   value={imageEd.url}
                   onChange={(e) => setImageEd({ ...imageEd, url: e.target.value, file: null })}
                   placeholder="https://…"
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </label>
               <p className="text-xs text-muted-foreground">
@@ -968,14 +968,14 @@ export function InventoryTabs() {
             <div className="flex justify-end gap-2 border-t border-border p-4">
               <button
                 onClick={() => setImageEd(null)}
-                className="cursor-pointer rounded-md border border-border bg-background px-4 py-2 text-xs font-medium hover:bg-accent"
+                className="cursor-pointer rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium hover:bg-accent"
               >
                 Cancel
               </button>
               <button
                 onClick={saveImage}
                 disabled={imageEd.saving}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
                 {imageEd.saving && <Loader2 className="size-3.5 animate-spin" />}
                 Save image

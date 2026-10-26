@@ -61,8 +61,8 @@ type AcceptanceRow = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:outline-none';
-const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-gray-500 uppercase';
+  'w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none';
+const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-neutral-500 uppercase';
 
 function StatusBadge({ p }: { p: Policy }) {
   if (p.status === 'published') {
@@ -80,7 +80,7 @@ function StatusBadge({ p }: { p: Policy }) {
     );
   }
   return (
-    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">
+    <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-600">
       Draft{(p.current_version ?? 0) > 0 ? ` · was v${p.current_version}` : ''}
     </span>
   );
@@ -110,7 +110,7 @@ function ReviewBadge({ p }: { p: Policy }) {
     );
   }
   return (
-    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">
+    <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-500">
       Not submitted
     </span>
   );
@@ -178,22 +178,22 @@ export default function AdminMarketplacePoliciesPage() {
   );
 
   if (loading) {
-    return <div className="p-6 text-sm text-gray-500">Loading marketplace policies…</div>;
+    return <div className="p-6 text-sm text-neutral-500">Loading marketplace policies…</div>;
   }
 
   return (
     <div className="mx-auto max-w-7xl p-6">
       <Link
         href="/admin/policies"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900"
       >
         <ArrowLeft className="h-4 w-4" /> Back to Policies
       </Link>
       <div className="mb-6">
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-neutral-900">
           <ScrollText className="h-6 w-6" /> Marketplace Policies
         </h1>
-        <p className="mt-1 max-w-3xl text-sm text-gray-500">
+        <p className="mt-1 max-w-3xl text-sm text-neutral-500">
           The governance rules sellers read and accept — authoring, precedence, and
           acceptance tracking. Site policies live at Policies; Document Center articles
           are authored separately.
@@ -213,13 +213,13 @@ export default function AdminMarketplacePoliciesPage() {
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
+          <section className="rounded-xl border border-neutral-200 bg-white p-4">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold tracking-wide text-gray-500 uppercase">
+                <div className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">
                   F4 · Policy Registry
                 </div>
-                <h2 className="text-base font-semibold text-gray-900">Seller policies</h2>
+                <h2 className="text-base font-semibold text-neutral-900">Seller policies</h2>
               </div>
               <Link
                 href="/admin/docs/marketplace"
@@ -229,7 +229,7 @@ export default function AdminMarketplacePoliciesPage() {
               </Link>
             </div>
             {policies.length === 0 ? (
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-neutral-500">
                 No marketplace policies are authored yet. Sellers have nothing to accept
                 until the first policy is published.
               </p>
@@ -238,11 +238,11 @@ export default function AdminMarketplacePoliciesPage() {
                 {policies.map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-gray-900">{p.title}</div>
-                      <div className="text-xs text-gray-500">
+                      <div className="truncate text-sm font-semibold text-neutral-900">{p.title}</div>
+                      <div className="text-xs text-neutral-500">
                         {p.slug || 'no slug'}
                         {p.category ? ` · ${p.category}` : ''}
                         {p.layer ? ` · ${p.layer}` : ''}
@@ -266,13 +266,13 @@ export default function AdminMarketplacePoliciesPage() {
                           )
                         }
                         disabled={busy}
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+                        className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 disabled:opacity-50"
                       >
                         {p.status === 'published' ? 'Unpublish' : 'Publish'}
                       </button>
                       <Link
                         href={`/admin/docs/marketplace?policy=${p.id}`}
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700"
+                        className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700"
                       >
                         Author
                       </Link>
@@ -283,18 +283,18 @@ export default function AdminMarketplacePoliciesPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+          <section className="rounded-xl border border-neutral-200 bg-white p-4">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
               H1 · Review Queue &amp; Legal Sign-off
             </div>
-            <h2 className="mb-2 text-base font-semibold text-gray-900">Awaiting sign-off</h2>
-            <p className="mb-3 text-sm text-gray-500">
+            <h2 className="mb-2 text-base font-semibold text-neutral-900">Awaiting sign-off</h2>
+            <p className="mb-3 text-sm text-neutral-500">
               A policy publishes only after legal sign-off on its current text. Editing the
               body of a signed-off policy sends it back through this queue.
             </p>
             {policies.filter((p) => (p.review_state || 'draft') === 'in_review').length ===
             0 ? (
-              <p className="text-sm text-gray-500">The review queue is empty.</p>
+              <p className="text-sm text-neutral-500">The review queue is empty.</p>
             ) : (
               <div className="space-y-2">
                 <div>
@@ -311,13 +311,13 @@ export default function AdminMarketplacePoliciesPage() {
                   .map((p) => (
                     <div
                       key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-gray-900">
+                        <div className="truncate text-sm font-semibold text-neutral-900">
                           {p.title}
                         </div>
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-neutral-500">
                           {p.slug || 'no slug'}
                           {p.category ? ` · ${p.category}` : ''}
                         </div>
@@ -345,7 +345,7 @@ export default function AdminMarketplacePoliciesPage() {
                             )
                           }
                           disabled={busy}
-                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+                          className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 disabled:opacity-50"
                         >
                           Request changes
                         </button>
@@ -356,29 +356,29 @@ export default function AdminMarketplacePoliciesPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+          <section className="rounded-xl border border-neutral-200 bg-white p-4">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
               F4 · Precedence Matrix
             </div>
-            <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-gray-900">
+            <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-neutral-900">
               <Scale className="h-4 w-4" /> Which policy overrides which
             </h2>
-            <p className="mb-3 text-sm text-gray-500">
+            <p className="mb-3 text-sm text-neutral-500">
               Each entry states a policy&apos;s precedence and the policy it overrides.
               Lower precedence numbers rank first. A policy with no entry carries no
               recorded precedence.
             </p>
             {precedence.length === 0 ? (
-              <p className="text-sm text-gray-500">No precedence entries recorded.</p>
+              <p className="text-sm text-neutral-500">No precedence entries recorded.</p>
             ) : (
               <div className="space-y-2">
                 {precedence.map((r) => (
                   <div
                     key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm"
                   >
-                    <span className="font-semibold text-gray-900">{r.policy_title}</span>
-                    <span className="text-gray-500">
+                    <span className="font-semibold text-neutral-900">{r.policy_title}</span>
+                    <span className="text-neutral-500">
                       precedence {r.precedence}
                       {r.overrides_title
                         ? ` · overrides ${r.overrides_title}`
@@ -460,7 +460,7 @@ export default function AdminMarketplacePoliciesPage() {
                     )
                   }
                   disabled={busy || !precForm.policy_id}
-                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
+                  className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 disabled:opacity-50"
                 >
                   Remove
                 </button>
@@ -468,25 +468,25 @@ export default function AdminMarketplacePoliciesPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+          <section className="rounded-xl border border-neutral-200 bg-white p-4">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
               H3 · Acceptance Tracking
             </div>
-            <h2 className="mb-3 text-base font-semibold text-gray-900">Acceptance registry</h2>
+            <h2 className="mb-3 text-base font-semibold text-neutral-900">Acceptance registry</h2>
             {acceptances.length === 0 ? (
-              <p className="text-sm text-gray-500">No seller has accepted a policy yet.</p>
+              <p className="text-sm text-neutral-500">No seller has accepted a policy yet.</p>
             ) : (
               <div className="space-y-2">
                 {acceptances.map((a) => (
                   <div
                     key={a.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm"
                   >
-                    <span className="font-semibold text-gray-900">
+                    <span className="font-semibold text-neutral-900">
                       {a.policy_title}
-                      <span className="ml-2 font-normal text-gray-500">v{a.policy_version}</span>
+                      <span className="ml-2 font-normal text-neutral-500">v{a.policy_version}</span>
                     </span>
-                    <span className="text-gray-500">
+                    <span className="text-neutral-500">
                       {a.seller_display_name || a.seller_id} ·{' '}
                       {new Date(a.accepted_at).toLocaleString()}
                     </span>
@@ -498,12 +498,12 @@ export default function AdminMarketplacePoliciesPage() {
         </div>
 
         <div className="lg:col-span-2">
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+          <section className="rounded-xl border border-neutral-200 bg-white p-4">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
               H1 · Policy Authoring — Document Center
             </div>
-            <h2 className="mb-3 text-base font-semibold text-gray-900">Authoring lives in the Document Center</h2>
-            <p className="text-sm text-gray-500">
+            <h2 className="mb-3 text-base font-semibold text-neutral-900">Authoring lives in the Document Center</h2>
+            <p className="text-sm text-neutral-500">
               Marketplace policies are drafted and edited in one surface — the Document Center&rsquo;s
               Marketplace Policy mode — which writes through this same governance API. This desk remains
               the governance view: the registry, the sign-off queue, the precedence matrix, and the

@@ -129,9 +129,9 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
     }
   }
 
-  const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
-  const primaryBtn = "inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-  const ghostBtn = "inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50"
+  const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm"
+  const primaryBtn = "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+  const ghostBtn = "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50"
 
   return (
     <Card title="Actions" icon={ClipboardCheck}>
@@ -139,8 +139,8 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
         <p className="text-sm text-muted-foreground">This order was cancelled — no fulfillment actions remain.</p>
       ) : (
         <div className="space-y-4">
-          {note && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{note}</p>}
-          {actionError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>}
+          {note && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{note}</p>}
+          {actionError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>}
 
           {!shipped && fulfillment !== "acknowledged" && fulfillment !== "packed" && (
             <div className="flex items-center justify-between gap-3">
@@ -238,7 +238,7 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
               <p className="text-sm font-medium">Platform shipping label</p>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="text-sm text-muted-foreground" htmlFor="label-weight">Weight (lb)</label>
-                <input id="label-weight" className="w-20 rounded-md border bg-background px-3 py-2 text-sm" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" />
+                <input id="label-weight" className="w-20 rounded-lg border bg-background px-3 py-2 text-sm" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" />
                 <button type="button" disabled={labelBusy} onClick={() => void labelCall("GET")} className={ghostBtn}>
                   <Truck className="h-4 w-4" /> Get rates
                 </button>
@@ -280,7 +280,7 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
                       type="button"
                       disabled={busy}
                       onClick={() => void run({ action: "cancel", reason: reason.trim() }, "Order cancelled.")}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50"
                     >
                       <Ban className="h-4 w-4" /> Confirm cancel
                     </button>
@@ -294,7 +294,7 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirmingCancel(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive disabled:opacity-50"
                 >
                   <Ban className="h-4 w-4" /> Cancel order
                 </button>
@@ -405,7 +405,7 @@ function SplitOrder({
             the new order gets its own acknowledgement, shipment, and tracking.
           </p>
           {note && (
-            <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
               {note}
               {childId && (
                 <>
@@ -418,9 +418,9 @@ function SplitOrder({
             </p>
           )}
           {actionError && (
-            <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>
           )}
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-lg border">
             {items.map((it) => {
               const id = String(it.id)
               const max = Number(it.quantity) || 0
@@ -439,7 +439,7 @@ function SplitOrder({
                       step={1}
                       value={qty[id] ?? ""}
                       onChange={(e) => setQty((prev) => ({ ...prev, [id]: e.target.value }))}
-                      className="w-16 rounded-md border bg-background px-2 py-1 text-sm text-foreground"
+                      className="w-16 rounded-lg border bg-background px-2 py-1 text-sm text-foreground"
                       aria-label={`Units of ${it.name || "item"} to move`}
                     />
                   </label>
@@ -455,7 +455,7 @@ function SplitOrder({
             type="button"
             disabled={busy || !valid}
             onClick={() => void run()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             <Split className="h-4 w-4" /> {busy ? "Splitting…" : "Split into new order"}
           </button>

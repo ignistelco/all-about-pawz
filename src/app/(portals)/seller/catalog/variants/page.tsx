@@ -171,7 +171,7 @@ export default function CatalogVariantsPage() {
         {!formOpen && (
           <button
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" /> Create variant group
           </button>
@@ -179,7 +179,7 @@ export default function CatalogVariantsPage() {
       </div>
 
       {formError && !formOpen && (
-        <p className="rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>
+        <p className="rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>
       )}
 
       {formOpen && (
@@ -196,7 +196,7 @@ export default function CatalogVariantsPage() {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               placeholder="e.g. Calming Chews — by size"
             />
           </label>
@@ -211,7 +211,7 @@ export default function CatalogVariantsPage() {
                     onChange={(e) =>
                       setAxes((prev) => prev.map((x, xi) => (xi === i ? { ...x, name: e.target.value } : x)))
                     }
-                    className="w-40 rounded-md border bg-background px-2 py-2 text-sm"
+                    className="w-40 rounded-lg border bg-background px-2 py-2 text-sm"
                     placeholder="Axis name (e.g. Size)"
                   />
                   <input
@@ -219,7 +219,7 @@ export default function CatalogVariantsPage() {
                     onChange={(e) =>
                       setAxes((prev) => prev.map((x, xi) => (xi === i ? { ...x, valuesText: e.target.value } : x)))
                     }
-                    className="min-w-56 flex-1 rounded-md border bg-background px-2 py-2 text-sm"
+                    className="min-w-56 flex-1 rounded-lg border bg-background px-2 py-2 text-sm"
                     placeholder="Values, comma separated (e.g. Small, Medium, Large)"
                   />
                   <button
@@ -255,7 +255,7 @@ export default function CatalogVariantsPage() {
                         prev.map((x, xi) => (xi === i ? { ...x, kind: e.target.value as MemberDraft["kind"], id: "" } : x)),
                       )
                     }
-                    className="rounded-md border bg-background px-2 py-2 text-sm"
+                    className="rounded-lg border bg-background px-2 py-2 text-sm"
                   >
                     <option value="item">Product</option>
                     <option value="listing">Listing</option>
@@ -265,7 +265,7 @@ export default function CatalogVariantsPage() {
                     onChange={(e) =>
                       setMembers((prev) => prev.map((x, xi) => (xi === i ? { ...x, id: e.target.value } : x)))
                     }
-                    className="min-w-48 flex-1 rounded-md border bg-background px-2 py-2 text-sm"
+                    className="min-w-48 flex-1 rounded-lg border bg-background px-2 py-2 text-sm"
                   >
                     <option value="">Select…</option>
                     {memberOptions(m.kind).map((o) => (
@@ -285,7 +285,7 @@ export default function CatalogVariantsPage() {
                           ),
                         )
                       }
-                      className="rounded-md border bg-background px-2 py-2 text-sm"
+                      className="rounded-lg border bg-background px-2 py-2 text-sm"
                       aria-label={`${a.name} value`}
                     >
                       <option value="">{a.name}…</option>
@@ -319,16 +319,16 @@ export default function CatalogVariantsPage() {
             )}
           </div>
 
-          {formError && <p className="mt-4 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>}
+          {formError && <p className="mt-4 rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>}
           <div className="mt-5 flex gap-3">
             <button
               onClick={save}
               disabled={saveDisabled}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? "Saving…" : editing ? "Save changes" : "Create variant group"}
             </button>
-            <button onClick={closeForm} className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
+            <button onClick={closeForm} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">
               Cancel
             </button>
           </div>

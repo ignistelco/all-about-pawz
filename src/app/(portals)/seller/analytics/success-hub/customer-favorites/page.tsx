@@ -125,7 +125,7 @@ export default function Page() {
       {notice && (
         <p
           className={cn(
-            "mb-4 rounded-md px-4 py-2 text-sm",
+            "mb-4 rounded-lg px-4 py-2 text-sm",
             notice.kind === "ok" ? "bg-muted" : "bg-destructive/10 text-destructive",
           )}
         >
@@ -140,7 +140,7 @@ export default function Page() {
             <label
               key={p.id}
               className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors",
+                "flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors",
                 placements[p.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40",
               )}
             >
@@ -190,7 +190,7 @@ export default function Page() {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save preferences"}
         </button>
@@ -209,7 +209,7 @@ export default function Page() {
         ) : products.error ? (
           <SellerLoadError error={products.error} />
         ) : listings.length === 0 ? (
-          <p className="rounded-md border px-4 py-3 text-sm text-muted-foreground">
+          <p className="rounded-lg border px-4 py-3 text-sm text-muted-foreground">
             No listings yet — placement starts with your first listing. Create one from Catalog →
             Listings.
           </p>
@@ -234,7 +234,7 @@ export default function Page() {
               </div>
             </div>
             {topListings.length > 0 && (
-              <ul className="divide-y rounded-md border">
+              <ul className="divide-y rounded-lg border">
                 {topListings.map(({ p, score }) => (
                   <li key={String(p.id)} className="flex items-center justify-between px-4 py-2.5 text-sm">
                     <span className="font-medium">{field(p, "name")}</span>

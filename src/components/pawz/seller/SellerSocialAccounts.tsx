@@ -69,7 +69,7 @@ export function SellerSocialAccounts() {
                 {a.platform === "reddit" && <DefaultField label="Default subreddit" onSave={(v) => saveDefault(a, "defaultSubreddit", v)} />}
                 {a.platform === "pinterest" && <DefaultField label="Default board ID" onSave={(v) => saveDefault(a, "defaultBoardId", v)} />}
                 {a.platform === "google_business" && <DefaultField label="Location name" onSave={(v) => saveDefault(a, "locationName", v)} />}
-                <button onClick={() => disconnect(a)} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Unlink className="h-3.5 w-3.5" /> Disconnect</button>
+                <button onClick={() => disconnect(a)} className="ml-auto inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"><Unlink className="h-3.5 w-3.5" /> Disconnect</button>
               </li>
             ))}
           </ul>
@@ -85,26 +85,26 @@ export function SellerSocialAccounts() {
               : p.connectKind === "oauth" ? (
                 p.id === "shopify" ? (
                   <div className="flex gap-2">
-                    <input placeholder="your-shop.myshopify.com" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.shop ?? ""} onChange={(e) => set(p.id, "shop", e.target.value)} />
-                    <a className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/shopify?shop=${encodeURIComponent(forms[p.id]?.shop ?? "")}`}>Connect</a>
+                    <input placeholder="your-shop.myshopify.com" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.shop ?? ""} onChange={(e) => set(p.id, "shop", e.target.value)} />
+                    <a className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/shopify?shop=${encodeURIComponent(forms[p.id]?.shop ?? "")}`}>Connect</a>
                   </div>
-                ) : <a className="inline-block rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/${p.id}`}>Connect</a>
-              ) : p.connectKind === "whatsapp" ? <button onClick={() => submitCreds(p)} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Connect business number</button>
+                ) : <a className="inline-block rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/${p.id}`}>Connect</a>
+              ) : p.connectKind === "whatsapp" ? <button onClick={() => submitCreds(p)} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Connect business number</button>
               : (
                 <form onSubmit={(e) => { e.preventDefault(); submitCreds(p) }} className="space-y-2">
                   {p.connectKind === "bluesky" && <>
-                    <input required placeholder="handle.bsky.social" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.handle ?? ""} onChange={(e) => set(p.id, "handle", e.target.value)} />
-                    <input required type="password" placeholder="App password" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.appPassword ?? ""} onChange={(e) => set(p.id, "appPassword", e.target.value)} />
+                    <input required placeholder="handle.bsky.social" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.handle ?? ""} onChange={(e) => set(p.id, "handle", e.target.value)} />
+                    <input required type="password" placeholder="App password" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.appPassword ?? ""} onChange={(e) => set(p.id, "appPassword", e.target.value)} />
                   </>}
                   {p.connectKind === "wordpress_self" && <>
-                    <input required placeholder="https://your-site.com" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.siteUrl ?? ""} onChange={(e) => set(p.id, "siteUrl", e.target.value)} />
-                    <input required placeholder="WordPress username" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.username ?? ""} onChange={(e) => set(p.id, "username", e.target.value)} />
-                    <input required type="password" placeholder="Application password" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.appPassword ?? ""} onChange={(e) => set(p.id, "appPassword", e.target.value)} />
+                    <input required placeholder="https://your-site.com" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.siteUrl ?? ""} onChange={(e) => set(p.id, "siteUrl", e.target.value)} />
+                    <input required placeholder="WordPress username" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.username ?? ""} onChange={(e) => set(p.id, "username", e.target.value)} />
+                    <input required type="password" placeholder="Application password" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.appPassword ?? ""} onChange={(e) => set(p.id, "appPassword", e.target.value)} />
                   </>}
-                  {p.connectKind === "telegram" && <input required placeholder="Channel @username or chat ID" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.chat ?? ""} onChange={(e) => set(p.id, "chat", e.target.value)} />}
-                  {p.connectKind === "discord" && <input required placeholder="Channel ID" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.channelId ?? ""} onChange={(e) => set(p.id, "channelId", e.target.value)} />}
-                  {p.connectKind === "handoff" && <input required placeholder="Username / handle" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.handle ?? ""} onChange={(e) => set(p.id, "handle", e.target.value)} />}
-                  <button type="submit" className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Connect</button>
+                  {p.connectKind === "telegram" && <input required placeholder="Channel @username or chat ID" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.chat ?? ""} onChange={(e) => set(p.id, "chat", e.target.value)} />}
+                  {p.connectKind === "discord" && <input required placeholder="Channel ID" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.channelId ?? ""} onChange={(e) => set(p.id, "channelId", e.target.value)} />}
+                  {p.connectKind === "handoff" && <input required placeholder="Username / handle" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={forms[p.id]?.handle ?? ""} onChange={(e) => set(p.id, "handle", e.target.value)} />}
+                  <button type="submit" className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Connect</button>
                 </form>
               )}
           </div>
@@ -118,8 +118,8 @@ function DefaultField({ label, onSave }: { label: string; onSave: (v: string) =>
   const [v, setV] = useState("")
   return (
     <span className="inline-flex items-center gap-1">
-      <input placeholder={label} className="w-36 rounded-md border bg-background px-2 py-1 text-xs" value={v} onChange={(e) => setV(e.target.value)} />
-      <button onClick={() => onSave(v)} className="rounded-md border px-2 py-1 text-xs">Save</button>
+      <input placeholder={label} className="w-36 rounded-lg border bg-background px-2 py-1 text-xs" value={v} onChange={(e) => setV(e.target.value)} />
+      <button onClick={() => onSave(v)} className="rounded-lg border px-2 py-1 text-xs">Save</button>
     </span>
   )
 }

@@ -59,7 +59,7 @@ export default function AccountingOverviewPage() {
         </p>
       </div>
       <div className="p-6 space-y-6">
-        {error && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">{error}</div>}
         <KpiTiles
           tiles={[
             { label: 'Outstanding Invoices', value: summary ? fmt(summary.outstanding.total) : '—', caption: summary ? `${summary.outstanding.count} open invoice(s)` : 'Loading…', tone: 'warning' },

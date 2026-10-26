@@ -86,15 +86,15 @@ export default function BrandAuthorizationsPage() {
 
       {!loading && data && (data.heldListings?.length ?? 0) > 0 && (
         <div className="rounded-xl border border-[#f05a24]/40 bg-[#fdf3ef] p-5">
-          <h2 className="font-semibold text-stone-900">Listings on hold</h2>
-          <p className="mt-1 text-sm text-stone-700">
+          <h2 className="font-semibold text-neutral-900">Listings on hold</h2>
+          <p className="mt-1 text-sm text-neutral-700">
             These listings are saved as drafts because the brand sells through authorized sellers only and
             your authorization isn&apos;t verified yet. Submit your proof below — an invoice from the brand or
             an authorized distributor dated within the last 180 days, or a letter of authorization from the
             brand — and the listings release when the platform verifies it. You can keep selling everything
             else meanwhile.
           </p>
-          <ul className="mt-3 space-y-1 text-sm text-stone-800">
+          <ul className="mt-3 space-y-1 text-sm text-neutral-800">
             {data.heldListings!.map((l) => (
               <li key={String(l.id)}>
                 {String(l.title ?? "Listing")} — <span className="font-medium">{String(l.brand ?? "")}</span>
@@ -117,7 +117,7 @@ export default function BrandAuthorizationsPage() {
               value={brandName}
               onChange={(e) => setBrandName(e.target.value)}
               placeholder="e.g. Acme Pet Co."
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             />
           </label>
           <label className="block">
@@ -125,7 +125,7 @@ export default function BrandAuthorizationsPage() {
             <select
               value={authType}
               onChange={(e) => setAuthType(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             >
               {TYPE_OPTIONS.map((o) => (
                 <option key={o.id} value={o.id}>{o.label}</option>
@@ -137,7 +137,7 @@ export default function BrandAuthorizationsPage() {
             <select
               value={proofType}
               onChange={(e) => setProofType(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             >
               <option value="">No proof — declaration only</option>
               <option value="invoice">Commercial invoice from the brand or an authorized distributor</option>
@@ -155,7 +155,7 @@ export default function BrandAuthorizationsPage() {
                 type="date"
                 value={invoiceDate}
                 onChange={(e) => setInvoiceDate(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               />
               <span className="mt-1 block text-xs text-muted-foreground">Must be within the last 180 days.</span>
             </label>
@@ -166,30 +166,30 @@ export default function BrandAuthorizationsPage() {
               value={evidenceUrl}
               onChange={(e) => setEvidenceUrl(e.target.value)}
               placeholder={proofType ? "Link to the invoice or authorization letter" : "Link to your authorization letter or reseller agreement"}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             />
           </label>
           <div>
             <button
               onClick={request}
               disabled={saving || !brandName.trim()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? "Requesting…" : "Request authorization"}
             </button>
           </div>
-          {notice && <p className="rounded-md bg-muted px-4 py-2 text-sm text-muted-foreground">{notice}</p>}
+          {notice && <p className="rounded-lg bg-muted px-4 py-2 text-sm text-muted-foreground">{notice}</p>}
         </div>
       </div>
 
       {!loading && data && (data.gatedBrands?.length ?? 0) > 0 && (
         <div className="max-w-xl rounded-xl border bg-card p-6 text-sm">
           <h2 className="font-semibold">Gated brands</h2>
-          <p className="mt-2 text-stone-800">
+          <p className="mt-2 text-neutral-800">
             <span className="font-medium">Authorized sellers only</span> — proof required:{" "}
             {data.gatedBrands!.filter((g) => g.tier === "authorized_only").map((g) => g.brand).join(", ")}.
           </p>
-          <p className="mt-1.5 text-stone-800">
+          <p className="mt-1.5 text-neutral-800">
             <span className="font-medium">Not sold on this marketplace</span> — the brand&apos;s own policy
             blocks marketplace sales, so listings are refused:{" "}
             {data.gatedBrands!.filter((g) => g.tier === "hard_ban").map((g) => g.brand).join(", ")}.

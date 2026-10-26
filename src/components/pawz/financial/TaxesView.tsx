@@ -173,7 +173,7 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Jurisdiction *</label>
                 <input required value={newRule.jurisdiction}
                   onChange={(e) => setNewRule((p) => ({ ...p, jurisdiction: e.target.value }))}
-                  className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-md focus:outline-none"
+                  className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-lg focus:outline-none"
                   placeholder="e.g. Shelby County" type="text" />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -181,14 +181,14 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
                   <label className="block text-[10px] text-muted-foreground mb-1 uppercase">State *</label>
                   <input required value={newRule.stateCode}
                     onChange={(e) => setNewRule((p) => ({ ...p, stateCode: e.target.value }))}
-                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-md focus:outline-none"
+                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-lg focus:outline-none"
                     placeholder="TN" type="text" maxLength={4} />
                 </div>
                 <div>
                   <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Rate % *</label>
                   <input required value={newRule.rate}
                     onChange={(e) => setNewRule((p) => ({ ...p, rate: e.target.value }))}
-                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-md focus:outline-none"
+                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-lg focus:outline-none"
                     placeholder="2.25" type="number" step="0.001" min="0" max="100" />
                 </div>
               </div>
@@ -197,14 +197,14 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
                   <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Tax Code</label>
                   <input value={newRule.code}
                     onChange={(e) => setNewRule((p) => ({ ...p, code: e.target.value }))}
-                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-md focus:outline-none"
+                    className="w-full bg-card border border-border px-3 py-2 text-[13px] rounded-lg focus:outline-none"
                     placeholder="SYS_TAX_TN_…" type="text" />
                 </div>
                 <div>
                   <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Classification</label>
                   <select value={newRule.class}
                     onChange={(e) => setNewRule((p) => ({ ...p, class: e.target.value }))}
-                    className="w-full bg-card border border-border px-2 py-2 text-[13px] rounded-md cursor-pointer">
+                    className="w-full bg-card border border-border px-2 py-2 text-[13px] rounded-lg cursor-pointer">
                     <option value="ALL_SALES">ALL SALES</option>
                     <option value="GROOM_SERVICES_ONLY">GROOM SERVICES ONLY</option>
                     <option value="RETAIL_GOODS_ONLY">RETAIL GOODS ONLY</option>
@@ -215,7 +215,7 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase">Tax Type</label>
                 <select value={newRule.type}
                   onChange={(e) => setNewRule((p) => ({ ...p, type: e.target.value }))}
-                  className="w-full bg-card border border-border px-2 py-2 text-[13px] rounded-md cursor-pointer">
+                  className="w-full bg-card border border-border px-2 py-2 text-[13px] rounded-lg cursor-pointer">
                   <option value="STATE_SALES_TAX">STATE SALES TAX</option>
                   <option value="COUNTY_SALES_TAX">COUNTY SALES TAX</option>
                   <option value="CITY_SALES_TAX">CITY SALES TAX</option>
@@ -224,7 +224,7 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
             </div>
             <div className="pt-4 border-t border-border">
               <button type="submit"
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md">
+                className="w-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-lg">
                 Add Tax Rule
               </button>
             </div>
@@ -411,9 +411,9 @@ const TaxFormsPanel: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <input value={year} onChange={(e) => setYear(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-            className="w-20 bg-card border border-border px-2 py-1.5 text-[13px] rounded-md text-center" placeholder="Year" />
+            className="w-20 bg-card border border-border px-2 py-1.5 text-[13px] rounded-lg text-center" placeholder="Year" />
           <button onClick={load} disabled={viewTaxForms.isPending}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] uppercase font-semibold rounded-lg disabled:opacity-50 cursor-pointer">
             {viewTaxForms.isPending ? 'Loading…' : 'Load Forms'}
           </button>
         </div>

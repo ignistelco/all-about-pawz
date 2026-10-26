@@ -24,7 +24,7 @@ type Invite = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 export default function VetGrowthPage() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
@@ -126,8 +126,8 @@ export default function VetGrowthPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-8">
-      <h1 className="text-xl font-semibold text-gray-900">Invite a partner</h1>
-      <p className="mt-2 text-sm leading-6 text-gray-600">
+      <h1 className="text-xl font-semibold text-neutral-900">Invite a partner</h1>
+      <p className="mt-2 text-sm leading-6 text-neutral-600">
         Telemedicine works best when your {inviteeLabel} is on the same
         roster. Create an invite code, share it, and when they sign in and
         enter it, the invite is stamped accepted here — no approval queue,
@@ -147,7 +147,7 @@ export default function VetGrowthPage() {
 
       <form onSubmit={createInvite} className="mt-6 grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-gray-700">
+          <span className="mb-1 block text-xs font-medium text-neutral-700">
             {inviteeLabel === 'veterinarian' ? "Veterinarian / practice name" : 'Pharmacy name'} (optional)
           </span>
           <input
@@ -158,7 +158,7 @@ export default function VetGrowthPage() {
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-gray-700">Email (optional)</span>
+          <span className="mb-1 block text-xs font-medium text-neutral-700">Email (optional)</span>
           <input
             className={inputCls}
             type="email"
@@ -178,21 +178,21 @@ export default function VetGrowthPage() {
         </div>
       </form>
 
-      <h2 className="mt-10 text-sm font-semibold tracking-wide text-gray-900">YOUR INVITES</h2>
+      <h2 className="mt-10 text-sm font-semibold tracking-wide text-neutral-900">YOUR INVITES</h2>
       {invites === null ? (
-        <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        <p className="mt-3 text-sm text-neutral-500">Loading…</p>
       ) : invites.length === 0 ? (
-        <p className="mt-3 text-sm text-gray-500">
+        <p className="mt-3 text-sm text-neutral-500">
           No invites yet. Create your first code above — it stays here with
           its state, so you can see when your partner accepts.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-gray-200 rounded-lg border border-gray-200">
+        <ul className="mt-3 divide-y divide-neutral-200 rounded-lg border border-neutral-200">
           {invites.map((inv) => (
             <li key={inv.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <div className="font-mono text-sm font-semibold text-gray-900">{inv.code}</div>
-                <div className="text-xs text-gray-500">
+                <div className="font-mono text-sm font-semibold text-neutral-900">{inv.code}</div>
+                <div className="text-xs text-neutral-500">
                   To {inv.inviteeName || `a ${inv.inviteeKind}`}
                   {inv.inviteeEmail ? ` · ${inv.inviteeEmail}` : ''} · created{' '}
                   {new Date(inv.createdAt).toLocaleDateString()}
@@ -200,7 +200,7 @@ export default function VetGrowthPage() {
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
+                <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700">
                   {inv.status}
                 </span>
                 {inv.status === 'sent' ? (
@@ -218,7 +218,7 @@ export default function VetGrowthPage() {
         </ul>
       )}
 
-      <h2 className="mt-10 text-sm font-semibold tracking-wide text-gray-900">HAVE A CODE?</h2>
+      <h2 className="mt-10 text-sm font-semibold tracking-wide text-neutral-900">HAVE A CODE?</h2>
       <form onSubmit={acceptInvite} className="mt-3 flex gap-3">
         <input
           className={`${inputCls} max-w-xs font-mono uppercase`}
@@ -230,7 +230,7 @@ export default function VetGrowthPage() {
         <button
           type="submit"
           disabled={busy || acceptCode.trim().length !== 12}
-          className="rounded-lg border border-gray-900 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
+          className="rounded-lg border border-neutral-900 px-4 py-2 text-sm font-medium text-neutral-900 disabled:opacity-50"
         >
           Accept invite
         </button>

@@ -218,23 +218,23 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Services & Pricing Matrix</h2>
           <p className="text-[13px] text-muted-foreground mt-1">The live service catalog (crm_services) and the surcharge rules the booking engine charges (crm_surcharges).</p>
         </div>
-        <button onClick={openAdd} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+        <button onClick={openAdd} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer">
           <Plus className="size-4" /> Add New Service
         </button>
       </div>
 
       {loadError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> Catalog failed to load ({loadError}). Showing what could be read.
         </div>
       )}
       {actionMsg && (
-        <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
+        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
           <CheckCircle2 className="size-4 text-success" /> {actionMsg}
         </div>
       )}
       {actionError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
           <AlertCircle className="size-4" /> {actionError}
         </div>
       )}
@@ -248,12 +248,12 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
               <label className="text-[12px] font-medium text-muted-foreground block mb-1">Service Name *</label>
               <div className="relative">
                 <Tag className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input type="text" value={fName} onChange={(e) => setFName(e.target.value)} placeholder="Full Groom — Extra Large" className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="text" value={fName} onChange={(e) => setFName(e.target.value)} placeholder="Full Groom — Extra Large" className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
             </div>
             <div>
               <label className="text-[12px] font-medium text-muted-foreground block mb-1">Category</label>
-              <input type="text" list="svc-categories" value={fCategory} onChange={(e) => setFCategory(e.target.value)} placeholder="grooming" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+              <input type="text" list="svc-categories" value={fCategory} onChange={(e) => setFCategory(e.target.value)} placeholder="grooming" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
               <datalist id="svc-categories">
                 {knownCategories.map((c) => <option key={c} value={c} />)}
               </datalist>
@@ -262,24 +262,24 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
               <label className="text-[12px] font-medium text-muted-foreground block mb-1">Price ($) *</label>
               <div className="relative">
                 <DollarSign className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input type="number" step="0.01" min="0" value={fPrice} onChange={(e) => setFPrice(e.target.value)} placeholder="125.00" className="w-full pl-7 pr-3 h-9 bg-background border border-input rounded-md text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="number" step="0.01" min="0" value={fPrice} onChange={(e) => setFPrice(e.target.value)} placeholder="125.00" className="w-full pl-7 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
             </div>
             <div>
               <label className="text-[12px] font-medium text-muted-foreground block mb-1">Duration (minutes)</label>
               <div className="relative">
                 <Clock className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input type="number" min="0" value={fDuration} onChange={(e) => setFDuration(e.target.value)} placeholder="120" className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="number" min="0" value={fDuration} onChange={(e) => setFDuration(e.target.value)} placeholder="120" className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
             </div>
             <div className="md:col-span-2">
               <label className="text-[12px] font-medium text-muted-foreground block mb-1">Description</label>
-              <input type="text" value={fDesc} onChange={(e) => setFDesc(e.target.value)} placeholder="Bath, blow dry, trim, nails, ears" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+              <input type="text" value={fDesc} onChange={(e) => setFDesc(e.target.value)} placeholder="Bath, blow dry, trim, nails, ears" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button onClick={() => setShowServiceForm(false)} className="inline-flex items-center h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer">Cancel</button>
-            <button onClick={submitService} disabled={busy || !fName.trim() || !fPrice} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer disabled:opacity-50">
+            <button onClick={() => setShowServiceForm(false)} className="inline-flex items-center h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer">Cancel</button>
+            <button onClick={submitService} disabled={busy || !fName.trim() || !fPrice} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer disabled:opacity-50">
               <Plus className="size-4" /> {editingId ? 'Save Service' : 'Add Service'}
             </button>
           </div>
@@ -315,7 +315,7 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
                 <td className="p-3 text-muted-foreground tabular-nums">{svc.duration} min</td>
                 <td className="p-3 text-muted-foreground text-[12px]">{svc.description || '—'}</td>
                 <td className="p-3 text-right">
-                  <button onClick={() => openEdit(svc)} className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md border border-border bg-background hover:bg-accent text-foreground text-[11px] font-medium cursor-pointer">
+                  <button onClick={() => openEdit(svc)} className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border bg-background hover:bg-accent text-foreground text-[11px] font-medium cursor-pointer">
                     <Pencil className="size-3.5" /> Edit
                   </button>
                 </td>
@@ -332,7 +332,7 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
       <div className="bg-card border border-border rounded-xl shadow-card p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-[15px] font-semibold text-foreground">Pricing Rules & Surcharges</h3>
-          <button onClick={() => setShowSurchargeForm(!showSurchargeForm)} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium cursor-pointer">
+          <button onClick={() => setShowSurchargeForm(!showSurchargeForm)} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium cursor-pointer">
             <Plus className="size-3.5" /> Add Surcharge
           </button>
         </div>
@@ -342,17 +342,17 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1">Name *</label>
-                <input type="text" value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Weekend Surcharge" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="text" value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Weekend Surcharge" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1">Applies When</label>
-                <select value={sType} onChange={(e) => setSType(e.target.value)} className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring">
+                <select value={sType} onChange={(e) => setSType(e.target.value)} className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring">
                   {SURCHARGE_TYPES.map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1">Calculation</label>
-                <select value={sCalc} onChange={(e) => setSCalc(e.target.value)} className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring">
+                <select value={sCalc} onChange={(e) => setSCalc(e.target.value)} className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring">
                   <option value="flat_amount">Flat amount</option>
                   <option value="percent_of_service">Percent of service</option>
                   <option value="per_minute">Per minute</option>
@@ -360,11 +360,11 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
               </div>
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1">Amount ($)</label>
-                <input type="number" step="0.01" min="0" value={sAmount} onChange={(e) => setSAmount(e.target.value)} placeholder="10.00" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="number" step="0.01" min="0" value={sAmount} onChange={(e) => setSAmount(e.target.value)} placeholder="10.00" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1">Percent (%)</label>
-                <input type="number" step="0.1" min="0" value={sPercent} onChange={(e) => setSPercent(e.target.value)} placeholder="10" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                <input type="number" step="0.1" min="0" value={sPercent} onChange={(e) => setSPercent(e.target.value)} placeholder="10" className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
               </div>
               <label className="flex items-end gap-2 pb-2 cursor-pointer">
                 <input type="checkbox" checked={sAuto} onChange={(e) => setSAuto(e.target.checked)} className="size-4 accent-primary" />
@@ -372,8 +372,8 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
               </label>
             </div>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setShowSurchargeForm(false)} className="h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-[13px] font-medium cursor-pointer">Cancel</button>
-              <button onClick={submitSurcharge} disabled={busy || !sName.trim()} className="h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Create Surcharge</button>
+              <button onClick={() => setShowSurchargeForm(false)} className="h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-accent text-[13px] font-medium cursor-pointer">Cancel</button>
+              <button onClick={submitSurcharge} disabled={busy || !sName.trim()} className="h-9 px-3.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">Create Surcharge</button>
             </div>
           </div>
         )}
@@ -392,10 +392,10 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
                     <p className="text-[11px] text-muted-foreground capitalize">{(s.surchargeType || 'other').replace(/_/g, ' ')}{s.code ? ` · ${s.code}` : ''}</p>
                   </div>
                   <label className="text-[11px] text-muted-foreground">Amount $
-                    <input type="number" step="0.01" min="0" value={ed.amount} onChange={(e) => setEd({ amount: e.target.value })} className="ml-1.5 w-24 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <input type="number" step="0.01" min="0" value={ed.amount} onChange={(e) => setEd({ amount: e.target.value })} className="ml-1.5 w-24 h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
                   </label>
                   <label className="text-[11px] text-muted-foreground">Percent %
-                    <input type="number" step="0.1" min="0" value={ed.percent} onChange={(e) => setEd({ percent: e.target.value })} className="ml-1.5 w-20 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <input type="number" step="0.1" min="0" value={ed.percent} onChange={(e) => setEd({ percent: e.target.value })} className="ml-1.5 w-20 h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
                     <input type="checkbox" checked={ed.autoApply} onChange={(e) => setEd({ autoApply: e.target.checked })} className="size-4 accent-primary" /> Auto-apply
@@ -403,7 +403,7 @@ export const ServicesPricingMatrixScreen: React.FC<ScreenProps> = () => {
                   <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
                     <input type="checkbox" checked={ed.isActive} onChange={(e) => setEd({ isActive: e.target.checked })} className="size-4 accent-primary" /> Active
                   </label>
-                  <button onClick={() => saveSurcharge(s)} disabled={busy} className="h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save Rule</button>
+                  <button onClick={() => saveSurcharge(s)} disabled={busy} className="h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save Rule</button>
                 </div>
               );
             })}

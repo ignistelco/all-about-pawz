@@ -100,10 +100,10 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 const inputCls =
-  'w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
+  'w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
 
 const btnCls =
-  'rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer';
+  'rounded-lg border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer';
 
 function PacketList({ packet }: { packet: PacketItem[] }) {
   return (
@@ -658,7 +658,7 @@ function VetDetailPanel({
             )}
             {vet.credential_status === 'VERIFIED' && vet.status !== 'active' && (
               <button
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
                 disabled={busy !== null}
                 onClick={() => onAction('activate')}
               >

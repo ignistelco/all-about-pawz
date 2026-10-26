@@ -236,7 +236,7 @@ export default function PharmacyStorefrontPage() {
                         <td className="py-2 pr-3">{it.form ?? "—"}</td>
                         <td className="py-2 pr-3">
                           <input
-                            className="w-24 rounded-md border border-border bg-background px-2 py-1 text-[13px]"
+                            className="w-24 rounded-lg border border-border bg-background px-2 py-1 text-[13px]"
                             defaultValue={it.unitPriceCents === null ? "" : (it.unitPriceCents / 100).toFixed(2)}
                             placeholder="Not priced"
                             inputMode="decimal"
@@ -253,7 +253,7 @@ export default function PharmacyStorefrontPage() {
                         </td>
                         <td className="py-2 pr-3">
                           <select
-                            className="rounded-md border border-border bg-background px-2 py-1 text-[13px]"
+                            className="rounded-lg border border-border bg-background px-2 py-1 text-[13px]"
                             value={it.stockStatus}
                             onChange={(e) => patchItem(it.id, { stockStatus: e.target.value })}
                           >
@@ -276,7 +276,7 @@ export default function PharmacyStorefrontPage() {
                 Medication name
                 <input
                   required
-                  className="rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={draft.medicationName}
                   onChange={(e) => setDraft({ ...draft, medicationName: e.target.value })}
                 />
@@ -284,7 +284,7 @@ export default function PharmacyStorefrontPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Strength
                 <input
-                  className="w-24 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-24 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={draft.strength}
                   onChange={(e) => setDraft({ ...draft, strength: e.target.value })}
                 />
@@ -292,7 +292,7 @@ export default function PharmacyStorefrontPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Form
                 <input
-                  className="w-28 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-28 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={draft.form}
                   onChange={(e) => setDraft({ ...draft, form: e.target.value })}
                 />
@@ -300,7 +300,7 @@ export default function PharmacyStorefrontPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Unit price ($)
                 <input
-                  className="w-24 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-24 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={draft.price}
                   onChange={(e) => setDraft({ ...draft, price: e.target.value })}
                   inputMode="decimal"
@@ -310,14 +310,14 @@ export default function PharmacyStorefrontPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Notes
                 <input
-                  className="w-48 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-48 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={draft.notes}
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
                 />
               </label>
               <button
                 type="submit"
-                className="rounded-md bg-[#126e68] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#0e5a55]"
+                className="rounded-lg bg-[#126e68] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#0e5a55]"
               >
                 Add medication
               </button>

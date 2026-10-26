@@ -63,22 +63,22 @@ export function SellerSocialPosts() {
                     <span className={t.status === "published" ? "text-green-800" : t.status === "failed" || t.status === "unknown" ? "text-red-700" : "text-muted-foreground"}>{t.status}</span>
                     {t.platform_url && <a href={t.platform_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">View <ExternalLink className="h-3 w-3" /></a>}
                     {t.error_message && <span className="text-xs text-muted-foreground">{t.error_message.slice(0, 160)}</span>}
-                    {t.status === "failed" && <button onClick={() => act(p, "retry", t.id)} className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"><RefreshCw className="h-3 w-3" /> Retry</button>}
+                    {t.status === "failed" && <button onClick={() => act(p, "retry", t.id)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs"><RefreshCw className="h-3 w-3" /> Retry</button>}
                     {t.status === "unknown" && <>
                       <label className="inline-flex items-center gap-1 text-xs"><input type="checkbox" checked={Boolean(confirmUnknown[t.id])} onChange={(e) => setConfirmUnknown((c) => ({ ...c, [t.id]: e.target.checked }))} /> I checked — it never posted</label>
-                      <button disabled={!confirmUnknown[t.id]} onClick={() => act(p, "retry_unknown", t.id)} className="rounded-md border px-2 py-0.5 text-xs disabled:opacity-50">Retry (confirmed)</button>
+                      <button disabled={!confirmUnknown[t.id]} onClick={() => act(p, "retry_unknown", t.id)} className="rounded-lg border px-2 py-0.5 text-xs disabled:opacity-50">Retry (confirmed)</button>
                     </>}
-                    {t.status === "handoff_pending" && <button onClick={() => act(p, "confirm_handoff", t.id)} className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"><HandMetal className="h-3 w-3" /> I finished it in the app</button>}
+                    {t.status === "handoff_pending" && <button onClick={() => act(p, "confirm_handoff", t.id)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs"><HandMetal className="h-3 w-3" /> I finished it in the app</button>}
                   </li>
                 ))}
               </ul>
               <div className="flex flex-wrap items-center gap-2">
-                {(p.status === "draft" || p.status === "scheduled") && <button onClick={() => act(p, "publish_now")} className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"><Send className="h-3 w-3" /> Publish now</button>}
+                {(p.status === "draft" || p.status === "scheduled") && <button onClick={() => act(p, "publish_now")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"><Send className="h-3 w-3" /> Publish now</button>}
                 {(p.status === "draft" || p.status === "scheduled") && <>
-                  <input type="datetime-local" className="rounded-md border bg-background px-2 py-1 text-xs" value={reschedule[p.id] ?? ""} onChange={(e) => setReschedule((r) => ({ ...r, [p.id]: e.target.value }))} />
-                  <button onClick={() => resched(p)} className="rounded-md border px-2 py-1 text-xs">Reschedule</button>
+                  <input type="datetime-local" className="rounded-lg border bg-background px-2 py-1 text-xs" value={reschedule[p.id] ?? ""} onChange={(e) => setReschedule((r) => ({ ...r, [p.id]: e.target.value }))} />
+                  <button onClick={() => resched(p)} className="rounded-lg border px-2 py-1 text-xs">Reschedule</button>
                 </>}
-                {p.status !== "publishing" && <button onClick={() => del(p)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Trash2 className="h-3 w-3" /> Delete</button>}
+                {p.status !== "publishing" && <button onClick={() => del(p)} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"><Trash2 className="h-3 w-3" /> Delete</button>}
               </div>
             </li>
           ))}

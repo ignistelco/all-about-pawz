@@ -158,7 +158,7 @@ export default function AppealsPage() {
         <h2 className="mb-4 text-lg font-semibold">File a new appeal</h2>
         {notice && (
           <div
-            className={`mb-4 flex items-start gap-2 rounded-md border p-3 text-sm ${
+            className={`mb-4 flex items-start gap-2 rounded-lg border p-3 text-sm ${
               notice.kind === "ok"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
                 : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -181,7 +181,7 @@ export default function AppealsPage() {
                 id="appeal-violation"
                 value={violationId}
                 onChange={(e) => setViolationId(e.target.value)}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               >
                 <option value="">
                   My account — suspension, reinstatement, de-escalation, or a dispute decision (no specific violation)
@@ -208,7 +208,7 @@ export default function AppealsPage() {
                 value={appealType}
                 onChange={(e) => setAppealType(e.target.value)}
                 required
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               >
                 <option value="" disabled>
                   Choose an appeal type…
@@ -234,7 +234,7 @@ export default function AppealsPage() {
                 required
                 rows={5}
                 placeholder="Explain why you believe the decision should be reconsidered…"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
               />
             </div>
             <div>
@@ -247,7 +247,7 @@ export default function AppealsPage() {
                 onChange={(e) => setEvidence(e.target.value)}
                 rows={2}
                 placeholder="https://…"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
               />
             </div>
             <div>
@@ -264,7 +264,7 @@ export default function AppealsPage() {
                   if (f) void uploadEvidence(f)
                   e.target.value = ""
                 }}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 {uploading
@@ -274,7 +274,7 @@ export default function AppealsPage() {
               {uploads.length > 0 && (
                 <ul className="mt-2 space-y-1 text-sm">
                   {uploads.map((u) => (
-                    <li key={u.path} className="flex items-center justify-between gap-2 rounded-md bg-muted px-3 py-1.5">
+                    <li key={u.path} className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-1.5">
                       <span className="truncate">{u.fileName}</span>
                       <button
                         type="button"
@@ -289,7 +289,7 @@ export default function AppealsPage() {
               )}
             </div>
             {!violationId && appealType && openAccountTypes.has(appealType) && (
-              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                 You already have an account-level appeal of this type pending — its decision will appear in the table above.
               </p>
             )}
@@ -297,7 +297,7 @@ export default function AppealsPage() {
               <button
                 type="submit"
                 disabled={submitting || uploading}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {submitting ? "Filing…" : "Submit appeal"}
               </button>

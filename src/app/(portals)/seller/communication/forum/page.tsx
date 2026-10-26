@@ -52,7 +52,7 @@ export default function ForumPage() {
         </div>
         <Link
           href="/seller/communication/forum/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" /> Start a thread
         </Link>
@@ -113,13 +113,13 @@ export default function ForumPage() {
                         value={reply}
                         onChange={(e) => setReply(e.target.value)}
                         placeholder="Write a reply…"
-                        className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                        className="flex-1 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                       />
                       <button
                         type="button"
                         disabled={busy || !reply.trim()}
                         onClick={() => sendReply(id)}
-                        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                        className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                       >
                         Reply
                       </button>

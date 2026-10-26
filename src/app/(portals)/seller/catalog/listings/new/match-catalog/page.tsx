@@ -98,13 +98,13 @@ export default function MatchCatalogPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search products by name…"
-          className="w-full rounded-md border bg-card py-2.5 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+          className="w-full rounded-lg border bg-card py-2.5 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
         />
       </div>
 
       {error && <p className="text-sm text-destructive">Couldn't search the catalog: {error}</p>}
 
-      {notice && <p className="mb-6 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-6 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       {results === null ? (
         <SellerLeafEmpty
@@ -135,13 +135,13 @@ export default function MatchCatalogPage() {
                     type="button"
                     onClick={() => attach(p)}
                     disabled={attachingId === p.id}
-                    className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
                     {attachingId === p.id ? "Matching…" : "Sell this product"}
                   </button>
                   <Link
                     href={`/seller/catalog/listings/new/single?name=${encodeURIComponent(p.name)}&brand=${encodeURIComponent(p.brand || "")}`}
-                    className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                    className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted"
                   >
                     Create as new instead
                   </Link>

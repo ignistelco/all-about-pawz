@@ -136,7 +136,7 @@ export default function SellerCustomerDetailPage() {
         {hasThread && (
           <Link
             href="/seller/messages/inbox"
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             Open in Messages
           </Link>
@@ -180,9 +180,9 @@ export default function SellerCustomerDetailPage() {
                 }
               }}
               placeholder="Add a tag (e.g. VIP, wholesale)"
-              className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="flex-1 rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
             />
-            <button type="button" onClick={addTag} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+            <button type="button" onClick={addTag} className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted">
               Add tag
             </button>
           </div>
@@ -191,7 +191,7 @@ export default function SellerCustomerDetailPage() {
             onChange={(e) => setNotes(e.target.value)}
             rows={5}
             placeholder="Preferences, pet names, follow-ups — anything your team should know about this customer."
-            className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="mt-3 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
           {notesError && <p className="mt-2 text-sm text-destructive">{notesError}</p>}
           {notesSaved && !notesError && <p className="mt-2 text-sm text-muted-foreground">Saved.</p>}
@@ -199,7 +199,7 @@ export default function SellerCustomerDetailPage() {
             type="button"
             disabled={savingNotes}
             onClick={saveNotes}
-            className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {savingNotes ? "Saving…" : "Save notes & tags"}
           </button>
@@ -217,14 +217,14 @@ export default function SellerCustomerDetailPage() {
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Subject (optional)"
-            className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="mt-3 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
           <textarea
             value={messageBody}
             onChange={(e) => setMessageBody(e.target.value)}
             rows={4}
             placeholder="Write your message…"
-            className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="mt-2 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
           {sendError && <p className="mt-2 text-sm text-destructive">{sendError}</p>}
           {sendResult && <p className="mt-2 text-sm text-muted-foreground">{sendResult}</p>}
@@ -232,7 +232,7 @@ export default function SellerCustomerDetailPage() {
             type="button"
             disabled={sending || !messageBody.trim() || !c.email}
             onClick={sendMessage}
-            className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             <Send className="h-4 w-4" /> {sending ? "Sending…" : "Send message"}
           </button>

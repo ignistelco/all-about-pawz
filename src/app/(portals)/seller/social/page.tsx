@@ -523,8 +523,8 @@ export default function SellerSocialPage() {
                 Every post and pin links back to your product on All About Pawz with your seller attribution on the link — that attribution is set by your store identity, not per post.
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
-                <a href="/seller/settings/company" className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">Company info</a>
-                <a href="/seller/settings/profile" className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">Profile settings</a>
+                <a href="/seller/settings/company" className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">Company info</a>
+                <a href="/seller/settings/profile" className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">Profile settings</a>
               </div>
             </section>
           </div>
@@ -573,7 +573,7 @@ function NetworkPane({
 }) {
   const b = brandOf(platformId)
   const label = platform?.label ?? platformId
-  const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm"
 
   return (
     <div className="space-y-6">
@@ -591,9 +591,9 @@ function NetworkPane({
           <p className="text-sm">{account.display_name ?? account.handle ?? label} · <span className="text-muted-foreground">{account.access_status === "refresh_failed" ? "Token refresh failed — reconnect" : account.status}</span></p>
           <div className="flex flex-wrap gap-2">
             {platform?.configured && platform.connectKind === "oauth" && platformId !== "shopify" && (
-              <a href={`/api/seller/social/connect/${platformId}`} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Reconnect</a>
+              <a href={`/api/seller/social/connect/${platformId}`} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Reconnect</a>
             )}
-            <button onClick={() => disconnect(account)} className="rounded-md border px-3 py-1.5 text-sm">Disconnect</button>
+            <button onClick={() => disconnect(account)} className="rounded-lg border px-3 py-1.5 text-sm">Disconnect</button>
           </div>
         </section>
       ) : !platform ? (
@@ -647,7 +647,7 @@ function NetworkPane({
               platformId === "shopify" ? (
                 <div className="flex gap-2">
                   <input placeholder="your-shop.myshopify.com" className={inputCls} value={forms[platformId]?.shop ?? ""} onChange={(e) => set(platformId, "shop", e.target.value)} />
-                  <a className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/shopify?shop=${encodeURIComponent(forms[platformId]?.shop ?? "")}`}>Connect</a>
+                  <a className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" href={`/api/seller/social/connect/shopify?shop=${encodeURIComponent(forms[platformId]?.shop ?? "")}`}>Connect</a>
                 </div>
               ) : (
                 <p className="text-center"><a href={`/api/seller/social/connect/${platformId}`} className="font-medium">Connect</a></p>

@@ -47,14 +47,14 @@ export default function SocialPlatformKeysPage() {
             {p.fields.map((f) => (
               <label key={f.key} className="space-y-1 text-sm">
                 <span className="text-muted-foreground">{f.label}{f.set ? " (set — leave blank to keep)" : ""}</span>
-                <input type={f.secret ? "password" : "text"} autoComplete="off" className="w-full rounded-md border bg-background px-3 py-2"
+                <input type={f.secret ? "password" : "text"} autoComplete="off" className="w-full rounded-lg border bg-background px-3 py-2"
                   value={values[p.id]?.[f.key] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [p.id]: { ...(v[p.id] ?? {}), [f.key]: e.target.value } }))} />
               </label>
             ))}
           </div>
           <div className="flex gap-2">
-            <button onClick={() => save(p)} className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"><Save className="h-4 w-4" /> Save</button>
-            <button onClick={() => clear(p)} className="inline-flex items-center gap-1 rounded-md border px-3 py-2 text-sm"><Trash2 className="h-4 w-4" /> Clear</button>
+            <button onClick={() => save(p)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"><Save className="h-4 w-4" /> Save</button>
+            <button onClick={() => clear(p)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm"><Trash2 className="h-4 w-4" /> Clear</button>
           </div>
         </section>
       ))}

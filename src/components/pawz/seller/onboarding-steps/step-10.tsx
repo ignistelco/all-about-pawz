@@ -46,7 +46,7 @@ export default function Step10Page() {
       <div className="space-y-6">
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Steps</h3>
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-lg border">
             {SELLER_ONBOARDING_STEPS.slice(0, 9).map((s) => {
               const done = completed.has(s.slug)
               return (

@@ -125,7 +125,7 @@ export default function CategoryPicker({
         <select
           key={i}
           aria-label={LEVEL_LABELS[i] || `Level ${i + 1}`}
-          className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
           value={chain[i] || ""}
           onChange={(e) => pick(i, e.target.value)}
         >

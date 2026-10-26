@@ -134,8 +134,8 @@ export default function AdminOnboardingCasePage() {
   const state = String(c.state)
   const inReview = ["READY_FOR_REVIEW", "UNDER_REVIEW", "NEEDS_INFO", "BLOCKED_PENDING", "IN_GATES"].includes(state)
 
-  const btn = "rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-  const primary = "rounded-md px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+  const btn = "rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+  const primary = "rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
 
   return (
     <div className="mx-auto w-full max-w-[1200px] px-5 py-8">
@@ -152,7 +152,7 @@ export default function AdminOnboardingCasePage() {
             {c.source_application_id ? ` · source application ${c.source_application_id}` : ""}
           </p>
         </div>
-        <span className="rounded-full bg-stone-100 px-3 py-1 text-sm font-semibold">{state}</span>
+        <span className="rounded-full bg-neutral-100 px-3 py-1 text-sm font-semibold">{state}</span>
       </div>
 
       {notice && <div className="mt-4 rounded-lg border bg-muted/40 px-4 py-3 text-sm">{notice}</div>}
@@ -165,11 +165,11 @@ export default function AdminOnboardingCasePage() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
             <span className="mb-1 block font-medium text-muted-foreground">Reason (recorded on the event)</span>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-md border bg-background px-2 py-1.5" placeholder="Decision reason" />
+            <input value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border bg-background px-2 py-1.5" placeholder="Decision reason" />
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-muted-foreground">Message to applicant (request info)</span>
-            <input value={message} onChange={(e) => setMessage(e.target.value)} className="w-full rounded-md border bg-background px-2 py-1.5" placeholder="What is missing?" />
+            <input value={message} onChange={(e) => setMessage(e.target.value)} className="w-full rounded-lg border bg-background px-2 py-1.5" placeholder="What is missing?" />
           </label>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -221,7 +221,7 @@ export default function AdminOnboardingCasePage() {
       <section className="mt-6 rounded-lg border p-4">
         <h2 className="text-base font-semibold">Gates</h2>
         {insurance?.checked && (
-          <p className={`mt-2 rounded-md px-3 py-2 text-sm ${insurance.belowFloor ? "bg-red-50 text-red-900" : "bg-emerald-50 text-emerald-900"}`}>
+          <p className={`mt-2 rounded-lg px-3 py-2 text-sm ${insurance.belowFloor ? "bg-red-50 text-red-900" : "bg-emerald-50 text-emerald-900"}`}>
             Insurance (G7): per-occurrence {insurance.perOccurrence != null ? `$${Number(insurance.perOccurrence).toLocaleString()}` : "—"},
             aggregate {insurance.aggregate != null ? `$${Number(insurance.aggregate).toLocaleString()}` : "—"}
             {insurance.floorAggregate ? ` · POLICY floors: $${Number(insurance.floorPerOccurrence ?? 0).toLocaleString()} / $${Number(insurance.floorAggregate).toLocaleString()}` : ""}
@@ -230,10 +230,10 @@ export default function AdminOnboardingCasePage() {
         )}
         <div className="mt-3 space-y-4">
           {gates.map((g) => (
-            <div key={g.gate_key} className="rounded-md border p-3">
+            <div key={g.gate_key} className="rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{g.gate_key} · {GATE_TITLES[g.gate_key] || g.gate_key}</h3>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[String(g.status).toLowerCase()] || "bg-stone-100 text-stone-800"}`}>{g.status}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[String(g.status).toLowerCase()] || "bg-neutral-100 text-neutral-800"}`}>{g.status}</span>
               </div>
               <div className="mt-2"><DataBlock data={g.data} /></div>
               <p className="mt-2 text-xs text-muted-foreground">
@@ -258,13 +258,13 @@ export default function AdminOnboardingCasePage() {
                   <input
                     value={gateReason[g.gate_key] || ""}
                     onChange={(e) => setGateReason((s) => ({ ...s, [g.gate_key]: e.target.value }))}
-                    className="min-w-48 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm"
+                    className="min-w-48 flex-1 rounded-lg border bg-background px-2 py-1.5 text-sm"
                     placeholder="Decision reason"
                   />
                   <input
                     value={gateEvidence[g.gate_key] || ""}
                     onChange={(e) => setGateEvidence((s) => ({ ...s, [g.gate_key]: e.target.value }))}
-                    className="min-w-48 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm"
+                    className="min-w-48 flex-1 rounded-lg border bg-background px-2 py-1.5 text-sm"
                     placeholder="Evidence reference (URL or document id)"
                   />
                   {(["pass", "fail", "needs_info"] as const).map((d) => (
@@ -298,7 +298,7 @@ export default function AdminOnboardingCasePage() {
         ) : (
           <ul className="mt-3 space-y-2">
             {caps.map((cap) => (
-              <li key={cap.id || `${cap.capability}-${cap.jurisdiction}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+              <li key={cap.id || `${cap.capability}-${cap.jurisdiction}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
                 <span>
                   <span className="font-medium">{cap.capability}</span>
                   {cap.jurisdiction ? ` · ${cap.jurisdiction}` : ""}
@@ -306,7 +306,7 @@ export default function AdminOnboardingCasePage() {
                   {cap.expires_at ? ` · expires ${new Date(cap.expires_at).toLocaleDateString()}` : ""}
                 </span>
                 <span className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[String(cap.status).toLowerCase()] || "bg-stone-100 text-stone-800"}`}>{cap.status}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[String(cap.status).toLowerCase()] || "bg-neutral-100 text-neutral-800"}`}>{cap.status}</span>
                   {String(cap.status).startsWith("ACTIVE") && (
                     <button disabled={acting} onClick={() => void act("capability_restrict", { capability_id: cap.id })} className={btn}>Restrict</button>
                   )}
@@ -337,7 +337,7 @@ export default function AdminOnboardingCasePage() {
           {determinations.length > 0 && (
             <ul className="mt-3 space-y-2">
               {determinations.map((dRec: Any) => (
-                <li key={dRec.id} className="rounded-md border px-3 py-2 text-sm">
+                <li key={dRec.id} className="rounded-lg border px-3 py-2 text-sm">
                   <span className="font-medium">{dRec.determination}</span>
                   <span className="block text-muted-foreground">Basis: {dRec.basis}</span>
                   <span className="block text-xs text-muted-foreground">
@@ -350,11 +350,11 @@ export default function AdminOnboardingCasePage() {
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="mb-1 block font-medium text-muted-foreground">Determination</span>
-              <input value={determination} onChange={(e) => setDetermination(e.target.value)} className="w-full rounded-md border bg-background px-2 py-1.5" placeholder="e.g. Independent contractor" />
+              <input value={determination} onChange={(e) => setDetermination(e.target.value)} className="w-full rounded-lg border bg-background px-2 py-1.5" placeholder="e.g. Independent contractor" />
             </label>
             <label className="text-sm">
               <span className="mb-1 block font-medium text-muted-foreground">Basis (facts relied on)</span>
-              <input value={basis} onChange={(e) => setBasis(e.target.value)} className="w-full rounded-md border bg-background px-2 py-1.5" placeholder="e.g. Controls own schedule, tools and other clients…" />
+              <input value={basis} onChange={(e) => setBasis(e.target.value)} className="w-full rounded-lg border bg-background px-2 py-1.5" placeholder="e.g. Controls own schedule, tools and other clients…" />
             </label>
           </div>
           <button

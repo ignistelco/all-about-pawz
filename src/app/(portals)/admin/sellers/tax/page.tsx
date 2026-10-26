@@ -51,13 +51,13 @@ const STATUS_STYLES: Record<string, string> = {
   verified: 'bg-emerald-100 text-emerald-800',
   issued: 'bg-emerald-100 text-emerald-800',
   rejected: 'bg-red-100 text-red-700',
-  draft: 'bg-stone-100 text-stone-600',
+  draft: 'bg-neutral-100 text-neutral-600',
   filed: 'bg-brand-teal/10 text-brand-teal',
   accepted: 'bg-emerald-100 text-emerald-800',
   amended: 'bg-amber-100 text-amber-800',
   pending_review: 'bg-amber-100 text-amber-800',
   active: 'bg-emerald-100 text-emerald-800',
-  expired: 'bg-stone-100 text-stone-600',
+  expired: 'bg-neutral-100 text-neutral-600',
   revoked: 'bg-red-100 text-red-700',
 };
 
@@ -69,7 +69,7 @@ function fmtDate(v: string | null): string {
 
 function Badge({ status }: { status: string }) {
   return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_STYLES[status] || 'bg-stone-100 text-stone-600'}`}>
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_STYLES[status] || 'bg-neutral-100 text-neutral-600'}`}>
       {status}
     </span>
   );
@@ -256,7 +256,7 @@ export default function SellerTaxPage() {
     } finally { setGenBusy(false); }
   };
 
-  const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted';
+  const btn = 'rounded-lg border px-2 py-1 text-[12px] font-medium hover:bg-muted';
 
   return (
     <div className="p-6 space-y-6">
@@ -313,7 +313,7 @@ export default function SellerTaxPage() {
       <section className="bg-card border border-border rounded-xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="text-[14px] font-semibold">Document register</h2>
-          <button className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowForm((v) => !v)}>
+          <button className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowForm((v) => !v)}>
             <Plus className="size-3.5" /> Record document
           </button>
         </div>
@@ -321,7 +321,7 @@ export default function SellerTaxPage() {
           <div className="grid grid-cols-1 gap-3 border-b border-border px-5 py-4 md:grid-cols-3">
             <label className="text-[12px] text-muted-foreground">
               Seller
-              <select value={form.seller_id} onChange={(e) => setForm({ ...form, seller_id: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]">
+              <select value={form.seller_id} onChange={(e) => setForm({ ...form, seller_id: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]">
                 <option value="">Choose…</option>
                 {sellers.map((s) => (
                   <option key={s.id} value={s.id}>{s.display_name}</option>
@@ -330,22 +330,22 @@ export default function SellerTaxPage() {
             </label>
             <label className="text-[12px] text-muted-foreground">
               Document
-              <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]">
+              <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]">
                 <option value="W-9">W-9</option>
                 <option value="1099-K">1099-K</option>
               </select>
             </label>
             <label className="text-[12px] text-muted-foreground">
               Tax year (required for 1099-K)
-              <input value={form.tax_year} onChange={(e) => setForm({ ...form, tax_year: e.target.value })} type="number" className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" placeholder="2026" />
+              <input value={form.tax_year} onChange={(e) => setForm({ ...form, tax_year: e.target.value })} type="number" className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" placeholder="2026" />
             </label>
             <label className="text-[12px] text-muted-foreground md:col-span-2">
               Document URL
-              <input value={form.document_url} onChange={(e) => setForm({ ...form, document_url: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" placeholder="Where the document artifact lives" />
+              <input value={form.document_url} onChange={(e) => setForm({ ...form, document_url: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" placeholder="Where the document artifact lives" />
             </label>
             <label className="text-[12px] text-muted-foreground">
               Status
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]">
+              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]">
                 <option value="">Default (W-9: received · 1099-K: pending)</option>
                 <option value="pending">Pending</option>
                 <option value="received">Received</option>
@@ -355,7 +355,7 @@ export default function SellerTaxPage() {
               </select>
             </label>
             <div className="md:col-span-3">
-              <button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={saving} onClick={submit}>
+              <button className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={saving} onClick={submit}>
                 {saving ? 'Recording…' : 'Record document'}
               </button>
             </div>
@@ -408,26 +408,26 @@ export default function SellerTaxPage() {
       <section className="bg-card border border-border rounded-xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="text-[14px] font-semibold">Sales-tax remittance filings (platform-level)</h2>
-          <button className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowRemitForm((v) => !v)}><Plus className="size-3.5" /> Record filing</button>
+          <button className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowRemitForm((v) => !v)}><Plus className="size-3.5" /> Record filing</button>
         </div>
         {attribution && <p className="px-5 py-3 text-[12px] text-muted-foreground border-b border-border">{attribution}</p>}
         {showRemitForm && (
           <div className="grid grid-cols-1 gap-3 border-b border-border px-5 py-4 md:grid-cols-3">
             <label className="text-[12px] text-muted-foreground">Jurisdiction
-              <input list="remit-jurisdictions" value={remitForm.jurisdiction} onChange={(e) => setRemitForm({ ...remitForm, jurisdiction: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" placeholder="e.g. Tennessee" />
+              <input list="remit-jurisdictions" value={remitForm.jurisdiction} onChange={(e) => setRemitForm({ ...remitForm, jurisdiction: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" placeholder="e.g. Tennessee" />
               <datalist id="remit-jurisdictions">{jurisdictions.map((j) => <option key={j} value={j} />)}</datalist>
             </label>
-            <label className="text-[12px] text-muted-foreground">Period start<input type="date" value={remitForm.period_start} onChange={(e) => setRemitForm({ ...remitForm, period_start: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Period end<input type="date" value={remitForm.period_end} onChange={(e) => setRemitForm({ ...remitForm, period_end: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Tax collected ($)<input type="number" step="0.01" min="0" value={remitForm.tax_collected} onChange={(e) => setRemitForm({ ...remitForm, tax_collected: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Amount remitted ($)<input type="number" step="0.01" min="0" value={remitForm.amount_remitted} onChange={(e) => setRemitForm({ ...remitForm, amount_remitted: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Period start<input type="date" value={remitForm.period_start} onChange={(e) => setRemitForm({ ...remitForm, period_start: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Period end<input type="date" value={remitForm.period_end} onChange={(e) => setRemitForm({ ...remitForm, period_end: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Tax collected ($)<input type="number" step="0.01" min="0" value={remitForm.tax_collected} onChange={(e) => setRemitForm({ ...remitForm, tax_collected: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Amount remitted ($)<input type="number" step="0.01" min="0" value={remitForm.amount_remitted} onChange={(e) => setRemitForm({ ...remitForm, amount_remitted: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
             <label className="text-[12px] text-muted-foreground">Status
-              <select value={remitForm.status} onChange={(e) => setRemitForm({ ...remitForm, status: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]"><option value="draft">Draft</option><option value="filed">Filed</option><option value="accepted">Accepted</option><option value="amended">Amended</option></select>
+              <select value={remitForm.status} onChange={(e) => setRemitForm({ ...remitForm, status: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]"><option value="draft">Draft</option><option value="filed">Filed</option><option value="accepted">Accepted</option><option value="amended">Amended</option></select>
             </label>
-            <label className="text-[12px] text-muted-foreground">Filed at<input type="date" value={remitForm.filed_at} onChange={(e) => setRemitForm({ ...remitForm, filed_at: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Confirmation number<input value={remitForm.confirmation_number} onChange={(e) => setRemitForm({ ...remitForm, confirmation_number: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Notes<input value={remitForm.notes} onChange={(e) => setRemitForm({ ...remitForm, notes: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <div className="md:col-span-3"><button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={remitSaving} onClick={submitRemit}>{remitSaving ? 'Recording…' : 'Record filing'}</button></div>
+            <label className="text-[12px] text-muted-foreground">Filed at<input type="date" value={remitForm.filed_at} onChange={(e) => setRemitForm({ ...remitForm, filed_at: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Confirmation number<input value={remitForm.confirmation_number} onChange={(e) => setRemitForm({ ...remitForm, confirmation_number: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Notes<input value={remitForm.notes} onChange={(e) => setRemitForm({ ...remitForm, notes: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <div className="md:col-span-3"><button className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={remitSaving} onClick={submitRemit}>{remitSaving ? 'Recording…' : 'Record filing'}</button></div>
           </div>
         )}
         {remitError ? <p className="px-5 py-6 text-[13px] text-red-600">{remitError}</p> : loading ? <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div> : filings.length === 0 ? <p className="px-5 py-6 text-[13px] text-muted-foreground">No remittance filings recorded yet.</p> : (
@@ -445,9 +445,9 @@ export default function SellerTaxPage() {
           <h2 className="text-[14px] font-semibold">1099-K generation</h2>
           <div className="flex items-center gap-2">
             <label className="text-[12px] text-muted-foreground">Tax year
-              <input value={genYear} onChange={(e) => setGenYear(e.target.value)} inputMode="numeric" className="ml-2 w-24 rounded-md border px-2 py-1.5 text-[13px]" />
+              <input value={genYear} onChange={(e) => setGenYear(e.target.value)} inputMode="numeric" className="ml-2 w-24 rounded-lg border px-2 py-1.5 text-[13px]" />
             </label>
-            <button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={genBusy} onClick={runGeneration}>{genBusy ? 'Generating…' : 'Generate 1099-K forms'}</button>
+            <button className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={genBusy} onClick={runGeneration}>{genBusy ? 'Generating…' : 'Generate 1099-K forms'}</button>
           </div>
         </div>
         <p className="px-5 py-3 text-[12px] text-muted-foreground border-b border-border">
@@ -474,19 +474,19 @@ export default function SellerTaxPage() {
       <section className="bg-card border border-border rounded-xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="text-[14px] font-semibold">Seller tax exemptions</h2>
-          <button className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowExemptForm((v) => !v)}><Plus className="size-3.5" /> Record exemption</button>
+          <button className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted" onClick={() => setShowExemptForm((v) => !v)}><Plus className="size-3.5" /> Record exemption</button>
         </div>
         {showExemptForm && (
           <div className="grid grid-cols-1 gap-3 border-b border-border px-5 py-4 md:grid-cols-3">
-            <label className="text-[12px] text-muted-foreground">Seller<select value={exemptForm.seller_id} onChange={(e) => setExemptForm({ ...exemptForm, seller_id: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]"><option value="">Choose…</option>{sellers.map((s) => <option key={s.id} value={s.id}>{s.display_name}</option>)}</select></label>
-            <label className="text-[12px] text-muted-foreground">Type<select value={exemptForm.exemption_type} onChange={(e) => setExemptForm({ ...exemptForm, exemption_type: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]"><option value="resale">Resale</option><option value="nonprofit">Nonprofit</option><option value="government">Government</option><option value="tribal">Tribal</option><option value="other">Other</option></select></label>
-            <label className="text-[12px] text-muted-foreground">Status<select value={exemptForm.status} onChange={(e) => setExemptForm({ ...exemptForm, status: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]"><option value="pending_review">Pending review</option><option value="active">Active</option><option value="expired">Expired</option><option value="revoked">Revoked</option></select></label>
-            <label className="text-[12px] text-muted-foreground">Certificate ref<input value={exemptForm.certificate_ref} onChange={(e) => setExemptForm({ ...exemptForm, certificate_ref: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Jurisdiction<input value={exemptForm.jurisdiction} onChange={(e) => setExemptForm({ ...exemptForm, jurisdiction: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Notes<input value={exemptForm.notes} onChange={(e) => setExemptForm({ ...exemptForm, notes: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Valid from<input type="date" value={exemptForm.valid_from} onChange={(e) => setExemptForm({ ...exemptForm, valid_from: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <label className="text-[12px] text-muted-foreground">Valid to<input type="date" value={exemptForm.valid_to} onChange={(e) => setExemptForm({ ...exemptForm, valid_to: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <div className="md:col-span-3"><button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={exemptSaving} onClick={submitExempt}>{exemptSaving ? 'Recording…' : 'Record exemption'}</button></div>
+            <label className="text-[12px] text-muted-foreground">Seller<select value={exemptForm.seller_id} onChange={(e) => setExemptForm({ ...exemptForm, seller_id: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]"><option value="">Choose…</option>{sellers.map((s) => <option key={s.id} value={s.id}>{s.display_name}</option>)}</select></label>
+            <label className="text-[12px] text-muted-foreground">Type<select value={exemptForm.exemption_type} onChange={(e) => setExemptForm({ ...exemptForm, exemption_type: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]"><option value="resale">Resale</option><option value="nonprofit">Nonprofit</option><option value="government">Government</option><option value="tribal">Tribal</option><option value="other">Other</option></select></label>
+            <label className="text-[12px] text-muted-foreground">Status<select value={exemptForm.status} onChange={(e) => setExemptForm({ ...exemptForm, status: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]"><option value="pending_review">Pending review</option><option value="active">Active</option><option value="expired">Expired</option><option value="revoked">Revoked</option></select></label>
+            <label className="text-[12px] text-muted-foreground">Certificate ref<input value={exemptForm.certificate_ref} onChange={(e) => setExemptForm({ ...exemptForm, certificate_ref: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Jurisdiction<input value={exemptForm.jurisdiction} onChange={(e) => setExemptForm({ ...exemptForm, jurisdiction: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Notes<input value={exemptForm.notes} onChange={(e) => setExemptForm({ ...exemptForm, notes: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Valid from<input type="date" value={exemptForm.valid_from} onChange={(e) => setExemptForm({ ...exemptForm, valid_from: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <label className="text-[12px] text-muted-foreground">Valid to<input type="date" value={exemptForm.valid_to} onChange={(e) => setExemptForm({ ...exemptForm, valid_to: e.target.value })} className="mt-1 block w-full rounded-lg border px-2 py-1.5 text-[13px]" /></label>
+            <div className="md:col-span-3"><button className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={exemptSaving} onClick={submitExempt}>{exemptSaving ? 'Recording…' : 'Record exemption'}</button></div>
           </div>
         )}
         {exemptError ? <p className="px-5 py-6 text-[13px] text-red-600">{exemptError}</p> : loading ? <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div> : exemptions.length === 0 ? <p className="px-5 py-6 text-[13px] text-muted-foreground">No seller tax exemptions recorded yet.</p> : (

@@ -136,8 +136,8 @@ export default function ReturnRequestsPage() {
     }
   }
 
-  const btn = "rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+  const btn = "rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+  const inputCls = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
 
   return (
     <div>
@@ -145,7 +145,7 @@ export default function ReturnRequestsPage() {
         title="Return requests"
         description="Requests from customers to send items back — approve, track, receive, and refund them here."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {loading ? (
         <div className="flex min-h-[300px] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -265,13 +265,13 @@ export default function ReturnRequestsPage() {
                   </label>
                   <div className="mt-4 flex gap-2">
                     <button
-                      className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                      className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                       disabled={busyId !== null || !response.trim()}
                       onClick={runDispute}
                     >
                       {busyId ? "Working…" : "Open dispute"}
                     </button>
-                    <button className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
+                    <button className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
                   </div>
                 </>
               ) : panel.mode === "reject" ? (
@@ -283,13 +283,13 @@ export default function ReturnRequestsPage() {
                   </label>
                   <div className="mt-4 flex gap-2">
                     <button
-                      className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50"
+                      className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50"
                       disabled={busyId !== null}
                       onClick={() => runTransition(panel.row, "reject", response)}
                     >
                       {busyId ? "Working…" : "Confirm rejection"}
                     </button>
-                    <button className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
+                    <button className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
                   </div>
                 </>
               ) : (
@@ -319,13 +319,13 @@ export default function ReturnRequestsPage() {
                   </p>
                   <div className="mt-4 flex gap-2">
                     <button
-                      className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                      className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                       disabled={busyId !== null}
                       onClick={runRefund}
                     >
                       {busyId ? "Working…" : "Issue refund"}
                     </button>
-                    <button className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
+                    <button className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
                   </div>
                 </>
               )}

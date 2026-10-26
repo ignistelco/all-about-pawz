@@ -12,7 +12,7 @@ type ABTest = {
   assignment_counts: { control: number; variant: number };
 };
 
-const inputCls = 'rounded-md border px-2 py-1.5 text-[13px] w-full';
+const inputCls = 'rounded-lg border px-2 py-1.5 text-[13px] w-full';
 
 // J2 · A/B tests — prompt experiments over public.ai_ab_tests. Assignment
 // is deterministic (lib/ai/ab-tests.ts); the counts shown are counted
@@ -83,7 +83,7 @@ export default function ABTestsPage() {
     } catch (e: any) { setError(e.message); }
   };
 
-  const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted';
+  const btn = 'rounded-lg border px-2 py-1 text-[12px] font-medium hover:bg-muted';
 
   return (
     <div className="p-6 space-y-6">
@@ -118,7 +118,7 @@ export default function ABTestsPage() {
             <textarea className={inputCls} rows={4} value={form.variant_prompt} onChange={(e) => setForm({ ...form, variant_prompt: e.target.value })} />
           </label>
         </div>
-        <button onClick={create} disabled={saving} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
+        <button onClick={create} disabled={saving} className="mt-3 rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
           {saving ? 'Creating…' : 'Create test (draft)'}
         </button>
       </section>
@@ -158,7 +158,7 @@ export default function ABTestsPage() {
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-1.5">
                       <input
-                        className="rounded-md border px-2 py-1 text-[12px] w-36"
+                        className="rounded-lg border px-2 py-1 text-[12px] w-36"
                         placeholder="subject key"
                         value={probe[t.id]?.subject || ''}
                         onChange={(e) => setProbe((p) => ({ ...p, [t.id]: { subject: e.target.value, result: '' } }))}

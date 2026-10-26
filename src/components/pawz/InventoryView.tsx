@@ -338,7 +338,7 @@ export const InventoryView: React.FC = () => {
               : 'Supplier-fulfilled products. No physical stock held — the supplier ships directly. Bring any of them onto your shelves with Stock In-Store.'}
           </p>
           {/* Tab switcher */}
-          <div className="mt-3 inline-flex rounded-md border border-border overflow-hidden">
+          <div className="mt-3 inline-flex rounded-lg border border-border overflow-hidden">
             <button
               onClick={() => setTab('instore')}
               className={cn(
@@ -363,7 +363,7 @@ export const InventoryView: React.FC = () => {
           onClick={() =>
             setAdder({ q: '', results: [], searching: false, picked: null, qty: '', reorder: '', saving: false, err: null })
           }
-          className="inline-flex items-center gap-2 self-start rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-[13px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-2 self-start rounded-lg bg-primary text-primary-foreground px-4 py-2.5 text-[13px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
         >
           <Plus className="size-4" /> Add Inventory
         </button>
@@ -391,7 +391,7 @@ export const InventoryView: React.FC = () => {
             <p className="text-[12px] text-muted-foreground mt-1">{error}</p>
             <button
               onClick={fetchInventory}
-              className="mt-4 rounded-md bg-primary text-primary-foreground px-4 py-2 text-[12px] font-medium cursor-pointer"
+              className="mt-4 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-[12px] font-medium cursor-pointer"
             >
               Retry
             </button>
@@ -446,7 +446,7 @@ export const InventoryView: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by name or SKU..."
-                    className="bg-background border border-input rounded-md pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
+                    className="bg-background border border-input rounded-lg pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
                   />
                 </div>
                 {tab === 'instore' && (
@@ -455,7 +455,7 @@ export const InventoryView: React.FC = () => {
                       aria-label="Filter by stock status"
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                      className="appearance-none bg-background border border-input hover:border-primary/40 rounded-md pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="appearance-none bg-background border border-input hover:border-primary/40 rounded-lg pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {STATUS_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -472,7 +472,7 @@ export const InventoryView: React.FC = () => {
                       setSearchQuery('');
                       setStatusFilter('all');
                     }}
-                    className="inline-flex items-center gap-1 rounded-md bg-muted hover:bg-accent text-muted-foreground hover:text-accent-foreground h-8 px-2.5 text-[12px] font-medium transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-muted hover:bg-accent text-muted-foreground hover:text-accent-foreground h-8 px-2.5 text-[12px] font-medium transition-colors cursor-pointer"
                   >
                     <X className="size-3.5" />
                     Reset
@@ -485,7 +485,7 @@ export const InventoryView: React.FC = () => {
             </div>
 
             {error && hasLoaded && (
-              <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
+              <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
                 <AlertTriangle className="size-3.5 shrink-0" /> {error}
               </div>
             )}
@@ -594,7 +594,7 @@ export const InventoryView: React.FC = () => {
                               onClick={() =>
                                 setRestock({ item, mode: 'add', qty: '', reorder: String(item.minStock), saving: false, err: null })
                               }
-                              className="inline-flex items-center gap-1 rounded-md h-7 px-2.5 text-[11px] font-medium border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg h-7 px-2.5 text-[11px] font-medium border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
                             >
                               <Plus className="size-3.5" />
                               Restock
@@ -602,7 +602,7 @@ export const InventoryView: React.FC = () => {
                           ) : (
                             <button
                               onClick={() => stockInStore(item)}
-                              className="inline-flex items-center gap-1 rounded-md h-7 px-2.5 text-[11px] font-medium border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg h-7 px-2.5 text-[11px] font-medium border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
                             >
                               <Plus className="size-3.5" />
                               Stock In-Store
@@ -627,7 +627,7 @@ export const InventoryView: React.FC = () => {
                   <button
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
                     disabled={page === 0 || refreshing}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent transition-colors"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent transition-colors"
                   >
                     <ChevronLeft className="size-3.5" /> Prev
                   </button>
@@ -637,7 +637,7 @@ export const InventoryView: React.FC = () => {
                   <button
                     onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
                     disabled={page >= pageCount - 1 || refreshing}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent transition-colors"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent transition-colors"
                   >
                     Next <ChevronRight className="size-3.5" />
                   </button>
@@ -658,12 +658,12 @@ export const InventoryView: React.FC = () => {
                 <p className="text-[12px] text-muted-foreground mt-0.5">{restock.item.name}</p>
                 <p className="text-[11px] text-muted-foreground tabular-nums">{restock.item.sku} · On hand now: {restock.item.currentStock}</p>
               </div>
-              <button onClick={() => setRestock(null)} className="rounded-md p-1 hover:bg-accent cursor-pointer" aria-label="Close">
+              <button onClick={() => setRestock(null)} className="rounded-lg p-1 hover:bg-accent cursor-pointer" aria-label="Close">
                 <X className="size-4" />
               </button>
             </div>
             <div className="space-y-4 p-5">
-              <div className="inline-flex rounded-md border border-border overflow-hidden">
+              <div className="inline-flex rounded-lg border border-border overflow-hidden">
                 <button
                   onClick={() => setRestock({ ...restock, mode: 'add', qty: '' })}
                   className={cn("px-3 py-1.5 text-[12px] font-medium cursor-pointer", restock.mode === 'add' ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}
@@ -688,7 +688,7 @@ export const InventoryView: React.FC = () => {
                   autoFocus
                   value={restock.qty}
                   onChange={(e) => setRestock({ ...restock, qty: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 {restock.mode === 'add' && restock.qty !== '' && Number.isFinite(Number(restock.qty)) && (
                   <span className="mt-1 block text-[11px] text-muted-foreground tabular-nums">
@@ -704,7 +704,7 @@ export const InventoryView: React.FC = () => {
                   step="1"
                   value={restock.reorder}
                   onChange={(e) => setRestock({ ...restock, reorder: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </label>
               {restock.err && (
@@ -716,14 +716,14 @@ export const InventoryView: React.FC = () => {
             <div className="flex justify-end gap-2 border-t border-border p-4">
               <button
                 onClick={() => setRestock(null)}
-                className="rounded-md border border-border bg-background px-4 py-2 text-[12px] font-medium cursor-pointer hover:bg-accent"
+                className="rounded-lg border border-border bg-background px-4 py-2 text-[12px] font-medium cursor-pointer hover:bg-accent"
               >
                 Cancel
               </button>
               <button
                 onClick={saveRestock}
                 disabled={restock.saving}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground px-4 py-2 text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:opacity-90"
               >
                 {restock.saving && <Loader2 className="size-3.5 animate-spin" />}
                 Save stock
@@ -744,7 +744,7 @@ export const InventoryView: React.FC = () => {
                   Find any product in the catalog, enter how many you have, and it goes on your shelves — in the register and the shop, from the same count.
                 </p>
               </div>
-              <button onClick={() => setAdder(null)} className="rounded-md p-1 hover:bg-accent cursor-pointer" aria-label="Close">
+              <button onClick={() => setAdder(null)} className="rounded-lg p-1 hover:bg-accent cursor-pointer" aria-label="Close">
                 <X className="size-4" />
               </button>
             </div>
@@ -757,7 +757,7 @@ export const InventoryView: React.FC = () => {
                   value={adder.q}
                   onChange={(e) => searchPicker(e.target.value)}
                   placeholder="Search the catalog by name or SKU…"
-                  className="w-full rounded-md border border-input bg-background pl-8 pr-3 py-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-input bg-background pl-8 pr-3 py-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
               {adder.searching && (
@@ -766,7 +766,7 @@ export const InventoryView: React.FC = () => {
                 </p>
               )}
               {!adder.picked && adder.results.length > 0 && (
-                <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                   {adder.results.map((p) => (
                     <li key={p.id}>
                       <button
@@ -787,7 +787,7 @@ export const InventoryView: React.FC = () => {
               )}
               {adder.picked && (
                 <div className="space-y-4">
-                  <div className="rounded-md border border-border bg-muted/30 px-3 py-2.5">
+                  <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
                     <p className="text-[13px] font-medium text-foreground">{adder.picked.name}</p>
                     <p className="text-[11px] text-muted-foreground tabular-nums">
                       {adder.picked.sku} · On hand now: {adder.picked.stock}
@@ -802,7 +802,7 @@ export const InventoryView: React.FC = () => {
                       autoFocus
                       value={adder.qty}
                       onChange={(e) => setAdder({ ...adder, qty: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-[14px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     {adder.qty !== '' && Number.isFinite(Number(adder.qty)) && Number(adder.qty) > 0 && (
                       <span className="mt-1 block text-[11px] text-muted-foreground tabular-nums">
@@ -821,14 +821,14 @@ export const InventoryView: React.FC = () => {
             <div className="flex justify-end gap-2 border-t border-border p-4">
               <button
                 onClick={() => setAdder(null)}
-                className="rounded-md border border-border bg-background px-4 py-2 text-[12px] font-medium cursor-pointer hover:bg-accent"
+                className="rounded-lg border border-border bg-background px-4 py-2 text-[12px] font-medium cursor-pointer hover:bg-accent"
               >
                 Cancel
               </button>
               <button
                 onClick={saveAdder}
                 disabled={!adder.picked || adder.saving}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground px-4 py-2 text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:opacity-90"
               >
                 {adder.saving && <Loader2 className="size-3.5 animate-spin" />}
                 Add to in-store stock

@@ -114,7 +114,7 @@ export default function PrivacyAppealsSection() {
           {requests.map((r) => {
             const existing = appealFor(r.ticket_ref)
             return (
-              <div key={r.id} className="rounded-md border p-4">
+              <div key={r.id} className="rounded-lg border p-4">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium capitalize">{r.request_type} request</span>
                   <span className="text-muted-foreground">{r.ticket_ref}</span>
@@ -142,12 +142,12 @@ export default function PrivacyAppealsSection() {
                       onChange={(e) => setDrafts((d) => ({ ...d, [r.id]: e.target.value }))}
                       rows={3}
                       placeholder="Why should this outcome be reconsidered?"
-                      className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+                      className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
                     />
                     <button
                       onClick={() => fileAppeal(r)}
                       disabled={filing === r.id}
-                      className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                     >
                       {filing === r.id ? "Filing…" : "Appeal this outcome"}
                     </button>

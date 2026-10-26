@@ -18,7 +18,7 @@ import {
 type Template = Record<string, unknown> & { id: string; seller_id: string | null }
 type TemplatesData = { templates: Template[] }
 
-const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
 
 export default function EmailTemplatesPage() {
   const { data, loading, error, reload } = useSellerApi<TemplatesData>("/api/seller/messages/templates")
@@ -85,7 +85,7 @@ export default function EmailTemplatesPage() {
         title="Email templates"
         description="Reusable messages for buyer conversations. Save a template here, then pick it in the Inbox to fill a reply."
       />
-      {notice && <p className="rounded-md bg-muted px-3 py-2 text-sm">{notice}</p>}
+      {notice && <p className="rounded-lg bg-muted px-3 py-2 text-sm">{notice}</p>}
 
       <form onSubmit={save} className="space-y-3 rounded-xl border bg-card p-6">
         <h2 className="flex items-center gap-2 font-semibold">
@@ -106,11 +106,11 @@ export default function EmailTemplatesPage() {
           <textarea required value={body} onChange={(e) => setBody(e.target.value)} rows={6} className={inputCls} placeholder="Write the message buyers will receive…" />
         </label>
         <div className="flex gap-2">
-          <button type="submit" disabled={busy || !name.trim() || !body.trim()} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+          <button type="submit" disabled={busy || !name.trim() || !body.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
             {busy ? "Saving…" : editingId ? "Save changes" : "Create template"}
           </button>
           {editingId && (
-            <button type="button" onClick={resetForm} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">Cancel edit</button>
+            <button type="button" onClick={resetForm} className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted">Cancel edit</button>
           )}
         </div>
       </form>
@@ -143,13 +143,13 @@ export default function EmailTemplatesPage() {
                 <p className="whitespace-pre-wrap text-sm text-muted-foreground">{field(t, "body")}</p>
                 {own && (
                   <div className="flex gap-2 pt-1">
-                    <button type="button" disabled={busy} onClick={() => startEdit(t)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                    <button type="button" disabled={busy} onClick={() => startEdit(t)} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
                       <Pencil className="h-3 w-3" /> Edit
                     </button>
-                    <button type="button" disabled={busy} onClick={() => act(t, "toggle")} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                    <button type="button" disabled={busy} onClick={() => act(t, "toggle")} className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
                       {t.is_active === true ? "Deactivate" : "Activate"}
                     </button>
-                    <button type="button" disabled={busy} onClick={() => act(t, "delete")} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50">
+                    <button type="button" disabled={busy} onClick={() => act(t, "delete")} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50">
                       <Trash2 className="h-3 w-3" /> Delete
                     </button>
                   </div>

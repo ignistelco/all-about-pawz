@@ -99,14 +99,14 @@ function CoverTile({ title, coverUrl, size = 'md' }: { title: string; coverUrl: 
   if (coverUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={coverUrl} alt="" className={cn('shrink-0 rounded-md border object-cover', cls)} />
+      <img src={coverUrl} alt="" className={cn('shrink-0 rounded-lg border object-cover', cls)} />
     );
   }
   return (
     <span
       aria-hidden="true"
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-md border bg-primary/10 font-bold text-primary',
+        'flex shrink-0 items-center justify-center rounded-lg border bg-primary/10 font-bold text-primary',
         cls,
       )}
     >

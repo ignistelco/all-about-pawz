@@ -19,7 +19,7 @@
 // Auth gating lives in the layout; a mid-visit 401 shows a sign-in card.
 // Design: salon tokens — cream surfaces, ink text, gold accents, white cards
 // with border-ink/10. Playfair headings via inline var(--font-display) (the
-// .pawz-theme scope forces Hanken on h1–h5, so a class alone is not enough
+// .pawz-theme scope forces the Ads display face (Questrial) on h1–h5, so a class alone is not enough
 // inside the portal).
 // ============================================================================
 
@@ -581,13 +581,13 @@ export default function CustomerPetsPage() {
                               type="button"
                               onClick={() => setViewerUrl(u)}
                               aria-label={`View ${pet.name}'s vaccination record photo`}
-                              className="block w-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-deep rounded-md"
+                              className="block w-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-deep rounded-lg"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={u}
                                 alt={`${pet.name} vaccination record`}
-                                className="h-20 w-full rounded-md border border-ink/10 object-cover"
+                                className="h-20 w-full rounded-lg border border-ink/10 object-cover"
                               />
                             </button>
                             <button
@@ -611,7 +611,7 @@ export default function CustomerPetsPage() {
                     )}
 
                     <label
-                      className={`mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-gold/50 bg-cream px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-gold-deep transition-colors hover:border-gold-deep hover:bg-gold-light/30 ${
+                      className={`mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/50 bg-cream px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-gold-deep transition-colors hover:border-gold-deep hover:bg-gold-light/30 ${
                         uploadingFor === pet.id ? 'pointer-events-none opacity-60' : ''
                       }`}
                     >
@@ -651,14 +651,14 @@ export default function CustomerPetsPage() {
                         onChange={(e) => setNotesDraft((m) => ({ ...m, [pet.id]: e.target.value }))}
                         placeholder="e.g. Rabies due March 2027 — Dr. Nguyen, Pacific Vet"
                         rows={2}
-                        className="mt-1 w-full rounded-md border border-ink/15 bg-white p-2 text-[12px] text-ink placeholder:text-ink-soft/60 focus:border-gold-deep focus:outline-none"
+                        className="mt-1 w-full rounded-lg border border-ink/15 bg-white p-2 text-[12px] text-ink placeholder:text-ink-soft/60 focus:border-gold-deep focus:outline-none"
                       />
                       <Button
                         variant="outline"
                         size="sm"
                         disabled={notesUnchanged || savingNotesFor === pet.id}
                         onClick={() => saveNotes(pet)}
-                        className="mt-1.5 h-8 rounded-md border-ink/20 px-3 text-[11px] font-semibold text-ink"
+                        className="mt-1.5 h-8 rounded-lg border-ink/20 px-3 text-[11px] font-semibold text-ink"
                       >
                         {savingNotesFor === pet.id && <Loader2 className="size-3 animate-spin" />}
                         Save notes
@@ -790,7 +790,7 @@ export default function CustomerPetsPage() {
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="Bella"
-                className="h-11 rounded-md border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
+                className="h-11 rounded-lg border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
               />
             </div>
             <div className="space-y-2">
@@ -806,7 +806,7 @@ export default function CustomerPetsPage() {
                 breedId={form.breedId}
                 onChange={(breedName, breedId) => setForm((f) => ({ ...f, breedName, breedId }))}
                 placeholder="Goldendoodle, Lab, rescue mix…"
-                className="h-11 rounded-md border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
+                className="h-11 rounded-lg border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -825,7 +825,7 @@ export default function CustomerPetsPage() {
                   type="date"
                   value={form.birthDate}
                   onChange={(e) => setForm((f) => ({ ...f, birthDate: e.target.value }))}
-                  className="h-11 rounded-md border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
+                  className="h-11 rounded-lg border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
                 />
               </div>
               <div className="space-y-2">
@@ -845,13 +845,13 @@ export default function CustomerPetsPage() {
                   value={form.weightLbs}
                   onChange={(e) => setForm((f) => ({ ...f, weightLbs: e.target.value }))}
                   placeholder="28"
-                  className="h-11 rounded-md border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
+                  className="h-11 rounded-lg border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
                 />
               </div>
             </div>
 
             {formError && (
-              <p className="rounded-md border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
+              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
                 {formError}
               </p>
             )}

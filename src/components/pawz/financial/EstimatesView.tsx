@@ -187,7 +187,7 @@ export const EstimatesView: React.FC = () => {
           <p className="text-[13px] text-muted-foreground mt-1">Quotes sent to customers before work is approved.</p>
         </div>
         <button onClick={openCreate}
-          className="inline-flex items-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+          className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
           <Plus className="size-4" /> New Estimate
         </button>
       </div>

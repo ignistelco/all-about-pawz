@@ -83,18 +83,18 @@ export default function TelemedProtocolsPage() {
         <button
           type="button"
           onClick={() => setOpen(null)}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 hover:text-zinc-900"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900"
         >
           <ArrowLeft className="h-4 w-4" /> All protocols
         </button>
-        <h1 className="mt-4 text-2xl font-semibold text-zinc-900">{open.title}</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <h1 className="mt-4 text-2xl font-semibold text-neutral-900">{open.title}</h1>
+        <p className="mt-1 text-sm text-neutral-500">
           {open.category ? `${open.category} · ` : ''}
           {open.species.length ? `Species: ${open.species.join(', ')} · ` : ''}
           {open.source ? `Source: ${open.source} · ` : ''}
           Updated {new Date(open.updatedAt).toLocaleDateString('en-US')}
         </p>
-        <div className="mt-6 space-y-4 text-sm leading-6 text-zinc-800">
+        <div className="mt-6 space-y-4 text-sm leading-6 text-neutral-800">
           {open.content.split(/\n{2,}/).map((para, i) => (
             <p key={i} className="whitespace-pre-wrap">{para}</p>
           ))}
@@ -106,10 +106,10 @@ export default function TelemedProtocolsPage() {
   return (
     <div className="mx-auto max-w-4xl p-6">
       <div className="flex items-center gap-2">
-        <BookOpen className="h-6 w-6 text-zinc-700" />
-        <h1 className="text-2xl font-semibold text-zinc-900">Clinical protocols</h1>
+        <BookOpen className="h-6 w-6 text-neutral-700" />
+        <h1 className="text-2xl font-semibold text-neutral-900">Clinical protocols</h1>
       </div>
-      <p className="mt-1 text-sm text-zinc-500">
+      <p className="mt-1 text-sm text-neutral-500">
         The protocol library the triage engine grounds its dispositions on — the same
         documents, readable. When a triage record names a retrieved document, this is
         where you read it in full.
@@ -117,19 +117,19 @@ export default function TelemedProtocolsPage() {
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <label className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-neutral-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search protocols…"
-            className="w-64 rounded-lg border border-zinc-300 py-2 pl-9 pr-3 text-sm"
+            className="w-64 rounded-lg border border-neutral-300 py-2 pl-9 pr-3 text-sm"
           />
         </label>
         <button
           type="button"
           onClick={() => setCategory('')}
           className={`rounded-full px-3 py-1 text-xs font-medium ${
-            category === '' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-zinc-100 text-zinc-600'
+            category === '' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-neutral-100 text-neutral-600'
           }`}
         >
           All categories
@@ -140,7 +140,7 @@ export default function TelemedProtocolsPage() {
             type="button"
             onClick={() => setCategory(c)}
             className={`rounded-full px-3 py-1 text-xs font-medium ${
-              category === c ? 'bg-brand-teal/10 text-brand-teal' : 'bg-zinc-100 text-zinc-600'
+              category === c ? 'bg-brand-teal/10 text-brand-teal' : 'bg-neutral-100 text-neutral-600'
             }`}
           >
             {c}
@@ -155,32 +155,32 @@ export default function TelemedProtocolsPage() {
       ) : null}
 
       {protocols === null ? (
-        <p className="mt-6 text-sm text-zinc-500">Loading the library…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading the library…</p>
       ) : protocols.length === 0 ? (
-        <p className="mt-6 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-6 text-center text-sm text-zinc-500">
+        <p className="mt-6 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
           No active protocols match. The library holds the documents the knowledge
           pipeline has authored and activated — nothing is listed here that the
           engine cannot also retrieve.
         </p>
       ) : (
-        <ul className="mt-6 divide-y divide-zinc-100 rounded-lg border border-zinc-200">
+        <ul className="mt-6 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
           {protocols.map((p) => (
             <li key={p.id}>
               <button
                 type="button"
                 disabled={opening}
                 onClick={() => openProtocol(p.id)}
-                className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-zinc-50 disabled:opacity-60"
+                className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-neutral-50 disabled:opacity-60"
               >
                 <span>
-                  <span className="block text-sm font-medium text-zinc-900">{p.title}</span>
-                  <span className="mt-0.5 block text-xs text-zinc-500">
+                  <span className="block text-sm font-medium text-neutral-900">{p.title}</span>
+                  <span className="mt-0.5 block text-xs text-neutral-500">
                     {p.category ? `${p.category} · ` : ''}
                     {p.species.length ? `${p.species.join(', ')} · ` : ''}
                     Updated {new Date(p.updatedAt).toLocaleDateString('en-US')}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs font-medium text-zinc-400">Read →</span>
+                <span className="shrink-0 text-xs font-medium text-neutral-400">Read →</span>
               </button>
             </li>
           ))}

@@ -422,7 +422,7 @@ function RowActions({
           type="button"
           disabled={busy !== null}
           onClick={() => run(a)}
-          className="rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+          className="rounded-lg border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
         >
           {busy === a ? "Working…" : LABELS[a] ?? a}
         </button>
@@ -554,7 +554,7 @@ function SoapEditor({
                   setSoap((cur) => (cur ? { ...cur, [f.key]: e.target.value } : cur))
                 }
                 rows={2}
-                className="mt-0.5 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground"
+                className="mt-0.5 w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-foreground"
               />
             </label>
           ))}
@@ -563,7 +563,7 @@ function SoapEditor({
               type="button"
               disabled={busy}
               onClick={() => save(false)}
-              className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
             >
               {busy ? "Saving…" : "Save notes"}
             </button>
@@ -571,7 +571,7 @@ function SoapEditor({
               type="button"
               disabled={busy}
               onClick={() => save(true)}
-              className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
             >
               Save &amp; finalize
             </button>
@@ -631,14 +631,14 @@ function LeadRespond({
         onChange={(e) => setNotes(e.target.value)}
         rows={3}
         placeholder="Your response to the pet owner — next steps, what to watch for, when to come in."
-        className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground"
+        className="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-foreground"
       />
       <div className="pt-2">
         <button
           type="button"
           disabled={busy || !notes.trim()}
           onClick={send}
-          className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
         >
           {busy ? "Recording…" : "Record response"}
         </button>

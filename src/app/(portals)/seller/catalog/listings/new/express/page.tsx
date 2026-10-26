@@ -57,9 +57,9 @@ export default function ExpressListingPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border bg-card p-6">
         {error && (
-          <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div>
+          <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>
         )}
-        <div className="flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
           <Zap className="h-4 w-4 text-primary" />
           Only name, price, and category are required — description, brand, and SKU can be added later.
         </div>
@@ -69,7 +69,7 @@ export default function ExpressListingPage() {
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             placeholder="e.g. Organic Chicken Dog Treats"
           />
         </div>
@@ -82,7 +82,7 @@ export default function ExpressListingPage() {
             min="0"
             value={form.price}
             onChange={(e) => setForm({ ...form, price: e.target.value })}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             placeholder="0.00"
           />
         </div>
@@ -93,7 +93,7 @@ export default function ExpressListingPage() {
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {saving ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Quick-Add Listing"}
         </button>

@@ -205,7 +205,7 @@ export const BillsView: React.FC = () => {
                           <span className="text-[11px] font-semibold text-success">Paid in full</span>
                         ) : (
                           <button onClick={() => { setPayFor(payFor === b.id ? null : b.id); setPayAmount(remainingOf(b).toFixed(2)); setPayMsg(null); }}
-                            className="px-2.5 py-1 border border-border rounded-md text-[11px] font-medium hover:bg-muted cursor-pointer">
+                            className="px-2.5 py-1 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer">
                             Record Payment
                           </button>
                         )}
@@ -218,12 +218,12 @@ export const BillsView: React.FC = () => {
                             <div>
                               <label className="block text-[10px] uppercase text-muted-foreground mb-1">Amount ($)</label>
                               <input value={payAmount} onChange={(e) => setPayAmount(e.target.value)}
-                                className="border border-border rounded-md px-2 py-1.5 text-[12px] w-28" type="text" inputMode="decimal" />
+                                className="border border-border rounded-lg px-2 py-1.5 text-[12px] w-28" type="text" inputMode="decimal" />
                             </div>
                             <div>
                               <label className="block text-[10px] uppercase text-muted-foreground mb-1">Method</label>
                               <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}
-                                className="border border-border rounded-md px-2 py-1.5 text-[12px]">
+                                className="border border-border rounded-lg px-2 py-1.5 text-[12px]">
                                 <option value="bank_transfer">Bank transfer</option>
                                 <option value="card">Card</option>
                                 <option value="check">Check</option>
@@ -231,7 +231,7 @@ export const BillsView: React.FC = () => {
                               </select>
                             </div>
                             <button onClick={() => submitPayment(b)} disabled={payBusy}
-                              className="bg-primary text-primary-foreground px-3 py-1.5 rounded-md text-[12px] font-semibold disabled:opacity-50 cursor-pointer">
+                              className="bg-primary text-primary-foreground px-3 py-1.5 rounded-lg text-[12px] font-semibold disabled:opacity-50 cursor-pointer">
                               {payBusy ? 'Recording…' : 'Record Payment'}
                             </button>
                             <span className="text-[11px] text-muted-foreground">Posts to acct_ap_payments as AP-##### · settles {b.po_number} when the balance reaches $0.</span>

@@ -42,7 +42,7 @@ interface LmsAiDraftPanelProps {
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
 const inputCls =
-  'w-full rounded-md border border-border bg-background px-2.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground';
+  'w-full rounded-lg border border-border bg-background px-2.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground';
 const labelCls = 'block text-[12.5px] font-medium text-foreground';
 
 export function LmsAiDraftPanel({ onApply }: LmsAiDraftPanelProps) {
@@ -196,7 +196,7 @@ export function LmsAiDraftPanel({ onApply }: LmsAiDraftPanelProps) {
           type="button"
           onClick={generate}
           disabled={generating}
-          className="rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+          className="rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
         >
           {generating ? 'Drafting…' : draft ? 'Generate a new draft' : 'Generate draft'}
         </button>
@@ -260,7 +260,7 @@ export function LmsAiDraftPanel({ onApply }: LmsAiDraftPanelProps) {
           )}
 
           {draft.authorNotes && (
-            <div className="rounded-md bg-muted/60 p-3">
+            <div className="rounded-lg bg-muted/60 p-3">
               <h4 className="text-[12.5px] font-semibold text-foreground">Review before publishing</h4>
               <div className="mt-1 space-y-2 text-[12.5px] leading-relaxed text-muted-foreground">
                 {draft.authorNotes.split(/\n\s*\n|\n/).filter(Boolean).map((line, i) => (
@@ -277,7 +277,7 @@ export function LmsAiDraftPanel({ onApply }: LmsAiDraftPanelProps) {
                 onApply(draft);
                 setApplied(true);
               }}
-              className="rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90"
+              className="rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90"
             >
               Apply to lesson form
             </button>

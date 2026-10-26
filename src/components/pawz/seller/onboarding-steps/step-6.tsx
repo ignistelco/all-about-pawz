@@ -140,7 +140,7 @@ export default function Step6Page() {
       submitLabel="Continue"
     >
       <div className="space-y-4">
-        <div className="rounded-md border p-4">
+        <div className="rounded-lg border p-4">
           <p className="text-sm font-semibold">One product at a time</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Prefer to start with a single product? The listing builder walks one product through
@@ -149,12 +149,12 @@ export default function Step6Page() {
           </p>
           <a
             href="/seller/catalog/listings/new/single"
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             Add a single listing
           </a>
         </div>
-        <div className="rounded-md border p-4">
+        <div className="rounded-lg border p-4">
           <p className="text-sm font-semibold">Spreadsheet format</p>
           <p className="mt-1 text-xs text-muted-foreground">
             CSV with a header row carrying the canonical columns:{" "}
@@ -167,12 +167,12 @@ export default function Step6Page() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <a
               href="/api/seller/imports/template"
-              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               <Download className="h-4 w-4" />
               Download the template
             </a>
-            <label className="cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            <label className="cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">
               Choose CSV
               <input
                 ref={fileRef}
@@ -192,7 +192,7 @@ export default function Step6Page() {
                 columns are sent for validation, nothing is trimmed in the browser.
               </p>
               {dryRun && (
-                <div className="mt-3 rounded-md bg-muted/50 p-3 text-sm">
+                <div className="mt-3 rounded-lg bg-muted/50 p-3 text-sm">
                   <p className="flex items-center gap-1.5 font-medium">
                     <ShieldCheck className="h-4 w-4" /> Validation (dry run — nothing was written)
                   </p>
@@ -222,7 +222,7 @@ export default function Step6Page() {
                   type="button"
                   onClick={runValidate}
                   disabled={busy !== null}
-                  className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
                 >
                   {busy === "validate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                   Validate (dry run)
@@ -232,7 +232,7 @@ export default function Step6Page() {
                   onClick={runImport}
                   disabled={busy !== null || !dryRun}
                   title={!dryRun ? "Validate first — the import button unlocks after a dry run" : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
                   {busy === "import" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                   Run import
@@ -249,7 +249,7 @@ export default function Step6Page() {
 
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
           {result && (
-            <div className="mt-3 rounded-md bg-muted/50 p-3 text-sm">
+            <div className="mt-3 rounded-lg bg-muted/50 p-3 text-sm">
               <p className="font-medium">
                 Import recorded: {result.success} of {result.total} items imported
                 {result.errors.length > 0 ? `, ${result.errors.length} failed` : ""}.

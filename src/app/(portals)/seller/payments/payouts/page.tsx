@@ -158,14 +158,14 @@ export default function PayoutsPage() {
                   value={amount}
                   placeholder={available.toFixed(2)}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="w-40 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  className="w-40 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                 />
               </label>
               <button
                 type="button"
                 onClick={requestPayout}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
                 Request payout
@@ -175,7 +175,7 @@ export default function PayoutsPage() {
           </>
         )}
         {requestError && <p className="mt-3 text-sm text-destructive">{requestError}</p>}
-        {notice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+        {notice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       </div>
 
       {openDisputes.length > 0 && (

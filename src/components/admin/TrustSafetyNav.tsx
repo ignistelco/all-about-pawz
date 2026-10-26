@@ -129,7 +129,7 @@ export default function TrustSafetyNav() {
             <Link
               key={l.label}
               href={l.href}
-              className={`px-2.5 py-1 rounded-md text-[12px] font-medium border transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                 l.match(pathname, type)
                   ? 'bg-muted border-foreground/40 text-foreground'
                   : 'border-border/60 text-muted-foreground hover:text-foreground'

@@ -168,7 +168,7 @@ export default function CatalogCategoriesPage() {
       </div>
 
       {toast && (
-        <div className="rounded-md border border-border bg-card px-3 py-2 text-sm">{toast}</div>
+        <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm">{toast}</div>
       )}
 
       {/* Category tree */}

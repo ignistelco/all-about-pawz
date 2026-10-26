@@ -97,19 +97,19 @@ export default function LowStockPage() {
               value={thresholdInput}
               onChange={(e) => setThresholdInput(e.target.value)}
               placeholder={String(threshold)}
-              className="w-32 rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-32 rounded-lg border bg-background px-3 py-2 text-sm"
             />
           </label>
           <button
             type="button"
             onClick={saveThreshold}
             disabled={savingThreshold || thresholdInput === ""}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {savingThreshold ? "Saving…" : "Save threshold"}
           </button>
         </div>
-        {thresholdNotice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{thresholdNotice}</p>}
+        {thresholdNotice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{thresholdNotice}</p>}
       </div>
 
     <SellerTable

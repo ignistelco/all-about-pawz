@@ -41,7 +41,7 @@ const LEVEL_STYLES: Record<string, string> = {
 
 const ROLE_BADGES: Record<string, string> = {
   owner: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  internal_employee: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
+  internal_employee: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200',
   franchise_owner: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
   franchise_employee: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
   seller: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',

@@ -99,7 +99,7 @@ export default function InboxPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search conversations"
-              className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="w-full rounded-lg border bg-background py-2 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
             />
           </div>
         </div>
@@ -190,7 +190,7 @@ export default function InboxPage() {
                       if (t) setReply(field(t, "body"))
                       e.target.value = ""
                     }}
-                    className="rounded-md border bg-background px-2 py-1 text-xs outline-none focus:border-primary"
+                    className="rounded-lg border bg-background px-2 py-1 text-xs outline-none focus:border-primary"
                   >
                     <option value="" disabled>Choose a template…</option>
                     {templates.map((t) => (
@@ -205,13 +205,13 @@ export default function InboxPage() {
                   onChange={(e) => setReply(e.target.value)}
                   rows={2}
                   placeholder="Write a reply…"
-                  className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  className="flex-1 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                 />
                 <button
                   type="button"
                   onClick={send}
                   disabled={sending || !reply.trim()}
-                  className="inline-flex items-center gap-1.5 self-end rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 self-end rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
                   {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                   Send

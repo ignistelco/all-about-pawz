@@ -67,7 +67,7 @@ export default function RefundsPage() {
     }
   }
 
-  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
 
   return (
     <div>
@@ -75,7 +75,7 @@ export default function RefundsPage() {
         title="Refunds"
         description="Every refund and adjustment issued against your orders."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mb-6 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">Issue an adjustment</h2>
@@ -124,7 +124,7 @@ export default function RefundsPage() {
         <button
           onClick={issueAdjustment}
           disabled={saving}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" />} Issue adjustment
         </button>

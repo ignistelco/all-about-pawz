@@ -58,7 +58,7 @@ export default function DisputesPage() {
     }
   }
 
-  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
 
   return (
     <div>
@@ -66,7 +66,7 @@ export default function DisputesPage() {
         title="Disputes"
         description="Chargebacks and payment disputes filed against your orders. Respond with evidence: for a Stripe chargeback it is submitted to Stripe itself; for a platform-side case it is kept on the case record."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {loading ? (
         <div className="flex min-h-[300px] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -131,7 +131,7 @@ export default function DisputesPage() {
                   {isOpenDispute(d) && (
                     <button
                       onClick={() => { setOpenId(expanded ? null : id); setEvidenceUrl(""); setNotes("") }}
-                      className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                      className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
                     >
                       {expanded ? "Close" : "Respond with evidence"}
                     </button>
@@ -150,7 +150,7 @@ export default function DisputesPage() {
                     <button
                       onClick={() => respond(id)}
                       disabled={busy || (!evidenceUrl.trim() && !notes.trim())}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                     >
                       {busy && <Loader2 className="h-4 w-4 animate-spin" />} Submit response
                     </button>

@@ -136,7 +136,7 @@ export default function VetDashboardPage() {
             {data.actions.map((a) => (
               <li
                 key={a.key}
-                className="flex items-center justify-between rounded-md border border-border px-3 py-2"
+                className="flex items-center justify-between rounded-lg border border-border px-3 py-2"
               >
                 <span className="font-mono text-[12px] text-foreground">{a.key}</span>
                 <span

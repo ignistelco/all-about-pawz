@@ -230,7 +230,7 @@ export default function LearnMediaPage() {
                           <button
                             type="button"
                             onClick={() => setScormOpen(m)}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground hover:opacity-90"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground hover:opacity-90"
                           >
                             <Play className="size-3.5" /> Launch course
                           </button>
@@ -416,7 +416,7 @@ export default function LearnMediaPage() {
               <button
                 type="button"
                 onClick={() => setScormOpen(null)}
-                className="rounded-md border px-3 py-1.5 text-[12px] font-semibold hover:border-primary/50"
+                className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold hover:border-primary/50"
               >
                 Close
               </button>

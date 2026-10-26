@@ -22,7 +22,7 @@ type Thread = {
 type Msg = { id: string; sender_type: string; body: string; created_at: string };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 export default function VetMessagesPage() {
   const [threads, setThreads] = useState<Thread[] | null>(null);
@@ -82,8 +82,8 @@ export default function VetMessagesPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6">
-      <h1 className="text-xl font-semibold text-gray-900">Client Messages</h1>
-      <p className="mt-1 text-sm text-gray-600">
+      <h1 className="text-xl font-semibold text-neutral-900">Client Messages</h1>
+      <p className="mt-1 text-sm text-neutral-600">
         Conversations with your clients between consults. Clients can write to
         you once you have cared for their pets — a consult or an active VCPR.
       </p>
@@ -95,9 +95,9 @@ export default function VetMessagesPage() {
       )}
 
       <div className="mt-5 space-y-3">
-        {threads === null && <p className="text-sm text-gray-500">Loading…</p>}
+        {threads === null && <p className="text-sm text-neutral-500">Loading…</p>}
         {threads !== null && threads.length === 0 && (
-          <div className="rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-600">
+          <div className="rounded-xl border border-neutral-200 bg-white p-5 text-sm text-neutral-600">
             No client conversations yet. When a client writes from their
             Messages page, the thread appears here.
           </div>
@@ -105,26 +105,26 @@ export default function VetMessagesPage() {
         {(threads ?? []).map((t) => {
           const isOpen = openId === t.id;
           return (
-            <div key={t.id} className="rounded-xl border border-gray-200 bg-white">
+            <div key={t.id} className="rounded-xl border border-neutral-200 bg-white">
               <button
                 type="button"
                 onClick={() => (isOpen ? setOpenId(null) : void open(t.id))}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-gray-900">
+                  <span className="block truncate text-sm font-medium text-neutral-900">
                     {t.customer_name || t.customer_email || 'Client'}
                   </span>
-                  <span className="block truncate text-xs text-gray-500">
+                  <span className="block truncate text-xs text-neutral-500">
                     {t.subject || 'Conversation'}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-gray-400">
+                <span className="shrink-0 text-xs text-neutral-400">
                   {t.last_message_at ? new Date(t.last_message_at).toLocaleDateString() : ''}
                 </span>
               </button>
               {isOpen && (
-                <div className="border-t border-gray-100 px-4 py-3">
+                <div className="border-t border-neutral-100 px-4 py-3">
                   <div className="max-h-80 space-y-2 overflow-y-auto">
                     {messages.map((m) => (
                       <div
@@ -132,18 +132,18 @@ export default function VetMessagesPage() {
                         className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
                           m.sender_type === 'vet'
                             ? 'ml-auto bg-teal-700 text-white'
-                            : 'bg-gray-100 text-gray-900'
+                            : 'bg-neutral-100 text-neutral-900'
                         }`}
                       >
                         <p className="whitespace-pre-wrap">{m.body}</p>
-                        <p className={`mt-1 text-[11px] ${m.sender_type === 'vet' ? 'text-teal-100' : 'text-gray-400'}`}>
+                        <p className={`mt-1 text-[11px] ${m.sender_type === 'vet' ? 'text-teal-100' : 'text-neutral-400'}`}>
                           {m.sender_type === 'vet' ? 'You' : t.customer_name || 'Client'} ·{' '}
                           {new Date(m.created_at).toLocaleString()}
                         </p>
                       </div>
                     ))}
                     {messages.length === 0 && (
-                      <p className="text-sm text-gray-500">No messages in this thread yet.</p>
+                      <p className="text-sm text-neutral-500">No messages in this thread yet.</p>
                     )}
                   </div>
                   <div className="mt-3 flex gap-2">

@@ -296,12 +296,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search settings..."
-              className="w-full pl-9 pr-8 h-8 bg-muted/30 border border-border rounded-md text-[13px] focus:bg-card focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full pl-9 pr-8 h-8 bg-muted/30 border border-border rounded-lg text-[13px] focus:bg-card focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
           <button
             onClick={() => navigateToScreen('cms-wizard')}
-            className="inline-flex items-center gap-1.5 px-3 h-8 bg-primary hover:bg-primary/90 text-primary-foreground text-[12px] font-medium rounded-md border border-border cursor-pointer transition-colors duration-150"
+            className="inline-flex items-center gap-1.5 px-3 h-8 bg-primary hover:bg-primary/90 text-primary-foreground text-[12px] font-medium rounded-lg border border-border cursor-pointer transition-colors duration-150"
           >
             <span>Public Wizard</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -327,7 +327,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         key={tab.id}
                         onClick={() => navigateToScreen(tab.id)}
-                        className={`w-full text-left px-3 py-2 text-[13px] font-medium flex items-center justify-between cursor-pointer transition-colors duration-150 rounded-md border ${
+                        className={`w-full text-left px-3 py-2 text-[13px] font-medium flex items-center justify-between cursor-pointer transition-colors duration-150 rounded-lg border ${
                           isTabActive
                             ? 'bg-primary/10 text-primary border-primary/20'
                             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground'

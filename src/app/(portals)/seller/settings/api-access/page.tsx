@@ -185,7 +185,7 @@ export default function ApiAccessPage() {
           <h2 className="flex items-center gap-2 font-semibold">
             <KeyRound className="h-4 w-4" /> API access is included with your account
           </h2>
-          <div className="grid gap-3 rounded-md bg-muted/50 p-4 text-sm">
+          <div className="grid gap-3 rounded-lg bg-muted/50 p-4 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Account type</span>
               <span>{TYPE_LABELS[data.sellerType] || data.sellerType}</span>
@@ -202,7 +202,7 @@ export default function ApiAccessPage() {
             old key revoked); revoke disables a key immediately.
           </p>
           {newSecret && (
-            <div className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-4">
+            <div className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-4">
               <p className="text-sm font-semibold">Your new API key — copy it now</p>
               <code className="block break-all rounded bg-background px-3 py-2 text-xs">{newSecret}</code>
               <p className="text-xs text-muted-foreground">
@@ -224,13 +224,13 @@ export default function ApiAccessPage() {
               type="button"
               disabled={busy}
               onClick={() => void generateKey()}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               <KeyRound className="h-4 w-4" /> Generate API key
             </button>
           </div>
           {(data.keys ?? []).length > 0 && (
-            <ul className="divide-y rounded-md border">
+            <ul className="divide-y rounded-lg border">
               {(data.keys ?? []).map((k) => (
                 <li key={k.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                   <div>

@@ -168,7 +168,7 @@ export default function Step2Page() {
             {ENTITY_TYPES.map((t) => (
               <label
                 key={t.id}
-                className="flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors hover:bg-muted/40 has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5"
+                className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors hover:bg-muted/40 has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5"
               >
                 <input type="radio" name="entity_type" value={t.id} required defaultChecked={seed.entityType === t.id} className="accent-primary" />
                 <span className="text-sm font-medium">{t.label}</span>
@@ -192,7 +192,7 @@ export default function Step2Page() {
             <label
               key={n.id}
               className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors",
+                "flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors",
                 ready[n.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40",
               )}
             >

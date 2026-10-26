@@ -88,7 +88,7 @@ export default function ShippingExceptionsPage() {
         title="Shipping exceptions"
         description="Deliveries that hit a problem — address issues, delays, lost packages."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mb-6 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">Report an exception</h2>
@@ -102,7 +102,7 @@ export default function ShippingExceptionsPage() {
             <select
               value={repOrderId}
               onChange={(e) => setRepOrderId(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             >
               <option value="">No specific order</option>
               {orders.map((o) => (
@@ -117,7 +117,7 @@ export default function ShippingExceptionsPage() {
             <select
               value={repType}
               onChange={(e) => setRepType(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             >
               {EXCEPTION_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>{t.label}</option>
@@ -131,14 +131,14 @@ export default function ShippingExceptionsPage() {
             value={repNotes}
             onChange={(e) => setRepNotes(e.target.value)}
             rows={3}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             placeholder="e.g. Carrier shows the parcel held at the depot since Tuesday — customer is asking for an update."
           />
         </label>
         <button
           onClick={report}
           disabled={reporting}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {reporting && <Loader2 className="h-4 w-4 animate-spin" />} Report exception
         </button>
@@ -180,11 +180,11 @@ export default function ShippingExceptionsPage() {
                   <td className="px-4 py-3 capitalize">{field(e, "status").replace(/_/g, " ")}</td>
                   <td className="px-4 py-3">
                     {String(e.status || "open").toLowerCase() === "resolved" ? (
-                      <button onClick={() => setStatus(e, "reopen")} disabled={busyId !== null} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                      <button onClick={() => setStatus(e, "reopen")} disabled={busyId !== null} className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
                         {busyId === field(e, "id") ? "Working…" : "Reopen"}
                       </button>
                     ) : (
-                      <button onClick={() => setStatus(e, "resolve")} disabled={busyId !== null} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                      <button onClick={() => setStatus(e, "resolve")} disabled={busyId !== null} className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
                         {busyId === field(e, "id") ? "Working…" : "Mark resolved"}
                       </button>
                     )}

@@ -304,7 +304,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
     <div className="p-6 space-y-6 font-bar">
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed top-4 right-4 z-50 bg-card text-foreground border border-border rounded-md shadow-popover px-4 py-2.5 text-[13px] font-medium">
+        <div className="fixed top-4 right-4 z-50 bg-card text-foreground border border-border rounded-lg shadow-popover px-4 py-2.5 text-[13px] font-medium">
           {toastMsg}
         </div>
       )}
@@ -317,7 +317,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
         </div>
         <button
           onClick={() => setShowCreateForm(!showCreateForm)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer"
         >
           <Plus className="size-4" />
           Add Team Member
@@ -339,7 +339,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Jane Smith"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -353,7 +353,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="jane@allaboutpawz.com"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -367,7 +367,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="(214) 555-0000"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -379,7 +379,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                 <select
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value)}
-                  className="w-full pl-9 pr-8 h-9 bg-background border border-input rounded-md text-[13px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring appearance-none"
+                  className="w-full pl-9 pr-8 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring appearance-none"
                 >
                   <option value="owner">Super Admin / Owner</option>
                   <option value="admin">Salon Manager</option>
@@ -405,7 +405,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Leave blank — the invite email lets them set it"
                   autoComplete="new-password"
-                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
               <p className="text-[11px] text-muted-foreground mt-1">
@@ -418,7 +418,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                 type="button"
                 onClick={() => setEnforce2FA(!enforce2FA)}
                 className={cn(
-                  'inline-flex items-center gap-2 h-9 px-3 rounded-md border text-[13px] font-medium cursor-pointer transition-colors',
+                  'inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors',
                   enforce2FA
                     ? 'bg-primary/10 text-primary border-primary/20'
                     : 'border-border text-muted-foreground hover:bg-accent'
@@ -432,13 +432,13 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
           <div className="flex justify-end gap-2 pt-2">
             <button
               onClick={() => setShowCreateForm(false)}
-              className="inline-flex items-center h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer"
+              className="inline-flex items-center h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-accent text-foreground text-[13px] font-medium cursor-pointer"
             >
               Cancel
             </button>
             <button
               onClick={handleCreateUser}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium shadow-card cursor-pointer"
             >
               <Plus className="size-4" />
               Create User
@@ -506,7 +506,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                       <select
                         value={user.role}
                         onChange={(e) => handleUpdateUser(user.userId, { role: e.target.value })}
-                        className="bg-background border border-input rounded-md h-7 px-2 text-[12px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
+                        className="bg-background border border-input rounded-lg h-7 px-2 text-[12px] text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
                       >
                         <option value="owner">Super Admin</option>
                         <option value="admin">Salon Manager</option>
@@ -572,7 +572,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                         {user.status === 'Invited' && (
                           <button
                             onClick={() => handleResendInvite(user.email)}
-                            className="inline-flex items-center justify-center size-7 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer transition-colors"
+                            className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                             title="Re-send invitation email"
                           >
                             <Send className="size-3.5" />
@@ -581,7 +581,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                         {user.scope === 'customer' && user.salonLinked && (
                           <button
                             onClick={() => handleUnlink(user)}
-                            className="inline-flex items-center justify-center size-7 rounded-md hover:bg-warning/10 text-muted-foreground hover:text-warning cursor-pointer transition-colors"
+                            className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-warning/10 text-muted-foreground hover:text-warning cursor-pointer transition-colors"
                             title="Unlink salon record from this login (wrong email join)"
                           >
                             <Link2Off className="size-3.5" />
@@ -589,7 +589,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                         )}
                         <button
                           onClick={() => handleDeleteUser(user.userId)}
-                          className="inline-flex items-center justify-center size-7 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
+                          className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
                           title="Revoke Access"
                         >
                           <Trash2 className="size-3.5" />
@@ -616,7 +616,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                   key={user.userId}
                   onClick={() => fetchUserPermissions(user)}
                   className={cn(
-                    'inline-flex items-center gap-2 rounded-md border px-3 h-8 text-[12px] font-medium cursor-pointer transition-colors',
+                    'inline-flex items-center gap-2 rounded-lg border px-3 h-8 text-[12px] font-medium cursor-pointer transition-colors',
                     selectedPermissionUser?.userId === user.userId
                       ? 'bg-primary/10 text-primary border-primary/20'
                       : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground'
@@ -725,7 +725,7 @@ export const UsersStaffRolesScreen: React.FC<ScreenProps> = ({
                     <td className="p-3 text-center">
                       <button
                         onClick={() => handleResendInvite(user.email)}
-                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-md bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[12px] font-medium cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[12px] font-medium cursor-pointer transition-colors"
                       >
                         <Send className="size-3.5" />
                         Re-send invite

@@ -58,12 +58,12 @@ export default function AccountingCustomersPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search number, name, email…"
-          className="bg-background border border-input rounded-md px-3 h-9 text-[13px] w-full md:w-72"
+          className="bg-background border border-input rounded-lg px-3 h-9 text-[13px] w-full md:w-72"
           type="text"
         />
       </div>
       <div className="p-6">
-        {error && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive mb-4">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive mb-4">{error}</div>}
         <div className="border border-border rounded-xl overflow-x-auto bg-card">
           <table className="w-full text-left text-[13px] border-collapse">
             <thead>

@@ -99,8 +99,8 @@ export function ListingShareIntents({
   }
 
   const cls = compact
-    ? "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-    : "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+    ? "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted"
+    : "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -227,7 +227,7 @@ export function SellerSocialShare({
       <button
         type="button"
         onClick={toggle}
-        className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+        className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         aria-expanded={open}
       >
         <Share2 className="h-4 w-4" /> Promote
@@ -271,7 +271,7 @@ export function SellerSocialShare({
                       <select
                         disabled
                         aria-label="Pinterest board"
-                        className="rounded-md border bg-background px-3 py-2 text-sm opacity-60"
+                        className="rounded-lg border bg-background px-3 py-2 text-sm opacity-60"
                       >
                         <option>
                           {pinState === "expired"
@@ -284,7 +284,7 @@ export function SellerSocialShare({
                       <button
                         type="button"
                         disabled
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#e60023] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#e60023] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                       >
                         <Pin className="h-4 w-4" /> Pinterest
                       </button>
@@ -311,7 +311,7 @@ export function SellerSocialShare({
                     <select
                       value={boardId}
                       onChange={(e) => setBoardId(e.target.value)}
-                      className="rounded-md border bg-background px-3 py-2 text-sm"
+                      className="rounded-lg border bg-background px-3 py-2 text-sm"
                       aria-label="Pinterest board"
                     >
                       {boards.map((b) => (
@@ -325,7 +325,7 @@ export function SellerSocialShare({
                       type="button"
                       onClick={pushPin}
                       disabled={pushing || !boardId}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[#e60023] px-4 py-2 text-sm font-medium text-white hover:bg-[#c8001e] disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#e60023] px-4 py-2 text-sm font-medium text-white hover:bg-[#c8001e] disabled:opacity-50"
                     >
                       {pushing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pin className="h-4 w-4" />}
                       {pushing ? "Pushing…" : "Push pin"}
@@ -363,13 +363,13 @@ export function SellerSocialShare({
                   More ways to promote this listing
                 </p>
                 <div className="flex flex-wrap gap-2 text-sm">
-                  <a href="/seller/social#composer" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                  <a href="/seller/social#composer" className="rounded-lg border px-3 py-1.5 font-medium hover:bg-muted">
                     Compose a social post
                   </a>
-                  <a href="/seller/promotions" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                  <a href="/seller/promotions" className="rounded-lg border px-3 py-1.5 font-medium hover:bg-muted">
                     Promotions &amp; discounts
                   </a>
-                  <a href="/seller/advertising/campaigns" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                  <a href="/seller/advertising/campaigns" className="rounded-lg border px-3 py-1.5 font-medium hover:bg-muted">
                     Advertising campaign
                   </a>
                 </div>

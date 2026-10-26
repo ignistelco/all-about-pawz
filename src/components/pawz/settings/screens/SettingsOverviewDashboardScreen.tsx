@@ -231,7 +231,7 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
                     key={link.id}
                     href={link.url}
                     {...(link.opens_new_tab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className="flex items-center justify-between p-2.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
+                    className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">
                       <ExternalLink className="size-4 text-muted-foreground" />

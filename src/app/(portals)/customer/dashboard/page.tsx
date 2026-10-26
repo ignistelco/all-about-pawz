@@ -1167,7 +1167,7 @@ export default function CustomerDashboardPage() {
                         <button
                           type="button"
                           onClick={() => openEditAddress(a)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-primary px-2 py-1 rounded-md hover:bg-accent transition-colors"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-primary px-2 py-1 rounded-lg hover:bg-accent transition-colors"
                           aria-label="Edit address"
                         >
                           <Pencil className="size-3.5" />
@@ -1176,7 +1176,7 @@ export default function CustomerDashboardPage() {
                         <button
                           type="button"
                           onClick={() => removeAddress(a)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-destructive px-2 py-1 rounded-md hover:bg-accent transition-colors"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-destructive px-2 py-1 rounded-lg hover:bg-accent transition-colors"
                           aria-label="Delete address"
                         >
                           <Trash2 className="size-3.5" />

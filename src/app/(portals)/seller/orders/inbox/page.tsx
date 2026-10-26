@@ -15,7 +15,7 @@ export default function OrdersInboxPage() {
         {/* E.10 — CSV export of this seller's orders (seller-scoped API). */}
         <a
           href="/api/seller/orders/export"
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         >
           <Download className="h-4 w-4" /> Export orders (CSV)
         </a>

@@ -149,13 +149,13 @@ export function nextSortOrder(siblings: Row[]): number {
 // ------------------------------------------------------------------ UI pieces
 
 export const inputCls =
-  'w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
+  'w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
 
 export const btnCls =
-  'rounded-md bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50';
+  'rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50';
 
 export const btnGhostCls =
-  'rounded-md border border-border px-3 py-1.5 text-[12px] font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50';
+  'rounded-lg border border-border px-3 py-1.5 text-[12px] font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50';
 
 export const btnSmallCls =
   'rounded border border-border px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50';

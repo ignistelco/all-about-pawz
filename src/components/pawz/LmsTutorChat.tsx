@@ -260,7 +260,7 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
           <button
             type="button"
             onClick={grantConsent}
-            className="rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90"
+            className="rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90"
           >
             Turn on the AI tutor
           </button>
@@ -286,7 +286,7 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
                   setMessages([]);
                   loadHistory(e.target.value);
                 }}
-                className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -302,7 +302,7 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
                 value={selectedModel}
                 onChange={(e) => void chooseModel(e.target.value)}
                 aria-label="Tutor model"
-                className="min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                className="min-w-0 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
               >
                 <option value="">Automatic (recommended)</option>
                 {models.map((m) => (
@@ -421,7 +421,7 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
               onClick={() => void togglePicker()}
               aria-expanded={pickerOpen}
               aria-label="Attach one of my files"
-              className="shrink-0 rounded-md border border-border px-2.5 py-2 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+              className="shrink-0 rounded-lg border border-border px-2.5 py-2 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
             >
               <Paperclip className="size-4" />
             </button>
@@ -437,13 +437,13 @@ export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
               rows={2}
               maxLength={2000}
               placeholder={course ? `Ask about ${course.title}…` : 'Ask about the course…'}
-              className="min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-[13px] text-foreground"
+              className="min-w-0 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground"
             />
             <button
               type="button"
               onClick={() => send()}
               disabled={sending || !input.trim()}
-              className="shrink-0 rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="shrink-0 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               Ask
             </button>

@@ -329,8 +329,8 @@ function optionsFor(f: UiField, data: ConfigData): { value: string; label: strin
   }
 }
 
-const inputCls = 'w-full rounded-md border border-stone-200 px-2 py-1.5 text-[13px] text-stone-700';
-const labelCls = 'block text-[11px] font-medium uppercase tracking-wide text-stone-400';
+const inputCls = 'w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px] text-neutral-700';
+const labelCls = 'block text-[11px] font-medium uppercase tracking-wide text-neutral-400';
 
 function ResourceSection({ resKey, data, reload }: { resKey: string; data: ConfigData; reload: () => void }) {
   const res = RES[resKey];
@@ -402,11 +402,11 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
     (res.kind === 'config' && !!r.locked_by_master && !data.masterActor);
 
   return (
-    <section className="rounded-lg border border-stone-200 bg-white">
-      <div className="flex items-start justify-between gap-4 border-b border-stone-100 px-4 py-3">
+    <section className="rounded-lg border border-neutral-200 bg-white">
+      <div className="flex items-start justify-between gap-4 border-b border-neutral-100 px-4 py-3">
         <div>
-          <h2 className="text-sm font-semibold text-stone-800">{res.title}</h2>
-          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-stone-500">{res.blurb}</p>
+          <h2 className="text-sm font-semibold text-neutral-800">{res.title}</h2>
+          <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-neutral-500">{res.blurb}</p>
           {readOnly && (
             <p className="mt-1 text-xs font-medium text-amber-700">
               Read-only here — the registry is platform-global and only the master tenant’s desk can change it.
@@ -416,7 +416,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
         {!readOnly && editing === undefined && (
           <button
             onClick={() => openForm(null)}
-            className="flex shrink-0 items-center gap-1 rounded-md bg-orange-600 px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-orange-700"
+            className="flex shrink-0 items-center gap-1 rounded-lg bg-orange-600 px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-orange-700"
           >
             <Plus className="h-3.5 w-3.5" /> Add
           </button>
@@ -424,16 +424,16 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
       </div>
 
       {error && (
-        <div className="mx-4 mt-3 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>
+        <div className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>
       )}
 
       {editing !== undefined && (
-        <div className="border-b border-stone-100 px-4 py-3">
+        <div className="border-b border-neutral-100 px-4 py-3">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-[13px] font-semibold text-stone-700">
+            <h3 className="text-[13px] font-semibold text-neutral-700">
               {editing ? `Edit — ${res.summary(editing)}` : `New ${res.title.replace(/s$/, '')}`}
             </h3>
-            <button onClick={() => setEditing(undefined)} className="text-stone-400 hover:text-stone-600">
+            <button onClick={() => setEditing(undefined)} className="text-neutral-400 hover:text-neutral-600">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -472,7 +472,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                     />
                   )}
                   {f.key === 'event_kind' && (
-                    <p className="mt-1 text-[11px] text-stone-400">Known kinds: {EVENT_KIND_SUGGESTIONS.join(' · ')}</p>
+                    <p className="mt-1 text-[11px] text-neutral-400">Known kinds: {EVENT_KIND_SUGGESTIONS.join(' · ')}</p>
                   )}
                 </div>
               );
@@ -485,7 +485,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                     <option value="tenant">Tenant (this desk’s tenant)</option>
                     {data.masterActor && <option value="master">Master (platform default)</option>}
                   </select>
-                  <p className="mt-1 text-[11px] leading-snug text-stone-400">
+                  <p className="mt-1 text-[11px] leading-snug text-neutral-400">
                     Master rows are the defaults every tenant inherits; tenant rows refine them for one tenant.
                   </p>
                 </div>
@@ -504,13 +504,13 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
           <div className="mt-3 flex gap-2">
             <button
               onClick={submit} disabled={busy}
-              className="rounded-md bg-orange-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-orange-700 disabled:opacity-50"
+              className="rounded-lg bg-orange-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-orange-700 disabled:opacity-50"
             >
               {busy ? 'Saving…' : editing ? 'Save changes' : 'Create'}
             </button>
             <button
               onClick={() => setEditing(undefined)}
-              className="rounded-md bg-stone-100 px-3 py-1.5 text-[13px] text-stone-600 hover:bg-stone-200"
+              className="rounded-lg bg-neutral-100 px-3 py-1.5 text-[13px] text-neutral-600 hover:bg-neutral-200"
             >
               Cancel
             </button>
@@ -519,22 +519,22 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
       )}
 
       {rows.length === 0 ? (
-        <p className="px-4 py-4 text-[13px] text-stone-400">
+        <p className="px-4 py-4 text-[13px] text-neutral-400">
           Nothing configured yet — the engines read an empty table here, so nothing fires from this family until a row exists.
         </p>
       ) : (
-        <ul className="divide-y divide-stone-100">
+        <ul className="divide-y divide-neutral-100">
           {rows.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
               <div className="min-w-0">
-                <p className="truncate text-[13px] font-medium text-stone-700">{res.summary(r)}</p>
-                <p className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-stone-400">
+                <p className="truncate text-[13px] font-medium text-neutral-700">{res.summary(r)}</p>
+                <p className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-neutral-400">
                   {res.kind === 'config' && (
-                    <span className={`rounded px-1.5 py-0.5 ${r.scope === 'master' ? 'bg-violet-100 text-violet-700' : 'bg-stone-100 text-stone-500'}`}>
+                    <span className={`rounded px-1.5 py-0.5 ${r.scope === 'master' ? 'bg-violet-100 text-violet-700' : 'bg-neutral-100 text-neutral-500'}`}>
                       {r.scope === 'master' ? 'Master default' : 'Tenant'}
                     </span>
                   )}
-                  {r.is_active === false && <span className="rounded bg-stone-200 px-1.5 py-0.5 text-stone-500">Inactive</span>}
+                  {r.is_active === false && <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-neutral-500">Inactive</span>}
                   {!!r.locked_by_master && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">Locked by master</span>}
                   {r.locked === true && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">Locked</span>}
                   {!!r.is_default && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700">Default</span>}
@@ -545,14 +545,14 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                 <div className="flex shrink-0 gap-1.5">
                   <button
                     onClick={() => openForm(r)}
-                    className="rounded-md bg-stone-100 px-2 py-1 text-xs text-stone-600 hover:bg-stone-200"
+                    className="rounded-lg bg-neutral-100 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-200"
                   >
                     Edit
                   </button>
                   {res.deleteMode === 'deactivate' && r.is_active !== false && (
                     <button
                       onClick={() => act(r, 'toggle')}
-                      className="rounded-md bg-stone-100 px-2 py-1 text-xs text-stone-600 hover:bg-stone-200"
+                      className="rounded-lg bg-neutral-100 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-200"
                     >
                       Deactivate
                     </button>
@@ -560,7 +560,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                   {res.deleteMode === 'deactivate' && r.is_active === false && (
                     <button
                       onClick={() => act(r, 'toggle')}
-                      className="rounded-md bg-stone-100 px-2 py-1 text-xs text-stone-600 hover:bg-stone-200"
+                      className="rounded-lg bg-neutral-100 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-200"
                     >
                       Reactivate
                     </button>
@@ -568,7 +568,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                   {res.deleteMode === 'delete' && (
                     <button
                       onClick={() => act(r, 'remove')}
-                      className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-600 hover:bg-red-100"
+                      className="rounded-lg bg-red-50 px-2 py-1 text-xs text-red-600 hover:bg-red-100"
                     >
                       Delete
                     </button>
@@ -609,19 +609,19 @@ export default function SupportConfigPage() {
   return (
     <div className="mx-auto max-w-6xl p-4 lg:p-6">
       <div className="mb-4 flex items-center gap-3">
-        <Link href="/admin/messages" className="flex items-center gap-1 text-[13px] text-stone-500 hover:text-stone-700">
+        <Link href="/admin/messages" className="flex items-center gap-1 text-[13px] text-neutral-500 hover:text-neutral-700">
           <ArrowLeft className="h-4 w-4" /> Support Desk
         </Link>
-        <span className="text-stone-300">/</span>
-        <h1 className="flex items-center gap-2 text-sm font-semibold text-stone-800">
+        <span className="text-neutral-300">/</span>
+        <h1 className="flex items-center gap-2 text-sm font-semibold text-neutral-800">
           <LifeBuoy className="h-4 w-4 text-orange-600" /> Support Configuration
         </h1>
-        <button onClick={load} className="ml-auto flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1.5 text-xs text-stone-600 hover:bg-stone-200">
+        <button onClick={load} className="ml-auto flex items-center gap-1 rounded-lg bg-neutral-100 px-2 py-1.5 text-xs text-neutral-600 hover:bg-neutral-200">
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
 
-      <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-stone-500">
+      <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-neutral-500">
         These are the §10 configuration tables the routing, SLA, escalation, and automation engines read.
         Until rows exist here, the engines run inert. Changes are tenant-scoped, permission-gated, and
         written to the admin-configuration change log.
@@ -629,12 +629,12 @@ export default function SupportConfigPage() {
         {data?.masterActor && ' You are on the master desk: you can author the platform defaults every tenant inherits.'}
       </p>
 
-      <div className="mb-4 flex flex-wrap gap-1 border-b border-stone-200">
+      <div className="mb-4 flex flex-wrap gap-1 border-b border-neutral-200">
         {TABS.map((t) => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`rounded-t-md px-3 py-2 text-[13px] ${tab === t.key ? 'bg-white font-medium text-orange-800 shadow-[inset_0_0_0_1px_#e7e5e4] ' : 'text-stone-500 hover:bg-stone-50'}`}
+            className={`rounded-t-md px-3 py-2 text-[13px] ${tab === t.key ? 'bg-white font-medium text-orange-800 shadow-[inset_0_0_0_1px_#e7e5e4] ' : 'text-neutral-500 hover:bg-neutral-50'}`}
           >
             {t.label}
           </button>
@@ -642,9 +642,9 @@ export default function SupportConfigPage() {
       </div>
 
       {loadError && (
-        <div className="rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{loadError}</div>
+        <div className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-700">{loadError}</div>
       )}
-      {!data && !loadError && <p className="text-[13px] text-stone-400">Loading configuration…</p>}
+      {!data && !loadError && <p className="text-[13px] text-neutral-400">Loading configuration…</p>}
       {data && (
         <div className="space-y-4">
           {active.resources.map((key) => (

@@ -65,7 +65,7 @@ function OfferCard({ offer }: { offer: Offer }) {
           type="button"
           onClick={copy}
           aria-label={`Copy promo code ${offer.code}`}
-          className="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-[12px] font-bold tracking-[0.08em] text-foreground ring-1 ring-neutral-200 transition-colors hover:ring-gold-deep"
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-bold tracking-[0.08em] text-foreground ring-1 ring-neutral-200 transition-colors hover:ring-gold-deep"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-green-600" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
           {offer.code}
@@ -77,7 +77,7 @@ function OfferCard({ offer }: { offer: Offer }) {
       </div>
       <Link
         href={finalHref}
-        className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-border bg-card px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
+        className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
       >
         {isShopCta ? <ShoppingBag className="h-4 w-4" aria-hidden="true" /> : <CalendarDays className="h-4 w-4" aria-hidden="true" />}
         {ctaLabel}

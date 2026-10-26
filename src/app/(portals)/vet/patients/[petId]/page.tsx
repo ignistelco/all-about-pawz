@@ -181,7 +181,7 @@ function money(cents: number | null) {
 }
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 function severityLabel(s: PetAllergy['severity']) {
   return s ? s.replace('_', ' ') : null;
@@ -190,7 +190,7 @@ function severityLabel(s: PetAllergy['severity']) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-8">
-      <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+      <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
       <div className="mt-3">{children}</div>
     </section>
   );
@@ -198,7 +198,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Empty({ text }: { text: string }) {
   return (
-    <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-4 text-sm text-gray-500">
+    <p className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-4 text-sm text-neutral-500">
       {text}
     </p>
   );
@@ -451,7 +451,7 @@ export default function VetPatientDetailPage() {
     );
   }
   if (!patient) {
-    return <div className="mx-auto max-w-4xl px-6 py-8 text-sm text-gray-500">Loading…</div>;
+    return <div className="mx-auto max-w-4xl px-6 py-8 text-sm text-neutral-500">Loading…</div>;
   }
 
   const p = patient.profile;
@@ -461,8 +461,8 @@ export default function VetPatientDetailPage() {
       <Link href="/vet/patients" className="text-sm text-orange-600 hover:underline">
         ← All patients
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-gray-900">{p.name}</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="mt-3 text-2xl font-semibold text-neutral-900">{p.name}</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         {[p.species, p.breed, p.sex, p.alteredStatus, p.color].filter(Boolean).join(' · ') || '—'}
         {p.ownerName ? ` · Owner: ${p.ownerName}` : ''}
       </p>
@@ -484,8 +484,8 @@ export default function VetPatientDetailPage() {
             ['Regular vet phone', p.regularVetPhone ?? '—'],
           ].map(([label, value]) => (
             <div key={label}>
-              <dt className="text-xs uppercase tracking-wide text-gray-400">{label}</dt>
-              <dd className="text-gray-800">{value}</dd>
+              <dt className="text-xs uppercase tracking-wide text-neutral-400">{label}</dt>
+              <dd className="text-neutral-800">{value}</dd>
             </div>
           ))}
         </dl>
@@ -496,7 +496,7 @@ export default function VetPatientDetailPage() {
         ]
           .filter(([, v]) => v)
           .map(([label, v]) => (
-            <p key={label} className="mt-3 text-sm text-gray-700">
+            <p key={label} className="mt-3 text-sm text-neutral-700">
               <span className="font-medium">{label}: </span>
               {v}
             </p>
@@ -507,18 +507,18 @@ export default function VetPatientDetailPage() {
         {patient.vaccinations.length === 0 ? (
           <Empty text="No vaccinations on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {patient.vaccinations.map((v) => (
               <li key={v.id} className="px-4 py-3">
-                <span className="font-medium text-gray-900">{v.vaccineName ?? v.vaccineCode ?? 'Vaccine'}</span>
-                <span className="text-gray-500">
+                <span className="font-medium text-neutral-900">{v.vaccineName ?? v.vaccineCode ?? 'Vaccine'}</span>
+                <span className="text-neutral-500">
                   {' '}· given {fmtDate(v.administeredOn)}
                   {v.expiresOn ? ` · expires ${fmtDate(v.expiresOn)}` : ''}
                   {v.status ? ` · ${v.status}` : ''}
                   {v.veterinarianName ? ` · ${v.veterinarianName}` : ''}
                   {v.lotNumber ? ` · lot ${v.lotNumber}` : ''}
                 </span>
-                {v.notes ? <div className="text-gray-600">{v.notes}</div> : null}
+                {v.notes ? <div className="text-neutral-600">{v.notes}</div> : null}
               </li>
             ))}
           </ul>
@@ -535,35 +535,35 @@ export default function VetPatientDetailPage() {
         {meds.length === 0 ? (
           <Empty text="No medications on this patient's list yet. Add the first one below." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {meds.map((m) => (
               <li key={m.id} className="flex items-start justify-between gap-4 px-4 py-3">
                 <div>
-                  <span className="font-medium text-gray-900">
+                  <span className="font-medium text-neutral-900">
                     {m.medicationName}
                     {m.dose ? ` · ${m.dose}` : ''}
                   </span>
-                  <span className="text-gray-500">
+                  <span className="text-neutral-500">
                     {m.frequency ? ` · ${m.frequency}` : ''}
                     {m.startedOn ? ` · from ${fmtDate(m.startedOn)}` : ''}
                     {m.endedOn ? ` · to ${fmtDate(m.endedOn)}` : ''}
                     {' '}· {m.isActive ? 'active' : 'stopped'}
                     {' '}· recorded by {m.recordedByType === 'vet' ? 'the care team' : 'the owner'}
                   </span>
-                  {m.prescriberNote ? <div className="text-gray-600">{m.prescriberNote}</div> : null}
+                  {m.prescriberNote ? <div className="text-neutral-600">{m.prescriberNote}</div> : null}
                 </div>
                 <div className="flex shrink-0 gap-2 text-xs">
                   {m.isActive ? (
                     <button
                       onClick={() => stopMed(m)}
-                      className="rounded-md border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50"
+                      className="rounded-lg border border-neutral-300 px-2 py-1 text-neutral-700 hover:bg-neutral-50"
                     >
                       Mark stopped
                     </button>
                   ) : null}
                   <button
                     onClick={() => removeMed(m)}
-                    className="rounded-md border border-gray-300 px-2 py-1 text-red-600 hover:bg-red-50"
+                    className="rounded-lg border border-neutral-300 px-2 py-1 text-red-600 hover:bg-red-50"
                   >
                     Remove
                   </button>
@@ -572,10 +572,10 @@ export default function VetPatientDetailPage() {
             ))}
           </ul>
         )}
-        <form onSubmit={addMed} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-900">Add a medication</h3>
+        <form onSubmit={addMed} className="mt-4 space-y-3 rounded-lg border border-neutral-200 p-4">
+          <h3 className="text-sm font-semibold text-neutral-900">Add a medication</h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Medication
               <input
                 className={inputCls}
@@ -584,7 +584,7 @@ export default function VetPatientDetailPage() {
                 required
               />
             </label>
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Dose
               <input
                 className={inputCls}
@@ -593,7 +593,7 @@ export default function VetPatientDetailPage() {
                 placeholder="e.g. 75 mg, one tablet"
               />
             </label>
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Frequency
               <input
                 className={inputCls}
@@ -602,7 +602,7 @@ export default function VetPatientDetailPage() {
                 placeholder="e.g. twice daily"
               />
             </label>
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Started on
               <input
                 type="date"
@@ -611,7 +611,7 @@ export default function VetPatientDetailPage() {
                 onChange={(e) => setMedForm({ ...medForm, startedOn: e.target.value })}
               />
             </label>
-            <label className="block text-xs text-gray-500 sm:col-span-2">
+            <label className="block text-xs text-neutral-500 sm:col-span-2">
               Prescriber note
               <input
                 className={inputCls}
@@ -630,28 +630,28 @@ export default function VetPatientDetailPage() {
           </button>
         </form>
 
-        <h3 className="mt-6 text-sm font-semibold text-gray-900">Prescription record</h3>
-        <p className="mb-3 mt-1 text-xs text-gray-500">
+        <h3 className="mt-6 text-sm font-semibold text-neutral-900">Prescription record</h3>
+        <p className="mb-3 mt-1 text-xs text-neutral-500">
           Prescriptions this platform has issued for this patient.
         </p>
         {patient.medications.length === 0 ? (
           <Empty text="No prescriptions on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {patient.medications.map((m) => (
               <li key={m.prescriptionId} className="px-4 py-3">
-                <span className="font-medium text-gray-900">
+                <span className="font-medium text-neutral-900">
                   {m.medicationName}
                   {m.strength ? ` ${m.strength}` : ''}
                 </span>
-                <span className="text-gray-500">
+                <span className="text-neutral-500">
                   {' '}· {m.status} · prescribed {fmtDate(m.prescribedAt)}
                   {m.quantity != null ? ` · qty ${m.quantity}` : ''}
                   {m.daysSupply != null ? ` · ${m.daysSupply}-day supply` : ''}
                   {m.refillsAllowed != null ? ` · refills ${m.refillsAllowed}` : ''}
                   {m.isControlledSubstance ? ' · controlled substance' : ''}
                 </span>
-                {m.sigInstructions ? <div className="text-gray-600">{m.sigInstructions}</div> : null}
+                {m.sigInstructions ? <div className="text-neutral-600">{m.sigInstructions}</div> : null}
               </li>
             ))}
           </ul>
@@ -662,21 +662,21 @@ export default function VetPatientDetailPage() {
         {allergies.length === 0 ? (
           <Empty text="No allergies on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {allergies.map((a) => (
               <li key={a.id} className="flex items-start justify-between gap-4 px-4 py-3">
                 <div className="text-sm">
-                  <span className="font-medium text-gray-900">{a.allergen}</span>
-                  <span className="text-gray-500">
+                  <span className="font-medium text-neutral-900">{a.allergen}</span>
+                  <span className="text-neutral-500">
                     {a.severity ? ` · ${severityLabel(a.severity)}` : ''}
                     {' '}· noted {fmtDate(a.notedAt)}
                     {' '}· recorded by {a.recordedByType === 'vet' ? 'the care team' : 'the owner'}
                   </span>
-                  {a.reaction ? <div className="text-gray-600">Reaction: {a.reaction}</div> : null}
+                  {a.reaction ? <div className="text-neutral-600">Reaction: {a.reaction}</div> : null}
                 </div>
                 <button
                   onClick={() => removeAllergy(a)}
-                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                  className="shrink-0 rounded-lg border border-neutral-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
                 >
                   Remove
                 </button>
@@ -684,10 +684,10 @@ export default function VetPatientDetailPage() {
             ))}
           </ul>
         )}
-        <form onSubmit={addAllergy} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-900">Add an allergy</h3>
+        <form onSubmit={addAllergy} className="mt-4 space-y-3 rounded-lg border border-neutral-200 p-4">
+          <h3 className="text-sm font-semibold text-neutral-900">Add an allergy</h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Allergen
               <input
                 className={inputCls}
@@ -697,7 +697,7 @@ export default function VetPatientDetailPage() {
                 required
               />
             </label>
-            <label className="block text-xs text-gray-500">
+            <label className="block text-xs text-neutral-500">
               Severity
               <select
                 className={inputCls}
@@ -711,7 +711,7 @@ export default function VetPatientDetailPage() {
                 <option value="life_threatening">Life threatening</option>
               </select>
             </label>
-            <label className="block text-xs text-gray-500 sm:col-span-2">
+            <label className="block text-xs text-neutral-500 sm:col-span-2">
               Reaction
               <input
                 className={inputCls}
@@ -732,29 +732,29 @@ export default function VetPatientDetailPage() {
       </Section>
 
       <Section title="Recommended products">
-        <p className="mb-3 text-xs text-gray-500">
+        <p className="mb-3 text-xs text-neutral-500">
           Over-the-counter and diet products you recommend for this patient (§22.3). The owner
           sees these under “Recommended by your vet” and buys through the shop.
         </p>
         {recs.length === 0 ? (
           <Empty text="No products recommended for this patient yet. Search the catalog below to add the first one." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {recs.map((r) => (
               <li key={r.id} className="flex items-start justify-between gap-4 px-4 py-3">
                 <div>
-                  <span className="font-medium text-gray-900">{r.productName}</span>
-                  <span className="text-gray-500">
+                  <span className="font-medium text-neutral-900">{r.productName}</span>
+                  <span className="text-neutral-500">
                     {r.brand ? ` · ${r.brand}` : ''}
                     {r.priceCents != null ? ` · $${(r.priceCents / 100).toFixed(2)}` : ''}
                     {' '}· recommended {fmtDate(r.createdAt)}
                     {r.vetName ? ` by ${r.vetName}` : ''}
                   </span>
-                  {r.note ? <div className="text-gray-600">{r.note}</div> : null}
+                  {r.note ? <div className="text-neutral-600">{r.note}</div> : null}
                 </div>
                 <button
                   onClick={() => removeRec(r)}
-                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                  className="shrink-0 rounded-lg border border-neutral-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
                 >
                   Withdraw
                 </button>
@@ -762,9 +762,9 @@ export default function VetPatientDetailPage() {
             ))}
           </ul>
         )}
-        <form onSubmit={addRec} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-900">Recommend a product</h3>
-          <label className="block text-xs text-gray-500">
+        <form onSubmit={addRec} className="mt-4 space-y-3 rounded-lg border border-neutral-200 p-4">
+          <h3 className="text-sm font-semibold text-neutral-900">Recommend a product</h3>
+          <label className="block text-xs text-neutral-500">
             Search the catalog
             <input
               className={inputCls}
@@ -774,7 +774,7 @@ export default function VetPatientDetailPage() {
             />
           </label>
           {recResults.length > 0 && !recSelected ? (
-            <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {recResults.map((h) => (
                 <li key={h.id}>
                   <button
@@ -784,10 +784,10 @@ export default function VetPatientDetailPage() {
                       setRecQuery(h.name);
                       setRecResults([]);
                     }}
-                    className="w-full px-4 py-2 text-left hover:bg-gray-50"
+                    className="w-full px-4 py-2 text-left hover:bg-neutral-50"
                   >
-                    <span className="font-medium text-gray-900">{h.name}</span>
-                    <span className="text-gray-500">
+                    <span className="font-medium text-neutral-900">{h.name}</span>
+                    <span className="text-neutral-500">
                       {h.brand ? ` · ${h.brand}` : ''}
                       {h.priceCents != null ? ` · $${(h.priceCents / 100).toFixed(2)}` : ''}
                     </span>
@@ -797,14 +797,14 @@ export default function VetPatientDetailPage() {
             </ul>
           ) : null}
           {recSelected ? (
-            <p className="text-sm text-gray-700">
-              Selected: <span className="font-medium text-gray-900">{recSelected.name}</span>
+            <p className="text-sm text-neutral-700">
+              Selected: <span className="font-medium text-neutral-900">{recSelected.name}</span>
               {recSelected.priceCents != null
                 ? ` · $${(recSelected.priceCents / 100).toFixed(2)}`
                 : ''}
             </p>
           ) : null}
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Note for the owner (optional)
             <input
               className={inputCls}
@@ -829,8 +829,8 @@ export default function VetPatientDetailPage() {
         ) : (
           <div className="space-y-3">
             {notes.map((n) => (
-              <div key={n.sessionId} className="rounded-lg border border-gray-200 px-4 py-3 text-sm">
-                <div className="text-gray-500">
+              <div key={n.sessionId} className="rounded-lg border border-neutral-200 px-4 py-3 text-sm">
+                <div className="text-neutral-500">
                   {fmtDate(n.createdAt)}
                   {n.vetName ? ` · ${n.vetName}` : ''}
                   {n.isOwn ? ' · yours' : ''}
@@ -846,7 +846,7 @@ export default function VetPatientDetailPage() {
                 )
                   .filter(([, v]) => v)
                   .map(([label, v]) => (
-                    <p key={label} className="mt-1 text-gray-700">
+                    <p key={label} className="mt-1 text-neutral-700">
                       <span className="font-medium">{label}: </span>
                       {v}
                     </p>
@@ -861,7 +861,7 @@ export default function VetPatientDetailPage() {
         {patient.history.consults.length === 0 ? (
           <Empty text="No consults on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {patient.history.consults.map((c) => (
               <li key={c.id} className="px-4 py-3">
                 <Link
@@ -870,14 +870,14 @@ export default function VetPatientDetailPage() {
                 >
                   {fmtDate(c.scheduledAt ?? c.createdAt)}
                 </Link>
-                <span className="text-gray-500">
+                <span className="text-neutral-500">
                   {' '}· {c.status}
                   {c.vetName ? ` · ${c.vetName}` : ''}
                   {c.patientState ? ` · ${c.patientState}` : ''}
                   {c.urgencyLevel ? ` · ${c.urgencyLevel}` : ''}
                   {c.soapFinalizedAt ? ' · SOAP finalized' : ''}
                 </span>
-                {c.chiefComplaint ? <div className="text-gray-600">{c.chiefComplaint}</div> : null}
+                {c.chiefComplaint ? <div className="text-neutral-600">{c.chiefComplaint}</div> : null}
               </li>
             ))}
           </ul>
@@ -888,17 +888,17 @@ export default function VetPatientDetailPage() {
         {patient.history.referrals.length === 0 ? (
           <Empty text="No referrals on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {patient.history.referrals.map((r) => (
               <li key={r.id} className="px-4 py-3">
-                <span className="font-medium text-gray-900">{r.specialty ?? 'Referral'}</span>
-                <span className="text-gray-500">
+                <span className="font-medium text-neutral-900">{r.specialty ?? 'Referral'}</span>
+                <span className="text-neutral-500">
                   {' '}· {r.status}
                   {r.targetName ? ` · to ${r.targetName}` : ''}
                   {r.urgency ? ` · ${r.urgency}` : ''}
                   {' '}· {fmtDate(r.createdAt)}
                 </span>
-                {r.reason ? <div className="text-gray-600">{r.reason}</div> : null}
+                {r.reason ? <div className="text-neutral-600">{r.reason}</div> : null}
               </li>
             ))}
           </ul>
@@ -909,9 +909,9 @@ export default function VetPatientDetailPage() {
         {patient.vcprs.length === 0 ? (
           <Empty text="No VCPRs on record for this patient." />
         ) : (
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+          <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
             {patient.vcprs.map((v) => (
-              <li key={v.id} className="px-4 py-3 text-gray-700">
+              <li key={v.id} className="px-4 py-3 text-neutral-700">
                 {v.vetName ?? 'Veterinarian'}
                 {v.stateCode ? ` · ${v.stateCode}` : ''}
                 {' '}· established {fmtDate(v.establishedAt)} · expires {fmtDate(v.expiresAt)} ·{' '}
@@ -928,24 +928,24 @@ export default function VetPatientDetailPage() {
         ) : (
           <>
             {patient.insurance.coverage.length > 0 ? (
-              <p className="mb-3 text-sm text-gray-700">
+              <p className="mb-3 text-sm text-neutral-700">
                 Coverage seen on claims:{' '}
                 {patient.insurance.coverage
                   .map((c) => `${c.insurerName}${c.policyNumber ? ` (policy ${c.policyNumber})` : ''}`)
                   .join('; ')}
               </p>
             ) : null}
-            <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {patient.insurance.claims.map((c) => (
                 <li key={c.id} className="px-4 py-3">
-                  <span className="font-medium text-gray-900">{c.insurerName}</span>
-                  <span className="text-gray-500">
+                  <span className="font-medium text-neutral-900">{c.insurerName}</span>
+                  <span className="text-neutral-500">
                     {' '}· {c.status}
                     {c.claimNumber ? ` · claim ${c.claimNumber}` : ''}
                     {' '}· claimed {money(c.amountClaimedCents)} · approved {money(c.amountApprovedCents)}
                     {c.submittedAt ? ` · submitted ${fmtDate(c.submittedAt)}` : ''}
                   </span>
-                  {c.denialReason ? <div className="text-gray-600">Denial reason: {c.denialReason}</div> : null}
+                  {c.denialReason ? <div className="text-neutral-600">Denial reason: {c.denialReason}</div> : null}
                 </li>
               ))}
             </ul>

@@ -127,7 +127,7 @@ export default function ListingsBulkPage() {
         </p>
         <a
           href="/api/seller/listings/bulk"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Download className="h-4 w-4" /> Download listings CSV
         </a>
@@ -135,7 +135,7 @@ export default function ListingsBulkPage() {
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Columns</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {COLUMNS.map((c) => (
-              <span key={c} className="rounded-md bg-muted px-2 py-1 font-mono text-xs">{c}</span>
+              <span key={c} className="rounded-lg bg-muted px-2 py-1 font-mono text-xs">{c}</span>
             ))}
           </div>
         </div>
@@ -172,7 +172,7 @@ export default function ListingsBulkPage() {
         </div>
 
         {error && (
-          <div className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</div>
+          <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</div>
         )}
 
         {csvText && !result && (
@@ -181,7 +181,7 @@ export default function ListingsBulkPage() {
               type="button"
               onClick={runImport}
               disabled={importing}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {importing ? "Importing…" : "Validate & import"}
             </button>

@@ -102,7 +102,7 @@ export default function Step8Page() {
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">Marketplace policies</h3>
           {notice && (
-            <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+            <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{notice}</span>
             </div>
@@ -125,7 +125,7 @@ export default function Step8Page() {
               {policies.map((p) => {
                 const accepted = acceptedAt(p)
                 return (
-                  <div key={String(p.id)} className="rounded-md border p-4">
+                  <div key={String(p.id)} className="rounded-lg border p-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-sm font-semibold">{String(p.title)}</h4>
                       <Badge variant="outline">v{String(p.current_version ?? 1)}</Badge>
@@ -137,7 +137,7 @@ export default function Step8Page() {
                           type="button"
                           disabled={busy === String(p.id)}
                           onClick={() => accept(p)}
-                          className="ml-auto rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          className="ml-auto rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                         >
                           {busy === String(p.id) ? "Recording…" : "Accept policy"}
                         </button>
@@ -165,7 +165,7 @@ export default function Step8Page() {
             </p>
           ) : (
             <>
-              <div className="overflow-x-auto rounded-md border">
+              <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/50 text-left">
@@ -188,7 +188,7 @@ export default function Step8Page() {
                   </tbody>
                 </table>
               </div>
-              <label className="flex cursor-pointer items-start gap-3 rounded-md border p-4 hover:bg-muted/40">
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover:bg-muted/40">
                 <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} className="mt-0.5" />
                 <span className="text-sm">
                   I have read the referral fee schedule and understand it applies to my sales from

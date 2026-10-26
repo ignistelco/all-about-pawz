@@ -36,12 +36,12 @@ function CountList({ title, rows }: { title: string; rows: Count[] }) {
   if (!rows || rows.length === 0) return null;
   return (
     <div>
-      <div className="text-xs uppercase tracking-wide text-gray-400">{title}</div>
-      <ul className="mt-1 space-y-0.5 text-sm text-gray-700">
+      <div className="text-xs uppercase tracking-wide text-neutral-400">{title}</div>
+      <ul className="mt-1 space-y-0.5 text-sm text-neutral-700">
         {rows.map((r) => (
           <li key={r.key} className="flex justify-between gap-6">
             <span>{r.key}</span>
-            <span className="font-medium text-gray-900">{r.count}</span>
+            <span className="font-medium text-neutral-900">{r.count}</span>
           </li>
         ))}
       </ul>
@@ -59,9 +59,9 @@ function Block({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-gray-200 p-4">
-      <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-      <p className="text-xs text-gray-400">Source: {source}</p>
+    <section className="rounded-lg border border-neutral-200 p-4">
+      <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
+      <p className="text-xs text-neutral-400">Source: {source}</p>
       <div className="mt-3 space-y-3">{children}</div>
     </section>
   );
@@ -70,8 +70,8 @@ function Block({
 function Big({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex justify-between text-sm">
-      <span className="text-gray-600">{label}</span>
-      <span className="font-semibold text-gray-900">{value}</span>
+      <span className="text-neutral-600">{label}</span>
+      <span className="font-semibold text-neutral-900">{value}</span>
     </div>
   );
 }
@@ -99,8 +99,8 @@ export default function AdminTelemedHealthPage() {
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">
         ← Telemedicine desk
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-gray-900">Marketplace health</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="mt-3 text-2xl font-semibold text-neutral-900">Marketplace health</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         Live counts of the telemedicine stores — supply, partners, and
         activity. No composite score: none is defined.
       </p>
@@ -110,7 +110,7 @@ export default function AdminTelemedHealthPage() {
           {error}
         </div>
       ) : !health ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <Block title="Referral directory (supply)" source="vet_referrals">

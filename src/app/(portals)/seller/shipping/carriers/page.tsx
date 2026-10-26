@@ -92,12 +92,12 @@ export default function CarriersPage() {
         title="Carrier accounts"
         description="Your own carrier accounts, on record. Recording one keeps the carrier and your account reference with your shipping setup — the portal does not sign in to your carrier account, and labels are bought through the platform's label service when you ship, not against these accounts."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mb-4">
         <button
           onClick={() => setAdding(true)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" /> Record a carrier account
         </button>
@@ -132,14 +132,14 @@ export default function CarriersPage() {
                 <button
                   onClick={() => patchCarrier(c, { action: "toggle" }, "Carrier account updated.")}
                   disabled={busyId !== null}
-                  className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                 >
                   {busyId === String(c.id) ? "Working…" : c.is_active === false ? "Activate" : "Deactivate"}
                 </button>
                 <button
                   onClick={() => disconnectCarrier(c)}
                   disabled={busyId !== null}
-                  className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
                 >
                   Remove
                 </button>
@@ -166,7 +166,7 @@ export default function CarriersPage() {
                   onChange={(e) => setCarrier(e.target.value)}
                   placeholder="e.g. UPS"
                   list="carrier-suggestions"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
                 <datalist id="carrier-suggestions">
                   <option value="USPS" />
@@ -183,7 +183,7 @@ export default function CarriersPage() {
                   value={accountRef}
                   onChange={(e) => setAccountRef(e.target.value)}
                   placeholder="Your account number with the carrier"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
               </label>
               <p className="text-xs text-muted-foreground">
@@ -194,14 +194,14 @@ export default function CarriersPage() {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setAdding(false)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
               >
                 Cancel
               </button>
               <button
                 onClick={save}
                 disabled={saving || !carrier.trim()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />} Connect carrier
               </button>

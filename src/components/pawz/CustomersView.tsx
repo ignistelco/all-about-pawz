@@ -82,7 +82,7 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
 
 // ---- Lifecycle stages ----
 const LIFECYCLE_STAGES = [
-  { value: 'new_lead', label: 'New Lead', color: 'bg-gray-100 text-gray-700 border-gray-300' },
+  { value: 'new_lead', label: 'New Lead', color: 'bg-neutral-100 text-neutral-700 border-neutral-300' },
   { value: 'new_customer', label: 'New Customer', color: 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' },
   { value: 'active', label: 'Active', color: 'bg-green-100 text-green-700 border-green-300' },
   { value: 'vip', label: 'VIP', color: 'bg-purple-100 text-purple-700 border-purple-300' },
@@ -969,7 +969,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     <div className="flex h-full min-h-[calc(100vh-56px)] overflow-hidden bg-background text-foreground antialiased font-sans text-[13px]">
       {/* Toast banner */}
       {toastMessage && (
-        <div className="fixed top-4 right-4 z-50 bg-card text-foreground px-4 py-2.5 border border-border rounded-md shadow-popover flex items-center gap-2.5 text-[13px] font-medium animate-in fade-in slide-in-from-top-3">
+        <div className="fixed top-4 right-4 z-50 bg-card text-foreground px-4 py-2.5 border border-border rounded-lg shadow-popover flex items-center gap-2.5 text-[13px] font-medium animate-in fade-in slide-in-from-top-3">
           <CheckCircle2 className="w-4 h-4 text-success" />
           <span>{toastMessage}</span>
         </div>
@@ -1005,7 +1005,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   fetchLiveCustomers();
                   showToast('Refreshed customer directory from Supabase.');
                 }}
-                className="size-9 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-muted-foreground transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-9 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-muted-foreground transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 title="Refresh Customer Directory"
                 aria-label="Refresh customers"
               >
@@ -1014,7 +1014,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsQuickActionsModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <Zap className="size-3.5 text-quick" />
                 <span>Quick Actions</span>
@@ -1027,7 +1027,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     setActiveQuickActionSubView('new-appointment');
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 type="button"
               >
                 <CalendarPlus className="size-3.5" />
@@ -1035,7 +1035,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               </button>
               <button
                 onClick={() => setIsNewCustomerModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 type="button"
               >
                 <Plus className="size-4" />
@@ -1195,7 +1195,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
               <button
                 onClick={handleSaveView}
-                className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 my-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-8 px-3 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 my-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Bookmark className="size-3.5" />
                 <span>Save View</span>
@@ -1205,7 +1205,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   key={v.id}
                   type="button"
                   onClick={() => applySavedView(v)}
-                  className="h-8 px-2.5 rounded-md bg-muted text-muted-foreground text-[11px] font-medium flex items-center my-1.5 hover:bg-accent cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-muted text-muted-foreground text-[11px] font-medium flex items-center my-1.5 hover:bg-accent cursor-pointer"
                   title="Apply saved view"
                 >
                   {v.name}
@@ -1261,7 +1261,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 {/* More Filters */}
                 <button
                   onClick={() => setShowMoreFilters((v) => !v)}
-                  className="h-8 inline-flex items-center rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium px-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-8 inline-flex items-center rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium px-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <SlidersHorizontal className="size-3.5 mr-1.5" />
                   <span>More Filters</span>
@@ -1272,7 +1272,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     lifecycle stage + customer tags, both over real
                     directory fields. */}
                 {showMoreFilters && (
-                  <div className="flex items-center gap-2 flex-wrap rounded-md border border-border bg-muted/30 px-2 py-1.5">
+                  <div className="flex items-center gap-2 flex-wrap rounded-lg border border-border bg-muted/30 px-2 py-1.5">
                     <FilterSelect
                       aria-label="Filter by lifecycle stage"
                       value={lifecycleFilter}
@@ -1320,7 +1320,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             <div className="flex items-center gap-2 mb-3">
               <button
                 onClick={() => setCustomerViewMode('table')}
-                className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
+                className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg border ${
                   customerViewMode === 'table'
                     ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                     : 'bg-background text-foreground border-border hover:bg-accent'
@@ -1330,7 +1330,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               </button>
               <button
                 onClick={() => setCustomerViewMode('lifecycle')}
-                className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
+                className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg border ${
                   customerViewMode === 'lifecycle'
                     ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                     : 'bg-background text-foreground border-border hover:bg-accent'
@@ -1343,7 +1343,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   <button
                     onClick={recalculateStages}
                     disabled={recalcBusy}
-                    className="px-3 py-1.5 text-[12px] font-semibold rounded-md border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 cursor-pointer"
+                    className="px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 cursor-pointer"
                     title="Run lifecycle scoring over all customers and apply suggested stages"
                   >
                     {recalcBusy ? 'Recalculating…' : 'Recalculate Stages'}
@@ -1372,7 +1372,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                             <div
                               key={cust.id}
                               onClick={() => handleRowClick(cust)}
-                              className="bg-background border border-border rounded-md p-2 cursor-pointer hover:shadow-sm"
+                              className="bg-background border border-border rounded-lg p-2 cursor-pointer hover:shadow-sm"
                             >
                               <div className="font-semibold text-[12px] truncate">{cust.name}</div>
                               <div className="text-[10px] text-muted-foreground truncate">{cust.email}</div>
@@ -1493,7 +1493,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               {lifecycleMeta(cust.lifecycleStage).label}
                             </button>
                             {lifecycleDropdownFor === cust.id && (
-                              <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-md shadow-lg py-1">
+                              <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-lg shadow-lg py-1">
                                 {LIFECYCLE_STAGES.map((stage) => (
                                   <button
                                     key={stage.value}
@@ -2089,7 +2089,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     value={newCustForm.petNotes}
                     onChange={(e) => setNewCustForm({ ...newCustForm, petNotes: e.target.value })}
                     placeholder="Sensitive skin, gentle on paws, favorite treats..."
-                    className="w-full px-3 py-2 bg-card border border-border focus:outline-none focus:ring-1 focus:ring-black text-foreground placeholder-gray-400"
+                    className="w-full px-3 py-2 bg-card border border-border focus:outline-none focus:ring-1 focus:ring-black text-foreground placeholder-neutral-400"
                   />
                 </div>
               </div>

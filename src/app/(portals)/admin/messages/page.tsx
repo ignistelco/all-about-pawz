@@ -279,13 +279,13 @@ const STATUS_STYLE: Record<string, string> = {
   open: 'bg-brand-teal/10 text-brand-teal',
   pending: 'bg-amber-100 text-amber-800',
   resolved: 'bg-emerald-100 text-emerald-800',
-  closed: 'bg-stone-200 text-stone-600',
+  closed: 'bg-neutral-200 text-neutral-600',
 };
 const PRIORITY_STYLE: Record<string, string> = {
   urgent: 'bg-red-100 text-red-700',
   high: 'bg-orange-100 text-orange-700',
-  normal: 'bg-stone-100 text-stone-600',
-  low: 'bg-stone-50 text-stone-400',
+  normal: 'bg-neutral-100 text-neutral-600',
+  low: 'bg-neutral-50 text-neutral-400',
 };
 const TYPE_LABEL: Record<string, string> = {
   customer: 'Customer', employee: 'Employee', seller: 'Seller', vet: 'Vet',
@@ -316,12 +316,12 @@ function slaBadge(t: Ticket): { text: string; cls: string } | null {
   if (!t.firstPublicReplyAt && t.firstResponseDueAt) {
     const due = new Date(t.firstResponseDueAt).getTime();
     if (due < now) return { text: 'First response overdue', cls: 'bg-red-50 text-red-600' };
-    return { text: `First response due ${fmt(t.firstResponseDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500' };
+    return { text: `First response due ${fmt(t.firstResponseDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-500' };
   }
   if ((t.status === 'open' || t.status === 'pending') && t.resolutionDueAt) {
     const due = new Date(t.resolutionDueAt).getTime();
     if (due < now) return { text: 'Resolution overdue', cls: 'bg-red-50 text-red-600' };
-    return { text: `Resolution due ${fmt(t.resolutionDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500' };
+    return { text: `Resolution due ${fmt(t.resolutionDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-500' };
   }
   return null;
 }
@@ -340,7 +340,7 @@ const SLA_STATE_STYLE: Record<string, string> = {
   warning: 'bg-amber-100 text-amber-800',
   ok: 'bg-brand-teal/10 text-brand-teal',
   paused: 'bg-violet-100 text-violet-800',
-  none: 'bg-stone-100 text-stone-500',
+  none: 'bg-neutral-100 text-neutral-500',
 };
 
 export default function SupportDeskPage() {
@@ -1146,12 +1146,12 @@ export default function SupportDeskPage() {
   return (
     <div className="flex h-full min-h-0">
       {/* Saved views rail */}
-      <aside className="hidden w-52 shrink-0 border-r border-stone-200 bg-white p-3 lg:block">
+      <aside className="hidden w-52 shrink-0 border-r border-neutral-200 bg-white p-3 lg:block">
         <div className="mb-2 flex items-center gap-2 px-1">
           <LifeBuoy className="h-4 w-4 text-orange-600" />
-          <h1 className="text-sm font-semibold text-stone-800">Support Desk</h1>
+          <h1 className="text-sm font-semibold text-neutral-800">Support Desk</h1>
         </div>
-        <p className="px-1 pb-3 text-xs text-stone-500">
+        <p className="px-1 pb-3 text-xs text-neutral-500">
           {openCount} open across every user type.
         </p>
         <nav className="space-y-0.5">
@@ -1159,32 +1159,32 @@ export default function SupportDeskPage() {
             <button
               key={v.key}
               onClick={() => setParam({ ...v.patch })}
-              className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] ${activeView === v.key ? 'bg-orange-50 font-medium text-orange-800' : 'text-stone-600 hover:bg-stone-50'}`}
+              className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] ${activeView === v.key ? 'bg-orange-50 font-medium text-orange-800' : 'text-neutral-600 hover:bg-neutral-50'}`}
             >
               <span>{v.label}</span>
-              {typeof v.count === 'number' && <span className="text-xs text-stone-400">{v.count}</span>}
+              {typeof v.count === 'number' && <span className="text-xs text-neutral-400">{v.count}</span>}
             </button>
           ))}
         </nav>
         {/* §10 saved views — real rows from support_queues; clicking
             one applies its stored filter set to the desk. */}
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
-          <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Saved views</label>
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
+          <label className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Saved views</label>
           <div className="mt-1 space-y-0.5">
             {savedViews.map((v) => (
               <div key={v.id} className="group flex items-center gap-1">
                 <button
                   onClick={() => applySavedView(v)}
-                  className="flex-1 rounded-md px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-50"
+                  className="flex-1 rounded-lg px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-50"
                   title={`${v.ownerType}${v.scope === 'master' ? ' · platform' : ''}${v.isShared ? ' · shared' : ''}`}
                 >
                   {v.name}
-                  <span className="ml-1 text-[11px] text-stone-400">{v.ownerType === 'personal' ? 'mine' : v.ownerType}</span>
+                  <span className="ml-1 text-[11px] text-neutral-400">{v.ownerType === 'personal' ? 'mine' : v.ownerType}</span>
                 </button>
                 {v.canWrite && (
                   <button
                     onClick={() => deleteSavedView(v)}
-                    className="rounded px-1 text-[11px] text-stone-400 hover:text-red-600"
+                    className="rounded px-1 text-[11px] text-neutral-400 hover:text-red-600"
                     title="Delete this view"
                   >
                     ✕
@@ -1193,7 +1193,7 @@ export default function SupportDeskPage() {
               </div>
             ))}
             {savedViews.length === 0 && (
-              <p className="px-2 text-[11px] leading-snug text-stone-400">No saved views yet — filter the queue, name it below, and it lives here.</p>
+              <p className="px-2 text-[11px] leading-snug text-neutral-400">No saved views yet — filter the queue, name it below, and it lives here.</p>
             )}
           </div>
           <div className="mt-2 flex gap-1 px-0">
@@ -1201,72 +1201,72 @@ export default function SupportDeskPage() {
               value={newViewName}
               onChange={(e) => setNewViewName(e.target.value)}
               placeholder="Name current filters…"
-              className="min-w-0 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+              className="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
             />
             <button
               onClick={saveCurrentView}
               disabled={busy || !newViewName.trim()}
-              className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+              className="rounded-lg bg-neutral-100 px-2 py-1 text-[12px] text-neutral-600 hover:bg-neutral-200 disabled:opacity-50"
             >
               Save
             </button>
           </div>
         </div>
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
-          <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Scope</label>
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
+          <label className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Scope</label>
           <select
             value={filters.scope}
             onChange={(e) => setParam({ scope: e.target.value })}
-            className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5 text-[13px]"
+            className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]"
           >
             <option value="">This tenant</option>
             <option value="all">All tenants (master)</option>
           </select>
-          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+          <p className="mt-1 text-[11px] leading-snug text-neutral-400">
             Franchise tickets stay scoped to their tenant; the master desk can widen.
           </p>
         </div>
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
           <button
             onClick={() => { const next = !showReport; setShowReport(next); if (next && !report) loadReport(); }}
-            className="w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+            className="w-full rounded-lg bg-neutral-100 px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-200"
           >
             {showReport ? 'Hide reporting' : 'Reporting — last 30 days'}
           </button>
-          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+          <p className="mt-1 text-[11px] leading-snug text-neutral-400">
             Real rollups from support_report_daily — volume, response times, SLA attainment, CSAT.
           </p>
         </div>
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
           <button
             onClick={() => { const next = !showOps; setShowOps(next); if (next && !ops) loadOps(); }}
-            className="w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+            className="w-full rounded-lg bg-neutral-100 px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-200"
           >
             {showOps ? 'Hide operations' : 'Operations — queue health'}
           </button>
-          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+          <p className="mt-1 text-[11px] leading-snug text-neutral-400">
             §13 background jobs — queue health, failed jobs, dead letters, and the failed-ingest quarantine. Read-only.
           </p>
         </div>
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
           <Link
             href="/admin/messages/settings"
-            className="block w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+            className="block w-full rounded-lg bg-neutral-100 px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-200"
           >
             Configuration
           </Link>
-          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+          <p className="mt-1 text-[11px] leading-snug text-neutral-400">
             Teams, SLA policies, routing, escalation, automations, templates — the §10 tables the engines read.
           </p>
         </div>
-        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+        <div className="mt-4 border-t border-neutral-100 pt-3 px-1">
           <Link
             href="/admin/messages/approvals"
-            className="block w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+            className="block w-full rounded-lg bg-neutral-100 px-2 py-1.5 text-left text-[13px] text-neutral-600 hover:bg-neutral-200"
           >
             Action approvals
           </Link>
-          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+          <p className="mt-1 text-[11px] leading-snug text-neutral-400">
             §9 approvals queue — refunds, credits, takedowns and other external actions requested from tickets, waiting on an approver.
           </p>
         </div>
@@ -1276,44 +1276,44 @@ export default function SupportDeskPage() {
       {/* Queue + detail */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Filter bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white px-4 py-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
             <input
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') setParam({ q: searchDraft }); }}
               onBlur={() => { if (searchDraft !== filters.q) setParam({ q: searchDraft }); }}
               placeholder="Search ref, subject, name, email…"
-              className="w-64 rounded-md border border-stone-200 py-1.5 pl-8 pr-2 text-[13px]"
+              className="w-64 rounded-lg border border-neutral-200 py-1.5 pl-8 pr-2 text-[13px]"
             />
           </div>
-          <Filter className="h-4 w-4 text-stone-400" />
-          <select value={filters.status} onChange={(e) => setParam({ status: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <Filter className="h-4 w-4 text-neutral-400" />
+          <select value={filters.status} onChange={(e) => setParam({ status: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="">Any status</option>
             <option value="open">Open</option><option value="pending">Pending</option>
             <option value="resolved">Resolved</option><option value="closed">Closed</option>
           </select>
-          <select value={filters.type} onChange={(e) => setParam({ type: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <select value={filters.type} onChange={(e) => setParam({ type: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="">All user types</option>
             {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={filters.category} onChange={(e) => setParam({ category: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <select value={filters.category} onChange={(e) => setParam({ category: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="">All departments</option>
             {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={filters.priority} onChange={(e) => setParam({ priority: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <select value={filters.priority} onChange={(e) => setParam({ priority: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="">Any priority</option>
             <option value="urgent">Urgent</option><option value="high">High</option>
             <option value="normal">Normal</option><option value="low">Low</option>
           </select>
-          <select value={filters.assignee} onChange={(e) => setParam({ assignee: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <select value={filters.assignee} onChange={(e) => setParam({ assignee: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="">Anyone</option>
             <option value="me">Mine</option>
             <option value="unassigned">Unassigned</option>
             {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
           </select>
-          <select value={filters.sort} onChange={(e) => setParam({ sort: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+          <select value={filters.sort} onChange={(e) => setParam({ sort: e.target.value })} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px]">
             <option value="recent">Recent activity</option>
             <option value="oldest">Oldest activity</option>
             <option value="priority">Priority first</option>
@@ -1321,7 +1321,7 @@ export default function SupportDeskPage() {
             <option value="created_desc">Newest first</option>
             <option value="created_asc">Oldest first</option>
           </select>
-          <button onClick={() => loadQueue()} className="ml-auto inline-flex items-center gap-1 rounded-md border border-stone-200 px-2 py-1.5 text-[13px] text-stone-600 hover:bg-stone-50">
+          <button onClick={() => loadQueue()} className="ml-auto inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2 py-1.5 text-[13px] text-neutral-600 hover:bg-neutral-50">
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
         </div>
@@ -1331,16 +1331,16 @@ export default function SupportDeskPage() {
 
         {/* Reporting — §17 metrics from the real rollups */}
         {showReport && (
-          <div className="border-b border-stone-200 bg-stone-50 px-4 py-3">
+          <div className="border-b border-neutral-200 bg-neutral-50 px-4 py-3">
             {!report ? (
-              <p className="text-[13px] text-stone-400">Loading reporting…</p>
+              <p className="text-[13px] text-neutral-400">Loading reporting…</p>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs text-stone-400">{report.from} → {report.to} · rollups + live backlog/workload</p>
+                  <p className="text-xs text-neutral-400">{report.from} → {report.to} · rollups + live backlog/workload</p>
                   <a
                     href={`/api/admin/support/reporting/export?from=${report.from}&to=${report.to}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 hover:bg-stone-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-50"
                   >
                     <Download className="h-3.5 w-3.5" /> Export CSV
                   </a>
@@ -1355,18 +1355,18 @@ export default function SupportDeskPage() {
                     { label: 'CSAT', value: report.totals.csatAvg == null ? '—' : String(report.totals.csatAvg), sub: report.totals.csatResponses ? `${report.totals.csatResponses} responses` : 'no responses yet' },
                     { label: 'Backlog (open end)', value: report.totals.backlogOpenEnd == null ? '—' : String(report.totals.backlogOpenEnd), sub: `reopened ${report.totals.ticketsReopened} · reopen rate ${report.totals.reopenRate == null ? '—' : report.totals.reopenRate}` },
                   ].map((card) => (
-                    <div key={card.label} className="rounded-md border border-stone-200 bg-white px-3 py-2">
-                      <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{card.label}</p>
-                      <p className="text-lg font-semibold text-stone-800">{card.value}</p>
-                      {card.sub && <p className="text-[11px] text-stone-400">{card.sub}</p>}
+                    <div key={card.label} className="rounded-lg border border-neutral-200 bg-white px-3 py-2">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{card.label}</p>
+                      <p className="text-lg font-semibold text-neutral-800">{card.value}</p>
+                      {card.sub && <p className="text-[11px] text-neutral-400">{card.sub}</p>}
                     </div>
                   ))}
                 </div>
                 {report.byCategory.length > 0 && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
                     {report.byCategory.map((row) => (
                       <span key={row.category}>
-                        <span className="font-medium text-stone-600">{CATEGORY_LABEL[row.category] || row.category}:</span>{' '}
+                        <span className="font-medium text-neutral-600">{CATEGORY_LABEL[row.category] || row.category}:</span>{' '}
                         {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
                         {row.metrics.slaAttainmentPct != null ? ` · SLA ${row.metrics.slaAttainmentPct}%` : ''}
                       </span>
@@ -1374,11 +1374,11 @@ export default function SupportDeskPage() {
                   </div>
                 )}
                 {report.byTeam.length > 0 && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-                    <span className="font-medium text-stone-600">Teams:</span>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+                    <span className="font-medium text-neutral-600">Teams:</span>
                     {report.byTeam.map((row) => (
                       <span key={row.teamId}>
-                        <span className="font-medium text-stone-600">{row.teamName || row.teamId}:</span>{' '}
+                        <span className="font-medium text-neutral-600">{row.teamName || row.teamId}:</span>{' '}
                         {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
                         {row.metrics.slaAttainmentPct != null ? ` · SLA ${row.metrics.slaAttainmentPct}%` : ''}
                       </span>
@@ -1386,11 +1386,11 @@ export default function SupportDeskPage() {
                   </div>
                 )}
                 {report.byChannel.length > 0 && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-                    <span className="font-medium text-stone-600">Channels:</span>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+                    <span className="font-medium text-neutral-600">Channels:</span>
                     {report.byChannel.map((row) => (
                       <span key={row.channel}>
-                        <span className="font-medium text-stone-600">{row.channel}:</span>{' '}
+                        <span className="font-medium text-neutral-600">{row.channel}:</span>{' '}
                         {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
                         {row.metrics.csatAvg != null ? ` · CSAT ${row.metrics.csatAvg}` : ''}
                       </span>
@@ -1398,25 +1398,25 @@ export default function SupportDeskPage() {
                   </div>
                 )}
                 {report.byTenant.length > 0 && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-                    <span className="font-medium text-stone-600">Tenants:</span>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+                    <span className="font-medium text-neutral-600">Tenants:</span>
                     {report.byTenant.map((row) => (
                       <span key={row.tenantId}>
-                        <span className="font-medium text-stone-600">{row.tenantName || row.tenantId}:</span>{' '}
+                        <span className="font-medium text-neutral-600">{row.tenantName || row.tenantId}:</span>{' '}
                         {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
                       </span>
                     ))}
                   </div>
                 )}
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
                   <span>
-                    <span className="font-medium text-stone-600">Replies per resolved ticket:</span>{' '}
+                    <span className="font-medium text-neutral-600">Replies per resolved ticket:</span>{' '}
                     {report.totals.repliesPerResolvedTicket == null ? '—' : report.totals.repliesPerResolvedTicket}
                     {' '}({report.totals.publicReplies} public replies · {report.totals.messages} messages)
                   </span>
                   {report.backlogAge && (
                     <span>
-                      <span className="font-medium text-stone-600">Backlog age:</span>{' '}
+                      <span className="font-medium text-neutral-600">Backlog age:</span>{' '}
                       {report.backlogAge.openCount} open now · oldest {fmtAge(report.backlogAge.oldestAgeMinutes)}
                       {report.backlogAge.oldestTicketRef ? ` (${report.backlogAge.oldestTicketRef})` : ''}
                       {' '}· average {fmtAge(report.backlogAge.avgAgeMinutes)}
@@ -1424,11 +1424,11 @@ export default function SupportDeskPage() {
                   )}
                 </div>
                 {report.workload.length > 0 && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-                    <span className="font-medium text-stone-600">Workload:</span>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+                    <span className="font-medium text-neutral-600">Workload:</span>
                     {report.workload.map((w) => (
                       <span key={w.staffId || 'unassigned'}>
-                        <span className="font-medium text-stone-600">{w.staffName || (w.staffId ? w.staffId : 'Unassigned')}:</span>{' '}
+                        <span className="font-medium text-neutral-600">{w.staffName || (w.staffId ? w.staffId : 'Unassigned')}:</span>{' '}
                         {w.open} open · {w.pending} pending
                         {w.urgentOpen ? ` · ${w.urgentOpen} urgent` : ''}
                         {' '}· {w.resolvedInRange} resolved in window
@@ -1437,7 +1437,7 @@ export default function SupportDeskPage() {
                   </div>
                 )}
                 {report.totals.ticketsCreated === 0 && (
-                  <p className="text-xs text-stone-400">No tickets in this window yet — the numbers above are the real rollups, and they are zero.</p>
+                  <p className="text-xs text-neutral-400">No tickets in this window yet — the numbers above are the real rollups, and they are zero.</p>
                 )}
               </div>
             )}
@@ -1446,12 +1446,12 @@ export default function SupportDeskPage() {
 
         {/* Operations — §13 queue health over support_jobs (read-only) */}
         {showOps && (
-          <div className="border-b border-stone-200 bg-stone-50 px-4 py-3">
+          <div className="border-b border-neutral-200 bg-neutral-50 px-4 py-3">
             {!ops ? (
-              <p className="text-[13px] text-stone-400">Loading operations…</p>
+              <p className="text-[13px] text-neutral-400">Loading operations…</p>
             ) : (
               <div className="space-y-3">
-                <p className="text-xs text-stone-400">
+                <p className="text-xs text-neutral-400">
                   support_jobs ledger · scope: {ops.scope === 'all' ? 'all tenants (master)' : 'this tenant'} · read-only — queued jobs are claimed and retried automatically by the §13 consumer (in the sweep and /api/cron/support-jobs), so no manual requeue is offered here.
                 </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
@@ -1463,17 +1463,17 @@ export default function SupportDeskPage() {
                     { label: 'Dead letter', value: String(ops.health.byStatus.dead_letter || 0) },
                     { label: 'Ingest held', value: String(ops.quarantine.held), sub: 'failed email_ingest_retry' },
                   ].map((card) => (
-                    <div key={card.label} className="rounded-md border border-stone-200 bg-white px-3 py-2">
-                      <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{card.label}</p>
-                      <p className="text-lg font-semibold text-stone-800">{card.value}</p>
-                      {card.sub && <p className="text-[11px] text-stone-400">{card.sub}</p>}
+                    <div key={card.label} className="rounded-lg border border-neutral-200 bg-white px-3 py-2">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{card.label}</p>
+                      <p className="text-lg font-semibold text-neutral-800">{card.value}</p>
+                      {card.sub && <p className="text-[11px] text-neutral-400">{card.sub}</p>}
                     </div>
                   ))}
                 </div>
                 <div className="space-y-1">
                   {ops.health.byType.map((t) => (
-                    <div key={t.type} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                      <span className="font-medium text-stone-600">{t.type}:</span>
+                    <div key={t.type} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                      <span className="font-medium text-neutral-600">{t.type}:</span>
                       <span>{t.total} total</span>
                       {t.lastFinishedAt && <span>last finished {t.lastFinishedAt.slice(0, 16).replace('T', ' ')}</span>}
                       <span>{t.producer ? t.producer : 'no producer in code yet — vocabulary only'}</span>
@@ -1482,10 +1482,10 @@ export default function SupportDeskPage() {
                 </div>
                 {ops.failures.length > 0 && (
                   <div className="space-y-1">
-                    <p className="text-xs font-medium text-stone-600">Recent failures</p>
+                    <p className="text-xs font-medium text-neutral-600">Recent failures</p>
                     {ops.failures.map((j) => (
-                      <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                        <span className="font-medium text-stone-600">{j.type}</span>
+                      <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                        <span className="font-medium text-neutral-600">{j.type}</span>
                         <span>{j.status}</span>
                         <span>attempts {j.attempts}/{j.maxAttempts}</span>
                         {j.lastError && <span className="text-red-600">{j.lastError}</span>}
@@ -1496,28 +1496,28 @@ export default function SupportDeskPage() {
                 )}
                 {ops.deadLetters.length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-xs font-medium text-stone-600">Dead letters — inspection</p>
+                    <p className="text-xs font-medium text-neutral-600">Dead letters — inspection</p>
                     {ops.deadLetters.map((j) => (
-                      <div key={j.id} className="rounded-md border border-stone-200 bg-white px-3 py-2">
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                          <span className="font-medium text-stone-600">{j.type}</span>
+                      <div key={j.id} className="rounded-lg border border-neutral-200 bg-white px-3 py-2">
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                          <span className="font-medium text-neutral-600">{j.type}</span>
                           <span>attempts {j.attempts}/{j.maxAttempts}</span>
                           {j.lastError && <span className="text-red-600">{j.lastError}</span>}
                           <span>{(j.finishedAt || j.createdAt).slice(0, 16).replace('T', ' ')}</span>
                         </div>
-                        <pre className="mt-1 overflow-x-auto text-[11px] text-stone-500">{JSON.stringify(j.payload, null, 2)}</pre>
+                        <pre className="mt-1 overflow-x-auto text-[11px] text-neutral-500">{JSON.stringify(j.payload, null, 2)}</pre>
                       </div>
                     ))}
                   </div>
                 )}
                 <div className="space-y-1">
-                  <p className="text-xs font-medium text-stone-600">Failed-ingest quarantine</p>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-xs font-medium text-neutral-600">Failed-ingest quarantine</p>
+                  <p className="text-xs text-neutral-500">
                     Inbound email ingest (§3) is not built yet, so no mail can be held here today — failed email_ingest_retry jobs land in this view the day ingest exists, so inbound mail is never silently dropped. Held now: {ops.quarantine.held}.
                   </p>
                   {ops.quarantine.rows.map((j) => (
-                    <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                      <span className="font-medium text-stone-600">{j.status}</span>
+                    <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                      <span className="font-medium text-neutral-600">{j.status}</span>
                       <span>attempts {j.attempts}/{j.maxAttempts}</span>
                       {j.lastError && <span className="text-red-600">{j.lastError}</span>}
                       <span>{(j.finishedAt || j.createdAt).slice(0, 16).replace('T', ' ')}</span>
@@ -1525,18 +1525,18 @@ export default function SupportDeskPage() {
                   ))}
                 </div>
                 {ops.health.byType.every((t) => t.total === 0) && (
-                  <p className="text-xs text-stone-400">No job rows yet — the ledger fills when the sweep and retention runs record themselves after the ship.</p>
+                  <p className="text-xs text-neutral-400">No job rows yet — the ledger fills when the sweep and retention runs record themselves after the ship.</p>
                 )}
                 {/* §16 outbound webhooks — registrations + deliveries */}
-                <div className="space-y-2 border-t border-stone-200 pt-3">
-                  <p className="text-xs font-medium text-stone-600">Outbound webhooks — signed ticket-event deliveries</p>
-                  <p className="text-xs text-stone-500">
+                <div className="space-y-2 border-t border-neutral-200 pt-3">
+                  <p className="text-xs font-medium text-neutral-600">Outbound webhooks — signed ticket-event deliveries</p>
+                  <p className="text-xs text-neutral-500">
                     A registration receives the ticket events it names; each emission queues a delivery the job consumer signs
                     (sha256 HMAC over the canonical payload) and records. The signing secret is write-only — it is never shown back.
                   </p>
                   {webhooks.map((h) => (
-                    <div key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                      <span className="font-medium text-stone-600">{h.name}</span>
+                    <div key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                      <span className="font-medium text-neutral-600">{h.name}</span>
                       <span className="font-mono">{h.url}</span>
                       <span>{h.eventTypes.length ? h.eventTypes.join(', ') : 'no events subscribed'}</span>
                       <span>{h.hasSecret ? 'signed' : 'unsigned (no secret)'}</span>
@@ -1549,22 +1549,22 @@ export default function SupportDeskPage() {
                       </button>
                     </div>
                   ))}
-                  {webhooks.length === 0 && <p className="text-xs text-stone-400">No webhooks registered for this tenant.</p>}
+                  {webhooks.length === 0 && <p className="text-xs text-neutral-400">No webhooks registered for this tenant.</p>}
                   <div className="flex flex-wrap gap-1">
-                    <input value={hookName} onChange={(e) => setHookName(e.target.value)} placeholder="Name" className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
-                    <input value={hookUrl} onChange={(e) => setHookUrl(e.target.value)} placeholder="https://example.com/hook" className="min-w-48 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 font-mono text-[12px]" />
-                    <input value={hookEvents} onChange={(e) => setHookEvents(e.target.value)} placeholder="Events: reply, status_changed, …" className="min-w-48 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
-                    <input value={hookSecret} onChange={(e) => setHookSecret(e.target.value)} placeholder="Signing secret (write-only)" type="password" className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
-                    <button onClick={createHook} disabled={hookBusy || !hookName.trim() || !hookUrl.trim()} className="rounded-md bg-orange-600 px-2 py-1 text-[12px] text-white hover:bg-orange-700 disabled:opacity-50">
+                    <input value={hookName} onChange={(e) => setHookName(e.target.value)} placeholder="Name" className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[12px]" />
+                    <input value={hookUrl} onChange={(e) => setHookUrl(e.target.value)} placeholder="https://example.com/hook" className="min-w-48 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 font-mono text-[12px]" />
+                    <input value={hookEvents} onChange={(e) => setHookEvents(e.target.value)} placeholder="Events: reply, status_changed, …" className="min-w-48 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[12px]" />
+                    <input value={hookSecret} onChange={(e) => setHookSecret(e.target.value)} placeholder="Signing secret (write-only)" type="password" className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[12px]" />
+                    <button onClick={createHook} disabled={hookBusy || !hookName.trim() || !hookUrl.trim()} className="rounded-lg bg-orange-600 px-2 py-1 text-[12px] text-white hover:bg-orange-700 disabled:opacity-50">
                       Register webhook
                     </button>
                   </div>
                   {webhookDeliveries.length > 0 && (
                     <div className="space-y-1">
-                      <p className="text-xs font-medium text-stone-600">Recent deliveries</p>
+                      <p className="text-xs font-medium text-neutral-600">Recent deliveries</p>
                       {webhookDeliveries.map((d) => (
-                        <div key={d.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                          <span className="font-medium text-stone-600">{d.eventType}</span>
+                        <div key={d.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-neutral-500">
+                          <span className="font-medium text-neutral-600">{d.eventType}</span>
                           <span>{d.status}</span>
                           <span>attempts {d.attempts}</span>
                           {d.signature && <span className="font-mono">{d.signature.slice(0, 18)}…</span>}
@@ -1584,7 +1584,7 @@ export default function SupportDeskPage() {
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-orange-100 bg-orange-50 px-4 py-2 text-[13px]">
             <span className="font-medium text-orange-900">{selected.size} selected</span>
-            <select id="bulk-assignee" className="rounded-md border border-stone-200 px-2 py-1" defaultValue="">
+            <select id="bulk-assignee" className="rounded-lg border border-neutral-200 px-2 py-1" defaultValue="">
               <option value="">Assign to…</option>
               <option value="__none">Unassigned</option>
               {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
@@ -1596,9 +1596,9 @@ export default function SupportDeskPage() {
                 if (!el.value) return;
                 applyBulk({ assignedStaffId: el.value === '__none' ? null : el.value });
               }}
-              className="rounded-md bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
+              className="rounded-lg bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
             >Assign</button>
-            <select id="bulk-status" className="rounded-md border border-stone-200 px-2 py-1" defaultValue="">
+            <select id="bulk-status" className="rounded-lg border border-neutral-200 px-2 py-1" defaultValue="">
               <option value="">Set status…</option>
               <option value="open">Open</option><option value="pending">Pending</option>
               <option value="resolved">Resolved</option><option value="closed">Closed</option>
@@ -1610,16 +1610,16 @@ export default function SupportDeskPage() {
                 if (!el.value) return;
                 applyBulk({ status: el.value });
               }}
-              className="rounded-md bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
+              className="rounded-lg bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
             >Apply</button>
-            <button onClick={() => setSelected(new Set())} className="text-stone-500 underline">Clear</button>
+            <button onClick={() => setSelected(new Set())} className="text-neutral-500 underline">Clear</button>
           </div>
         )}
 
         {/* Queue table */}
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full text-left text-[13px]">
-            <thead className="sticky top-0 bg-stone-50 text-[11px] uppercase tracking-wide text-stone-500">
+            <thead className="sticky top-0 bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
               <tr>
                 <th className="px-3 py-2"><input type="checkbox" checked={!!data && data.tickets.length > 0 && data.tickets.every((t) => selected.has(t.id))} onChange={(e) => setSelected(e.target.checked && data ? new Set(data.tickets.map((t) => t.id)) : new Set())} /></th>
                 <th className="px-2 py-2">Ticket</th>
@@ -1634,12 +1634,12 @@ export default function SupportDeskPage() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={10} className="px-4 py-10 text-center text-stone-400">Loading the queue…</td></tr>}
+              {loading && <tr><td colSpan={10} className="px-4 py-10 text-center text-neutral-400">Loading the queue…</td></tr>}
               {!loading && data && data.tickets.length === 0 && (
                 <tr><td colSpan={10} className="px-4 py-12 text-center">
-                  <LifeBuoy className="mx-auto mb-2 h-6 w-6 text-stone-300" />
-                  <p className="font-medium text-stone-600">No tickets here</p>
-                  <p className="mx-auto mt-1 max-w-md text-stone-400">
+                  <LifeBuoy className="mx-auto mb-2 h-6 w-6 text-neutral-300" />
+                  <p className="font-medium text-neutral-600">No tickets here</p>
+                  <p className="mx-auto mt-1 max-w-md text-neutral-400">
                     The queue fills as customers write in from Support, employees and sellers file from their portals,
                     the public DMCA form is used, texts arrive, or a payment webhook files a dispute.
                   </p>
@@ -1649,7 +1649,7 @@ export default function SupportDeskPage() {
                 <tr
                   key={t.id}
                   onClick={() => setDetailId(t.id)}
-                  className={`cursor-pointer border-t border-stone-100 hover:bg-orange-50/40 ${detailId === t.id ? 'bg-orange-50' : 'bg-white'}`}
+                  className={`cursor-pointer border-t border-neutral-100 hover:bg-orange-50/40 ${detailId === t.id ? 'bg-orange-50' : 'bg-white'}`}
                 >
                   <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selected.has(t.id)} onChange={(e) => {
@@ -1658,32 +1658,32 @@ export default function SupportDeskPage() {
                       setSelected(next);
                     }} />
                   </td>
-                  <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-stone-500">
+                  <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-neutral-500">
                     {t.ticketRef}
                     {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-brand-teal px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
                     {visibilityBadge(t.visibilityLevel)}
                     {t.accessGrantLevel && <span className="ml-1.5 rounded bg-brand-teal/10 px-1 py-0.5 font-sans text-[10px] font-semibold text-brand-teal">SHARED · {t.accessGrantLevel}</span>}
                   </td>
                   <td className="max-w-[300px] px-2 py-2">
-                    <div className="truncate font-medium text-stone-800">{t.subject}</div>
-                    <div className="truncate text-xs text-stone-400">{t.lastMessagePreview || '—'}</div>
+                    <div className="truncate font-medium text-neutral-800">{t.subject}</div>
+                    <div className="truncate text-xs text-neutral-400">{t.lastMessagePreview || '—'}</div>
                   </td>
                   <td className="px-2 py-2">
-                    <div className="text-stone-700">{t.requesterName || t.requesterEmail || '—'}</div>
-                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">{TYPE_LABEL[t.requesterType] || t.requesterType}</span>
+                    <div className="text-neutral-700">{t.requesterName || t.requesterEmail || '—'}</div>
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500">{TYPE_LABEL[t.requesterType] || t.requesterType}</span>
                     {filters.scope === 'all' && t.tenantName && <span className="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600">{t.tenantName}</span>}
-                    {typeof (t.metadata as any)?.source === 'string' && <span className="ml-1 rounded bg-stone-50 px-1.5 py-0.5 text-[11px] text-stone-400">via {(t.metadata as any).source}</span>}
+                    {typeof (t.metadata as any)?.source === 'string' && <span className="ml-1 rounded bg-neutral-50 px-1.5 py-0.5 text-[11px] text-neutral-400">via {(t.metadata as any).source}</span>}
                   </td>
-                  <td className="px-2 py-2 text-stone-600">{CATEGORY_LABEL[t.category] || t.category}</td>
+                  <td className="px-2 py-2 text-neutral-600">{CATEGORY_LABEL[t.category] || t.category}</td>
                   <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${PRIORITY_STYLE[t.priority] || ''}`}>{t.priority}</span></td>
                   <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[t.status] || ''}`}>{t.status}</span></td>
                   <td className="px-2 py-2">
                     {(() => { const b = slaBadge(t); return b
                       ? <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${b.cls}`}>{b.text}</span>
-                      : <span className="text-stone-300">—</span>; })()}
+                      : <span className="text-neutral-300">—</span>; })()}
                   </td>
-                  <td className="px-2 py-2 text-stone-600">{t.assigneeName || <span className="text-stone-400">Unassigned</span>}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-stone-500">{fmt(t.lastMessageAt || t.createdAt)}</td>
+                  <td className="px-2 py-2 text-neutral-600">{t.assigneeName || <span className="text-neutral-400">Unassigned</span>}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-neutral-500">{fmt(t.lastMessageAt || t.createdAt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -1692,33 +1692,33 @@ export default function SupportDeskPage() {
 
         {/* Pagination */}
         {data && data.total > 0 && (
-          <div className="flex items-center justify-between border-t border-stone-200 bg-white px-4 py-2 text-[13px] text-stone-500">
+          <div className="flex items-center justify-between border-t border-neutral-200 bg-white px-4 py-2 text-[13px] text-neutral-500">
             <span>{data.total} ticket{data.total === 1 ? '' : 's'} · page {data.page} of {pages}</span>
             <div className="flex gap-1">
-              <button disabled={filters.page <= 1} onClick={() => setParam({ page: String(filters.page - 1) }, false)} className="rounded border border-stone-200 px-2 py-1 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
-              <button disabled={filters.page >= pages} onClick={() => setParam({ page: String(filters.page + 1) }, false)} className="rounded border border-stone-200 px-2 py-1 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+              <button disabled={filters.page <= 1} onClick={() => setParam({ page: String(filters.page - 1) }, false)} className="rounded border border-neutral-200 px-2 py-1 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
+              <button disabled={filters.page >= pages} onClick={() => setParam({ page: String(filters.page + 1) }, false)} className="rounded border border-neutral-200 px-2 py-1 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
         )}
 
         {/* Detail */}
         {detailId && (
-          <div className="max-h-[55%] min-h-[280px] overflow-auto border-t-2 border-stone-200 bg-white">
+          <div className="max-h-[55%] min-h-[280px] overflow-auto border-t-2 border-neutral-200 bg-white">
             {!detail ? (
-              <p className="p-4 text-[13px] text-stone-400">Loading ticket…</p>
+              <p className="p-4 text-[13px] text-neutral-400">Loading ticket…</p>
             ) : (
               <div className="grid gap-0 lg:grid-cols-[1fr_300px]">
                 <div className="p-4">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-stone-400">{detail.ticket.ticketRef}</span>
-                    <h2 className="text-[15px] font-semibold text-stone-800">{detail.ticket.subject}</h2>
+                    <span className="font-mono text-xs text-neutral-400">{detail.ticket.ticketRef}</span>
+                    <h2 className="text-[15px] font-semibold text-neutral-800">{detail.ticket.subject}</h2>
                     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.ticket.status] || ''}`}>{detail.ticket.status}</span>
                     {visibilityBadge(detail.ticket.visibilityLevel)}
                     {detail.accessGrantLevel && <span className="rounded bg-brand-teal/10 px-1.5 py-0.5 text-[11px] font-medium text-brand-teal">Shared with your tenant · {detail.accessGrantLevel}</span>}
-                    {detail.ticket.teamName && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">Team: {detail.ticket.teamName}</span>}
-                    <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-stone-400 underline">Close</button>
+                    {detail.ticket.teamName && <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500">Team: {detail.ticket.teamName}</span>}
+                    <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-neutral-400 underline">Close</button>
                   </div>
-                  <p className="mb-3 text-xs text-stone-400">
+                  <p className="mb-3 text-xs text-neutral-400">
                     Opened {fmtFull(detail.ticket.createdAt)}
                     {detail.ticket.firstPublicReplyAt ? ` · first reply ${fmtFull(detail.ticket.firstPublicReplyAt)}` : ' · no reply yet'}
                     {detail.ticket.resolvedAt ? ` · resolved ${fmtFull(detail.ticket.resolvedAt)}` : ''}
@@ -1728,8 +1728,8 @@ export default function SupportDeskPage() {
 
                   <div className="space-y-3">
                     {detail.messages.map((m) => (
-                      <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] ${m.internal ? 'border border-amber-200 bg-amber-50' : m.from === 'requester' ? 'bg-stone-100' : 'ml-auto bg-orange-50'}`}>
-                        <div className="mb-0.5 flex items-center gap-2 text-[11px] text-stone-400">
+                      <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] ${m.internal ? 'border border-amber-200 bg-amber-50' : m.from === 'requester' ? 'bg-neutral-100' : 'ml-auto bg-orange-50'}`}>
+                        <div className="mb-0.5 flex items-center gap-2 text-[11px] text-neutral-400">
                           <span>{m.internal ? 'Internal note' : m.from === 'requester' ? (detail.ticket.requesterName || 'Requester') : 'Support'}</span>
                           <span>·</span><span>{m.channel}</span><span>·</span><span>{fmtFull(m.at)}</span>
                           {m.presend?.state === 'held' && (
@@ -1747,7 +1747,7 @@ export default function SupportDeskPage() {
                             </>
                           )}
                           {m.presend?.state === 'undone' && (
-                            <span className="rounded bg-stone-200 px-1 py-px font-medium text-stone-600">Send undone — never delivered</span>
+                            <span className="rounded bg-neutral-200 px-1 py-px font-medium text-neutral-600">Send undone — never delivered</span>
                           )}
                           {m.text === '[REDACTED]' ? (
                             <span className="rounded bg-red-100 px-1 py-px font-medium text-red-700">Redacted</span>
@@ -1762,30 +1762,30 @@ export default function SupportDeskPage() {
                             </button>
                           )}
                         </div>
-                        <p className="whitespace-pre-wrap text-stone-700">{m.text}</p>
+                        <p className="whitespace-pre-wrap text-neutral-700">{m.text}</p>
                       </div>
                     ))}
-                    {detail.messages.length === 0 && <p className="text-[13px] text-stone-400">No messages on this ticket yet.</p>}
+                    {detail.messages.length === 0 && <p className="text-[13px] text-neutral-400">No messages on this ticket yet.</p>}
                   </div>
 
                   {/* Engine drafts — produced by automations, waiting for
                       a human to review, load, and send (or dismiss). */}
                   {detail.drafts.length > 0 && (
-                    <div className="mt-4 space-y-2 border-t border-stone-100 pt-3">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                    <div className="mt-4 space-y-2 border-t border-neutral-100 pt-3">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                         Engine drafts — review before sending
                       </h3>
                       {detail.drafts.map((d) => (
-                        <div key={d.id} className="rounded-md border border-violet-200 bg-violet-50/50 px-3 py-2 text-[13px]">
-                          <p className="whitespace-pre-wrap text-stone-700">{d.body}</p>
-                          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-stone-400">
+                        <div key={d.id} className="rounded-lg border border-violet-200 bg-violet-50/50 px-3 py-2 text-[13px]">
+                          <p className="whitespace-pre-wrap text-neutral-700">{d.body}</p>
+                          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-neutral-400">
                             <span>
                               Drafted {fmtFull(d.createdAt)}
                               {typeof (d.metadata as any)?.automation_name === 'string' ? ` by automation "${String((d.metadata as any).automation_name)}"` : ''}
                               {' '}— not sent.
                             </span>
                             <button onClick={() => { setComposerKind('reply'); setComposer(d.body); }} className="ml-auto rounded bg-violet-600 px-2 py-0.5 text-white hover:bg-violet-700">Load into composer</button>
-                            <button onClick={() => dismissDraft(d.id)} disabled={busy} className="rounded border border-stone-200 bg-white px-2 py-0.5 text-stone-500 disabled:opacity-50">Dismiss</button>
+                            <button onClick={() => dismissDraft(d.id)} disabled={busy} className="rounded border border-neutral-200 bg-white px-2 py-0.5 text-neutral-500 disabled:opacity-50">Dismiss</button>
                           </div>
                         </div>
                       ))}
@@ -1793,33 +1793,33 @@ export default function SupportDeskPage() {
                   )}
 
                   {/* Composer */}
-                  <div className="mt-4 border-t border-stone-100 pt-3">
+                  <div className="mt-4 border-t border-neutral-100 pt-3">
                     <div className="mb-2 flex gap-1">
-                      <button onClick={() => setComposerKind('reply')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'reply' ? 'bg-orange-600 text-white' : 'bg-stone-100 text-stone-600'}`}><Send className="h-3.5 w-3.5" /> Reply</button>
-                      <button onClick={() => setComposerKind('note')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'note' ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-600'}`}><StickyNote className="h-3.5 w-3.5" /> Internal note</button>
-                      <button onClick={remind} disabled={busy || detail.ticket.status === 'resolved' || detail.ticket.status === 'closed'} className="ml-auto inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-[13px] text-stone-600 disabled:opacity-40"><BellRing className="h-3.5 w-3.5" /> Send reminder</button>
+                      <button onClick={() => setComposerKind('reply')} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] ${composerKind === 'reply' ? 'bg-orange-600 text-white' : 'bg-neutral-100 text-neutral-600'}`}><Send className="h-3.5 w-3.5" /> Reply</button>
+                      <button onClick={() => setComposerKind('note')} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] ${composerKind === 'note' ? 'bg-amber-500 text-white' : 'bg-neutral-100 text-neutral-600'}`}><StickyNote className="h-3.5 w-3.5" /> Internal note</button>
+                      <button onClick={remind} disabled={busy || detail.ticket.status === 'resolved' || detail.ticket.status === 'closed'} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2 py-1 text-[13px] text-neutral-600 disabled:opacity-40"><BellRing className="h-3.5 w-3.5" /> Send reminder</button>
                     </div>
                     {composerKind === 'reply' && (
                       <div className="mb-2 flex items-center gap-2">
-                        <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">CC</label>
+                        <label className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">CC</label>
                         <input
                           value={composerCc}
                           onChange={(e) => setComposerCc(e.target.value)}
                           placeholder="Optional — every address must be on the tenant's CC allow-list"
-                          className="min-w-0 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         />
                       </div>
                     )}
                     {/* Engine shelf — macros / canned replies / templates as drafts */}
                     {shelf && (shelf.macros.length > 0 || shelf.cannedReplies.length > 0 || shelf.templates.length > 0) && (
                       <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
-                        <span className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Drafts from</span>
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Drafts from</span>
                         {shelf.cannedReplies.length > 0 && (
                           <select
                             defaultValue=""
                             disabled={busy}
                             onChange={(e) => { if (e.target.value) insertCanned(e.target.value); e.target.value = ''; }}
-                            className="rounded-md border border-stone-200 px-2 py-1"
+                            className="rounded-lg border border-neutral-200 px-2 py-1"
                           >
                             <option value="">Canned reply…</option>
                             {shelf.cannedReplies.map((r) => <option key={r.id} value={r.id}>{r.title}{r.scope === 'master' ? ' (master)' : ''}</option>)}
@@ -1830,7 +1830,7 @@ export default function SupportDeskPage() {
                             defaultValue=""
                             disabled={busy}
                             onChange={(e) => { if (e.target.value) insertTemplate(e.target.value); e.target.value = ''; }}
-                            className="rounded-md border border-stone-200 px-2 py-1"
+                            className="rounded-lg border border-neutral-200 px-2 py-1"
                           >
                             <option value="">Template…</option>
                             {shelf.templates.map((t) => <option key={t.code} value={t.code}>{t.name}{t.locked ? ' 🔒 locked' : ''}</option>)}
@@ -1841,13 +1841,13 @@ export default function SupportDeskPage() {
                             defaultValue=""
                             disabled={busy}
                             onChange={(e) => { if (e.target.value) applyMacroById(e.target.value); e.target.value = ''; }}
-                            className="rounded-md border border-stone-200 px-2 py-1"
+                            className="rounded-lg border border-neutral-200 px-2 py-1"
                           >
                             <option value="">Apply macro…</option>
                             {shelf.macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                           </select>
                         )}
-                        <span className="text-[11px] text-stone-400">Engines draft — you send.</span>
+                        <span className="text-[11px] text-neutral-400">Engines draft — you send.</span>
                       </div>
                     )}
                     <textarea
@@ -1856,10 +1856,10 @@ export default function SupportDeskPage() {
                       rows={3}
                       disabled={detail.accessGrantLevel === 'view'}
                       placeholder={detail.accessGrantLevel === 'view' ? 'Shared with your tenant at view level — read-only.' : composerKind === 'reply' ? 'Reply to the requester — lands in their portal thread and by email…' : 'Internal note — staff only, never sent to the requester…'}
-                      className={`w-full rounded-md border px-3 py-2 text-[13px] ${composerKind === 'note' ? 'border-amber-200 bg-amber-50/50' : 'border-stone-200'} disabled:bg-stone-50 disabled:text-stone-400`}
+                      className={`w-full rounded-lg border px-3 py-2 text-[13px] ${composerKind === 'note' ? 'border-amber-200 bg-amber-50/50' : 'border-neutral-200'} disabled:bg-neutral-50 disabled:text-neutral-400`}
                     />
                     <div className="mt-2 flex justify-end">
-                      <button onClick={sendComposer} disabled={busy || !composer.trim() || detail.accessGrantLevel === 'view'} className="rounded-md bg-orange-600 px-3 py-1.5 text-[13px] text-white hover:bg-orange-700 disabled:opacity-50">
+                      <button onClick={sendComposer} disabled={busy || !composer.trim() || detail.accessGrantLevel === 'view'} className="rounded-lg bg-orange-600 px-3 py-1.5 text-[13px] text-white hover:bg-orange-700 disabled:opacity-50">
                         {composerKind === 'reply' ? 'Send reply' : 'Add note'}
                       </button>
                     </div>
@@ -1867,12 +1867,12 @@ export default function SupportDeskPage() {
 
                   {/* History */}
                   {detail.events.length > 0 && (
-                    <div className="mt-4 border-t border-stone-100 pt-3">
-                      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">History</h3>
-                      <ul className="space-y-1 text-xs text-stone-500">
+                    <div className="mt-4 border-t border-neutral-100 pt-3">
+                      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">History</h3>
+                      <ul className="space-y-1 text-xs text-neutral-500">
                         {detail.events.map((e) => (
                           <li key={e.id}>
-                            <span className="text-stone-400">{fmtFull(e.at)}</span> — <span className="font-medium text-stone-600">{e.type.replace(/_/g, ' ')}</span>
+                            <span className="text-neutral-400">{fmtFull(e.at)}</span> — <span className="font-medium text-neutral-600">{e.type.replace(/_/g, ' ')}</span>
                             {e.actorLabel ? ` by ${e.actorLabel}` : ''}
                             {e.type === 'status_changed' && e.detail ? ` (${String((e.detail as any).from)} → ${String((e.detail as any).to)})` : ''}
                           </li>
@@ -1883,24 +1883,24 @@ export default function SupportDeskPage() {
 
                   {/* §14 Side conversations — linked threads with their
                       own participants. The requester never sees these. */}
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                  <div className="mt-4 border-t border-neutral-100 pt-3">
+                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                       Side conversations — staff &amp; external, requester-invisible
                     </h3>
                     <div className="space-y-3">
                       {sideConversations.map((s) => (
-                        <div key={s.id} className="rounded-md border border-teal-200 bg-teal-50/40 px-3 py-2">
+                        <div key={s.id} className="rounded-lg border border-teal-200 bg-teal-50/40 px-3 py-2">
                           <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                            <span className="font-medium text-stone-700">{s.subject}</span>
-                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${s.status === 'open' ? 'bg-teal-100 text-teal-800' : 'bg-stone-200 text-stone-600'}`}>{s.status}</span>
-                            <span className="text-stone-400">
+                            <span className="font-medium text-neutral-700">{s.subject}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${s.status === 'open' ? 'bg-teal-100 text-teal-800' : 'bg-neutral-200 text-neutral-600'}`}>{s.status}</span>
+                            <span className="text-neutral-400">
                               {s.participants.map((p) => p.email || 'staff').join(', ') || 'no participants'}
                             </span>
                             {s.status === 'open' && detail.accessGrantLevel !== 'view' && (
                               <button
                                 onClick={() => sideAction(s.id, { action: 'close' })}
                                 disabled={sideBusy}
-                                className="ml-auto text-[11px] font-medium text-stone-500 underline decoration-dotted underline-offset-2 hover:text-stone-700 disabled:opacity-50"
+                                className="ml-auto text-[11px] font-medium text-neutral-500 underline decoration-dotted underline-offset-2 hover:text-neutral-700 disabled:opacity-50"
                               >
                                 Close thread
                               </button>
@@ -1908,8 +1908,8 @@ export default function SupportDeskPage() {
                           </div>
                           <div className="mt-2 space-y-1.5">
                             {s.messages.map((m) => (
-                              <p key={m.id} className="text-[13px] text-stone-700">
-                                <span className="text-[11px] text-stone-400">{m.authorLabel || 'Staff'} · {fmtFull(m.createdAt)} — </span>
+                              <p key={m.id} className="text-[13px] text-neutral-700">
+                                <span className="text-[11px] text-neutral-400">{m.authorLabel || 'Staff'} · {fmtFull(m.createdAt)} — </span>
                                 <span className="whitespace-pre-wrap">{m.body}</span>
                               </p>
                             ))}
@@ -1920,12 +1920,12 @@ export default function SupportDeskPage() {
                                 value={sideReplyDrafts[s.id] || ''}
                                 onChange={(e) => setSideReplyDrafts((d) => ({ ...d, [s.id]: e.target.value }))}
                                 placeholder="Reply inside this side thread…"
-                                className="min-w-0 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]"
+                                className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[12px]"
                               />
                               <button
                                 onClick={() => sideAction(s.id, { action: 'reply', body: sideReplyDrafts[s.id] || '' })}
                                 disabled={sideBusy || !(sideReplyDrafts[s.id] || '').trim()}
-                                className="rounded-md bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
+                                className="rounded-lg bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
                               >
                                 Reply
                               </button>
@@ -1934,35 +1934,35 @@ export default function SupportDeskPage() {
                         </div>
                       ))}
                       {sideConversations.length === 0 && (
-                        <p className="text-[13px] text-stone-400">No side conversations on this ticket.</p>
+                        <p className="text-[13px] text-neutral-400">No side conversations on this ticket.</p>
                       )}
                       {detail.accessGrantLevel !== 'view' && (
-                        <div className="rounded-md border border-stone-200 px-3 py-2">
-                          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-stone-400">Open a side conversation</p>
+                        <div className="rounded-lg border border-neutral-200 px-3 py-2">
+                          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Open a side conversation</p>
                           <div className="flex flex-col gap-1">
                             <input
                               value={sideSubject}
                               onChange={(e) => setSideSubject(e.target.value)}
                               placeholder="Subject — e.g. Ask the vendor about the refund"
-                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                              className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                             />
                             <textarea
                               value={sideBody}
                               onChange={(e) => setSideBody(e.target.value)}
                               placeholder="Opening message…"
                               rows={2}
-                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                              className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                             />
                             <input
                               value={sideEmails}
                               onChange={(e) => setSideEmails(e.target.value)}
                               placeholder="External participants by email, comma-separated (optional)"
-                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                              className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                             />
                             <button
                               onClick={openSide}
                               disabled={sideBusy || !sideSubject.trim() || !sideBody.trim()}
-                              className="self-start rounded-md bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
+                              className="self-start rounded-lg bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
                             >
                               Open side conversation
                             </button>
@@ -1975,35 +1975,35 @@ export default function SupportDeskPage() {
                   {/* §7 Attachments — files live on the ticket. Nothing
                       downloads until its security scan is clean; the
                       state shown is the state in the database. */}
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                  <div className="mt-4 border-t border-neutral-100 pt-3">
+                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                       Attachments{attachments.length > 0 ? ` (${attachments.length})` : ''}
                     </h3>
                     {attachments.length === 0 ? (
-                      <p className="text-[13px] text-stone-400">No files attached to this ticket yet.</p>
+                      <p className="text-[13px] text-neutral-400">No files attached to this ticket yet.</p>
                     ) : (
                       <ul className="space-y-1.5">
                         {attachments.map((a) => {
                           const badge = SCAN_BADGE[a.scanStatus] || SCAN_BADGE.pending;
                           const canDownload = a.scanStatus === 'clean';
                           return (
-                            <li key={a.id} className="flex flex-wrap items-center gap-2 rounded-md border border-stone-100 px-2.5 py-1.5 text-[13px]">
-                              <Paperclip className="h-3.5 w-3.5 text-stone-400" />
-                              <span className="font-medium text-stone-700">{a.filename || 'Untitled file'}</span>
-                              <span className="text-stone-400">{fmtBytes(a.sizeBytes)}</span>
+                            <li key={a.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-100 px-2.5 py-1.5 text-[13px]">
+                              <Paperclip className="h-3.5 w-3.5 text-neutral-400" />
+                              <span className="font-medium text-neutral-700">{a.filename || 'Untitled file'}</span>
+                              <span className="text-neutral-400">{fmtBytes(a.sizeBytes)}</span>
                               <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${a.visibility === 'public' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-amber-100 text-amber-800'}`}>
                                 {a.visibility === 'public' ? 'Visible to requester' : 'Internal'}
                               </span>
                               <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.label}</span>
                               <span className="ml-auto inline-flex items-center gap-1.5">
                                 {a.scanStatus === 'failed' && (
-                                  <button onClick={() => rescanAttachment(a)} disabled={attachBusy} className="rounded border border-stone-200 bg-white px-2 py-0.5 text-stone-600 disabled:opacity-50">Rescan</button>
+                                  <button onClick={() => rescanAttachment(a)} disabled={attachBusy} className="rounded border border-neutral-200 bg-white px-2 py-0.5 text-neutral-600 disabled:opacity-50">Rescan</button>
                                 )}
                                 <button
                                   onClick={() => downloadAttachment(a)}
                                   disabled={!canDownload}
                                   title={canDownload ? 'Download (signed link, 15 minutes)' : badge.label === 'Awaiting scan' ? 'Awaiting scan — downloads open once the scan is clean' : 'This file cannot be downloaded — it did not pass its security scan'}
-                                  className="inline-flex items-center gap-1 rounded bg-stone-800 px-2 py-0.5 text-white disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 rounded bg-neutral-800 px-2 py-0.5 text-white disabled:opacity-40"
                                 >
                                   <Download className="h-3.5 w-3.5" /> Download
                                 </button>
@@ -2017,7 +2017,7 @@ export default function SupportDeskPage() {
                       <select
                         value={attachVisibility}
                         onChange={(e) => setAttachVisibility(e.target.value as 'public' | 'internal')}
-                        className="rounded-md border border-stone-200 px-2 py-1"
+                        className="rounded-lg border border-neutral-200 px-2 py-1"
                       >
                         <option value="public">Visible to requester</option>
                         <option value="internal">Internal only</option>
@@ -2035,11 +2035,11 @@ export default function SupportDeskPage() {
                       <button
                         onClick={() => attachInputRef.current?.click()}
                         disabled={attachBusy}
-                        className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2.5 py-1 text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2.5 py-1 text-neutral-700 hover:bg-neutral-200 disabled:opacity-50"
                       >
                         <Paperclip className="h-3.5 w-3.5" /> {attachBusy ? 'Attaching…' : 'Attach file'}
                       </button>
-                      <span className="text-[11px] text-stone-400">10 MB per file · 50 MB per ticket · executables and scripts are blocked · new files download after their security scan.</span>
+                      <span className="text-[11px] text-neutral-400">10 MB per file · 50 MB per ticket · executables and scripts are blocked · new files download after their security scan.</span>
                     </div>
                   </div>
                 </div>
@@ -2049,27 +2049,27 @@ export default function SupportDeskPage() {
                     ticket is recorded on support_actions, gated by the
                     tenant's approval line, and executes only on
                     approval. The record below is the full trail. */}
-                <div className="border-t border-stone-100 p-4">
-                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                <div className="border-t border-neutral-100 p-4">
+                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                     <Scale className="h-3.5 w-3.5" />
                     Actions &amp; approvals{ticketActions.length > 0 ? ` (${ticketActions.length})` : ''}
                   </h3>
                   <div className="space-y-2">
                     {ticketActions.length === 0 && (
-                      <p className="text-[12px] text-stone-400">No actions requested from this ticket yet.</p>
+                      <p className="text-[12px] text-neutral-400">No actions requested from this ticket yet.</p>
                     )}
                     {ticketActions.map((a) => {
-                      const badge = ACTION_BADGE[a.status] ?? { label: a.status, cls: 'bg-stone-100 text-stone-600' };
+                      const badge = ACTION_BADGE[a.status] ?? { label: a.status, cls: 'bg-neutral-100 text-neutral-600' };
                       const spec = ACTION_TYPES.find((t) => t.value === a.actionType);
                       return (
-                        <div key={a.id} className="rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
+                        <div key={a.id} className="rounded-lg border border-neutral-200 px-2.5 py-2 text-[12px]">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium text-stone-800">{spec?.label ?? a.actionType}</span>
-                            {a.amount != null && <span className="text-stone-600">${a.amount.toFixed(2)}</span>}
-                            {a.targetRef && <span className="break-all text-stone-400">{a.targetRef}</span>}
+                            <span className="font-medium text-neutral-800">{spec?.label ?? a.actionType}</span>
+                            {a.amount != null && <span className="text-neutral-600">${a.amount.toFixed(2)}</span>}
+                            {a.targetRef && <span className="break-all text-neutral-400">{a.targetRef}</span>}
                             <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>{badge.label}</span>
                           </div>
-                          <p className="mt-1 text-[11px] text-stone-400">
+                          <p className="mt-1 text-[11px] text-neutral-400">
                             Requested by {a.requestedByName ?? '—'} · {new Date(a.createdAt).toLocaleString()}
                             {a.approvedByName ? ` · Approved by ${a.approvedByName}` : ''}
                             {a.executedAt ? ` · Executed ${new Date(a.executedAt).toLocaleString()}` : ''}
@@ -2081,18 +2081,18 @@ export default function SupportDeskPage() {
                                   value={rejectReason}
                                   onChange={(e) => setRejectReason(e.target.value)}
                                   placeholder="Reason for rejecting"
-                                  className="min-w-40 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                                  className="min-w-40 flex-1 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                                 />
                                 <button
                                   onClick={() => decideAction(a, 'reject')}
                                   disabled={actionBusy}
-                                  className="rounded-md bg-red-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                                  className="rounded-lg bg-red-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
                                 >
                                   Confirm reject
                                 </button>
                                 <button
                                   onClick={() => { setRejectingActionId(null); setRejectReason(''); }}
-                                  className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200"
+                                  className="rounded-lg bg-neutral-100 px-2 py-1 text-[12px] text-neutral-600 hover:bg-neutral-200"
                                 >
                                   Cancel
                                 </button>
@@ -2102,14 +2102,14 @@ export default function SupportDeskPage() {
                                 <button
                                   onClick={() => decideAction(a, 'approve')}
                                   disabled={actionBusy}
-                                  className="rounded-md bg-emerald-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                                  className="rounded-lg bg-emerald-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                                 >
                                   Approve &amp; execute
                                 </button>
                                 <button
                                   onClick={() => setRejectingActionId(a.id)}
                                   disabled={actionBusy}
-                                  className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+                                  className="rounded-lg bg-neutral-100 px-2 py-1 text-[12px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-50"
                                 >
                                   Reject
                                 </button>
@@ -2117,18 +2117,18 @@ export default function SupportDeskPage() {
                             )
                           )}
                           {a.status === 'requested' && !actionsAuthority?.canApprove && (
-                            <p className="mt-1 text-[11px] text-stone-400">Waiting on an approver (support at full level, or the owner).</p>
+                            <p className="mt-1 text-[11px] text-neutral-400">Waiting on an approver (support at full level, or the owner).</p>
                           )}
                         </div>
                       );
                     })}
                     <div className="flex flex-wrap items-end gap-1.5 pt-1">
                       <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Action</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Action</span>
                         <select
                           value={newActionType}
                           onChange={(e) => setNewActionType(e.target.value)}
-                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         >
                           {ACTION_TYPES.map((t) => (
                             <option key={t.value} value={t.value}>{t.label}</option>
@@ -2137,36 +2137,36 @@ export default function SupportDeskPage() {
                       </label>
                       {ACTION_TYPES.find((t) => t.value === newActionType)?.needsAmount && (
                         <label className="flex flex-col gap-0.5">
-                          <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Amount ($)</span>
+                          <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Amount ($)</span>
                           <input
                             value={newActionAmount}
                             onChange={(e) => setNewActionAmount(e.target.value)}
                             inputMode="decimal"
                             placeholder="0.00"
-                            className="w-24 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                            className="w-24 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                           />
                         </label>
                       )}
                       {ACTION_TYPES.find((t) => t.value === newActionType)?.needsTarget && (
                         <label className="flex min-w-40 flex-1 flex-col gap-0.5">
-                          <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Listing id</span>
+                          <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Listing id</span>
                           <input
                             value={newActionTarget}
                             onChange={(e) => setNewActionTarget(e.target.value)}
                             placeholder="seller_listings id"
-                            className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                            className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                           />
                         </label>
                       )}
                       <button
                         onClick={requestAction}
                         disabled={actionBusy}
-                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                        className="rounded-lg bg-neutral-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-neutral-700 disabled:opacity-50"
                       >
                         {actionBusy ? 'Working…' : 'Request action'}
                       </button>
                     </div>
-                    <p className="text-[11px] leading-snug text-stone-400">
+                    <p className="text-[11px] leading-snug text-neutral-400">
                       {actionThresholdCents != null
                         ? `Money actions at or above $${(actionThresholdCents / 100).toFixed(2)} wait for an approver; below the line they execute on request. `
                         : ''}
@@ -2184,46 +2184,46 @@ export default function SupportDeskPage() {
                     target row; every removal lands on the event
                     trail. Relations are navigational — they can also
                     point across tenants when a case spans them. */}
-                <div className="border-t border-stone-100 p-4">
-                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                <div className="border-t border-neutral-100 p-4">
+                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                     <Link2 className="h-3.5 w-3.5" />
                     Links &amp; relations{(ticketLinks.length + ticketRelations.length) > 0 ? ` (${ticketLinks.length + ticketRelations.length})` : ''}
                   </h3>
                   <div className="space-y-2">
                     {ticketLinks.length === 0 && ticketRelations.length === 0 && (
-                      <p className="text-[12px] text-stone-400">Nothing linked yet — connect this case to the order, payment, listing or ticket it is about.</p>
+                      <p className="text-[12px] text-neutral-400">Nothing linked yet — connect this case to the order, payment, listing or ticket it is about.</p>
                     )}
                     {ticketLinks.map((l) => (
-                      <div key={l.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
-                        <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                      <div key={l.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-2 text-[12px]">
+                        <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-500">
                           {LINK_TYPE_OPTIONS.find((t) => t.value === l.linkType)?.label ?? l.linkType}
                         </span>
-                        <span className="font-medium text-stone-800">{l.targetLabel ?? l.targetId ?? '—'}</span>
-                        {l.targetDetail && <span className="text-stone-500">{l.targetDetail}</span>}
-                        {!l.targetLabel && <span className="text-stone-400">(target no longer visible)</span>}
-                        <span className="text-[11px] text-stone-400">{l.createdByName ? `by ${l.createdByName} · ` : ''}{new Date(l.createdAt).toLocaleString()}</span>
+                        <span className="font-medium text-neutral-800">{l.targetLabel ?? l.targetId ?? '—'}</span>
+                        {l.targetDetail && <span className="text-neutral-500">{l.targetDetail}</span>}
+                        {!l.targetLabel && <span className="text-neutral-400">(target no longer visible)</span>}
+                        <span className="text-[11px] text-neutral-400">{l.createdByName ? `by ${l.createdByName} · ` : ''}{new Date(l.createdAt).toLocaleString()}</span>
                         <button
                           onClick={() => removeLink(l)}
                           disabled={linkBusy}
-                          className="ml-auto rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+                          className="ml-auto rounded-lg bg-neutral-100 px-2 py-1 text-[12px] text-neutral-600 hover:bg-neutral-200 disabled:opacity-50"
                         >
                           Remove
                         </button>
                       </div>
                     ))}
                     {ticketRelations.map((r) => (
-                      <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
+                      <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-2 text-[12px]">
                         <span className="rounded bg-brand-teal/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-brand-teal">
                           {RELATION_TYPE_OPTIONS.find((t) => t.value === r.relationType)?.label ?? r.relationType}
                         </span>
-                        <span className="font-mono text-[11px] text-stone-500">{r.direction === 'incoming' ? '←' : '→'} {r.otherRef ?? '—'}</span>
-                        <span className="font-medium text-stone-800">{r.otherSubject ?? ''}</span>
-                        {r.otherStatus && <span className="text-stone-500">{r.otherStatus}</span>}
-                        <span className="text-[11px] text-stone-400">{new Date(r.createdAt).toLocaleString()}</span>
+                        <span className="font-mono text-[11px] text-neutral-500">{r.direction === 'incoming' ? '←' : '→'} {r.otherRef ?? '—'}</span>
+                        <span className="font-medium text-neutral-800">{r.otherSubject ?? ''}</span>
+                        {r.otherStatus && <span className="text-neutral-500">{r.otherStatus}</span>}
+                        <span className="text-[11px] text-neutral-400">{new Date(r.createdAt).toLocaleString()}</span>
                         <button
                           onClick={() => removeRelation(r)}
                           disabled={linkBusy}
-                          className="ml-auto rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+                          className="ml-auto rounded-lg bg-neutral-100 px-2 py-1 text-[12px] text-neutral-600 hover:bg-neutral-200 disabled:opacity-50"
                         >
                           Remove
                         </button>
@@ -2231,11 +2231,11 @@ export default function SupportDeskPage() {
                     ))}
                     <div className="flex flex-wrap items-end gap-1.5 pt-1">
                       <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Link type</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Link type</span>
                         <select
                           value={newLinkType}
                           onChange={(e) => setNewLinkType(e.target.value)}
-                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         >
                           {LINK_TYPE_OPTIONS.map((t) => (
                             <option key={t.value} value={t.value}>{t.label}</option>
@@ -2243,31 +2243,31 @@ export default function SupportDeskPage() {
                         </select>
                       </label>
                       <label className="flex min-w-40 flex-1 flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">
                           {LINK_TYPE_OPTIONS.find((t) => t.value === newLinkType)?.hint ?? 'target id'}
                         </span>
                         <input
                           value={newLinkTarget}
                           onChange={(e) => setNewLinkTarget(e.target.value)}
                           placeholder={LINK_TYPE_OPTIONS.find((t) => t.value === newLinkType)?.hint}
-                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         />
                       </label>
                       <button
                         onClick={addLink}
                         disabled={linkBusy || !newLinkTarget.trim()}
-                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                        className="rounded-lg bg-neutral-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-neutral-700 disabled:opacity-50"
                       >
                         {linkBusy ? 'Working…' : 'Add link'}
                       </button>
                     </div>
                     <div className="flex flex-wrap items-end gap-1.5">
                       <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Relation</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Relation</span>
                         <select
                           value={newRelationType}
                           onChange={(e) => setNewRelationType(e.target.value)}
-                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         >
                           {RELATION_TYPE_OPTIONS.map((t) => (
                             <option key={t.value} value={t.value}>{t.label}</option>
@@ -2275,11 +2275,11 @@ export default function SupportDeskPage() {
                         </select>
                       </label>
                       <label className="flex min-w-40 flex-1 flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Ticket (from the queue)</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">Ticket (from the queue)</span>
                         <select
                           value={newRelationTicket}
                           onChange={(e) => setNewRelationTicket(e.target.value)}
-                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         >
                           <option value="">Choose a ticket…</option>
                           {(data?.tickets ?? []).filter((t) => t.id !== detailId).map((t) => (
@@ -2288,23 +2288,23 @@ export default function SupportDeskPage() {
                         </select>
                       </label>
                       <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">…or by ref</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">…or by ref</span>
                         <input
                           value={newRelationRef}
                           onChange={(e) => setNewRelationRef(e.target.value)}
                           placeholder="SUP-0000"
-                          className="w-28 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          className="w-28 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
                         />
                       </label>
                       <button
                         onClick={addRelation}
                         disabled={linkBusy || (!newRelationTicket && !newRelationRef.trim())}
-                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                        className="rounded-lg bg-neutral-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-neutral-700 disabled:opacity-50"
                       >
                         {linkBusy ? 'Working…' : 'Add relation'}
                       </button>
                     </div>
-                    <p className="text-[11px] leading-snug text-stone-400">
+                    <p className="text-[11px] leading-snug text-neutral-400">
                       Links point at this tenant&apos;s own orders, payments, listings, sellers, appointments and prescriptions — the target must exist.
                       Relations are navigational and can point at another tenant&apos;s ticket when a case spans tenants (by id, from the queue); the merge workflow (mark as duplicate) stays on the ticket&apos;s own controls.
                     </p>
@@ -2312,39 +2312,39 @@ export default function SupportDeskPage() {
                 </div>
 
                 {/* Meta rail */}
-                <div className="space-y-3 border-l border-stone-100 p-4 text-[13px]">
+                <div className="space-y-3 border-l border-neutral-100 p-4 text-[13px]">
                   <div>
-                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">Requester</h3>
-                    <p className="font-medium text-stone-700">{detail.ticket.requesterName || '—'}</p>
-                    <p className="text-stone-500">{detail.ticket.requesterEmail || 'No email on file'}</p>
-                    <p className="mt-0.5"><span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">{TYPE_LABEL[detail.ticket.requesterType] || detail.ticket.requesterType}</span></p>
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Requester</h3>
+                    <p className="font-medium text-neutral-700">{detail.ticket.requesterName || '—'}</p>
+                    <p className="text-neutral-500">{detail.ticket.requesterEmail || 'No email on file'}</p>
+                    <p className="mt-0.5"><span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500">{TYPE_LABEL[detail.ticket.requesterType] || detail.ticket.requesterType}</span></p>
                     {detail.ticket.requesterType === 'customer' && detail.ticket.requesterCustomerId && (
                       <a href="/admin/customers" className="mt-1 inline-block text-orange-700 underline">Open in Customers</a>
                     )}
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Status</label>
-                    <select value={detail.ticket.status} disabled={busy} onChange={(e) => patchTicket({ status: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Status</label>
+                    <select value={detail.ticket.status} disabled={busy} onChange={(e) => patchTicket({ status: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5">
                       <option value="open">Open</option><option value="pending">Pending</option>
                       <option value="resolved">Resolved</option><option value="closed">Closed</option>
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Priority</label>
-                    <select value={detail.ticket.priority} disabled={busy} onChange={(e) => patchTicket({ priority: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Priority</label>
+                    <select value={detail.ticket.priority} disabled={busy} onChange={(e) => patchTicket({ priority: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5">
                       <option value="low">Low</option><option value="normal">Normal</option>
                       <option value="high">High</option><option value="urgent">Urgent</option>
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Department</label>
-                    <select value={detail.ticket.category} disabled={busy} onChange={(e) => patchTicket({ category: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Department</label>
+                    <select value={detail.ticket.category} disabled={busy} onChange={(e) => patchTicket({ category: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5">
                       {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Assignee</label>
-                    <select value={detail.ticket.assignedStaffId || ''} disabled={busy} onChange={(e) => patchTicket({ assignedStaffId: e.target.value || null })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Assignee</label>
+                    <select value={detail.ticket.assignedStaffId || ''} disabled={busy} onChange={(e) => patchTicket({ assignedStaffId: e.target.value || null })} className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5">
                       <option value="">Unassigned</option>
                       {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
                     </select>
@@ -2355,52 +2355,52 @@ export default function SupportDeskPage() {
                       support_time_entries writer (log/edit/delete
                       below; every change reconciles the rollup and
                       lands in the audit log). */}
-                  <div className="rounded-md border border-stone-200 p-3">
-                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">Time spent</h3>
-                    <p className="font-medium text-stone-700">{fmtDuration(detail.ticket.timeSpentSeconds ?? 0)}</p>
-                    <p className="text-xs text-stone-400">Agent time logged against this ticket.</p>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Time spent</h3>
+                    <p className="font-medium text-neutral-700">{fmtDuration(detail.ticket.timeSpentSeconds ?? 0)}</p>
+                    <p className="text-xs text-neutral-400">Agent time logged against this ticket.</p>
                     {timeEntries === null ? (
-                      <p className="mt-2 text-xs text-stone-400">Entries unavailable.</p>
+                      <p className="mt-2 text-xs text-neutral-400">Entries unavailable.</p>
                     ) : (
                       <>
                         {timeEntries.length > 0 && (
-                          <ul className="mt-2 space-y-2 border-t border-stone-100 pt-2">
+                          <ul className="mt-2 space-y-2 border-t border-neutral-100 pt-2">
                             {timeEntries.map((e) => (
-                              <li key={e.id} className="text-xs text-stone-600">
+                              <li key={e.id} className="text-xs text-neutral-600">
                                 {teEditId === e.id ? (
                                   <div className="space-y-1.5">
                                     <div className="flex items-center gap-1.5">
-                                      <input value={teEditMin} onChange={(ev) => setTeEditMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-md border border-stone-200 px-1.5 py-1" />
-                                      <span className="text-stone-400">m</span>
-                                      <input value={teEditSec} onChange={(ev) => setTeEditSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-md border border-stone-200 px-1.5 py-1" />
-                                      <span className="text-stone-400">s</span>
+                                      <input value={teEditMin} onChange={(ev) => setTeEditMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-lg border border-neutral-200 px-1.5 py-1" />
+                                      <span className="text-neutral-400">m</span>
+                                      <input value={teEditSec} onChange={(ev) => setTeEditSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-lg border border-neutral-200 px-1.5 py-1" />
+                                      <span className="text-neutral-400">s</span>
                                       <label className="ml-1 flex items-center gap-1">
                                         <input type="checkbox" checked={teEditBillable} onChange={(ev) => setTeEditBillable(ev.target.checked)} /> Billable
                                       </label>
                                     </div>
-                                    <input value={teEditNote} onChange={(ev) => setTeEditNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-md border border-stone-200 px-1.5 py-1" />
+                                    <input value={teEditNote} onChange={(ev) => setTeEditNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-lg border border-neutral-200 px-1.5 py-1" />
                                     <div className="flex gap-1.5">
-                                      <button onClick={runSaveEntry} disabled={timeBusy} className="rounded-md bg-orange-600 px-2 py-1 text-[11px] text-white hover:bg-orange-700 disabled:opacity-50">Save</button>
-                                      <button onClick={() => setTeEditId(null)} disabled={timeBusy} className="rounded-md border border-stone-200 px-2 py-1 text-[11px] hover:bg-stone-50 disabled:opacity-50">Cancel</button>
+                                      <button onClick={runSaveEntry} disabled={timeBusy} className="rounded-lg bg-orange-600 px-2 py-1 text-[11px] text-white hover:bg-orange-700 disabled:opacity-50">Save</button>
+                                      <button onClick={() => setTeEditId(null)} disabled={timeBusy} className="rounded-lg border border-neutral-200 px-2 py-1 text-[11px] hover:bg-neutral-50 disabled:opacity-50">Cancel</button>
                                     </div>
                                   </div>
                                 ) : (
                                   <>
                                     <div className="flex items-center justify-between gap-2">
                                       <span>
-                                        <span className="font-medium text-stone-700">{fmtDuration(e.seconds)}</span>
+                                        <span className="font-medium text-neutral-700">{fmtDuration(e.seconds)}</span>
                                         {e.billable && <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[10px] font-semibold text-emerald-800">BILLABLE</span>}
-                                        <span className="ml-1.5 text-stone-400">{e.staffName || 'Staff'}</span>
+                                        <span className="ml-1.5 text-neutral-400">{e.staffName || 'Staff'}</span>
                                       </span>
                                       {(timeActor.canAdmin || timeActor.staffId === e.staffId) && detail.accessGrantLevel !== 'view' && (
                                         <span className="flex gap-1">
-                                          <button onClick={() => startEditEntry(e)} disabled={timeBusy} className="rounded border border-stone-200 px-1.5 py-0.5 text-[11px] hover:bg-stone-50 disabled:opacity-50">Edit</button>
-                                          <button onClick={() => runDeleteEntry(e)} disabled={timeBusy} className="rounded border border-stone-200 px-1.5 py-0.5 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-50">Delete</button>
+                                          <button onClick={() => startEditEntry(e)} disabled={timeBusy} className="rounded border border-neutral-200 px-1.5 py-0.5 text-[11px] hover:bg-neutral-50 disabled:opacity-50">Edit</button>
+                                          <button onClick={() => runDeleteEntry(e)} disabled={timeBusy} className="rounded border border-neutral-200 px-1.5 py-0.5 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-50">Delete</button>
                                         </span>
                                       )}
                                     </div>
-                                    {e.note && <p className="mt-0.5 text-stone-500">{e.note}</p>}
-                                    <p className="text-[11px] text-stone-400">{fmtFull(e.createdAt)}{e.rowVersion > 1 ? ' · edited' : ''}</p>
+                                    {e.note && <p className="mt-0.5 text-neutral-500">{e.note}</p>}
+                                    <p className="text-[11px] text-neutral-400">{fmtFull(e.createdAt)}{e.rowVersion > 1 ? ' · edited' : ''}</p>
                                   </>
                                 )}
                               </li>
@@ -2408,47 +2408,47 @@ export default function SupportDeskPage() {
                           </ul>
                         )}
                         {detail.accessGrantLevel !== 'view' && (timeActor.staffId ? (
-                          <div className="mt-2 space-y-1.5 border-t border-stone-100 pt-2">
+                          <div className="mt-2 space-y-1.5 border-t border-neutral-100 pt-2">
                             <div className="flex items-center gap-1.5">
-                              <input value={teMin} onChange={(ev) => setTeMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
-                              <span className="text-xs text-stone-400">m</span>
-                              <input value={teSec} onChange={(ev) => setTeSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
-                              <span className="text-xs text-stone-400">s</span>
-                              <label className="ml-1 flex items-center gap-1 text-xs text-stone-600">
+                              <input value={teMin} onChange={(ev) => setTeMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-lg border border-neutral-200 px-1.5 py-1 text-xs" />
+                              <span className="text-xs text-neutral-400">m</span>
+                              <input value={teSec} onChange={(ev) => setTeSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-lg border border-neutral-200 px-1.5 py-1 text-xs" />
+                              <span className="text-xs text-neutral-400">s</span>
+                              <label className="ml-1 flex items-center gap-1 text-xs text-neutral-600">
                                 <input type="checkbox" checked={teBillable} onChange={(ev) => setTeBillable(ev.target.checked)} /> Billable
                               </label>
                             </div>
-                            <input value={teNote} onChange={(ev) => setTeNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
-                            <button onClick={runLogTime} disabled={timeBusy} className="rounded-md bg-orange-600 px-2.5 py-1 text-xs text-white hover:bg-orange-700 disabled:opacity-50">Log time</button>
+                            <input value={teNote} onChange={(ev) => setTeNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-lg border border-neutral-200 px-1.5 py-1 text-xs" />
+                            <button onClick={runLogTime} disabled={timeBusy} className="rounded-lg bg-orange-600 px-2.5 py-1 text-xs text-white hover:bg-orange-700 disabled:opacity-50">Log time</button>
                           </div>
                         ) : (
-                          <p className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-400">Time is logged under your staff record — this session has none.</p>
+                          <p className="mt-2 border-t border-neutral-100 pt-2 text-xs text-neutral-400">Time is logged under your staff record — this session has none.</p>
                         ))}
                       </>
                     )}
                   </div>
 
                   {/* SLA + escalation — the ticket's real clocks, evaluated live */}
-                  <div className="rounded-md border border-stone-200 p-3">
-                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">SLA &amp; escalation</h3>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">SLA &amp; escalation</h3>
                     {!detail.sla ? (
-                      <p className="text-xs text-stone-400">
+                      <p className="text-xs text-neutral-400">
                         No SLA policy stamped on this ticket
                         {detail.ticket.resolutionDueAt ? '' : ' — routing assigns one at intake when a rule or category default names a policy.'}
                       </p>
                     ) : (
-                      <dl className="space-y-1.5 text-xs text-stone-600">
+                      <dl className="space-y-1.5 text-xs text-neutral-600">
                         <div className="flex items-center justify-between gap-2">
                           <dt>First response</dt>
                           <dd className="flex items-center gap-1.5">
-                            <span className="text-stone-400">{fmt(detail.sla.firstResponse.dueAt)}</span>
+                            <span className="text-neutral-400">{fmt(detail.sla.firstResponse.dueAt)}</span>
                             <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${SLA_STATE_STYLE[detail.sla.firstResponse.state] || ''}`}>{detail.sla.firstResponse.state}</span>
                           </dd>
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <dt>Resolution</dt>
                           <dd className="flex items-center gap-1.5">
-                            <span className="text-stone-400">{fmt(detail.sla.resolution.dueAt)}</span>
+                            <span className="text-neutral-400">{fmt(detail.sla.resolution.dueAt)}</span>
                             <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${SLA_STATE_STYLE[detail.sla.resolution.state] || ''}`}>{detail.sla.resolution.state}</span>
                           </dd>
                         </div>
@@ -2457,7 +2457,7 @@ export default function SupportDeskPage() {
                       </dl>
                     )}
                     {detail.escalation && (detail.escalation.warnings > 0 || detail.escalation.breaches > 0 || detail.escalation.escalations > 0 || detail.escalation.firstResponseBreachedAt || detail.escalation.resolutionBreachedAt) ? (
-                      <div className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-600">
+                      <div className="mt-2 border-t border-neutral-100 pt-2 text-xs text-neutral-600">
                         {detail.escalation.firstResponseBreachedAt && <p className="text-red-600">First response breached {fmtFull(detail.escalation.firstResponseBreachedAt)}.</p>}
                         {detail.escalation.resolutionBreachedAt && <p className="text-red-600">Resolution breached {fmtFull(detail.escalation.resolutionBreachedAt)}.</p>}
                         <p>
@@ -2468,14 +2468,14 @@ export default function SupportDeskPage() {
                         </p>
                       </div>
                     ) : (
-                      <p className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-400">No warnings, breaches, or escalations on this ticket.</p>
+                      <p className="mt-2 border-t border-neutral-100 pt-2 text-xs text-neutral-400">No warnings, breaches, or escalations on this ticket.</p>
                     )}
                   </div>
 
                   {detail.dmca && (
-                    <div className="rounded-md border border-violet-200 bg-violet-50/60 p-3">
+                    <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-3">
                       <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-violet-700"><Scale className="h-3.5 w-3.5" /> DMCA case file</h3>
-                      <dl className="space-y-1 text-xs text-stone-600">
+                      <dl className="space-y-1 text-xs text-neutral-600">
                         <div><dt className="inline font-medium">Elements complete:</dt> <dd className="inline">{detail.dmca.elements_complete ? 'yes' : `NO — missing: ${(Array.isArray(detail.dmca.missing_elements) ? detail.dmca.missing_elements : []).join(', ') || '—'}`}</dd></div>
                         <div><dt className="inline font-medium">Work:</dt> <dd className="inline">{detail.dmca.copyrighted_work_description || '—'}</dd></div>
                         <div><dt className="inline font-medium">Infringing:</dt> <dd className="inline">{(Array.isArray(detail.dmca.infringing_urls) ? detail.dmca.infringing_urls : []).join(', ') || '—'}</dd></div>
@@ -2495,11 +2495,11 @@ export default function SupportDeskPage() {
                             flash('DMCA workflow updated.');
                           } catch (err: any) { flash(err.message); } finally { setBusy(false); }
                         }}
-                        className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 text-[13px]"
+                        className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-2 py-1.5 text-[13px]"
                       >
                         {DMCA_WORKFLOW.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
                       </select>
-                      <p className="mt-2 text-[11px] leading-snug text-stone-500">
+                      <p className="mt-2 text-[11px] leading-snug text-neutral-500">
                         Enforcement (unpublishing a listing, seller strikes) runs through Trust &amp; Safety —
                         if this becomes a seller violation, open the governance case there; this ticket stays the case file.
                       </p>
@@ -2511,16 +2511,16 @@ export default function SupportDeskPage() {
                       record. Every action is gated on support.privacy
                       and lands in the ticket trail + audit log. */}
                   {compliance && (
-                    <div className="rounded-md border border-red-200 bg-red-50/50 p-3">
+                    <div className="rounded-lg border border-red-200 bg-red-50/50 p-3">
                       <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-red-700"><ShieldCheck className="h-3.5 w-3.5" /> Compliance &amp; privacy</h3>
-                      <dl className="space-y-1 text-xs text-stone-600">
+                      <dl className="space-y-1 text-xs text-neutral-600">
                         <div><dt className="inline font-medium">Visibility:</dt> <dd className="inline">{compliance.visibilityLevel}</dd></div>
                         <div><dt className="inline font-medium">Legal hold:</dt> <dd className="inline">{compliance.legalHold ? <span className="font-semibold text-red-700">ON — this record is retained under legal hold (deletion erases around it; retention purge skips it)</span> : 'off'}</dd></div>
                         <div><dt className="inline font-medium">Redactions:</dt> <dd className="inline">{compliance.redactions.length} on this ticket</dd></div>
                       </dl>
                       {compliance.privacy ? (
                         <div className="mt-2 border-t border-red-100 pt-2">
-                          <p className="text-xs text-stone-600">
+                          <p className="text-xs text-neutral-600">
                             <span className="font-medium">Privacy request:</span> {String(compliance.privacy.request_type).replace(/_/g, ' ')}
                             {' · '}<span className="rounded bg-white px-1 py-px font-medium text-red-700">{(compliance.dsarState || '').replace(/_/g, ' ')}</span>
                             {compliance.privacy.identity_verified_at ? ` · identity verified ${fmt(compliance.privacy.identity_verified_at)}` : ' · identity not verified'}
@@ -2563,7 +2563,7 @@ export default function SupportDeskPage() {
                                     if (!outcome) return;
                                     await runCompliance({ action: 'dsar_close', outcome }, 'Privacy request closed.');
                                   }}
-                                  className="rounded border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:opacity-50"
+                                  className="rounded border border-neutral-200 bg-white px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
                                 >Close request</button>
                               </>
                             )}
@@ -2571,7 +2571,7 @@ export default function SupportDeskPage() {
                         </div>
                       ) : detail.ticket.category === 'privacy_request' ? (
                         <div className="mt-2 border-t border-red-100 pt-2">
-                          <p className="text-xs text-stone-500">No privacy record opened on this ticket yet.</p>
+                          <p className="text-xs text-neutral-500">No privacy record opened on this ticket yet.</p>
                           <button
                             disabled={complianceBusy}
                             onClick={async () => {
@@ -2597,9 +2597,9 @@ export default function SupportDeskPage() {
                       note at their level. Revocation is a stamp —
                       the grant history is kept, never deleted. */}
                   {detail.accessGrantLevel ? (
-                    <div className="rounded-md border border-brand-teal/20 bg-brand-teal/5 p-3">
+                    <div className="rounded-lg border border-brand-teal/20 bg-brand-teal/5 p-3">
                       <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-brand-teal"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
-                      <p className="text-xs text-stone-600">
+                      <p className="text-xs text-neutral-600">
                         This ticket is <span className="font-medium">shared with your tenant</span> at{' '}
                         <span className="rounded bg-white px-1 py-px font-medium text-brand-teal">{detail.accessGrantLevel}</span> level
                         by the owning tenant.
@@ -2609,41 +2609,41 @@ export default function SupportDeskPage() {
                       </p>
                     </div>
                   ) : ticketGrants && (
-                    <div className="rounded-md border border-brand-teal/20 bg-brand-teal/5 p-3">
+                    <div className="rounded-lg border border-brand-teal/20 bg-brand-teal/5 p-3">
                       <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-brand-teal"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
-                      <p className="text-xs text-stone-500">Share this one ticket with another tenant&apos;s support desk — a grant never widens beyond this ticket.</p>
+                      <p className="text-xs text-neutral-500">Share this one ticket with another tenant&apos;s support desk — a grant never widens beyond this ticket.</p>
                       {ticketGrants.length === 0 ? (
-                        <p className="mt-2 text-xs text-stone-500">Not shared — visible only to its owning tenant.</p>
+                        <p className="mt-2 text-xs text-neutral-500">Not shared — visible only to its owning tenant.</p>
                       ) : (
                         <ul className="mt-2 space-y-1.5">
                           {ticketGrants.map((g) => (
-                            <li key={g.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-600">
-                              <span className="font-medium text-stone-700">{g.granteeName || g.granteeTenantId}</span>
-                              <span className={`rounded px-1 py-px font-medium ${g.active ? 'bg-brand-teal/10 text-brand-teal' : 'bg-stone-200 text-stone-500'}`}>{g.level}</span>
+                            <li key={g.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-600">
+                              <span className="font-medium text-neutral-700">{g.granteeName || g.granteeTenantId}</span>
+                              <span className={`rounded px-1 py-px font-medium ${g.active ? 'bg-brand-teal/10 text-brand-teal' : 'bg-neutral-200 text-neutral-500'}`}>{g.level}</span>
                               {g.active ? (
                                 <>
                                   <span>granted {fmt(g.grantedAt)}{g.grantedByName ? ` by ${g.grantedByName}` : ''}</span>
                                   <button disabled={grantBusy} onClick={() => runRevoke(g)} className="ml-auto rounded border border-brand-teal/30 bg-white px-1.5 py-0.5 font-medium text-brand-teal hover:bg-brand-teal/5 disabled:opacity-50">Revoke</button>
                                 </>
                               ) : (
-                                <span className="text-stone-400">revoked {fmt(g.revokedAt)}{g.revokedByName ? ` by ${g.revokedByName}` : ''}</span>
+                                <span className="text-neutral-400">revoked {fmt(g.revokedAt)}{g.revokedByName ? ` by ${g.revokedByName}` : ''}</span>
                               )}
                             </li>
                           ))}
                         </ul>
                       )}
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-brand-teal/10 pt-2">
-                        <select value={grantTenantId} onChange={(e) => setGrantTenantId(e.target.value)} className="max-w-[170px] rounded border border-stone-200 bg-white px-1.5 py-1 text-xs">
+                        <select value={grantTenantId} onChange={(e) => setGrantTenantId(e.target.value)} className="max-w-[170px] rounded border border-neutral-200 bg-white px-1.5 py-1 text-xs">
                           <option value="">Share with tenant…</option>
                           {grantTenants.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
                         </select>
-                        <select value={grantLevel} onChange={(e) => setGrantLevel(e.target.value as 'view' | 'collaborate')} className="rounded border border-stone-200 bg-white px-1.5 py-1 text-xs">
+                        <select value={grantLevel} onChange={(e) => setGrantLevel(e.target.value as 'view' | 'collaborate')} className="rounded border border-neutral-200 bg-white px-1.5 py-1 text-xs">
                           <option value="view">View — read-only</option>
                           <option value="collaborate">Collaborate — reply &amp; work</option>
                         </select>
                         <button disabled={grantBusy || !grantTenantId} onClick={runGrant} className="rounded bg-brand-teal px-2 py-1 text-xs font-medium text-white hover:bg-brand-teal/90 disabled:opacity-50">Grant access</button>
                       </div>
-                      <p className="mt-1.5 text-[11px] text-stone-400">Granting a tenant that already holds access updates its level. Every grant and revocation lands in the ticket history and the audit log.</p>
+                      <p className="mt-1.5 text-[11px] text-neutral-400">Granting a tenant that already holds access updates its level. Every grant and revocation lands in the ticket history and the audit log.</p>
                     </div>
                   )}
                 </div>

@@ -90,7 +90,7 @@ export const OrgSocialDirectoriesScreen: React.FC<ScreenProps> = ({
         <button
           onClick={handleSave}
           className={cn(
-            'inline-flex items-center gap-1.5 px-3 h-8 text-[12px] font-medium rounded-md border cursor-pointer transition-colors',
+            'inline-flex items-center gap-1.5 px-3 h-8 text-[12px] font-medium rounded-lg border cursor-pointer transition-colors',
             saved
               ? 'bg-success/10 text-success border-success/30'
               : 'bg-primary hover:bg-primary/90 text-primary-foreground border-border'
@@ -102,7 +102,7 @@ export const OrgSocialDirectoriesScreen: React.FC<ScreenProps> = ({
       </div>
 
       {saveError && (
-        <div className="flex items-center gap-2 border border-destructive/40 bg-destructive/10 text-destructive px-3 py-2 rounded-md text-[13px]">
+        <div className="flex items-center gap-2 border border-destructive/40 bg-destructive/10 text-destructive px-3 py-2 rounded-lg text-[13px]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           Save failed — the settings API did not confirm the write. Your changes are not stored yet.
         </div>
@@ -121,7 +121,7 @@ export const OrgSocialDirectoriesScreen: React.FC<ScreenProps> = ({
                 value={form[f.key] ?? ''}
                 onChange={(e) => update(f.key, e.target.value)}
                 placeholder={f.placeholder}
-                className="w-full border border-border p-2 font-medium bg-muted/30 focus:bg-card focus:outline-none rounded-md text-[13px]"
+                className="w-full border border-border p-2 font-medium bg-muted/30 focus:bg-card focus:outline-none rounded-lg text-[13px]"
                 type="text"
               />
             </div>
@@ -142,7 +142,7 @@ export const OrgSocialDirectoriesScreen: React.FC<ScreenProps> = ({
                 value={form[f.key] ?? ''}
                 onChange={(e) => update(f.key, e.target.value)}
                 placeholder={f.placeholder}
-                className="w-full border border-border p-2 font-medium bg-muted/30 focus:bg-card focus:outline-none rounded-md text-[13px]"
+                className="w-full border border-border p-2 font-medium bg-muted/30 focus:bg-card focus:outline-none rounded-lg text-[13px]"
                 type="text"
               />
             </div>

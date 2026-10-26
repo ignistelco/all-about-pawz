@@ -27,7 +27,7 @@ const CLS_CLS: Record<string, string> = {
   matched: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
   amount_mismatch: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   local_only: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  no_reference: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+  no_reference: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
   stripe_only: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
 };
 
@@ -73,19 +73,19 @@ export default function ReconciliationPage() {
       <div className="flex items-center gap-2">
         {[7, 30, 90].map((d) => (
           <button key={d} onClick={() => setDays(d)}
-            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${days === d ? 'bg-brand-teal/10 text-brand-teal' : 'border border-border text-muted-foreground'}`}>
+            className={`px-3 py-1.5 rounded-lg text-[12px] font-medium cursor-pointer ${days === d ? 'bg-brand-teal/10 text-brand-teal' : 'border border-border text-muted-foreground'}`}>
             Last {d} days
           </button>
         ))}
       </div>
 
-      {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
 
       {loading ? (
         <p className="text-[13px] text-muted-foreground">Running the comparison…</p>
       ) : !data ? null : (
         <>
-          <div className={`rounded-md border px-3 py-2 text-sm ${data.stripeConfigured ? 'border-border bg-muted/40' : 'border-amber-200 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200'}`}>
+          <div className={`rounded-lg border px-3 py-2 text-sm ${data.stripeConfigured ? 'border-border bg-muted/40' : 'border-amber-200 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200'}`}>
             {data.stripeConfigured
               ? <>Stripe connected — {data.stripeChargesFetched} charge(s) fetched for the period{data.stripeChargesCappedAt500 ? ' (capped at 500; narrow the period for a complete comparison)' : ''} · {data.webhookEventsInPeriod} webhook event(s) recorded in the period.</>
               : <>Stripe is not configured for this comparison{data.stripeError ? ` (${data.stripeError})` : ''} — local rows are classified from commerce_payments alone; nothing is labeled matched.</>}

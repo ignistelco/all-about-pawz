@@ -118,7 +118,7 @@ export function TeachStudio() {
                     await postJson(`/api/vet/teach/invites/${inv.id}/accept`, {});
                     await loadInvites(); await loadAccess();
                   }, 'Invitation accepted — the course is now in your Teach list.')}
-                  className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                  className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                 >
                   Accept invitation
                 </button>
@@ -179,11 +179,11 @@ export function TeachStudio() {
             }}
           >
             <p className="text-[13px] font-semibold">New course draft</p>
-            <input value={newCourse.title} onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })} placeholder="Course title *" className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]" />
-            <input value={newCourse.code} onChange={(e) => setNewCourse({ ...newCourse, code: e.target.value })} placeholder="Code (e.g. VET-201)" className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]" />
-            <input value={newCourse.category} onChange={(e) => setNewCourse({ ...newCourse, category: e.target.value })} placeholder="Category" className="w-full h-9 rounded-md border border-border bg-background px-3 text-[13px]" />
-            <textarea value={newCourse.description} onChange={(e) => setNewCourse({ ...newCourse, description: e.target.value })} placeholder="Description" rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-[13px]" />
-            <button type="submit" disabled={busy || !newCourse.title.trim()} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">
+            <input value={newCourse.title} onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })} placeholder="Course title *" className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]" />
+            <input value={newCourse.code} onChange={(e) => setNewCourse({ ...newCourse, code: e.target.value })} placeholder="Code (e.g. VET-201)" className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]" />
+            <input value={newCourse.category} onChange={(e) => setNewCourse({ ...newCourse, category: e.target.value })} placeholder="Category" className="w-full h-9 rounded-lg border border-border bg-background px-3 text-[13px]" />
+            <textarea value={newCourse.description} onChange={(e) => setNewCourse({ ...newCourse, description: e.target.value })} placeholder="Description" rows={3} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]" />
+            <button type="submit" disabled={busy || !newCourse.title.trim()} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">
               Create draft
             </button>
           </form>
@@ -201,7 +201,7 @@ export function TeachStudio() {
                       await postJson(`/api/vet/teach/invites/${inv.id}/accept`, {});
                       await loadInvites(); await loadAccess();
                     }, 'Invitation accepted.')}
-                    className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                    className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                   >
                     Accept
                   </button>
@@ -234,8 +234,8 @@ export function TeachStudio() {
                     }, 'Contributor invited — they accept from their invitations to start drafting.');
                   }}
                 >
-                  <input value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="Contributor's account email" type="email" className="h-9 flex-1 min-w-[220px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <button type="submit" disabled={busy || !inviteEmail.trim()} className="inline-flex h-9 items-center rounded-md border border-border px-4 text-[12px] font-medium disabled:opacity-50">
+                  <input value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="Contributor's account email" type="email" className="h-9 flex-1 min-w-[220px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <button type="submit" disabled={busy || !inviteEmail.trim()} className="inline-flex h-9 items-center rounded-lg border border-border px-4 text-[12px] font-medium disabled:opacity-50">
                     Invite contributor
                   </button>
                 </form>
@@ -269,8 +269,8 @@ export function TeachStudio() {
                     }, 'Module created.');
                   }}
                 >
-                  <input value={newModule} onChange={(e) => setNewModule(e.target.value)} placeholder="New module title" className="h-9 flex-1 min-w-[200px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <button type="submit" disabled={busy || !newModule.trim()} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add module</button>
+                  <input value={newModule} onChange={(e) => setNewModule(e.target.value)} placeholder="New module title" className="h-9 flex-1 min-w-[200px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <button type="submit" disabled={busy || !newModule.trim()} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add module</button>
                 </form>
                 <form
                   className="space-y-2"
@@ -288,15 +288,15 @@ export function TeachStudio() {
                   }}
                 >
                   <div className="flex flex-wrap gap-2">
-                    <select value={newLesson.moduleId} onChange={(e) => setNewLesson({ ...newLesson, moduleId: e.target.value })} className="h-9 rounded-md border border-border bg-background px-3 text-[13px]">
+                    <select value={newLesson.moduleId} onChange={(e) => setNewLesson({ ...newLesson, moduleId: e.target.value })} className="h-9 rounded-lg border border-border bg-background px-3 text-[13px]">
                       <option value="">Choose module…</option>
                       {modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
                     </select>
-                    <input value={newLesson.title} onChange={(e) => setNewLesson({ ...newLesson, title: e.target.value })} placeholder="Lesson title" className="h-9 flex-1 min-w-[180px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                    <input value={newLesson.minutes} onChange={(e) => setNewLesson({ ...newLesson, minutes: e.target.value })} placeholder="Minutes" inputMode="numeric" className="h-9 w-24 rounded-md border border-border bg-background px-3 text-[13px]" />
+                    <input value={newLesson.title} onChange={(e) => setNewLesson({ ...newLesson, title: e.target.value })} placeholder="Lesson title" className="h-9 flex-1 min-w-[180px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                    <input value={newLesson.minutes} onChange={(e) => setNewLesson({ ...newLesson, minutes: e.target.value })} placeholder="Minutes" inputMode="numeric" className="h-9 w-24 rounded-lg border border-border bg-background px-3 text-[13px]" />
                   </div>
-                  <textarea value={newLesson.body} onChange={(e) => setNewLesson({ ...newLesson, body: e.target.value })} placeholder="Lesson body" rows={4} className="w-full rounded-md border border-border bg-background px-3 py-2 text-[13px]" />
-                  <button type="submit" disabled={busy || !newLesson.moduleId || !newLesson.title.trim()} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add lesson</button>
+                  <textarea value={newLesson.body} onChange={(e) => setNewLesson({ ...newLesson, body: e.target.value })} placeholder="Lesson body" rows={4} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]" />
+                  <button type="submit" disabled={busy || !newLesson.moduleId || !newLesson.title.trim()} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add lesson</button>
                 </form>
                 {editingLesson && (
                   <form
@@ -315,10 +315,10 @@ export function TeachStudio() {
                     }}
                   >
                     <p className="text-[13px] font-semibold">Edit lesson body — {editingLesson.title}</p>
-                    <textarea value={lessonBody} onChange={(e) => setLessonBody(e.target.value)} rows={6} className="w-full rounded-md border border-border bg-background px-3 py-2 text-[13px]" />
+                    <textarea value={lessonBody} onChange={(e) => setLessonBody(e.target.value)} rows={6} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]" />
                     <div className="flex gap-2">
-                      <button type="submit" disabled={busy} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Save body</button>
-                      <button type="button" onClick={() => setEditingLesson(null)} className="inline-flex h-9 items-center rounded-md border border-border px-4 text-[12px] font-medium">Cancel</button>
+                      <button type="submit" disabled={busy} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Save body</button>
+                      <button type="button" onClick={() => setEditingLesson(null)} className="inline-flex h-9 items-center rounded-lg border border-border px-4 text-[12px] font-medium">Cancel</button>
                     </div>
                   </form>
                 )}
@@ -332,13 +332,13 @@ export function TeachStudio() {
                     }, 'Content block added.');
                   }}
                 >
-                  <select value={newBlock.lessonId} onChange={(e) => setNewBlock({ ...newBlock, lessonId: e.target.value })} className="h-9 rounded-md border border-border bg-background px-3 text-[13px]">
+                  <select value={newBlock.lessonId} onChange={(e) => setNewBlock({ ...newBlock, lessonId: e.target.value })} className="h-9 rounded-lg border border-border bg-background px-3 text-[13px]">
                     <option value="">Choose lesson…</option>
                     {lessons.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
                   </select>
-                  <input value={newBlock.title} onChange={(e) => setNewBlock({ ...newBlock, title: e.target.value })} placeholder="Block title" className="h-9 flex-1 min-w-[160px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <input value={newBlock.body} onChange={(e) => setNewBlock({ ...newBlock, body: e.target.value })} placeholder="Block text" className="h-9 flex-1 min-w-[160px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <button type="submit" disabled={busy || !newBlock.lessonId} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add block</button>
+                  <input value={newBlock.title} onChange={(e) => setNewBlock({ ...newBlock, title: e.target.value })} placeholder="Block title" className="h-9 flex-1 min-w-[160px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <input value={newBlock.body} onChange={(e) => setNewBlock({ ...newBlock, body: e.target.value })} placeholder="Block text" className="h-9 flex-1 min-w-[160px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <button type="submit" disabled={busy || !newBlock.lessonId} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add block</button>
                 </form>
               </div>
 
@@ -359,11 +359,11 @@ export function TeachStudio() {
                     }, 'Live session scheduled.');
                   }}
                 >
-                  <input value={newSession.title} onChange={(e) => setNewSession({ ...newSession, title: e.target.value })} placeholder="Session title" className="h-9 flex-1 min-w-[180px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <input type="datetime-local" value={newSession.startsAt} onChange={(e) => setNewSession({ ...newSession, startsAt: e.target.value })} aria-label="Starts at" className="h-9 rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <input type="datetime-local" value={newSession.endsAt} onChange={(e) => setNewSession({ ...newSession, endsAt: e.target.value })} aria-label="Ends at" className="h-9 rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <input value={newSession.meetingUrl} onChange={(e) => setNewSession({ ...newSession, meetingUrl: e.target.value })} placeholder="Zoom link (https://…)" className="h-9 flex-1 min-w-[220px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <button type="submit" disabled={busy || !newSession.title.trim() || !newSession.startsAt} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Schedule session</button>
+                  <input value={newSession.title} onChange={(e) => setNewSession({ ...newSession, title: e.target.value })} placeholder="Session title" className="h-9 flex-1 min-w-[180px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <input type="datetime-local" value={newSession.startsAt} onChange={(e) => setNewSession({ ...newSession, startsAt: e.target.value })} aria-label="Starts at" className="h-9 rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <input type="datetime-local" value={newSession.endsAt} onChange={(e) => setNewSession({ ...newSession, endsAt: e.target.value })} aria-label="Ends at" className="h-9 rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <input value={newSession.meetingUrl} onChange={(e) => setNewSession({ ...newSession, meetingUrl: e.target.value })} placeholder="Zoom link (https://…)" className="h-9 flex-1 min-w-[220px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <button type="submit" disabled={busy || !newSession.title.trim() || !newSession.startsAt} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Schedule session</button>
                 </form>
               </div>
 
@@ -383,9 +383,9 @@ export function TeachStudio() {
                     }, 'Quiz draft created.');
                   }}
                 >
-                  <input value={newQuiz.title} onChange={(e) => setNewQuiz({ ...newQuiz, title: e.target.value })} placeholder="Quiz title" className="h-9 flex-1 min-w-[180px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <input value={newQuiz.instructions} onChange={(e) => setNewQuiz({ ...newQuiz, instructions: e.target.value })} placeholder="Instructions" className="h-9 flex-1 min-w-[180px] rounded-md border border-border bg-background px-3 text-[13px]" />
-                  <button type="submit" disabled={busy || !newQuiz.title.trim()} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add quiz</button>
+                  <input value={newQuiz.title} onChange={(e) => setNewQuiz({ ...newQuiz, title: e.target.value })} placeholder="Quiz title" className="h-9 flex-1 min-w-[180px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <input value={newQuiz.instructions} onChange={(e) => setNewQuiz({ ...newQuiz, instructions: e.target.value })} placeholder="Instructions" className="h-9 flex-1 min-w-[180px] rounded-lg border border-border bg-background px-3 text-[13px]" />
+                  <button type="submit" disabled={busy || !newQuiz.title.trim()} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50">Add quiz</button>
                 </form>
               </div>
             </>

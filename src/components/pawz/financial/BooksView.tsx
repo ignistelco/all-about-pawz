@@ -312,26 +312,26 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
             value={exportFrom}
             onChange={(e) => setExportFrom(e.target.value)}
             aria-label="Ledger export from date"
-            className="h-9 rounded-md border border-border bg-card px-2 text-[12px] text-foreground"
+            className="h-9 rounded-lg border border-border bg-card px-2 text-[12px] text-foreground"
           />
           <input
             type="date"
             value={exportTo}
             onChange={(e) => setExportTo(e.target.value)}
             aria-label="Ledger export to date"
-            className="h-9 rounded-md border border-border bg-card px-2 text-[12px] text-foreground"
+            className="h-9 rounded-lg border border-border bg-card px-2 text-[12px] text-foreground"
           />
           <button
             onClick={handleExportLedger}
             disabled={exporting}
-            className="inline-flex items-center gap-2 rounded-md border border-border bg-card hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer disabled:opacity-50"
           >
             <Download className="size-4" /> {exporting ? 'Exporting…' : 'Export Ledger'}
           </button>
           {activeTab === 'je' && (
             <button
               onClick={() => setShowJeDrawer(true)}
-              className="inline-flex items-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card cursor-pointer"
             >
               <Plus className="size-4" /> New Journal Entry
             </button>
@@ -465,7 +465,7 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
                 </div>
                 <button
                   onClick={() => setShowAddDrawer(true)}
-                  className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] uppercase px-5 py-2 font-semibold cursor-pointer rounded-md border border-border w-full md:w-auto"
+                  className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] uppercase px-5 py-2 font-semibold cursor-pointer rounded-lg border border-border w-full md:w-auto"
                 >
                   + Add Account
                 </button>

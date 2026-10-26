@@ -82,8 +82,8 @@ export default function BulkAcknowledgePage() {
         description="Confirm you've received these orders and will start fulfillment."
       />
 
-      {result && <p className="mb-4 rounded-md bg-emerald-50 px-4 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{result}</p>}
-      {error && <p className="mb-4 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{error}</p>}
+      {result && <p className="mb-4 rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{result}</p>}
+      {error && <p className="mb-4 rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{error}</p>}
 
       {orders === null ? (
         <div className="flex min-h-[200px] items-center justify-center">
@@ -101,7 +101,7 @@ export default function BulkAcknowledgePage() {
             <button
               onClick={acknowledge}
               disabled={!selected.size || working}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {working ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}
               Acknowledge {selected.size} order{selected.size === 1 ? "" : "s"}

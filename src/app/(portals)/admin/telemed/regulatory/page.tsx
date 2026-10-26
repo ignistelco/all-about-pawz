@@ -76,9 +76,9 @@ function Block({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-gray-200 p-4">
-      <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-      <p className="text-xs text-gray-400">Source: {source}</p>
+    <section className="rounded-lg border border-neutral-200 p-4">
+      <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
+      <p className="text-xs text-neutral-400">Source: {source}</p>
       <div className="mt-3 space-y-3">{children}</div>
     </section>
   );
@@ -87,8 +87,8 @@ function Block({
 function Big({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex justify-between text-sm">
-      <span className="text-gray-600">{label}</span>
-      <span className="font-semibold text-gray-900">{value}</span>
+      <span className="text-neutral-600">{label}</span>
+      <span className="font-semibold text-neutral-900">{value}</span>
     </div>
   );
 }
@@ -97,12 +97,12 @@ function CountList({ title, rows }: { title: string; rows: Count[] }) {
   if (!rows || rows.length === 0) return null;
   return (
     <div>
-      <div className="text-xs uppercase tracking-wide text-gray-400">{title}</div>
-      <ul className="mt-1 space-y-0.5 text-sm text-gray-700">
+      <div className="text-xs uppercase tracking-wide text-neutral-400">{title}</div>
+      <ul className="mt-1 space-y-0.5 text-sm text-neutral-700">
         {rows.map((r) => (
           <li key={r.key} className="flex justify-between gap-6">
             <span>{r.key}</span>
-            <span className="font-medium text-gray-900">{r.count}</span>
+            <span className="font-medium text-neutral-900">{r.count}</span>
           </li>
         ))}
       </ul>
@@ -176,7 +176,7 @@ export default function AdminTelemedRegulatoryPage() {
   if (error) {
     return (
       <div className="p-6">
-        <h1 className="text-lg font-semibold text-gray-900">Regulatory &amp; compliance</h1>
+        <h1 className="text-lg font-semibold text-neutral-900">Regulatory &amp; compliance</h1>
         <p className="mt-2 text-sm text-red-600">{error}</p>
       </div>
     );
@@ -184,8 +184,8 @@ export default function AdminTelemedRegulatoryPage() {
   if (!data) {
     return (
       <div className="p-6">
-        <h1 className="text-lg font-semibold text-gray-900">Regulatory &amp; compliance</h1>
-        <p className="mt-2 text-sm text-gray-500">Loading the state rules…</p>
+        <h1 className="text-lg font-semibold text-neutral-900">Regulatory &amp; compliance</h1>
+        <p className="mt-2 text-sm text-neutral-500">Loading the state rules…</p>
       </div>
     );
   }
@@ -195,8 +195,8 @@ export default function AdminTelemedRegulatoryPage() {
   return (
     <div className="space-y-6 p-6">
       <div>
-        <h1 className="text-lg font-semibold text-gray-900">Regulatory &amp; compliance</h1>
-        <p className="mt-1 text-sm text-gray-500">
+        <h1 className="text-lg font-semibold text-neutral-900">Regulatory &amp; compliance</h1>
+        <p className="mt-1 text-sm text-neutral-500">
           The per-state VCPR rules the platform enforces, their legal-review stamps, licensure
           coverage, and the payments-compliance record. Stamping a state records that its rule row
           has had its legal review — the stamp, the time, and the reviewer ride the row and the
@@ -221,18 +221,18 @@ export default function AdminTelemedRegulatoryPage() {
             title="Partner license states"
             rows={data.licensure.partnerPharmacy.licenseStates}
           />
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-neutral-400">
             Non-resident pharmacy licenses are not represented in any store — under the
             single-partner model, national licensure coverage is a partner-agreement fact.
           </p>
         </Block>
         <Block title="Payments compliance" source="consultation_payments">
           <Big label="Charge records" value={data.paymentsCompliance.payments.total} />
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-neutral-600">
             Model: destination charge · platform is merchant of record.
           </p>
           <CountList title="By status" rows={data.paymentsCompliance.payments.byStatus} />
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-neutral-400">
             Controlled substances: the partner DEA packet is enforced at transmission, and the
             state rule flag below is enforced with it — {data.controlledSubstances.statesAllowing}{' '}
             state(s) currently allow.
@@ -244,7 +244,7 @@ export default function AdminTelemedRegulatoryPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-400">
+              <tr className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-400">
                 <th className="py-2 pr-3 font-medium">State</th>
                 <th className="py-2 pr-3 font-medium">Virtual VCPR</th>
                 <th className="py-2 pr-3 font-medium">Sync video</th>
@@ -258,12 +258,12 @@ export default function AdminTelemedRegulatoryPage() {
             </thead>
             <tbody>
               {data.stateRules.states.map((row) => (
-                <tr key={row.stateCode} className="border-b border-gray-100 align-top">
+                <tr key={row.stateCode} className="border-b border-neutral-100 align-top">
                   <td className="py-2 pr-3">
-                    <span className="font-medium text-gray-900">{row.stateCode}</span>{' '}
-                    <span className="text-gray-500">{row.stateName}</span>
+                    <span className="font-medium text-neutral-900">{row.stateCode}</span>{' '}
+                    <span className="text-neutral-500">{row.stateName}</span>
                     {row.notes ? (
-                      <div className="max-w-xs text-xs text-gray-400">{row.notes}</div>
+                      <div className="max-w-xs text-xs text-neutral-400">{row.notes}</div>
                     ) : null}
                   </td>
                   <td className="py-2 pr-3">{row.virtualVcprAllowed ? 'Allowed' : 'Barred'}</td>
@@ -277,17 +277,17 @@ export default function AdminTelemedRegulatoryPage() {
                   </td>
                   <td className="py-2 pr-3">
                     {row.legalReviewed ? (
-                      <span className="text-gray-700">
+                      <span className="text-neutral-700">
                         Reviewed
                         {row.legalReviewedAt ? (
-                          <span className="block text-xs text-gray-400">
+                          <span className="block text-xs text-neutral-400">
                             {new Date(row.legalReviewedAt).toLocaleDateString('en-US')}
                             {row.legalReviewedBy ? ` · ${row.legalReviewedBy}` : ''}
                           </span>
                         ) : null}
                       </span>
                     ) : (
-                      <span className="text-gray-400">Not reviewed</span>
+                      <span className="text-neutral-400">Not reviewed</span>
                     )}
                     {rowError[row.stateCode] ? (
                       <span className="block text-xs text-red-600">{rowError[row.stateCode]}</span>
@@ -298,7 +298,7 @@ export default function AdminTelemedRegulatoryPage() {
                       type="button"
                       disabled={busyCode === row.stateCode}
                       onClick={() => setReview(row, !row.legalReviewed)}
-                      className="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                      className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-60"
                     >
                       {busyCode === row.stateCode
                         ? 'Saving…'

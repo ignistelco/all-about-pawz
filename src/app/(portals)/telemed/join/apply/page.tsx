@@ -27,7 +27,7 @@ export default function VetApplyPage() {
         </p>
         <Link
           href="/onboarding?type=veterinarian"
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           Start your application <ExternalLink className="size-3.5" />
         </Link>

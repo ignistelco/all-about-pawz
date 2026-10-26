@@ -229,13 +229,13 @@ function BookForm() {
           <div className="flex justify-center gap-3 mt-5">
             <Link
               href="/customer/appointments/vet"
-              className="inline-flex h-10 items-center rounded-md bg-primary px-5 text-[13px] font-semibold text-primary-foreground"
+              className="inline-flex h-10 items-center rounded-lg bg-primary px-5 text-[13px] font-semibold text-primary-foreground"
             >
               View vet appointments
             </Link>
             <Link
               href="/customer/health/telemedicine"
-              className="inline-flex h-10 items-center rounded-md border border-border px-5 text-[13px] font-medium"
+              className="inline-flex h-10 items-center rounded-lg border border-border px-5 text-[13px] font-medium"
             >
               Back to Telemedicine
             </Link>
@@ -324,7 +324,7 @@ function BookForm() {
             <select
               value={petValue}
               onChange={(e) => setPetValue(e.target.value)}
-              className="mt-1.5 w-full h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+              className="mt-1.5 w-full h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
             >
               <option value="">Choose a pet…</option>
               {pets.map((p) => (
@@ -367,7 +367,7 @@ function BookForm() {
               <select
                 value={vetId}
                 onChange={(e) => setVetId(e.target.value)}
-                className="mt-1.5 w-full h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+                className="mt-1.5 w-full h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
               >
                 <option value="">Choose a vet…</option>
                 {vets.map((v) => (
@@ -389,7 +389,7 @@ function BookForm() {
           <select
             value={patientState}
             onChange={(e) => setPatientState(e.target.value)}
-            className="mt-1.5 w-full h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+            className="mt-1.5 w-full h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
           >
             <option value="">Choose a state…</option>
             {US_STATES.map((s) => (
@@ -438,7 +438,7 @@ function BookForm() {
             rows={4}
             maxLength={2000}
             placeholder="Describe the symptoms or the reason for the consult…"
-            className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2 text-[13px]"
+            className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]"
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -449,7 +449,7 @@ function BookForm() {
             <select
               value={urgency}
               onChange={(e) => setUrgency(e.target.value)}
-              className="mt-1.5 w-full h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+              className="mt-1.5 w-full h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
             >
               <option value="ROUTINE">Routine</option>
               <option value="URGENT">Urgent</option>
@@ -465,7 +465,7 @@ function BookForm() {
               type="datetime-local"
               value={scheduledAt}
               onChange={(e) => setScheduledAt(e.target.value)}
-              className="mt-1.5 w-full h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+              className="mt-1.5 w-full h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
             />
           </div>
         </div>
@@ -507,7 +507,7 @@ function BookForm() {
         <button
           type="submit"
           disabled={submitting || noPets || !hasCustomerRecord}
-          className="h-11 w-full rounded-md bg-primary text-primary-foreground text-[13px] font-semibold disabled:opacity-50"
+          className="h-11 w-full rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold disabled:opacity-50"
         >
           {submitting
             ? 'Filing your consult…'

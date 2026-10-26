@@ -50,8 +50,8 @@ export default function VetPatientsPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Patients</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Patients</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         Pets connected to you through a consult, a handoff, a VCPR, or a
         referral you wrote.
       </p>
@@ -61,16 +61,16 @@ export default function VetPatientsPage() {
           {error}
         </div>
       ) : patients === null ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : patients.length === 0 ? (
-        <div className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+        <div className="mt-6 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-8 text-center text-sm text-neutral-500">
           No patients yet. Pets appear here once you have a consult, a
           handoff, a VCPR, or a referral with them.
         </div>
       ) : (
-        <div className="mt-6 overflow-hidden rounded-lg border border-gray-200">
+        <div className="mt-6 overflow-hidden rounded-lg border border-neutral-200">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+            <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wide text-neutral-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Patient</th>
                 <th className="px-4 py-3 font-medium">Owner</th>
@@ -79,9 +79,9 @@ export default function VetPatientsPage() {
                 <th className="px-4 py-3 font-medium">VCPR</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {patients.map((p) => (
-                <tr key={p.petId} className="hover:bg-gray-50">
+                <tr key={p.petId} className="hover:bg-neutral-50">
                   <td className="px-4 py-3">
                     <Link
                       href={`/vet/patients/${p.petId}`}
@@ -89,21 +89,21 @@ export default function VetPatientsPage() {
                     >
                       {p.name}
                     </Link>
-                    <div className="text-xs text-gray-500">
+                    <div className="text-xs text-neutral-500">
                       {[p.species, p.breed, p.sex].filter(Boolean).join(' · ') || '—'}
                       {p.dateOfBirth ? ` · born ${fmtDate(p.dateOfBirth)}` : ''}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700">{p.ownerName ?? '—'}</td>
-                  <td className="px-4 py-3 text-gray-700">{p.consultCount}</td>
-                  <td className="px-4 py-3 text-gray-700">{fmtDate(p.lastConsultAt)}</td>
+                  <td className="px-4 py-3 text-neutral-700">{p.ownerName ?? '—'}</td>
+                  <td className="px-4 py-3 text-neutral-700">{p.consultCount}</td>
+                  <td className="px-4 py-3 text-neutral-700">{fmtDate(p.lastConsultAt)}</td>
                   <td className="px-4 py-3">
                     {p.hasActiveVcpr ? (
                       <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
                         Active
                       </span>
                     ) : (
-                      <span className="text-xs text-gray-400">None active</span>
+                      <span className="text-xs text-neutral-400">None active</span>
                     )}
                   </td>
                 </tr>

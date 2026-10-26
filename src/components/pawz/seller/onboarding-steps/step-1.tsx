@@ -36,7 +36,7 @@ export default function Step1Page() {
             fees, no monthly minimums beyond your plan.
           </p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-lg border">
             {fees.slice(0, 6).map((f, i) => (
               <li key={String(f.id ?? i)} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span className="font-medium">{String(f.category_name || "All categories")}</span>

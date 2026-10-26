@@ -49,7 +49,7 @@ export default function TaxDocumentsPage() {
                   return (
                     <a
                       href={`/seller/tax/1099/${String(r.id)}`}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted"
                     >
                       <Download className="h-3 w-3" /> View form
                     </a>
@@ -60,7 +60,7 @@ export default function TaxDocumentsPage() {
                     href={field(r, "document_url")}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted"
                   >
                     <Download className="h-3 w-3" /> Download
                   </a>

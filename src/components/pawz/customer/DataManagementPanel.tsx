@@ -136,7 +136,7 @@ export const DataManagementPanel: React.FC = () => {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3 text-[12px] font-medium text-foreground transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-9 px-3 text-[12px] font-medium text-foreground transition-colors cursor-pointer"
         >
           <CopyCheck className="size-3.5" />
           <span>Data Management</span>
@@ -159,7 +159,7 @@ export const DataManagementPanel: React.FC = () => {
           type="button"
           onClick={findDuplicates}
           disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3 text-[12px] font-medium disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3 text-[12px] font-medium disabled:opacity-50 cursor-pointer"
         >
           <CopyCheck className="size-3.5" /> Find Duplicates
         </button>
@@ -167,7 +167,7 @@ export const DataManagementPanel: React.FC = () => {
           type="button"
           onClick={findMissing}
           disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium text-foreground disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium text-foreground disabled:opacity-50 cursor-pointer"
         >
           <UserX className="size-3.5" /> Missing Contact Info
         </button>
@@ -195,7 +195,7 @@ export const DataManagementPanel: React.FC = () => {
                         type="button"
                         disabled={mergeCustomer.isPending}
                         onClick={() => merge(cluster, m.id, cluster.members[0].id)}
-                        className="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50 cursor-pointer"
+                        className="shrink-0 rounded-lg border border-border px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50 cursor-pointer"
                       >
                         Merge into kept
                       </button>
@@ -212,7 +212,7 @@ export const DataManagementPanel: React.FC = () => {
         <div className="space-y-1.5">
           <div className="text-[12px] font-semibold text-foreground">Candidate pairs on file ({candidates.length})</div>
           {candidates.map((c) => (
-            <div key={c.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2 py-1.5 text-[12px]">
+            <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-2 py-1.5 text-[12px]">
               <span className="truncate">
                 <span className="font-medium text-foreground">{c.a_name || c.record_a.slice(0, 8)}</span>
                 <span className="text-muted-foreground"> ↔ </span>
@@ -223,7 +223,7 @@ export const DataManagementPanel: React.FC = () => {
                 type="button"
                 disabled={dismissCandidate.isPending}
                 onClick={() => dismiss(c.id)}
-                className="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50 cursor-pointer"
+                className="shrink-0 rounded-lg border border-border px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50 cursor-pointer"
               >
                 Not duplicates
               </button>
@@ -239,7 +239,7 @@ export const DataManagementPanel: React.FC = () => {
             <a
               key={r.id}
               href={`/admin/customers?customer_id=${r.id}`}
-              className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2 py-1.5 text-[12px] hover:bg-accent"
+              className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-2 py-1.5 text-[12px] hover:bg-accent"
             >
               <span className="font-medium truncate">{r.name}</span>
               <span className="text-muted-foreground shrink-0">missing: {r.missing.join(', ')}</span>

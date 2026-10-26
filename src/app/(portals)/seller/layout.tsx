@@ -242,7 +242,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
       <main
         className={cn(
           'flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground',
-          isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-64',
+          isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-60',
           'transition-[margin] duration-200 ease-in-out'
         )}
       >
