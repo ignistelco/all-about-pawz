@@ -49,6 +49,13 @@ import {
   type PawzslyContext,
 } from "@/lib/pawzsly/context"
 import {
+  findBreedInMessage,
+  formatBreedProfileAnswer,
+  getBreedProfile,
+  isBreedFactQuestion,
+  type BreedProfile,
+} from "@/lib/pawzly/breeds"
+import {
   classifyTriage,
   retrieveTriageDocs,
 } from "@/lib/telemedicine/triage-engine"
@@ -826,6 +833,41 @@ export async function POST(req: NextRequest) {
   // exactly as before. Skipped for the drawer-open greeting (no message).
   const ragBlock = message ? await getPawzslyGrounding(message) : null
   const ragSuffix = ragBlock ? `\n\n${ragBlock}` : ""
+  // Breed-library step (2026-10-25 fix): when the message NAMES a
+  // catalogued breed, execute get_breed_info HERE, deterministically,
+  // through the intent router — the same validated, token-scoped,
+  // audited execution a model-chosen call takes. This step exists
+  // because the tool loop below is gated on the triage engine producing
+  // no message, and the triage classifier words a reply for ordinary
+  // questions — so the model-chosen tool path never ran and breed
+  // questions were answered from model memory with figures that
+  // contradict the library (probe: Irish Water Spaniel). The library
+  // entry is then handed to every wording path below as grounding
+  // (breedSuffix), and when a breed-facts question's reply would
+  // otherwise be the triage wording standing unrevised, the library
+  // entry itself is the answer (see the substitution after section 2b).
+  // A governor decline is respected: no facts are injected and no
+  // substitution happens. Fail-open throughout — a detection or
+  // execution failure leaves the conversation exactly as it was.
+  let breedSuffix = ""
+  let breedProfile: BreedProfile | null = null
+  if (message && (context === "shop" || context === "learn")) {
+    const breedHit = await findBreedInMessage(message).catch(() => null)
+    if (breedHit) {
+      const res = await executeToolViaRouter({
+        actor: routerActor,
+        tool: "get_breed_info",
+        toolArgs: { species: breedHit.species, breedName: breedHit.name },
+        ctx: { user, tenantId: TENANT_ID(), userMessage: message },
+        seen: new Map<string, ToolCard>(),
+      }).catch(() => null)
+      if (res && !res.declined && res.text.startsWith("Breed profile for")) {
+        breedSuffix =
+          `\n\nBREED LIBRARY — the platform's own breed catalogue entry for ${breedHit.name}. For anything about this breed (life span, weight, size, temperament, care), use ONLY these facts — never breed figures from memory:\n${res.text}`
+        breedProfile = await getBreedProfile(breedHit.species, breedHit.name).catch(() => null)
+      }
+    }
+  }
   // Pet context: prefer the activePet from the frontend store (header dropdown,
   // works for guests), fall back to database lookup for logged-in users.
   // In "general" mode (shopping for someone else), don't include pet context.
@@ -1080,7 +1122,8 @@ export async function POST(req: NextRequest) {
                 : `No Pawzsly U article matched this question. The library's topics are: ${topicNames}. Say plainly that Pawzsly U doesn't have a guide on that yet, name the closest topic area from that list, and offer the library link. Never invent an article. `) +
               "You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact a vet." +
               programGrounding +
-              ragSuffix,
+              ragSuffix +
+              breedSuffix,
           },
           ...history,
           { role: "user", content: message },
@@ -1259,7 +1302,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, hand out, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available. Never claim the store doesn't carry or endorse specific products — the picks shown below are products the store carries. Never claim you don't have live pricing or can't confirm which picks fall under a price limit — the picks shown below the reply carry their prices.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site. Never claim you cannot name, hand-pick, hand out, or recommend specific brands or products — describe the type of product instead, and matching store picks are shown below the reply when available. Never claim the store doesn't carry or endorse specific products — the picks shown below are products the store carries. Never claim you don't have live pricing or can't confirm which picks fall under a price limit — the picks shown below the reply carry their prices." + breedSuffix,
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -1292,7 +1335,8 @@ export async function POST(req: NextRequest) {
       system:
         "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis, working through tools. Use search_products whenever the shopper wants a product, add_to_bag only with an id from search results and only when they asked to add it, list_my_pets / create_pet for pet questions and new pets (new-pet owners are a primary path — gather name, species, breed, weight), lookup_orders for order questions, get_breed_info for breed facts. Final answers may ONLY use facts from tool results — never invent products, prices, pets, orders, or outcomes. You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact an emergency vet immediately. Never mention suppliers or internal sourcing." +
         (pets ? `\nPets on file: ${pets}` : "") +
-        ragSuffix,
+        ragSuffix +
+        breedSuffix,
       history,
       message,
       user,
@@ -1366,7 +1410,7 @@ export async function POST(req: NextRequest) {
             (products.length
               ? "You may mention ONLY these store products by name, and only when relevant:\n" + list
               : "Do not name any specific product or brand; describe the type of product instead.") +
-            " You are not a veterinarian and must not diagnose." + ragSuffix,
+            " You are not a veterinarian and must not diagnose." + ragSuffix + breedSuffix,
         },
         { role: "user", content: `Shopper: ${message}\nPets on file: ${pets || "none"}\nDraft answer: ${reply}` },
       ],
@@ -1376,6 +1420,26 @@ export async function POST(req: NextRequest) {
       deadline,
     )
     if (grounded) reply = grounded.trim()
+  }
+
+  // Breed-library substitution: a breed-FACTS question whose reply is
+  // still the triage engine's own wording, untouched by any grounded
+  // path above (the tool loop never ran for it — its gate is
+  // `!triageMsg` — and the 2b rewrite didn't land), gets the library's
+  // answer instead of model-memory figures. Narrow by construction:
+  // a catalogued breed was named AND its tool execution succeeded
+  // above, the message asks for breed facts, the turn is not an
+  // emergency, and the reply is byte-identical to the triage wording.
+  if (
+    context === "shop" &&
+    breedProfile &&
+    isBreedFactQuestion(message) &&
+    urgency !== "EMERGENCY" &&
+    !toolDriven &&
+    reply &&
+    reply === triageMsg
+  ) {
+    reply = formatBreedProfileAnswer(breedProfile)
   }
 
   // 2c) Handoffs out of a symptom conversation in Shop context (owner
