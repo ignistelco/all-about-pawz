@@ -97,6 +97,10 @@
       "schedule": "*/30 * * * *"
     },
     {
+      "path": "/api/cron/dropship-pipe",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/cron/retention-prune",
       "schedule": "20 6 * * *"
     },
