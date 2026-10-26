@@ -1890,6 +1890,17 @@ body.lock {
 .pawz-landing.pawz-global-header {
     padding-bottom: 0;
   }
+  /* The zip utility strip is a DESKTOP bar (owner directive 2026-10-25:
+     "This looks ridiculous — put it inside the category hamburger when in
+     mobile"). At mobile widths the bar does not render under the header
+     at all; its Delivering-to control + Free Shipping Club link live in
+     the sitenav drawer (ShopDrawerDelivery in shop-utility-strip.tsx),
+     and the other member links were already duplicated in the drawer's
+     SITE_NAV map. The headstack spacer re-measures automatically, so the
+     page offset shrinks by the strip's height on mobile. */
+.pawz-landing .utility-strip-bar {
+    display: none;
+  }
 .pawz-landing .hero-flat {
     min-height: 520px;
   }

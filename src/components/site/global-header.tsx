@@ -30,6 +30,11 @@
 //   – zip utility strip (Delivering to your zip · Set zip) + member links
 //     rides directly under the header on EVERY page — the real persisted
 //     zip (cookie + localStorage) with IP/geolocation auto-detect.
+//     MOBILE (≤720px, owner directive 2026-10-25): the bar does NOT render
+//     under the header — its Delivering-to control (and the one member
+//     link the drawer doesn't already carry, Free Shipping Club) lives
+//     inside the sitenav drawer below; the rest of the member links were
+//     already duplicated in the drawer's SITE_NAV map.
 //   – mobile bottom bar: Pawzsly / Shop / Search (→ the search field) /
 //     Account.
 //
@@ -43,7 +48,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCart } from "@/lib/wizard/cart-store"
 import { HeaderSearch } from "@/components/site/header-search"
-import { ShopUtilityStrip } from "@/components/site/shop/shop-utility-strip"
+import { ShopUtilityStrip, ShopDrawerDelivery } from "@/components/site/shop/shop-utility-strip"
 
 // Real destinations for the mega-menu links. The 'pawzsly' sentinel opens
 // the REAL Pawzsly chat drawer.
@@ -453,7 +458,9 @@ export function GlobalSiteHeader({
       {/* 3. ZIP UTILITY STRIP — the real delivery-zip changer + member
           links, INSIDE the fixed stack (owner directive 2026-10-23: the
           strip remains fixed; the page scrolls under it). The spacer
-          measures the whole stack, so the page offset includes it. */}
+          measures the whole stack, so the page offset includes it.
+          DESKTOP ONLY: at ≤720px landing.css hides the bar and the
+          control lives in the sitenav drawer (ShopDrawerDelivery). */}
       <ShopUtilityStrip />
       </div>{""}
       {/* The page's offset under the fixed stack — exact height, kept in
@@ -538,6 +545,12 @@ export function GlobalSiteHeader({
           </button>
         </div>
         <nav className="sitenav" aria-label="Site">
+          {/* The utility strip's mobile home: the Delivering-to zip
+              control + Free Shipping Club (the only strip link not
+              already in SITE_NAV). Mounted only while the drawer is
+              open so it reads the freshest saved zip on every open;
+              the desktop bar stays the every-visit detection owner. */}
+          {navOpen && <ShopDrawerDelivery onNavigate={closeNav} />}
           {SITE_NAV.map((g) => (
             <div className="sitenav-group" key={g.group}>
               <div className="sitenav-label">{g.group}</div>

@@ -106,7 +106,12 @@ export function CheckoutIsland() {
   const searchParams = useSearchParams()
   const checkoutParam = searchParams.get("checkout")
   const [view, setView] = useState<"catalog" | "checkout" | "success">(
-    checkoutParam === "success" ? "success" : checkoutParam === "1" ? "checkout" : "catalog",
+    // ?checkout=1 no longer enters the island wizard: shop checkout
+    // lives on /checkout (embedded Stripe Elements — the hosted
+    // session wizard below is retired for shop entry; see the mount
+    // effect). The island still renders ?checkout=success returns for
+    // the session-based flows that land back here.
+    checkoutParam === "success" ? "success" : "catalog",
   )
   const [notice, setNotice] = useState<string | null>(
     checkoutParam === "cancel"
@@ -173,7 +178,14 @@ export function CheckoutIsland() {
           .catch(() => setVerify("pending"))
       }
     } else if (checkoutParam === "1") {
-      s.setStep(1)
+      // Shop checkout entry goes to the canonical /checkout page
+      // (quote-pinned PaymentIntent + Stripe Elements, in-page). The
+      // bag rides the shared cart store, so nothing is lost in the
+      // hop. This island's own pay step POSTed /api/shop/checkout and
+      // redirected to the Stripe-HOSTED page — that path is closed
+      // for the shop flow.
+      window.location.replace("/checkout")
+      return
     }
     window.history.replaceState({}, "", "/shop")
     // Activation params are read once on mount.
