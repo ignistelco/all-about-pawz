@@ -59,6 +59,10 @@
   --color-gold-light: var(--gold-light);
   --color-on-dark: var(--on-dark);
   --color-on-dark-muted: var(--on-dark-muted);
+  /* Brand teal for the button standard (white bg + green lettering):
+     resolves per scope — #126e68 at root, #007c7d inside .pawz-theme —
+     because --primary is ORANGE at root and cannot carry the standard. */
+  --color-brand-teal: var(--brand-teal);
 }
 
 :root {
@@ -98,6 +102,7 @@
   --gold-light: #eef2ed;
   --on-dark: oklch(0.955 0.012 88);
   --on-dark-muted: oklch(0.8 0.014 84);
+  --brand-teal: #126e68;
 
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -134,6 +139,7 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.551 0.027 264.364);
+  --brand-teal: #2dd4bf;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -266,24 +272,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background-color: var(--gold-deep);
-  color: var(--on-dark);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  padding: 0.9rem 1.75rem;
-  cursor: pointer;
-  transition: background-color 0.25s ease;
-  &:hover { background-color: var(--ink); }
-}
-@utility btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  border: 1px solid var(--gold-deep);
-  color: var(--ink);
+  background-color: #ffffff;
+  color: var(--brand-teal);
+  border: 1px solid var(--border);
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -291,23 +282,40 @@
   padding: 0.9rem 1.75rem;
   cursor: pointer;
   transition: all 0.25s ease;
-  &:hover { background-color: var(--gold-deep); color: var(--on-dark); }
+  &:hover { background-color: var(--gold-light); border-color: var(--brand-teal); }
 }
-@utility btn-dark {
+@utility btn-ghost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  background-color: var(--ink);
-  color: var(--on-dark);
+  gap: 0.65rem;
+  border: 1px solid var(--brand-teal);
+  color: var(--brand-teal);
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   padding: 0.9rem 1.75rem;
   cursor: pointer;
-  transition: background-color 0.25s ease;
-  &:hover { background-color: var(--gold-deep); }
+  transition: all 0.25s ease;
+  &:hover { background-color: var(--gold-light); color: var(--brand-teal); }
+}
+@utility btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: #ffffff;
+  color: var(--brand-teal);
+  border: 1px solid var(--border);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 0.9rem 1.75rem;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  &:hover { background-color: var(--gold-light); border-color: var(--brand-teal); }
 }
 @utility marble {
   background-image:
@@ -428,6 +436,7 @@ input, textarea, select { font-family: var(--font-body); }
 
   /* Brand actions — TEAL per mockup + client revision */
   --primary: #007c7d;
+  --brand-teal: #007c7d;
   --primary-foreground: #ffffff;
   --quick: #007c7d;
   --quick-foreground: #ffffff;
@@ -489,16 +498,17 @@ input, textarea, select { font-family: var(--font-body); }
 
 /* Per-user portal themes (Sunny, 2026-10-14) — the signed-in user picks the
    top band + sidebar color in their portal/profile settings: White, Black,
-   Blue, Orange, Turquoise. Applied ONCE at the shared shell: the (portals)
-   layout's PortalThemeApplier stamps data-portal-theme on the .pawz-theme
-   root from the user's saved portal_user_preferences row (migration
-   20261048; /api/account/theme). Each theme overrides ONLY the --sidebar* /
-   --topbar* tokens the one Sidebar and the one Header read — every portal
-   under this layout inherits it; no per-portal variants exist. No attribute
-   (no saved preference / signed out) = the default gray tokens above,
-   unchanged. Foreground pairing per theme (band vs its text, WCAG ratio):
-   white #111827 on #ffffff (17.7:1), black #fbfcfd on #111111 (18.4:1),
-   blue #ffffff on #1d4ed8 (6.7:1), orange #ffffff on #c2410c (5.2:1),
+   Orange, Turquoise. (Blue removed 2026-10-26 under the design-conformity
+   ruling: blue is not in the brand palette.) Applied ONCE at the shared
+   shell: the (portals) layout's PortalThemeApplier stamps data-portal-theme
+   on the .pawz-theme root from the user's saved portal_user_preferences
+   row (migration 20261048; /api/account/theme). Each theme overrides ONLY
+   the --sidebar* / --topbar* tokens the one Sidebar and the one Header
+   read — every portal under this layout inherits it; no per-portal
+   variants exist. No attribute (no saved preference / signed out) = the
+   default gray tokens above, unchanged. Foreground pairing per theme
+   (band vs its text, WCAG ratio): white #111827 on #ffffff (17.7:1),
+   black #fbfcfd on #111111 (18.4:1), orange #ffffff on #c2410c (5.2:1),
    turquoise #ffffff on #0f766e (5.5:1) — all pass AA for normal text. */
 .pawz-theme[data-portal-theme="white"] {
   --sidebar: #ffffff;
@@ -523,18 +533,6 @@ input, textarea, select { font-family: var(--font-body); }
   --topbar: #111111;
   --topbar-foreground: #fbfcfd;
   --topbar-border: #262626;
-}
-.pawz-theme[data-portal-theme="blue"] {
-  --sidebar: #1d4ed8;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #2563eb;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #2563eb;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #1e40af;
-  --topbar: #1d4ed8;
-  --topbar-foreground: #ffffff;
-  --topbar-border: #1e40af;
 }
 .pawz-theme[data-portal-theme="orange"] {
   --sidebar: #c2410c;

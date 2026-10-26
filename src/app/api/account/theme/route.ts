@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 
 // ============================================================================
 // /api/account/theme — the signed-in user's OWN portal theme: the color of
-// the shared (portals) shell's top band + sidebar (white / black / blue /
+// the shared (portals) shell's top band + sidebar (white / black /
 // orange / turquoise; Sunny's directive 2026-10-14). Stored on
 // public.portal_user_preferences (migration 20261048), keyed by AUTH USER
 // id so the choice follows the person across the customer, employee,
@@ -78,7 +78,7 @@ export async function PUT(req: NextRequest) {
     const theme = body?.theme ?? null
     if (theme !== null && !isPortalTheme(theme)) {
       return NextResponse.json(
-        { error: "Theme must be one of: white, black, blue, orange, turquoise — or null for the default." },
+        { error: "Theme must be one of: white, black, orange, turquoise — or null for the default." },
         { status: 400 },
       )
     }

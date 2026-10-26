@@ -409,25 +409,28 @@ body.lock {
 }
 .pawz-landing .btn {
   min-height: 51px;
-  border: 1px solid var(--ink);
-  background: transparent;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--teal);
   padding: 14px 19px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 15px;
   font-size: 10px;
-  transition: transform .2s var(--ease), background .2s, color .2s;
+  transition: transform .2s var(--ease), background .2s, color .2s, border-color .2s;
 }
 .pawz-landing .btn:hover {
   transform: translateY(-2px);
+  border-color: var(--teal);
 }
 .pawz-landing .primary {
-  background: var(--ink);
-  color: white;
+  background: var(--white);
+  color: var(--teal);
+  border-color: var(--teal);
 }
 .pawz-landing .primary:hover {
-  background: var(--teal);
+  background: var(--tealLight);
   border-color: var(--teal);
 }
 .pawz-landing .quiet {
