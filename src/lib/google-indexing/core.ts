@@ -141,19 +141,26 @@ export function base64UrlEncode(input: string | Buffer): string {
 export type JwtParts = { header: Record<string, unknown>; claims: Record<string, unknown> }
 
 /** The JWT the token exchange expects: RS256, iss = the service
- *  account email, aud = the token endpoint, the indexing scope,
- *  one-hour life. Returned unsigned so tests can assert the shape;
- *  signServiceAccountJwt produces the compact form. */
+ *  account email, aud = the token endpoint, the requested scopes
+ *  (space-joined, per the OAuth JWT-bearer grant), one-hour life.
+ *  Returned unsigned so tests can assert the shape;
+ *  signServiceAccountJwt produces the compact form. The scopes
+ *  parameter defaults to the indexing scope so every existing
+ *  caller is unchanged; other Google consumers (Merchant Center,
+ *  Search Console, GA4 — lib/google-properties) pass their own
+ *  scopes through THIS builder, keeping one JWT definition for
+ *  the one credential gate. */
 export function buildServiceAccountJwtParts(
   sa: ServiceAccount,
   nowMs: number,
+  scopes: readonly string[] = [GOOGLE_INDEXING_SCOPE],
 ): JwtParts {
   const iat = Math.floor(nowMs / 1000)
   return {
     header: { alg: "RS256", typ: "JWT" },
     claims: {
       iss: sa.clientEmail,
-      scope: GOOGLE_INDEXING_SCOPE,
+      scope: scopes.join(" "),
       aud: GOOGLE_TOKEN_URL,
       iat,
       exp: iat + 3600,
@@ -174,6 +181,18 @@ export function signJwtRs256(parts: JwtParts, privateKeyPem: string): string {
 
 export function buildServiceAccountJwt(sa: ServiceAccount, nowMs: number): string {
   return signJwtRs256(buildServiceAccountJwtParts(sa, nowMs), sa.privateKey)
+}
+
+/** The signed JWT for an explicit scope set — the form the token
+ *  cache in client.ts mints per consumer (Merchant / Search
+ *  Console / GA4). Same signer, same claims shape; only the scope
+ *  claim differs. */
+export function buildServiceAccountJwtWithScopes(
+  sa: ServiceAccount,
+  nowMs: number,
+  scopes: readonly string[],
+): string {
+  return signJwtRs256(buildServiceAccountJwtParts(sa, nowMs, scopes), sa.privateKey)
 }
 
 // ---------------------------------------------------------------------------

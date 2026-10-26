@@ -35,8 +35,9 @@ import {
   GOOGLE_TOKEN_URL,
   INDEXING_BATCH_SIZE,
   INDEXING_DAILY_QUOTA,
+  GOOGLE_INDEXING_SCOPE,
   buildBatchBody,
-  buildServiceAccountJwt,
+  buildServiceAccountJwtWithScopes,
   chunkBatches,
   isSuccessStatus,
   parseBatchResponse,
@@ -93,14 +94,26 @@ export async function resolveGoogleIndexingConfig(): Promise<GoogleIndexingConfi
 // Access token (service-account JWT exchange, cached in-process)
 // ---------------------------------------------------------------------------
 
-let tokenCache: { token: string; expiresAtMs: number } | null = null
+// One cache slot PER SCOPE SET: an access token carries the scopes
+// it was minted for, so the indexing token and the Merchant / Search
+// Console / GA4 tokens (lib/google-properties) must never be served
+// for one another. The slot key is the account + sorted scope list.
+const tokenCache = new Map<string, { token: string; expiresAtMs: number }>()
 
-export async function getGoogleAccessToken(
+/** Mint (or reuse) an access token for an explicit scope set, via
+ *  the same JWT-bearer exchange as the indexing token. This is the
+ *  scope extension of the ONE credential gate: consumers resolve
+ *  the service account through resolveGoogleIndexingConfig() and
+ *  mint their tokens here — there is no second credential path. */
+export async function getGoogleAccessTokenForScopes(
   sa: ServiceAccount,
+  scopes: readonly string[],
   nowMs: number = Date.now(),
 ): Promise<string> {
-  if (tokenCache && tokenCache.expiresAtMs > nowMs + 30_000) return tokenCache.token
-  const assertion = buildServiceAccountJwt(sa, nowMs)
+  const cacheKey = `${sa.clientEmail}|${[...scopes].sort().join(" ")}`
+  const hit = tokenCache.get(cacheKey)
+  if (hit && hit.expiresAtMs > nowMs + 30_000) return hit.token
+  const assertion = buildServiceAccountJwtWithScopes(sa, nowMs, scopes)
   const res = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -117,8 +130,17 @@ export async function getGoogleAccessToken(
   const data = (await res.json()) as { access_token?: string; expires_in?: number }
   if (!data.access_token) throw new Error("Google token exchange returned no access_token")
   const ttlMs = Math.max(60, Number(data.expires_in) || 3600) * 1000
-  tokenCache = { token: data.access_token, expiresAtMs: nowMs + ttlMs }
+  tokenCache.set(cacheKey, { token: data.access_token, expiresAtMs: nowMs + ttlMs })
   return data.access_token
+}
+
+/** The indexing-scope token — the original entry point, unchanged
+ *  for existing callers (the batch publisher above). */
+export async function getGoogleAccessToken(
+  sa: ServiceAccount,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  return getGoogleAccessTokenForScopes(sa, [GOOGLE_INDEXING_SCOPE], nowMs)
 }
 
 // ---------------------------------------------------------------------------

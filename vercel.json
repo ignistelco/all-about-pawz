@@ -81,6 +81,10 @@
       "schedule": "0 */4 * * *"
     },
     {
+      "path": "/api/cron/google-properties",
+      "schedule": "15 4 * * *"
+    },
+    {
       "path": "/api/cron/seller-settlements",
       "schedule": "*/15 * * * *"
     },
