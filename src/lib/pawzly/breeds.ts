@@ -21,6 +21,15 @@
 
 import { pgQuery } from "@/lib/pg"
 import {
+  matchBreedInText,
+  type BreedCandidate,
+} from "@/lib/pawzly/breed-library-core"
+
+export {
+  formatBreedProfileAnswer,
+  isBreedFactQuestion,
+} from "@/lib/pawzly/breed-library-core"
+import {
   breedRecordFromRow,
   type BreedRecord,
   type BreedSpecies,
@@ -41,7 +50,14 @@ export interface BreedProfile {
   lifeSpan: string | null
   weightMinLbs: number | null
   weightMaxLbs: number | null
+  /** As catalogued, e.g. "Male: 55-68; Female: 45-58" (lb) — the raw
+   *  string, kept because the parsed range loses the sex split the
+   *  library itself publishes. */
+  weightImperial: string | null
+  /** As catalogued, e.g. "Male: 22.5-24.5; Female: 21.5-23.5" (in). */
+  heightImperial: string | null
   group: string | null
+  origin: string | null
   energy: number | null
   shedding: number | null
   source: "catalog"
@@ -70,7 +86,10 @@ function profileFromRecord(rec: BreedRecord, enrichment: BreedEnrichment | null)
     lifeSpan: rec.lifeSpan,
     weightMinLbs: rec.weightRangeLbs?.min ?? null,
     weightMaxLbs: rec.weightRangeLbs?.max ?? null,
+    weightImperial: rec.weightImperial,
+    heightImperial: rec.heightImperial,
     group: rec.breedGroup,
+    origin: rec.origin,
     energy: rec.energyLevel,
     shedding: rec.sheddingLevel,
     source: "catalog",
@@ -211,4 +230,48 @@ export async function breedFactsForPet(
     weightLbs,
     weightPosition,
   }
+}
+
+// ---------------------------------------------------------------------------
+// findBreedInMessage — is a catalogued breed NAMED in this message?
+//
+// The chat route's deterministic breed step (2026-10-25 fix): the
+// get_breed_info TOOL existed but never fired, because the route's
+// triage-first pipeline suppresses the tool loop whenever the triage
+// engine words a reply — so breed questions were answered from model
+// memory. The route now detects a named breed here, executes the tool
+// itself through the intent router (the audited path), and grounds the
+// wording on the result. The candidate list is the catalogue's own
+// names, cached in-process like the RAG grounding cache; a failed read
+// degrades to no match and the conversation proceeds exactly as before.
+// ---------------------------------------------------------------------------
+
+let candidatesCache: { at: number; list: BreedCandidate[] } | null = null
+const CANDIDATES_TTL_MS = 10 * 60 * 1000
+
+async function listBreedCandidates(): Promise<BreedCandidate[]> {
+  if (candidatesCache && Date.now() - candidatesCache.at < CANDIDATES_TTL_MS) {
+    return candidatesCache.list
+  }
+  const rows = await pgQuery<{ name: string; species: string }>(
+    `SELECT name, species FROM public.breeds`,
+  ).catch(() => [] as { name: string; species: string }[])
+  const list: BreedCandidate[] = rows
+    .map((r) => ({
+      name: String(r.name || "").trim(),
+      species: (String(r.species || "") === "feline" ? "cat" : "dog") as BreedSpecies,
+    }))
+    .filter((c) => c.name.length >= 2)
+  if (list.length) candidatesCache = { at: Date.now(), list }
+  return list
+}
+
+export async function findBreedInMessage(
+  message: string,
+): Promise<BreedCandidate | null> {
+  const text = String(message || "").trim()
+  if (text.length < 3) return null
+  const candidates = await listBreedCandidates()
+  if (!candidates.length) return null
+  return matchBreedInText(text, candidates)
 }

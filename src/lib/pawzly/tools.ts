@@ -28,22 +28,20 @@
 //   lookup_orders    → the signed-in user's orders via the customer orders
 //                      data path (commerce_orders, tenant + identity scoped
 //                      at the query, the Manage-context query shape).
-//   get_breed_info   → getBreedProfile from @/lib/pawzly/breeds (parallel
-//                      crew). INTEGRATION-PENDING: that module is not in
-//                      this branch yet, so it is resolved at runtime; until
-//                      it lands the tool answers honestly that breed facts
-//                      aren't available yet. No fake implementation lives
-//                      here.
+//   get_breed_info   → getBreedProfile from @/lib/pawzly/breeds — the
+//                      platform's breed catalogue (public.breeds) with
+//                      attributed API enrichment merged under it. The
+//                      module is statically imported below (loadBreeds
+//                      adapts its positional signature); when a breed
+//                      isn't catalogued the tool says so plainly — no
+//                      invented breed facts, ever.
 //   propose_booking / create_booking → Book Mode (see booking-tools below).
 //
-// GOVERNOR (parallel crew's contract): capabilityAllowed({ userId, tenantId,
-// capability }) + recordGovernorDecline from @/lib/pawzly/governor, checked
-// BEFORE every tool executes. INTEGRATION-PENDING: the module is not in
-// this branch yet, so it is resolved at runtime; while absent, the check
-// is recorded as unavailable in the audit metadata and the tool proceeds
-// (today's behavior) — there is deliberately NO local always-true copy of
-// the governor in this file. The moment the real module lands, the same
-// import path enforces it with no change here.
+// GOVERNOR: capabilityAllowed({ userId, tenantId, capability }) +
+// recordGovernorDecline from @/lib/pawzly/governor, statically imported
+// below and checked BEFORE every tool executes (loadGovernor adapts its
+// signatures to this module's contract types). There is deliberately NO
+// local always-true copy of the governor in this file.
 //
 // AUDIT: every tool call writes logAiInvocation (feature "pawzsly_tool",
 // metadata {tool, args summary, status}); write tools also write an
@@ -658,14 +656,32 @@ async function toolGetBreedInfo(args: ToolArgs): Promise<ToolResult> {
   if (!breedName) return { text: "get_breed_info needs a breed name — ask which breed they mean." }
   const breeds = await loadBreeds()
   if (!breeds) {
-    // INTEGRATION-PENDING: @/lib/pawzly/breeds (parallel crew) not in this
-    // branch yet. Honest unavailability — no invented breed facts.
+    // The breeds module failed to load — honest unavailability, no
+    // invented breed facts.
     return { text: `Breed facts for ${breedName} aren't available in Pawzsly yet. Say so plainly and answer only in general terms you're sure of, without presenting breed specifics as sourced facts.` }
   }
   const profile = await breeds.getBreedProfile({ species, breedName })
   if (!profile) {
+    await recordAiTask({
+      function: "get_breed_info",
+      subjectType: "breed",
+      subjectId: null,
+      input: { tool: "get_breed_info", species, breedName },
+      output: { found: false },
+      outputText: `Breed lookup for ${breedName} (${species}): not in the platform catalogue.`,
+      state: "recorded",
+    })
     return { text: `No breed profile was found for ${breedName}. Say so plainly — do not invent breed facts.` }
   }
+  await recordAiTask({
+    function: "get_breed_info",
+    subjectType: "breed",
+    subjectId: null,
+    input: { tool: "get_breed_info", species, breedName },
+    output: { found: true, name: profile.name ?? breedName, lifeSpan: profile.lifeSpan ?? null },
+    outputText: `Breed profile for ${breedName} (${species}) served from the platform breed catalogue.`,
+    state: "recorded",
+  })
   return { text: `Breed profile for ${breedName} (${species}):\n${JSON.stringify(profile).slice(0, 1500)}\nAnswer ONLY from this profile; where it credits an outside source, keep the attribution.` }
 }
 
