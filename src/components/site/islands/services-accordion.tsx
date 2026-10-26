@@ -103,7 +103,7 @@ export function ServicesAccordion() {
                   onClick={() => setOpen(isOpen ? -1 : i)}
                   aria-expanded={isOpen}
                   aria-controls={panelId}
-                  className="inline-flex items-center gap-2.5 border border-gold-deep px-5 py-2.5 text-[10.5px] font-bold tracking-[0.16em] text-ink transition-all duration-300 hover:bg-gold-deep hover:text-on-dark"
+                  className="inline-flex items-center gap-2.5 border border-brand-teal/50 bg-white px-5 py-2.5 text-[10.5px] font-bold tracking-[0.16em] text-brand-teal transition-all duration-300 hover:border-brand-teal hover:bg-brand-teal/5"
                 >
                   {isOpen ? "SEE LESS" : "SEE MORE"}
                   <Plus

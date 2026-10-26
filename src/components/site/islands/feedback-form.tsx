@@ -136,7 +136,7 @@ export function FeedbackForm({ source = "feedback-page" }: { source?: string }) 
       {state === "error" && <p className="text-sm font-medium text-red-700">{error}</p>}
       <button
         type="submit" disabled={state === "busy"}
-        className="rounded-md bg-ink px-8 py-3 text-xs font-bold uppercase tracking-widest text-cream hover:bg-gold-deep disabled:opacity-60"
+        className="rounded-md border border-border bg-white px-8 py-3 text-xs font-bold uppercase tracking-widest text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-60"
       >
         {state === "busy" ? "Sending…" : "Send feedback"}
       </button>

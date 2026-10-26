@@ -111,7 +111,7 @@ export default function ReviewModerationPage() {
             onClick={() => setTab(t.id)}
             className={`px-3 py-1.5 rounded-lg text-[13px] font-semibold border transition-colors cursor-pointer ${
               tab === t.id
-                ? 'bg-foreground text-background border-foreground'
+                ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                 : 'border-border text-muted-foreground hover:text-foreground'
             }`}
           >

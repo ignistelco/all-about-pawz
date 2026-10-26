@@ -43,7 +43,7 @@ export function OfferApplyButton({ code, label }: { code: string; label: string 
       <button
         type="button"
         onClick={() => s.setOffer({ code: code.toUpperCase(), label })}
-        className="inline-flex items-center gap-2 bg-[#0A0A0A] px-4 py-2.5 text-[11px] font-bold tracking-[0.12em] text-white transition-colors hover:bg-black"
+        className="inline-flex items-center gap-2 border border-border bg-white px-4 py-2.5 text-[11px] font-bold tracking-[0.12em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
       >
         <Ticket size={13} weight="fill" /> APPLY TO MY BAG
       </button>

@@ -833,7 +833,7 @@ function ProductCardWithAdd({ product }: { product: Product }) {
         <button
           onClick={handleAdd}
           className={`mt-2 w-full rounded-full py-1.5 text-xs font-semibold transition-colors ${
-            added ? "bg-green-600 text-white" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
+            added ? "bg-green-600 text-white" : "cursor-pointer bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
           }`}
         >
           {added ? "✓ Added to Bag" : "Add to Bag"}
@@ -889,7 +889,7 @@ function RecCard({ item }: { item: MiniRec }) {
           }}
           disabled={added}
           className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold transition-colors ${
-            added ? "bg-neutral-100 text-neutral-500" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
+            added ? "bg-neutral-100 text-neutral-500" : "cursor-pointer bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
           }`}
         >
           {added ? (
@@ -939,7 +939,7 @@ function TriageOutcomeAction({ m }: { m: Message }) {
         className={
           action.kind === "emergency"
             ? "mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
-            : "mt-2 inline-block bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-neutral-800"
+            : "mt-2 inline-block bg-white text-brand-teal border border-border text-xs font-semibold px-3 py-1.5 rounded-full hover:border-brand-teal/60 hover:bg-brand-teal/5"
         }
       >
         {action.kind === "emergency" ? "🚨 " : "🩺 "}
@@ -1063,7 +1063,7 @@ function TriageLeadForm({ triageSessionId }: { triageSessionId: string }) {
       <button
         type="submit"
         disabled={busy || !consent}
-        className="rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 disabled:opacity-50"
+        className="rounded-full border border-border bg-white px-3 py-1.5 text-xs font-semibold text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
       >
         {busy ? "Sending…" : "Send request"}
       </button>
@@ -1093,7 +1093,7 @@ function AddToBagAction({ action, product }: { action: { productId: string; labe
         setTimeout(() => setAdded(false), 2000);
       }}
       className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-        added ? "bg-green-600 text-white" : "bg-black text-white hover:bg-neutral-800"
+        added ? "bg-green-600 text-white" : "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
       }`}
     >
       {added ? "✓ Added to Bag" : action.label}
@@ -1141,7 +1141,7 @@ function MessageBubble({ m }: { m: Message }) {
               <a
                 key={l.href + l.label}
                 href={l.href}
-                className="inline-block rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800"
+                className="inline-block rounded-full border border-border bg-white px-3 py-1.5 text-xs font-semibold text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
               >
                 {l.label}
               </a>
@@ -1649,7 +1649,7 @@ export function PawzslyPanel({
                       type="button"
                       onClick={() => setMode("pet")}
                       className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        mode === "pet" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                        mode === "pet" ? "bg-brand-teal/10 text-brand-teal" : "text-neutral-600"
                       }`}
                     >
                       My pet
@@ -1658,7 +1658,7 @@ export function PawzslyPanel({
                       type="button"
                       onClick={() => setMode("general")}
                       className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        mode === "general" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                        mode === "general" ? "bg-brand-teal/10 text-brand-teal" : "text-neutral-600"
                       }`}
                     >
                       Someone else

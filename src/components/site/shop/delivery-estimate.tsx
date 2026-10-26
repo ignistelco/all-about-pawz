@@ -195,7 +195,7 @@ export function DeliveryEstimate({ slug }: { slug: string }) {
             aria-label="Delivery zip code"
             className="w-24 border border-neutral-300 bg-white px-2 py-1.5"
           />
-          <button className="bg-[#0A0A0A] px-3 py-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-white">Update</button>
+          <button className="border border-border bg-white px-3 py-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Update</button>
           <button type="button" onClick={useMyLocation} className="text-[12px] font-semibold underline">Use my location</button>
         </form>
       )}

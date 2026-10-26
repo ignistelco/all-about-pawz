@@ -209,7 +209,7 @@ export default function AdminTelemedPayoutsPage() {
                   const btn =
                     'rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50';
                   const primaryBtn =
-                    'rounded bg-gray-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-50';
+                    'rounded border border-border bg-card px-2.5 py-1 text-xs font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50';
                   return (
                     <li key={payout.id} className="px-4 py-3 text-gray-700">
                       <div className="flex justify-between">

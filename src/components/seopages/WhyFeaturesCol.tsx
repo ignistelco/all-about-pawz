@@ -61,7 +61,7 @@ export const WhyFeaturesCol: React.FC<WhyFeaturesColProps> = ({ data }) => {
           {/* Learn more — routes into the real booking wizard */}
           <Link
             href="/book"
-            className="border border-[#17191c] px-7 py-3 text-sm font-semibold text-[#17191c] transition-colors hover:bg-[#17191c] hover:text-white"
+            className="border border-brand-teal/50 px-7 py-3 text-sm font-semibold text-brand-teal transition-colors hover:border-brand-teal hover:bg-brand-teal/5"
           >
             {data.whyCtaText}
           </Link>

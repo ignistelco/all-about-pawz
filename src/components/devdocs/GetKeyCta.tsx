@@ -14,7 +14,7 @@ export function GetKeyCta() {
     <div className="sticky bottom-0 -mx-5 mt-8 border-t border-border bg-background/95 px-5 py-4 backdrop-blur">
       <Link
         href="/developers/signin?next=/developers/dashboard/keys"
-        className="group flex items-center gap-3 border border-foreground p-3 transition-colors hover:bg-foreground hover:text-background"
+        className="group flex items-center gap-3 border border-brand-teal/40 p-3 transition-colors hover:bg-brand-teal/5 hover:text-brand-teal"
       >
         <span
           className="flex size-8 shrink-0 items-center justify-center border border-current"

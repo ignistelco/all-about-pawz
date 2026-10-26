@@ -275,7 +275,7 @@ export default function AdvertisingConsolePage() {
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`h-9 rounded-lg px-4 text-sm font-medium ${tab === t ? 'bg-neutral-900 text-white' : 'border'}`}
+            className={`h-9 rounded-lg px-4 text-sm font-medium ${tab === t ? 'bg-brand-teal/10 text-brand-teal border border-brand-teal/40' : 'border'}`}
           >
             {t}
             {t === 'Review' && overview ? ` (${overview.review_queue.preflight + overview.review_queue.creatives})` : ''}
@@ -311,7 +311,7 @@ export default function AdvertisingConsolePage() {
                         type="button"
                         disabled={busy !== null}
                         onClick={() => campaignStatus(c, 'approved', 'Approved')}
-                        className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50"
+                        className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                       >
                         Approve
                       </button>
@@ -361,7 +361,7 @@ export default function AdvertisingConsolePage() {
                       type="button"
                       disabled={busy !== null}
                       onClick={() => creativeStatus(c, 'active', 'Approved')}
-                      className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50"
+                      className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                     >
                       Approve
                     </button>
@@ -415,12 +415,12 @@ export default function AdvertisingConsolePage() {
                 </span>
                 <span className="ml-auto flex gap-2">
                   {c.status === 'preflight' && (
-                    <button type="button" disabled={busy !== null} onClick={() => campaignStatus(c, 'approved', 'Approved')} className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50">
+                    <button type="button" disabled={busy !== null} onClick={() => campaignStatus(c, 'approved', 'Approved')} className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
                       Approve
                     </button>
                   )}
                   {c.status === 'approved' && (
-                    <button type="button" disabled={busy !== null} onClick={() => campaignStatus(c, 'active', 'Activated')} className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50">
+                    <button type="button" disabled={busy !== null} onClick={() => campaignStatus(c, 'active', 'Activated')} className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
                       Activate
                     </button>
                   )}
@@ -469,7 +469,7 @@ export default function AdvertisingConsolePage() {
                     </button>
                   )}
                   {a.status !== 'active' && (
-                    <button type="button" disabled={busy !== null} onClick={() => advertiserStatus(a, 'active', 'Reactivated')} className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50">
+                    <button type="button" disabled={busy !== null} onClick={() => advertiserStatus(a, 'active', 'Reactivated')} className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
                       Reactivate
                     </button>
                   )}
@@ -498,7 +498,7 @@ export default function AdvertisingConsolePage() {
               <span className="flex gap-2">
                 {c.status === 'pending_review' && (
                   <>
-                    <button type="button" disabled={busy !== null} onClick={() => creativeStatus(c, 'active', 'Approved')} className="h-8 rounded-lg bg-neutral-900 px-3 text-sm text-white disabled:opacity-50">
+                    <button type="button" disabled={busy !== null} onClick={() => creativeStatus(c, 'active', 'Approved')} className="h-8 rounded-lg border border-border bg-card px-3 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
                       Approve
                     </button>
                     <button type="button" disabled={busy !== null} onClick={() => creativeStatus(c, 'rejected', 'Rejected')} className="h-8 rounded-lg border px-3 text-sm disabled:opacity-50">

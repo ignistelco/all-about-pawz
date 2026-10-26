@@ -191,7 +191,7 @@ export default function CatalogReviewPage() {
             <button
               key={f.key || 'all'}
               onClick={() => { setStatusFilter(f.key); setPage(0); }}
-              className={`px-3 py-1.5 rounded-full text-[12px] font-semibold border cursor-pointer ${activeChip ? 'bg-foreground text-background border-foreground' : 'bg-card border-border text-muted-foreground hover:bg-muted'}`}
+              className={`px-3 py-1.5 rounded-full text-[12px] font-semibold border cursor-pointer ${activeChip ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'bg-card border-border text-muted-foreground hover:bg-muted'}`}
             >
               {f.label} ({n.toLocaleString()})
             </button>
@@ -265,7 +265,7 @@ export default function CatalogReviewPage() {
                             <button
                               onClick={() => decide(i, formFor.action)}
                               disabled={busy === i.id || (formFor.action === 'reject' && !reason.trim())}
-                              className="px-3 py-1.5 bg-foreground text-background rounded-lg text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
+                              className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
                             >
                               {busy === i.id ? 'Recording…' : formFor.action === 'reject' ? 'Record rejection' : 'Record suppression'}
                             </button>

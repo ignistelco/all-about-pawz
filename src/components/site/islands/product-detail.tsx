@@ -881,7 +881,7 @@ export function ReviewForm({ productId }: { productId: string }) {
                 aria-label={`Rate ${n} out of 5`}
                 className={`h-11 w-11 cursor-pointer rounded-lg border text-[13px] font-bold transition-colors ${
                   n === rating
-                    ? "border-black bg-black text-white"
+                    ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                     : "border-neutral-300 bg-white text-neutral-500 hover:border-black"
                 }`}
               >
@@ -932,7 +932,7 @@ export function ReviewForm({ productId }: { productId: string }) {
         onClick={submit}
         disabled={submitting}
         className={`mt-5 inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-full px-8 text-[13px] font-bold uppercase tracking-[0.08em] transition-colors ${
-          submitting ? "cursor-wait bg-neutral-200 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
+          submitting ? "cursor-wait bg-neutral-200 text-neutral-500" : "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
         }`}
       >
         {submitting ? "Submitting…" : "Submit review"}

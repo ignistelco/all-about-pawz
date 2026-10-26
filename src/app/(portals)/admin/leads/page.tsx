@@ -196,7 +196,7 @@ export default function LeadsPage() {
             onClick={() => setStatus(s)}
             className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
               status === s
-                ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
                 : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
             }`}
           >
@@ -273,7 +273,7 @@ export default function LeadsPage() {
                     disabled={saving}
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
                       selected.status === s
-                        ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                        ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
                         : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
                     }`}
                   >
@@ -323,7 +323,7 @@ export default function LeadsPage() {
                     disabled={saving}
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                       selected.booking_outcome === o.value
-                        ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                        ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
                         : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
                     }`}
                   >

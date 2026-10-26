@@ -349,7 +349,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </button>
           <button
             onClick={() => { setCreateError(null); setShowCreate(true); }}
-            className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
+            className="h-9 px-4 bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>+ Create Order</span>

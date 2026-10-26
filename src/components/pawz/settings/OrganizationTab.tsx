@@ -87,7 +87,7 @@ export const OrganizationTab: React.FC<OrganizationTabProps> = ({
         {subSection === 'locations' && (
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="px-4 py-2 bg-black hover:bg-muted text-white text-[13px] font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer"
+            className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>+ Add New Location</span>
@@ -257,7 +257,7 @@ export const OrganizationTab: React.FC<OrganizationTabProps> = ({
           <div className="pt-3 border-t border-border flex justify-end">
             <button
               type="submit"
-              className="px-5 py-2 bg-black hover:bg-muted text-white font-semibold uppercase tracking-wider cursor-pointer transition-colors"
+              className="px-5 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold uppercase tracking-wider cursor-pointer transition-colors"
             >
               Save Profile Changes
             </button>
@@ -564,7 +564,7 @@ export const OrganizationTab: React.FC<OrganizationTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-black hover:bg-muted text-white font-semibold uppercase tracking-wider cursor-pointer"
+                  className="px-4 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold uppercase tracking-wider cursor-pointer"
                 >
                   Create Branch
                 </button>

@@ -144,7 +144,7 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
                         <td className="p-3 border-r border-border text-muted-foreground">{r.classification.replace(/_/g, ' ')}</td>
                         <td className="p-3 text-center">
                           <button onClick={() => handleDeleteRule(r.id)}
-                            className="hover:bg-black hover:text-white text-foreground border border-border px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer">
+                            className="hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal text-foreground border border-border px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer">
                             DEACTIVATE
                           </button>
                         </td>

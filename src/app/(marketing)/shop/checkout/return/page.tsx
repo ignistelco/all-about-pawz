@@ -92,7 +92,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
             We couldn&apos;t match this return to an order yet. If you completed a payment, your receipt email
             follows as soon as your payment provider confirms it with us — nothing more is needed from you.
           </p>
-          <a href="/shop" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+          <a href="/shop" className="mt-6 inline-block rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
             CONTINUE SHOPPING
           </a>
         </div>
@@ -146,7 +146,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
             each part of your order ships.
           </p>
           <div className="mt-7 flex justify-center gap-3">
-            <a href="/shop" className="rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+            <a href="/shop" className="rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
               CONTINUE SHOPPING
             </a>
             <a href="/book" className="rounded-lg border-[1.5px] border-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-[#17191c]">
@@ -185,7 +185,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
             Order <b className="text-[#17191c]">{orderNumber}</b> is waiting on authentication. Return to checkout
             to finish it — your bag and totals are saved exactly as they were.
           </p>
-          <a href="/shop/checkout" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+          <a href="/shop/checkout" className="mt-6 inline-block rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
             BACK TO CHECKOUT
           </a>
         </div>
@@ -203,7 +203,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
             Order <b className="text-[#17191c]">{orderNumber}</b> was never paid, and its payment window closed —
             you have not been charged. Your bag is still saved; start checkout again whenever you&apos;re ready.
           </p>
-          <a href="/shop/checkout" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+          <a href="/shop/checkout" className="mt-6 inline-block rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
             START CHECKOUT AGAIN
           </a>
         </div>
@@ -222,7 +222,7 @@ export default async function CheckoutReturnPage({ searchParams }: PageProps) {
           Order <b className="text-[#17191c]">{orderNumber}</b> hasn&apos;t been paid and you have not been charged.
           Head back to checkout to try a different payment method — everything is saved.
         </p>
-        <a href="/shop/checkout" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+        <a href="/shop/checkout" className="mt-6 inline-block rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
           BACK TO CHECKOUT
         </a>
       </div>

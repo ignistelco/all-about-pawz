@@ -381,7 +381,7 @@ export default function OrdersPage() {
 
       {/* Quick actions — tree §4 order actions */}
       <div className="flex flex-wrap items-center gap-2">
-        <button onClick={doCreateOrder} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white hover:bg-muted">+ Create Order</button>
+        <button onClick={doCreateOrder} className="rounded border border-border bg-card px-3 py-1.5 text-xs font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">+ Create Order</button>
         <button onClick={doCreatePo} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Create PO</button>
         <button onClick={doRestock} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Restock</button>
         <button onClick={doBatchSlips} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Batch Slips</button>
@@ -447,7 +447,7 @@ export default function OrdersPage() {
               </div>
               <div className="flex justify-end gap-2 pt-4">
                 <button onClick={() => setShowCreateModal(false)} className="rounded border border-border px-4 py-2 text-sm">Cancel</button>
-                <button onClick={submitCreateOrder} className="rounded bg-black px-4 py-2 text-sm font-semibold text-white">Create Order</button>
+                <button onClick={submitCreateOrder} className="rounded border border-border bg-card px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Create Order</button>
               </div>
             </div>
           </div>
@@ -498,7 +498,7 @@ export default function OrdersPage() {
           <button
             key={f.id || 'all'}
             onClick={() => pickFacet(f.id)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${facet === f.id ? 'bg-black text-white' : 'bg-muted hover:bg-muted/70'}`}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${facet === f.id ? 'bg-brand-teal/10 text-brand-teal' : 'bg-muted hover:bg-muted/70'}`}
           >
             {f.label}{facetCounts ? ` (${f.id === '' ? facetCounts.all : facetCounts[f.id as 'sla_breach' | 'late' | 'stuck']})` : ''}
           </button>
@@ -675,7 +675,7 @@ export default function OrdersPage() {
             </div>
             <div className="flex justify-end gap-2 mt-5">
               <button onClick={() => setRerouteOrder(null)} className="rounded border px-4 py-2 text-sm">Cancel</button>
-              <button onClick={doReroute} disabled={rerouting} className="rounded bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              <button onClick={doReroute} disabled={rerouting} className="rounded border border-border bg-card px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
                 {rerouting ? 'Rerouting…' : 'Void & reissue label'}
               </button>
             </div>

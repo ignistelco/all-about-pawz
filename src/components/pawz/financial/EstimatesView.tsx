@@ -196,7 +196,7 @@ export const EstimatesView: React.FC = () => {
         {['all', ...STATUSES].map((s) => (
           <button key={s} onClick={() => setStatusFilter(s)}
             className={`px-3 py-1.5 text-[12px] font-semibold uppercase border cursor-pointer whitespace-nowrap ${
-              statusFilter === s ? 'bg-black text-white border-black' : 'border-border text-muted-foreground hover:bg-muted/30'
+              statusFilter === s ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border text-muted-foreground hover:bg-muted/30'
             }`}>
             {s}
           </button>
@@ -331,7 +331,7 @@ export const EstimatesView: React.FC = () => {
                 <button type="button" onClick={() => setShowDrawer(false)}
                   className="flex-1 border border-border py-2.5 text-[12px] uppercase font-semibold cursor-pointer">Cancel</button>
                 <button type="submit" disabled={saving}
-                  className="flex-1 bg-black text-white py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
+                  className="flex-1 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
                   {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Estimate'}
                 </button>
               </div>

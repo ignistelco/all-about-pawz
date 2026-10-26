@@ -144,7 +144,7 @@ export default function SellerAdvertisingQueuePage() {
                     <button
                       onClick={() => void decide(row, 'approved')}
                       disabled={busyId === row.id}
-                      className="rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
+                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                     >
                       Approve
                     </button>

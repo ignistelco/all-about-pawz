@@ -201,7 +201,7 @@ export default function SellerDetailPage() {
           <Store className="size-10 mx-auto text-muted-foreground/40" />
           <p className="text-[14px] font-medium text-foreground mt-3">{error}</p>
           <button onClick={() => router.push('/admin/sellers')}
-            className="mt-4 px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
+            className="mt-4 px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">
             Back to Sellers
           </button>
         </div>

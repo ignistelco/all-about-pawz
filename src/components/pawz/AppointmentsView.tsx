@@ -1392,7 +1392,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                     </button>
                     <button
                       onClick={() => setActiveActionMenuId(activeActionMenuId === appt.id ? null : appt.id)}
-                      className="w-7 h-7 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
+                      className="w-7 h-7 border border-border flex items-center justify-center hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-foreground cursor-pointer"
                     >
                       <MoreHorizontal className="w-3.5 h-3.5" />
                     </button>
@@ -1523,7 +1523,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => contactWaitlistRow(row)}
-                                  className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:bg-black hover:text-white transition-colors cursor-pointer"
+                                  className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors cursor-pointer"
                                 >
                                   Contact
                                 </button>
@@ -1683,7 +1683,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateAppointmentStatus(appt.id, 'Confirmed')}
-                                    className="px-2 py-1 bg-card hover:bg-black hover:text-white border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
+                                    className="px-2 py-1 bg-card hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                   >
                                     Confirm
                                   </button>
@@ -1692,7 +1692,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateAppointmentStatus(appt.id, 'Checked In')}
-                                    className="px-2 py-1 bg-card hover:bg-black hover:text-white border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
+                                    className="px-2 py-1 bg-card hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                   >
                                     Check In
                                   </button>
@@ -1701,7 +1701,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateAppointmentStatus(appt.id, 'In Progress')}
-                                    className="px-2 py-1 bg-card hover:bg-black hover:text-white border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
+                                    className="px-2 py-1 bg-card hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                   >
                                     Start Groom
                                   </button>
@@ -1719,7 +1719,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleActionClick('invoice', appt)}
-                                    className="px-2 py-1 bg-card hover:bg-black hover:text-white border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
+                                    className="px-2 py-1 bg-card hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal border border-border text-foreground font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                   >
                                     Invoice
                                   </button>
@@ -1728,7 +1728,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleActionClick('view-details', appt)}
-                                  className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:bg-black hover:text-white transition-colors cursor-pointer"
+                                  className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors cursor-pointer"
                                 >
                                   Details
                                 </button>
@@ -1737,7 +1737,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setActiveActionMenuId(activeActionMenuId === appt.id ? null : appt.id)}
-                                    className="w-7 h-7 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
+                                    className="w-7 h-7 border border-border flex items-center justify-center hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-foreground cursor-pointer"
                                   >
                                     <MoreHorizontal className="w-3.5 h-3.5" />
                                   </button>

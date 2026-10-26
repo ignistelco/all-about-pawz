@@ -101,7 +101,7 @@ export default function AiDisclosuresPage() {
             of recorded acknowledgments.
           </p>
         </div>
-        <button onClick={() => setShowForm((v) => !v)} className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+        <button onClick={() => setShowForm((v) => !v)} className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
           {showForm ? <X className="size-4" /> : <Plus className="size-4" />} New Disclosure
         </button>
       </div>

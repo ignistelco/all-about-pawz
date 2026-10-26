@@ -102,7 +102,7 @@ export function SellerApplyFlow() {
               onClick={() => setType(t.id)}
               className={`rounded-lg border p-4 text-left transition-colors ${
                 selected
-                  ? "border-stone-900 bg-stone-900 text-white"
+                  ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                   : "border-stone-300 bg-white text-stone-900 hover:border-stone-500"
               }`}
             >

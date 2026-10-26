@@ -59,7 +59,7 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProd
                   onClick={() => setActiveTocId(toc.id)}
                   className={`block border border-transparent px-3 py-2 leading-snug transition-colors ${
                     activeTocId === toc.id
-                      ? 'border-[#17191c] bg-[#17191c] font-semibold text-white'
+                      ? 'border-brand-teal bg-brand-teal/10 font-semibold text-brand-teal'
                       : 'text-[#454b4f] hover:border-[#eceef0] hover:bg-white hover:text-[#17191c]'
                   }`}
                 >
@@ -129,7 +129,7 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({ data, shopProd
                         <span className="text-sm font-semibold text-[#17191c]">{product.price}</span>
                         <Link
                           href={/^[a-z0-9-]+$/.test(data.pillar) ? `/${data.pillar}` : "/shop"}
-                          className="bg-[#17191c] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#087b72]"
+                          className="border border-border bg-white px-3 py-1.5 text-[11px] font-semibold text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
                         >
                           Shop Now
                         </Link>

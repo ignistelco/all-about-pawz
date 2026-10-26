@@ -29,14 +29,14 @@ export function ShippingClubJoin({ monthly, annual }: { monthly: string; annual:
   if (member) {
     return <p className="mt-8 border border-ink/15 bg-orange-50 px-5 py-4 text-sm font-semibold text-ink">You&apos;re a member — shipping is credited back on every shop order.</p>
   }
-  const btn = "border border-ink px-6 py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] disabled:opacity-50"
+  const btn = "border border-border px-6 py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] disabled:opacity-50"
   return (
     <div className="mt-8">
       <div className="flex flex-wrap gap-3">
-        <button disabled={busy !== null} onClick={() => join("monthly")} className={`${btn} bg-ink text-white`}>
+        <button disabled={busy !== null} onClick={() => join("monthly")} className={`${btn} bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5`}>
           {busy === "monthly" ? "One moment…" : `Join monthly — ${monthly}`}
         </button>
-        <button disabled={busy !== null} onClick={() => join("annual")} className={`${btn} bg-white text-ink`}>
+        <button disabled={busy !== null} onClick={() => join("annual")} className={`${btn} bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5`}>
           {busy === "annual" ? "One moment…" : `Join yearly — ${annual}`}
         </button>
       </div>

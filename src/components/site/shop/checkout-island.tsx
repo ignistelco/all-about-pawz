@@ -88,7 +88,7 @@ export function GiftCardField() {
           type="button"
           disabled={busy}
           onClick={() => void apply()}
-          className="h-9 bg-ink px-4 text-[11px] font-bold uppercase tracking-wide text-white transition hover:opacity-90 disabled:opacity-40"
+          className="h-9 border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-wide text-brand-teal transition hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
         >
           {busy ? "Checking…" : "Apply"}
         </button>
@@ -208,7 +208,7 @@ export function CheckoutIsland() {
               : "We've received your order and are confirming your payment. You'll get a receipt by email shortly."}
         </p>
         <div className="mt-6 flex justify-center gap-3">
-          <a href="/shop" className="inline-flex items-center justify-center rounded-md bg-[#0A0A0A] px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#000000]" onClick={() => { s.reset(); setView("catalog") }}>CONTINUE SHOPPING</a>
+          <a href="/shop" className="inline-flex items-center justify-center rounded-md border border-border bg-white px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5" onClick={() => { s.reset(); setView("catalog") }}>CONTINUE SHOPPING</a>
           <a href="/book" className="btn-ghost">BOOK A GROOM</a>
         </div>
       </div>
@@ -443,7 +443,7 @@ function CheckoutWizard({ onExit }: { onExit: () => void }) {
             type="button"
             onClick={onContinue}
             disabled={!canNext || submitting}
-            className={`inline-flex items-center justify-center rounded-md bg-[#0A0A0A] px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#000000] ${!canNext || submitting ? "cursor-not-allowed opacity-40" : ""}`}
+            className={`inline-flex items-center justify-center rounded-md border border-border bg-white px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 ${!canNext || submitting ? "cursor-not-allowed opacity-40" : ""}`}
           >
             {submitting ? "Saving…" : "Continue"} <ArrowRight size={14} weight="bold" />
           </button>
@@ -818,7 +818,7 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
         type="button"
         onClick={onSubmit}
         disabled={submitting || redirecting}
-        className={`inline-flex items-center justify-center rounded-md bg-[#0A0A0A] px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#000000] w-full text-[11px] ${submitting || redirecting ? "cursor-wait opacity-70" : ""}`}
+        className={`inline-flex items-center justify-center rounded-md border border-border bg-white px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 w-full text-[11px] ${submitting || redirecting ? "cursor-wait opacity-70" : ""}`}
       >
         <CreditCard size={14} weight="fill" />
         {redirecting ? "REDIRECTING TO STRIPE…" : submitting ? "CREATING SECURE ORDER…" : `PAY SECURELY — ${formatCents(total)}`}
@@ -851,7 +851,7 @@ function Stepper({ step, labels, onJump }: { step: number; labels: string[]; onJ
               disabled={!canJump}
               className={`flex flex-col items-center gap-1.5 ${canJump ? "cursor-pointer" : "cursor-default"}`}
             >
-              <span className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-[12px] font-bold transition-colors ${isActive ? "border-[#0A0A0A] bg-[#0A0A0A] text-white" : isDone ? "border-[#0A0A0A] bg-[#0A0A0A] text-white" : "border-neutral-200/30 bg-white text-[#0A0A0A]"}`}>
+              <span className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-[12px] font-bold transition-colors ${isActive ? "border-brand-teal bg-brand-teal text-white" : isDone ? "border-brand-teal bg-brand-teal text-white" : "border-neutral-200/30 bg-white text-[#0A0A0A]"}`}>
                 {isDone ? <Check size={14} weight="bold" /> : stepNumber}
               </span>
               <span className={`hidden text-[8px] font-bold tracking-[0.08em] sm:block ${isActive ? "text-[#0A0A0A]" : "text-ink-soft"}`}>

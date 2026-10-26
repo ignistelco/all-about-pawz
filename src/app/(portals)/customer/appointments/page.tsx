@@ -384,7 +384,7 @@ export default function CustomerAppointmentsPage() {
           </p>
           <Button
             asChild
-            className="mt-5 h-10 rounded-lg bg-ink px-5 text-[12px] font-bold uppercase tracking-[0.12em] text-white hover:bg-ink-soft"
+            className="mt-5 h-10 rounded-lg border border-border bg-card px-5 text-[12px] font-bold uppercase tracking-[0.12em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             <Link href="/access-customer">Sign in</Link>
           </Button>
@@ -523,7 +523,7 @@ export default function CustomerAppointmentsPage() {
                 </p>
                 <Button
                   asChild
-                  className="mt-5 h-11 rounded-lg bg-ink px-6 text-[12px] font-bold uppercase tracking-[0.12em] text-white hover:bg-ink-soft"
+                  className="mt-5 h-11 rounded-lg border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.12em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
                 >
                   <Link href="/book/appointment">Book an appointment</Link>
                 </Button>
@@ -640,7 +640,7 @@ export default function CustomerAppointmentsPage() {
                             <Button
                               onClick={() => pay(b)}
                               disabled={payingId === b.id}
-                              className="h-10 rounded-lg bg-ink px-3 text-[12px] font-bold text-white hover:bg-ink-soft"
+                              className="h-10 rounded-lg border border-border bg-card px-3 text-[12px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
                             >
                               {payingId === b.id ? (
                                 <Loader2 className="size-3.5 animate-spin" />
@@ -654,7 +654,7 @@ export default function CustomerAppointmentsPage() {
                             <Button
                               onClick={() => pay(b)}
                               disabled={payingId === b.id}
-                              className="h-10 rounded-lg bg-ink px-3 text-[12px] font-bold text-white hover:bg-ink-soft"
+                              className="h-10 rounded-lg border border-border bg-card px-3 text-[12px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
                             >
                               {payingId === b.id ? (
                                 <Loader2 className="size-3.5 animate-spin" />
@@ -693,7 +693,7 @@ export default function CustomerAppointmentsPage() {
                           <Button
                             size="sm"
                             onClick={() => setQuestionnaireFor(b)}
-                            className="h-8 rounded-lg bg-gold-deep px-3.5 text-[11px] font-bold text-white hover:bg-ink"
+                            className="h-8 rounded-lg border border-border bg-card px-3.5 text-[11px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
                           >
                             Start questionnaire
                           </Button>
@@ -791,8 +791,8 @@ export default function CustomerAppointmentsPage() {
                 disabled={[{ before: new Date() }, isMonday]}
                 classNames={{
                   today: 'bg-gold-light/40 rounded-md text-ink font-bold',
-                  selected: 'bg-ink text-white rounded-md font-bold',
-                  day_selected: 'bg-ink text-white hover:bg-ink rounded-md font-bold',
+                  selected: 'bg-brand-teal text-white rounded-md font-bold',
+                  day_selected: 'bg-brand-teal text-white hover:bg-brand-teal rounded-md font-bold',
                 }}
               />
             </div>
@@ -886,7 +886,7 @@ export default function CustomerAppointmentsPage() {
             <Button
               onClick={submitReschedule}
               disabled={!rDate || !rTime || rSubmitting}
-              className="h-10 rounded-lg bg-ink text-[12px] font-bold text-white hover:bg-ink-soft"
+              className="h-10 rounded-lg border border-border bg-card text-[12px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
             >
               {rSubmitting && <Loader2 className="size-3.5 animate-spin" />}
               Confirm new time
@@ -1216,7 +1216,7 @@ function QuestionnaireModal({
               id="q-authorize"
               checked={form.authorize}
               onCheckedChange={(c) => set({ authorize: c === true })}
-              className="mt-0.5 data-[state=checked]:border-gold-deep data-[state=checked]:bg-gold-deep"
+              className="mt-0.5 data-[state=checked]:border-brand-teal data-[state=checked]:bg-brand-teal"
             />
             <span className="text-[12px] leading-relaxed text-ink-soft">
               I authorize All About Pawz to perform grooming services for my pet
@@ -1241,7 +1241,7 @@ function QuestionnaireModal({
             <Button
               onClick={save}
               disabled={busy}
-              className="h-11 flex-1 rounded-lg bg-ink text-[11px] font-bold uppercase tracking-[0.14em] text-white hover:bg-ink-soft"
+              className="h-11 flex-1 rounded-lg border border-border bg-card text-[11px] font-bold uppercase tracking-[0.14em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
             >
               {busy && <Loader2 className="size-3.5 animate-spin" />}
               Save questionnaire

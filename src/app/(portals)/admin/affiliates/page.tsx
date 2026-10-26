@@ -256,7 +256,7 @@ export default function AdminAffiliatesPage() {
             />
           </label>
           <button
-            className="mt-4 rounded bg-black px-4 py-2 text-sm text-white disabled:opacity-50"
+            className="mt-4 rounded border border-border bg-card px-4 py-2 text-sm text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
             onClick={() => void saveSettings()}
             disabled={busy === 'settings'}
           >
@@ -297,7 +297,7 @@ export default function AdminAffiliatesPage() {
                   {a.status === 'pending' && (
                     <>
                       <button
-                        className="rounded bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                        className="rounded border border-border bg-card px-3 py-1.5 text-xs text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                         disabled={busy !== null}
                         onClick={() => void act({ action: 'approve_application', affiliate_id: a.id }, `Approve ${a.email}`)}
                       >
@@ -323,7 +323,7 @@ export default function AdminAffiliatesPage() {
                   )}
                   {a.status === 'suspended' && (
                     <button
-                      className="rounded bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                      className="rounded border border-border bg-card px-3 py-1.5 text-xs text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                       disabled={busy !== null}
                       onClick={() => void act({ action: 'reactivate_affiliate', affiliate_id: a.id }, `Reactivate ${a.email}`)}
                     >
@@ -353,7 +353,7 @@ export default function AdminAffiliatesPage() {
                     </div>
                   </div>
                   <button
-                    className="rounded bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                    className="rounded border border-border bg-card px-3 py-1.5 text-xs text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                     disabled={busy !== null}
                     onClick={() => void act({ action: 'approve_commission', commission_id: c.id }, 'Approve commission')}
                   >
@@ -390,7 +390,7 @@ export default function AdminAffiliatesPage() {
                   </div>
                   {p.method === 'stripe' ? (
                     <button
-                      className="rounded bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                      className="rounded border border-border bg-card px-3 py-1.5 text-xs text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                       disabled={busy !== null}
                       onClick={() => void act({ action: 'execute_payout', payout_id: p.id, via: 'stripe' }, 'Execute payout')}
                     >
@@ -398,7 +398,7 @@ export default function AdminAffiliatesPage() {
                     </button>
                   ) : (
                     <button
-                      className="rounded bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                      className="rounded border border-border bg-card px-3 py-1.5 text-xs text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                       disabled={busy !== null}
                       onClick={() => void act({ action: 'execute_payout', payout_id: p.id, via: 'manual' }, 'Confirm payout')}
                     >

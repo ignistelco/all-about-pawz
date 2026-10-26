@@ -1014,13 +1014,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="flex items-center gap-2">
               <button 
                 disabled title="No time-clock feed is connected — punches are recorded via timesheets"
-                className="border border-border px-2.5 py-1 font-semibold hover:bg-black hover:text-white transition-none cursor-pointer"
+                className="border border-border px-2.5 py-1 font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none cursor-pointer"
               >
                 + FORCE CLOCK-OUT ALL
               </button>
               <button 
                 disabled title="No time-clock hardware is connected"
-                className="border border-border px-2.5 py-1 font-semibold hover:bg-black hover:text-white transition-none cursor-pointer"
+                className="border border-border px-2.5 py-1 font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none cursor-pointer"
               >
                 SYNC TIME CLOCK HW
               </button>
@@ -1201,13 +1201,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="flex items-center gap-2">
               <button 
                 onClick={handleExportGlCsv} disabled={payrollRuns.length === 0} title={payrollRuns.length === 0 ? 'No payroll runs to export yet' : 'Download payroll runs as CSV'}
-                className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:bg-black hover:text-white transition-none uppercase cursor-pointer"
+                className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none uppercase cursor-pointer"
               >
                 [EXPORT GL CSV]
               </button>
               <button 
                 disabled title="Bulk pay stub delivery is not built yet — requires processed payroll runs"
-                className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:bg-black hover:text-white transition-none uppercase cursor-pointer"
+                className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none uppercase cursor-pointer"
               >
                 [PRINT ALL PAY STUBS]
               </button>

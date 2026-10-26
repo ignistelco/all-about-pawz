@@ -630,7 +630,7 @@ export const Header: React.FC<HeaderProps> = ({
               <Link
                 href="/book/appointment"
                 onClick={() => setSiteNavOpen(false)}
-                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-ink px-4 text-[10.5px] font-bold tracking-[0.14em] text-cream transition-colors hover:bg-gold-deep"
+                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-4 text-[10.5px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
               >
                 <CalendarDays className="h-4 w-4" aria-hidden="true" />
                 BOOK APPOINTMENT
@@ -645,10 +645,10 @@ export const Header: React.FC<HeaderProps> = ({
                       onClick={() => setSiteNavOpen(false)}
                       className="group relative flex items-center gap-3"
                     >
-                      <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-gold/45 bg-cream text-[9px] font-bold text-gold-deep transition-colors group-hover:border-gold-deep group-hover:bg-gold-deep group-hover:text-cream">
+                      <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-gold/45 bg-cream text-[9px] font-bold text-gold-deep transition-colors group-hover:border-brand-teal group-hover:bg-brand-teal group-hover:text-white">
                         {item.n}
                       </span>
-                      <span className="text-[10.5px] font-bold tracking-[0.13em] text-ink-soft transition-colors group-hover:text-gold-deep">
+                      <span className="text-[10.5px] font-bold tracking-[0.13em] text-ink-soft transition-colors group-hover:text-brand-teal">
                         {item.label}
                       </span>
                     </Link>

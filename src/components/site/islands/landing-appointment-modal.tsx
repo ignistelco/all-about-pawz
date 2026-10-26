@@ -142,7 +142,7 @@ const INPUT_CLS = "h-11 rounded-md border-ink/15 bg-white text-[13.5px] text-ink
 const TEXTAREA_CLS = "rounded-md border-ink/15 bg-white text-[13.5px] leading-relaxed text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
 
 const BTN_PRIMARY =
-  "flex h-12 w-full items-center justify-center gap-2 rounded-md bg-gold-deep text-[12px] font-bold uppercase tracking-[0.14em] text-on-dark transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-50"
+  "flex h-12 w-full items-center justify-center gap-2 rounded-md border border-border bg-white text-[12px] font-bold uppercase tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:pointer-events-none disabled:opacity-50"
 const BTN_SECONDARY =
   "flex h-12 w-full items-center justify-center gap-2 rounded-md border border-gold-deep/70 bg-white text-[12px] font-bold uppercase tracking-[0.14em] text-ink transition-colors hover:bg-gold-light/20 disabled:pointer-events-none disabled:opacity-50"
 const BTN_CANCEL =
@@ -150,7 +150,7 @@ const BTN_CANCEL =
 const BTN_PREV =
   "flex h-12 items-center justify-center rounded-md border border-ink/20 bg-white px-6 text-[12px] font-semibold uppercase tracking-[0.1em] text-ink transition-colors hover:border-ink/40 disabled:pointer-events-none disabled:opacity-50"
 const BTN_NEXT =
-  "flex h-12 flex-1 items-center justify-center gap-2 rounded-md bg-gold-deep text-[12px] font-bold uppercase tracking-[0.14em] text-on-dark transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-40"
+  "flex h-12 flex-1 items-center justify-center gap-2 rounded-md border border-border bg-white text-[12px] font-bold uppercase tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:pointer-events-none disabled:opacity-40"
 
 // ---------------------------------------------------------------------------
 // The island
@@ -764,7 +764,7 @@ function PreCheckFlow({
                 id="pc-authorize"
                 checked={answers.authorize}
                 onCheckedChange={(c) => set({ authorize: c === true })}
-                className="mt-0.5 data-[state=checked]:border-gold-deep data-[state=checked]:bg-gold-deep"
+                className="mt-0.5 data-[state=checked]:border-brand-teal data-[state=checked]:bg-brand-teal"
               />
               <span className="text-[13px] leading-relaxed text-ink">
                 I authorize All About Pawz to seek medical attention for my pet during the grooming appointment in case

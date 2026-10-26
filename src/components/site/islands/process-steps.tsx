@@ -74,7 +74,7 @@ export function ProcessSteps() {
               />
               <span
                 className={`relative z-10 flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition-colors duration-300 ${
-                  isOn ? "border-gold-deep bg-gold-deep text-cream" : "border-gold-deep bg-cream text-gold-deep"
+                  isOn ? "border-brand-teal bg-brand-teal text-white" : "border-gold-deep bg-cream text-gold-deep"
                 }`}
               >
                 {s.n}
@@ -90,7 +90,7 @@ export function ProcessSteps() {
               </span>
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center border transition-all duration-300 ${
-                  isOn ? "border-gold-deep bg-gold-deep text-on-dark" : "border-gold-deep/50 text-gold-deep"
+                  isOn ? "border-brand-teal bg-brand-teal text-white" : "border-gold-deep/50 text-gold-deep"
                 }`}
               >
                 <Plus className={`h-3.5 w-3.5 transition-transform duration-300 ${isOn ? "rotate-45" : ""}`} strokeWidth={2} />

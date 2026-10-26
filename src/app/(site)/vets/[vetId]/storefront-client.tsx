@@ -149,13 +149,13 @@ export default function StorefrontClient({ vetId }: { vetId: string }) {
         <div className="mt-8 flex flex-wrap gap-3">
           <Link
             href="/telemed"
-            className="inline-flex items-center gap-1.5 bg-ink px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-white transition-colors hover:bg-black"
+            className="inline-flex items-center gap-1.5 border border-border bg-white px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             SIGN IN VIA THE TELEMED PORTAL →
           </Link>
           <Link
             href="/book/vet"
-            className="inline-flex items-center gap-1.5 border border-ink px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-ink transition-colors hover:bg-ink hover:text-white"
+            className="inline-flex items-center gap-1.5 border border-brand-teal/50 bg-white px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal hover:bg-brand-teal/5"
           >
             BROWSE BOOKING OPTIONS
           </Link>
@@ -179,7 +179,7 @@ export default function StorefrontClient({ vetId }: { vetId: string }) {
         <div className="mt-8">
           <Link
             href="/book/vet"
-            className="inline-flex items-center gap-1.5 bg-ink px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-white transition-colors hover:bg-black"
+            className="inline-flex items-center gap-1.5 border border-border bg-white px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             FIND A VETERINARIAN →
           </Link>
@@ -479,7 +479,7 @@ function ReviewPanel({ vetId }: { vetId: string }) {
       <button
         type="submit"
         disabled={busy}
-        className="mt-3 inline-flex items-center gap-1.5 bg-ink px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-white transition-colors hover:bg-black disabled:opacity-50"
+        className="mt-3 inline-flex items-center gap-1.5 border border-border bg-white px-5 py-3 text-[10px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
       >
         {busy ? "SAVING…" : "POST REVIEW →"}
       </button>

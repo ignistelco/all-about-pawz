@@ -278,7 +278,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsAddCourseModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-black hover:bg-muted text-white text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create New Course</span>
@@ -587,7 +587,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
             </div>
             <button
               onClick={() => alert('Certificate template exported as PDF')}
-              className="w-full py-1.5 bg-muted/40 hover:bg-black hover:text-white text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+              className="w-full py-1.5 bg-muted/40 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
             >
               Export Certificate Template
             </button>
@@ -607,7 +607,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
             </div>
             <button
               onClick={() => alert('Certificate template exported as PDF')}
-              className="w-full py-1.5 bg-muted/40 hover:bg-black hover:text-white text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+              className="w-full py-1.5 bg-muted/40 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
             >
               Export Certificate Template
             </button>
@@ -627,7 +627,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
             </div>
             <button
               onClick={() => alert('Certificate template exported as PDF')}
-              className="w-full py-1.5 bg-muted/40 hover:bg-black hover:text-white text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+              className="w-full py-1.5 bg-muted/40 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal text-foreground border border-border text-[13px] font-semibold uppercase tracking-wider transition-colors cursor-pointer"
             >
               Export Certificate Template
             </button>
@@ -791,7 +791,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-black hover:bg-muted text-white text-[13px] font-semibold uppercase tracking-wider cursor-pointer"
+                  className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase tracking-wider cursor-pointer"
                 >
                   Publish to Academy
                 </button>
@@ -873,7 +873,7 @@ export const LMSTab: React.FC<{ systemSettings?: any; saveSettingsToDb?: (update
             <div className="flex items-center justify-between pt-3 border-t border-border">
               <button
                 onClick={() => alert(`Certificate issued for ${selectedCourse.title}!`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted/40 hover:bg-black hover:text-white text-foreground border border-border text-[13px] font-semibold uppercase transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted/40 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal text-foreground border border-border text-[13px] font-semibold uppercase transition-colors cursor-pointer"
               >
                 <Award className="w-3.5 h-3.5" />
                 <span>Mark as Completed &amp; Issue Badge</span>

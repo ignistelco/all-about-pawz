@@ -280,7 +280,7 @@ export default function PayoutsPage() {
           <button
             onClick={runAccrual}
             disabled={running}
-            className="rounded-md bg-foreground px-3 py-2 text-[12px] font-medium text-background disabled:opacity-50"
+            className="rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
           >
             {running ? 'Running…' : 'Accrue delivered earnings'}
           </button>
@@ -307,7 +307,7 @@ export default function PayoutsPage() {
           <button
             key={f || 'all'}
             onClick={() => setFilter(f)}
-            className={`rounded-full border px-3 py-1.5 text-[12px] font-medium ${filter === f ? 'bg-foreground text-background' : 'hover:bg-muted'}`}
+            className={`rounded-full border px-3 py-1.5 text-[12px] font-medium ${filter === f ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}
           >
             {f === '' ? 'All payouts' : STATUS_LABELS[f] || f}
             {f && counts[f] ? ` · ${counts[f].n}` : ''}

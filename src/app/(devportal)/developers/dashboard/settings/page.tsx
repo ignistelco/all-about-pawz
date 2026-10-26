@@ -150,7 +150,7 @@ export default function SettingsPage() {
               type="button"
               onClick={save}
               disabled={saving || loading}
-              className="bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {saving ? "Saving…" : "Save profile"}
             </button>

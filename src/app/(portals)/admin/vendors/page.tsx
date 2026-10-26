@@ -95,7 +95,7 @@ export default function VendorsPage() {
           <p className="text-[13px] text-muted-foreground mt-1">Manage supplier contacts and purchase order terms.</p>
         </div>
         <button onClick={() => { setEditing(null); setForm({ name: '', code: '', email: '', phone: '', website: '', contactName: '', paymentTerms: 'NET 30' }); setShowForm(true); }}
-          className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+          className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
           <Plus className="size-4" /> Add Vendor
         </button>
       </div>
@@ -108,7 +108,7 @@ export default function VendorsPage() {
           <p className="text-[14px] font-medium text-foreground mt-3">No vendors yet</p>
           <p className="text-[13px] text-muted-foreground mt-1">Add a supplier to start creating purchase orders.</p>
           <button onClick={() => setShowForm(true)}
-            className="mt-4 px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
+            className="mt-4 px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">
             Add Your First Vendor
           </button>
         </div>
@@ -161,7 +161,7 @@ export default function VendorsPage() {
             </div>
             <div className="flex gap-2">
               <button onClick={() => setShowForm(false)} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
-              <button onClick={saveVendor} className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">Save Vendor</button>
+              <button onClick={saveVendor} className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">Save Vendor</button>
             </div>
           </div>
         </div>

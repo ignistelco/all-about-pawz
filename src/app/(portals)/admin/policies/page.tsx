@@ -76,7 +76,7 @@ export default function PoliciesPage() {
             Acceptance tracking
           </Link>
           <Link href="/admin/docs"
-            className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+            className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
             <Plus className="size-4" /> New Policy
           </Link>
         </div>
@@ -95,7 +95,7 @@ export default function PoliciesPage() {
           <p className="text-[14px] font-medium text-foreground mt-3">No policies yet</p>
           <p className="text-[13px] text-muted-foreground mt-1">Create the first policy to publish terms, returns, or shipping rules.</p>
           <Link href="/admin/docs"
-            className="mt-4 inline-block px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
+            className="mt-4 inline-block px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">
             Create Your First Policy
           </Link>
         </div>

@@ -221,7 +221,7 @@ export default function AdminDocsIndex() {
                   </p>
                 </div>
                 <button disabled={signoffBusy === a.id} onClick={() => decideSignoff(a.id, 'approved')}
-                  className="rounded-md bg-foreground px-3 py-1.5 text-[12px] font-medium text-background disabled:opacity-50">Approve</button>
+                  className="rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Approve</button>
                 <button disabled={signoffBusy === a.id} onClick={() => decideSignoff(a.id, 'rejected')}
                   className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Reject</button>
               </div>

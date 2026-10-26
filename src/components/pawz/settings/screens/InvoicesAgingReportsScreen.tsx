@@ -112,7 +112,7 @@ export const InvoicesAgingReportsScreen: React.FC<ScreenProps> = ({
                 key={tab.label}
                 onClick={() => onNavigateScreen?.(tab.id)}
                 className={`px-3 py-2 border-r border-border/30 tabular-nums text-[13px] cursor-pointer transition-none flex items-center gap-1.5 ${
-                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-black hover:text-white'
+                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-brand-teal/5 hover:text-brand-teal'
                 }`}
               >
                 <span>{tab.label}</span>

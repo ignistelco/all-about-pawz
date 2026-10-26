@@ -627,7 +627,7 @@ export default function CustomerDashboardPage() {
                       {!appt.questionnaireComplete && (
                         <Link
                           href="/customer/appointments"
-                          className="mt-2 inline-flex items-center gap-1.5 bg-ink text-white px-3.5 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
+                          className="mt-2 inline-flex items-center gap-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-3.5 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
                         >
                           Finish Pre Check-In
                           <ArrowRight className="size-3.5" />
@@ -652,7 +652,7 @@ export default function CustomerDashboardPage() {
                       {owes && (
                         <Link
                           href="/customer/appointments"
-                          className="mt-2 inline-flex items-center gap-1.5 bg-ink text-white px-3.5 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
+                          className="mt-2 inline-flex items-center gap-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-3.5 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
                         >
                           Continue Payment
                           <ArrowRight className="size-3.5" />
@@ -709,7 +709,7 @@ export default function CustomerDashboardPage() {
           </p>
           <Link
             href="/access-customer"
-            className="mt-4 inline-flex items-center gap-2 bg-ink text-white px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
+            className="mt-4 inline-flex items-center gap-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
           >
             Sign in
             <ArrowRight className="size-3.5" />
@@ -790,7 +790,7 @@ export default function CustomerDashboardPage() {
                   </p>
                   <Link
                     href="/shop"
-                    className="mt-4 inline-flex items-center gap-2 bg-ink text-white px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
+                    className="mt-4 inline-flex items-center gap-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
                   >
                     Browse the shop
                     <ArrowRight className="size-3.5" />
@@ -893,7 +893,7 @@ export default function CustomerDashboardPage() {
                     </div>
                     <Link
                       href="/book/appointment"
-                      className="mt-3 inline-flex items-center gap-2 bg-ink text-white px-3.5 py-2 rounded-lg text-[11px] font-semibold hover:opacity-90 transition-opacity"
+                      className="mt-3 inline-flex items-center gap-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-3.5 py-2 rounded-lg text-[11px] font-semibold hover:opacity-90 transition-opacity"
                     >
                       <Calendar className="size-3.5" />
                       Book your first appointment
@@ -1121,7 +1121,7 @@ export default function CustomerDashboardPage() {
                   <button
                     type="button"
                     onClick={openAddAddress}
-                    className="mt-4 inline-flex items-center gap-2 bg-ink text-white px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
+                    className="mt-4 inline-flex items-center gap-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 rounded-lg text-[12px] font-semibold hover:opacity-90 transition-opacity"
                   >
                     <Plus className="size-3.5" />
                     Add your first address
@@ -1274,7 +1274,7 @@ export default function CustomerDashboardPage() {
             <Button
               onClick={submitProfile}
               disabled={profileSaving}
-              className="bg-ink text-white hover:bg-ink/90 text-[12px]"
+              className="text-[12px]"
             >
               {profileSaving ? 'Saving…' : 'Save changes'}
             </Button>
@@ -1457,7 +1457,7 @@ export default function CustomerDashboardPage() {
             <Button
               onClick={submitAddress}
               disabled={addressSaving}
-              className="bg-ink text-white hover:bg-ink/90 text-[12px]"
+              className="text-[12px]"
             >
               {addressSaving
                 ? 'Saving…'

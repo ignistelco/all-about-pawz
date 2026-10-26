@@ -465,7 +465,7 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
                 </div>
                 <button
                   onClick={() => setShowAddDrawer(true)}
-                  className="bg-black hover:bg-muted text-white text-[12px] uppercase px-5 py-2 font-semibold cursor-pointer rounded-md border border-border w-full md:w-auto"
+                  className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] uppercase px-5 py-2 font-semibold cursor-pointer rounded-md border border-border w-full md:w-auto"
                 >
                   + Add Account
                 </button>
@@ -731,7 +731,7 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
                 <button type="button" onClick={() => setShowAddDrawer(false)}
                   className="flex-1 border border-border py-2.5 text-[12px] uppercase font-semibold cursor-pointer">Cancel</button>
                 <button type="submit" disabled={saving}
-                  className="flex-1 bg-black text-white py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
+                  className="flex-1 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
                   {saving ? 'Saving…' : 'Create Account'}
                 </button>
               </div>
@@ -809,7 +809,7 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
                 <button type="button" onClick={() => setShowJeDrawer(false)}
                   className="flex-1 border border-border py-2.5 text-[12px] uppercase font-semibold cursor-pointer">Cancel</button>
                 <button type="submit" disabled={saving || !jeBalanced}
-                  className="flex-1 bg-black text-white py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
+                  className="flex-1 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
                   {saving ? 'Posting…' : 'Post Entry'}
                 </button>
               </div>

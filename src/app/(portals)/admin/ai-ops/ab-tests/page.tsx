@@ -118,7 +118,7 @@ export default function ABTestsPage() {
             <textarea className={inputCls} rows={4} value={form.variant_prompt} onChange={(e) => setForm({ ...form, variant_prompt: e.target.value })} />
           </label>
         </div>
-        <button onClick={create} disabled={saving} className="mt-3 rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50">
+        <button onClick={create} disabled={saving} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
           {saving ? 'Creating…' : 'Create test (draft)'}
         </button>
       </section>

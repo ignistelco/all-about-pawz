@@ -118,7 +118,7 @@ function SetPasswordContent() {
               </p>
               <Link
                 href="/access-customer"
-                className="inline-block px-5 py-2.5 bg-[#17191c] hover:bg-black text-white rounded-xl text-sm font-semibold transition"
+                className="inline-block px-5 py-2.5 border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-xl text-sm font-semibold transition"
               >
                 Back to sign-in
               </Link>

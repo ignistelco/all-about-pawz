@@ -34,7 +34,7 @@ function ApplySection() {
             If no attested state permits virtual care, you are not rejected — you join as a
             referral partner and go on the telemedicine waitlist for your states.
           </p>
-          <Link href="/onboarding?type=veterinarian" className="mt-5 inline-flex rounded-md bg-stone-950 px-5 py-2.5 text-sm font-semibold text-white">
+          <Link href="/onboarding?type=veterinarian" className="mt-5 inline-flex rounded-md border border-border bg-white px-5 py-2.5 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
             Start the application
           </Link>
           <p className="mt-3 text-xs text-stone-500">Licensed veterinarians only; credentials are verified before anything goes live.</p>

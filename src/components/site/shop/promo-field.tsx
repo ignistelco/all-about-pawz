@@ -165,7 +165,7 @@ export function PromoField() {
           type="button"
           onClick={applyTypedCode}
           disabled={busy || !code.trim()}
-          className="inline-flex items-center justify-center bg-[#0A0A0A] px-4 text-[11px] font-bold tracking-[0.12em] text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center justify-center border border-border bg-white px-4 text-[11px] font-bold tracking-[0.12em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? "CHECKING…" : "APPLY"}
         </button>

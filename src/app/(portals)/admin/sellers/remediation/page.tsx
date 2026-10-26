@@ -149,7 +149,7 @@ export default function RemediationPlansPage() {
             Source: seller_remediation_plans.
           </p>
         </div>
-        <button onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1.5 rounded bg-black px-3 py-1.5 text-xs font-semibold text-white">
+        <button onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1.5 rounded border border-border bg-card px-3 py-1.5 text-xs font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
           <Plus className="w-3.5 h-3.5" /> New plan
         </button>
       </div>
@@ -205,7 +205,7 @@ export default function RemediationPlansPage() {
             <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} className="border px-2 py-1.5 w-full" />
           </label>
           <div className="flex gap-2">
-            <button onClick={create} disabled={saving} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+            <button onClick={create} disabled={saving} className="rounded border border-border bg-card px-3 py-1.5 text-xs font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
               {saving ? 'Creating…' : 'Create plan'}
             </button>
             <button onClick={() => setShowForm(false)} className="rounded border px-3 py-1.5 text-xs">Cancel</button>
@@ -216,7 +216,7 @@ export default function RemediationPlansPage() {
       <div className="flex flex-wrap gap-2 mt-5">
         {(['all', 'active', 'completed', 'expired', 'cancelled'] as const).map((s) => (
           <button key={s} onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1.5 text-xs font-medium border capitalize ${statusFilter === s ? 'bg-foreground text-background' : 'bg-background'}`}>
+            className={`px-3 py-1.5 text-xs font-medium border capitalize ${statusFilter === s ? 'bg-brand-teal/10 text-brand-teal' : 'bg-background'}`}>
             {s} · {counts[s]}
           </button>
         ))}

@@ -58,7 +58,7 @@ export function GiftCardForm({ designs = [] }: { designs?: Design[] }) {
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-soft">
           Payment received. The recipient is getting their card by email now, and you’ll get a Stripe receipt at the address you entered.
         </p>
-        <a href="/gift-cards" className="mt-6 inline-flex rounded-full bg-gold-deep px-6 py-3 text-sm font-bold text-cream hover:bg-gold">Send another</a>
+        <a href="/gift-cards" className="mt-6 inline-flex rounded-full border border-border bg-white px-6 py-3 text-sm font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Send another</a>
       </div>
     )
   }
@@ -132,7 +132,7 @@ export function GiftCardForm({ designs = [] }: { designs?: Design[] }) {
             </div>
             <label className="block text-sm text-ink-soft">Message (optional)<textarea maxLength={400} rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} className={field} /></label>
             {err && <p role="alert" className="text-sm font-semibold text-red-700">{err}</p>}
-            <button disabled={busy || !valid} className="w-full rounded-full bg-gold-deep px-6 py-3.5 text-sm font-bold text-cream hover:bg-gold disabled:opacity-50">
+            <button disabled={busy || !valid} className="w-full rounded-full border border-border bg-white px-6 py-3.5 text-sm font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
               {busy ? "One moment…" : `Continue to payment · $${valid ? value : 0}`}
             </button>
           </form>

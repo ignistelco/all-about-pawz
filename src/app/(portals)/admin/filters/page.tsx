@@ -268,7 +268,7 @@ export default function FiltersPage() {
         </div>
         <button
           onClick={() => setShowNewForm((v) => !v)}
-          className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold"
+          className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-sm font-semibold"
         >
           {showNewForm ? 'Cancel' : '+ Add Filter Group'}
         </button>
@@ -307,7 +307,7 @@ export default function FiltersPage() {
             <button
               onClick={createGroup}
               disabled={busy}
-              className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-sm font-semibold disabled:opacity-50"
             >
               Create
             </button>
@@ -355,7 +355,7 @@ export default function FiltersPage() {
                   <button
                     onClick={() => saveGroup(f)}
                     disabled={busy}
-                    className="px-3 py-1.5 bg-ink text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+                    className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-xs font-semibold disabled:opacity-50"
                   >
                     Save
                   </button>
@@ -416,7 +416,7 @@ export default function FiltersPage() {
                           disabled={busy || selected}
                           className={`px-2 py-1 rounded text-xs border ${
                             selected
-                              ? 'bg-ink text-white border-ink'
+                              ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                               : 'bg-white border-border text-foreground hover:bg-muted'
                           }`}
                         >
@@ -499,7 +499,7 @@ function AddValueInput({ onAdd, disabled }: { onAdd: (v: string) => void; disabl
             setVal('');
           }
         }}
-        className="px-3 py-1.5 bg-ink text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+        className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-xs font-semibold disabled:opacity-50"
       >
         Add
       </button>

@@ -129,7 +129,7 @@ export function LivePublisher({ liveId }: { liveId: string }) {
         {reply && !reply.ok && <p className="text-sm text-red-700">{reply.error}</p>}
         <button
           onClick={() => void start()}
-          className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white"
+          className="rounded border border-border bg-white px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
         >
           Go live from browser
         </button>

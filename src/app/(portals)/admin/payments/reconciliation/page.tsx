@@ -73,7 +73,7 @@ export default function ReconciliationPage() {
       <div className="flex items-center gap-2">
         {[7, 30, 90].map((d) => (
           <button key={d} onClick={() => setDays(d)}
-            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${days === d ? 'bg-ink text-white' : 'border border-border text-muted-foreground'}`}>
+            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${days === d ? 'bg-brand-teal/10 text-brand-teal' : 'border border-border text-muted-foreground'}`}>
             Last {d} days
           </button>
         ))}

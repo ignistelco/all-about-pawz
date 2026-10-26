@@ -384,8 +384,8 @@ export function PdpOwnerDesign({
           <button
             onClick={addToBag}
             disabled={!canBuy}
-            className={`mt-[11px] flex w-full items-center justify-center gap-2 rounded-[13px] py-[13px] text-[14px] font-extrabold text-white ${
-              canBuy ? "cursor-pointer bg-black" : "cursor-not-allowed bg-neutral-300"
+            className={`mt-[11px] flex w-full items-center justify-center gap-2 rounded-[13px] py-[13px] text-[14px] font-extrabold ${
+              canBuy ? "cursor-pointer border border-brand-teal/50 bg-white text-brand-teal hover:bg-brand-teal/5" : "cursor-not-allowed border border-transparent bg-neutral-300 text-neutral-500"
             }`}
           >
             {outOfStock ? (
@@ -421,7 +421,7 @@ export function PdpOwnerDesign({
             </span>
             <button
               onClick={() => window.location.href = "/customer/orders/subscriptions"}
-              className="ml-auto whitespace-nowrap rounded-[20px] bg-black px-[12px] py-[7px] font-extrabold text-white"
+              className="ml-auto whitespace-nowrap rounded-[20px] border border-brand-teal/50 bg-white px-[12px] py-[7px] font-extrabold text-brand-teal hover:bg-brand-teal/5"
             >
               Join Pawz Club
             </button>
@@ -602,7 +602,7 @@ export function PdpOwnerDesign({
                 </div>
                 <a
                   href={`/products/${r.slug}`}
-                  className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
+                  className="mt-2 block w-full rounded-full border border-brand-teal/50 bg-white py-2.5 text-center text-[11px] font-extrabold text-brand-teal transition-colors hover:bg-brand-teal/5"
                 >
                   View Product
                 </a>
@@ -620,7 +620,7 @@ export function PdpOwnerDesign({
             type="button"
             onClick={() => setShowReviewForm((v) => !v)}
             aria-expanded={showReviewForm}
-            className="rounded-[8px] bg-black px-4 py-2 text-[13px] font-bold text-white"
+            className="rounded-[8px] border border-brand-teal/50 bg-white px-4 py-2 text-[13px] font-bold text-brand-teal hover:bg-brand-teal/5"
           >
             Write a Review
           </button>
@@ -709,7 +709,7 @@ export function PdpOwnerDesign({
                   </div>
                   <a
                     href={`/products/${p.slug}`}
-                    className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
+                    className="mt-2 block w-full rounded-full border border-brand-teal/50 bg-white py-2.5 text-center text-[11px] font-extrabold text-brand-teal transition-colors hover:bg-brand-teal/5"
                   >
                     View Product
                   </a>
@@ -752,7 +752,7 @@ export function PdpOwnerDesign({
                   </div>
                   <a
                     href={`/products/${p.slug}`}
-                    className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
+                    className="mt-2 block w-full rounded-full border border-brand-teal/50 bg-white py-2.5 text-center text-[11px] font-extrabold text-brand-teal transition-colors hover:bg-brand-teal/5"
                   >
                     View Product
                   </a>
@@ -773,7 +773,7 @@ export function PdpOwnerDesign({
               <a
                 key={chip.path}
                 href={chip.path}
-                className="rounded-full border border-[#e7e8eb] bg-white px-4 py-2 text-[13px] font-bold text-stone-900 transition-colors hover:bg-black hover:text-white"
+                className="rounded-full border border-[#e7e8eb] bg-white px-4 py-2 text-[13px] font-bold text-stone-900 transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal"
               >
                 {chip.name}
               </a>
@@ -781,7 +781,7 @@ export function PdpOwnerDesign({
           ) : (
             <a
               href="/shop"
-              className="rounded-full border border-[#e7e8eb] bg-white px-4 py-2 text-[13px] font-bold text-stone-900 transition-colors hover:bg-black hover:text-white"
+              className="rounded-full border border-[#e7e8eb] bg-white px-4 py-2 text-[13px] font-bold text-stone-900 transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal"
             >
               Shop All
             </a>

@@ -263,7 +263,7 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
                 aria-pressed={selected}
                 className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-[11.5px] font-bold transition-colors ${
                   selected
-                    ? "border-black bg-ink text-cream"
+                    ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                     : "border-ink/15 bg-white text-ink-soft hover:border-black/40 hover:text-black"
                 }`}
               >
@@ -327,7 +327,7 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
                   aria-pressed={size === s}
                   className={`h-10 flex-1 rounded-xl border text-[12.5px] font-bold transition-colors ${
                     size === s
-                      ? "border-black bg-ink text-cream"
+                      ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                       : "border-ink/15 bg-white text-ink-soft hover:border-black/40 hover:text-black"
                   }`}
                 >
@@ -343,7 +343,7 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
             type="button"
             onClick={save}
             disabled={!name.trim()}
-            className="h-11 flex-1 rounded-xl bg-ink text-[12px] font-bold tracking-[0.12em] text-cream transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-11 flex-1 rounded-xl border border-border bg-white text-[12px] font-bold tracking-[0.12em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {activePet ? "UPDATE PET" : "START SHOPPING"}
           </button>
@@ -449,7 +449,7 @@ export function ShopByPetPrompt() {
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="shrink-0 rounded-full bg-ink px-3.5 py-1.5 text-[10.5px] font-bold tracking-[0.1em] text-cream transition-colors hover:bg-black"
+            className="shrink-0 rounded-full border border-border bg-white px-3.5 py-1.5 text-[10.5px] font-bold tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             ADD MY PET
           </button>

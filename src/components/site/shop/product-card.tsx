@@ -160,7 +160,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
         <button
           onClick={handleQuickAdd}
           aria-label={`Quick checkout ${product.name}`}
-          className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 whitespace-nowrap bg-black px-6 py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden"
+          className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 whitespace-nowrap border border-border bg-white px-6 py-3 text-[12px] font-bold tracking-[0.1em] text-brand-teal uppercase opacity-0 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden"
           style={{ backgroundColor: "#000" }}
         >
           <ShoppingBag className="h-4 w-4" /> QUICK ADD

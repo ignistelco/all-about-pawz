@@ -234,7 +234,7 @@ export default function EditCampaignPage({ params }: { params: Promise<{ id: str
                 key={p.key}
                 type="button"
                 onClick={() => togglePlacement(p.key)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium ${selectedPlacements.has(p.key) ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium ${selectedPlacements.has(p.key) ? "bg-brand-teal/10 text-brand-teal" : "bg-neutral-100 text-neutral-500"}`}
               >
                 {p.name} ({p.key}){p.cpm_cents != null ? ` · $${(p.cpm_cents / 100).toFixed(2)} CPM` : ""}
               </button>
@@ -244,7 +244,7 @@ export default function EditCampaignPage({ params }: { params: Promise<{ id: str
           <legend className="mt-8 text-sm font-semibold text-neutral-900">Categories</legend>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {categoryIds.map((c) => (
-              <span key={c.id} className="inline-flex items-center gap-2 rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
+              <span key={c.id} className="inline-flex items-center gap-2 rounded-full bg-brand-teal/10 px-3 py-1.5 text-xs font-medium text-brand-teal">
                 {c.name}
                 <button type="button" onClick={() => setCategoryIds(categoryIds.filter((x) => x.id !== c.id))} aria-label={`Remove ${c.name}`}>×</button>
               </span>
@@ -274,7 +274,7 @@ export default function EditCampaignPage({ params }: { params: Promise<{ id: str
                     key={d.bit}
                     type="button"
                     onClick={() => toggleDevice(d.bit)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium ${deviceMask & d.bit ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium ${deviceMask & d.bit ? "bg-brand-teal/10 text-brand-teal" : "bg-neutral-100 text-neutral-500"}`}
                   >
                     {d.label}
                   </button>

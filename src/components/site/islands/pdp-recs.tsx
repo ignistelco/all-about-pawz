@@ -115,7 +115,7 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
             disabled={added}
             aria-label={`Add ${item.name} to bag`}
             className={`mt-2.5 flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-colors ${
-              added ? "bg-neutral-100 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
+              added ? "bg-neutral-100 text-neutral-500" : "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
             }`}
           >
             {added ? (
@@ -280,7 +280,7 @@ export function FbtSection({ items }: { items: MiniRec[] }) {
                     aria-label={`Include ${m.name}`}
                     onClick={() => toggle(m.id)}
                     className={`absolute left-3 top-3 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded border-2 transition-colors ${
-                      checked[m.id] ? "border-neutral-900 bg-neutral-900" : "border-neutral-300 bg-white"
+                      checked[m.id] ? "border-brand-teal bg-brand-teal" : "border-neutral-300 bg-white"
                     }`}
                   >
                     {checked[m.id] && <Check size={12} weight="bold" className="text-white" aria-hidden />}
@@ -316,7 +316,7 @@ export function FbtSection({ items }: { items: MiniRec[] }) {
               onClick={addAll}
               disabled={selected.length === 0 || addedAll}
               className={`flex min-h-[46px] w-full cursor-pointer items-center justify-center rounded-full text-[14px] font-bold transition-colors ${
-                addedAll ? "bg-neutral-200 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
+                addedAll ? "bg-neutral-200 text-neutral-500" : "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
               }`}
             >
               {addedAll ? "Added to Bag" : `Add all to Bag`}

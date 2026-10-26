@@ -73,7 +73,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                 <span>–</span>
                 <input name="max" type="number" min={0} defaultValue={maxP} placeholder="Max" className="w-full border border-neutral-300 px-2 py-2" />
               </div>
-              <button className="w-full bg-[#0A0A0A] px-3 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-white">Apply</button>
+              <button className="w-full border border-border bg-white px-3 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Apply</button>
             </form>
 
             {(res.brands.length > 0 || brands[0]) && (

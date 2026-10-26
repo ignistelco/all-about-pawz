@@ -99,7 +99,7 @@ export function PromoBannerBar() {
               {b.subheadline ? <p className="text-xs text-ink-soft">{b.subheadline}</p> : null}
             </div>
             {b.cta_label && b.cta_url ? (
-              <Link href={b.cta_url} className="ml-auto shrink-0 border border-gold-deep bg-cream-deep px-3 py-2 text-[10px] font-bold tracking-[0.12em] text-ink hover:bg-gold-deep hover:text-on-dark">
+              <Link href={b.cta_url} className="ml-auto shrink-0 border border-border bg-white px-3 py-2 text-[10px] font-bold tracking-[0.12em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
                 {b.cta_label}
               </Link>
             ) : null}

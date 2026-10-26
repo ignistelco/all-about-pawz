@@ -113,7 +113,7 @@ export default function MediaLibraryPage() {
           <input ref={fileRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
           <button onClick={() => fileRef.current?.click()} disabled={uploading}
-            className="inline-flex items-center gap-1.5 rounded-md bg-foreground px-3 py-2 text-[13px] font-medium text-background disabled:opacity-50">
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
             <Upload className="size-4" /> {uploading ? 'Uploading…' : `Upload${prefix ? ` to ${prefix}` : ''}`}
           </button>
         </div>
@@ -123,10 +123,10 @@ export default function MediaLibraryPage() {
       {notice && <div className="text-[13px] text-muted-foreground">{notice}</div>}
 
       <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-        <button onClick={() => setPrefix('')} className={`rounded-md border px-2.5 py-1 font-medium ${prefix === '' ? 'bg-foreground text-background' : 'hover:bg-muted'}`}>All folders</button>
+        <button onClick={() => setPrefix('')} className={`rounded-md border px-2.5 py-1 font-medium ${prefix === '' ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>All folders</button>
         {folders.map((f) => (
           <button key={f} onClick={() => setPrefix(f)}
-            className={`rounded-md border px-2.5 py-1 font-medium ${prefix === f || prefix.startsWith(f + '/') ? 'bg-foreground text-background' : 'hover:bg-muted'}`}>{f}</button>
+            className={`rounded-md border px-2.5 py-1 font-medium ${prefix === f || prefix.startsWith(f + '/') ? 'bg-brand-teal/10 text-brand-teal' : 'hover:bg-muted'}`}>{f}</button>
         ))}
         {crumbs.length > 1 && (
           <button onClick={() => setPrefix(crumbs.slice(0, -1).join('/'))} className="rounded-md border px-2.5 py-1 font-medium hover:bg-muted">↑ {crumbs.slice(0, -1).join('/')}</button>

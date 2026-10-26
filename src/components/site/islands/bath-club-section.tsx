@@ -119,8 +119,8 @@ export function BathClubSection() {
                 className={cn(
                   "mt-5 flex h-11 items-center justify-center rounded-md text-[11px] font-bold uppercase tracking-[0.12em] transition-colors",
                   p.monthlyPriceCents != null
-                    ? "bg-ink text-cream hover:bg-gold-deep"
-                    : "border border-neutral-300 bg-white text-ink hover:border-ink",
+                    ? "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
+                    : "border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5",
                 )}
               >
                 {p.monthlyPriceCents != null ? "Start membership" : "Call the salon"}

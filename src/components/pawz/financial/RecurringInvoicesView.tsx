@@ -316,7 +316,7 @@ export const RecurringInvoicesView: React.FC = () => {
                 <button type="button" onClick={() => setShowDrawer(false)}
                   className="flex-1 border border-border py-2.5 text-[12px] uppercase font-semibold cursor-pointer">Cancel</button>
                 <button type="submit" disabled={saving}
-                  className="flex-1 bg-black text-white py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
+                  className="flex-1 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 py-2.5 text-[12px] uppercase font-semibold cursor-pointer disabled:opacity-50">
                   {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Template'}
                 </button>
               </div>

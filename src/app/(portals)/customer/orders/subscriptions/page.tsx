@@ -372,7 +372,7 @@ function SubscriptionsInner() {
                 type="button"
                 disabled={busy}
                 onClick={() => manage(membership.id, 'resume')}
-                className="h-10 rounded-md bg-foreground px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-background transition-colors hover:bg-gold-deep disabled:opacity-50"
+                className="h-10 rounded-md border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
               >
                 Keep it going
               </button>
@@ -382,7 +382,7 @@ function SubscriptionsInner() {
                 type="button"
                 disabled={busy}
                 onClick={() => manage(membership.id, 'unpause')}
-                className="h-10 rounded-md bg-foreground px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-background transition-colors hover:bg-gold-deep disabled:opacity-50"
+                className="h-10 rounded-md border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
               >
                 Resume
               </button>
@@ -456,7 +456,7 @@ function SubscriptionsInner() {
                           changeInterval === iv ? 'border-gold-deep' : 'border-neutral-300',
                         )}
                       >
-                        {changeInterval === iv && <span className="h-2.5 w-2.5 rounded-full bg-gold-deep" />}
+                        {changeInterval === iv && <span className="h-2.5 w-2.5 rounded-full bg-brand-teal" />}
                       </span>
                       <span>
                         <span className="block text-[14px] font-bold text-foreground">
@@ -493,7 +493,7 @@ function SubscriptionsInner() {
                   type="button"
                   disabled={busy || !changeTarget || changeTarget.monthlyPriceCents == null || changeSamePlan}
                   onClick={confirmChangePlan}
-                  className="flex h-11 items-center justify-center gap-2 rounded-md bg-foreground px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-background transition-colors hover:bg-gold-deep hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-11 items-center justify-center gap-2 rounded-md border border-border bg-card px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   Confirm change
@@ -585,7 +585,7 @@ function SubscriptionsInner() {
                         interval === iv ? 'border-gold-deep' : 'border-neutral-300',
                       )}
                     >
-                      {interval === iv && <span className="h-2.5 w-2.5 rounded-full bg-gold-deep" />}
+                      {interval === iv && <span className="h-2.5 w-2.5 rounded-full bg-brand-teal" />}
                     </span>
                     <span>
                       <span className="block text-[14px] font-bold text-foreground">
@@ -646,7 +646,7 @@ function SubscriptionsInner() {
               type="button"
               disabled={busy || !selectedPlan || selectedPlan.monthlyPriceCents == null}
               onClick={startMembership}
-              className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-md bg-foreground px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-background transition-colors hover:bg-gold-deep hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+              className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {selectedPlan?.monthlyPriceCents == null

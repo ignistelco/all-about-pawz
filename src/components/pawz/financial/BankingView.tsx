@@ -221,7 +221,7 @@ export const BankingView: React.FC = () => {
           <div className="flex items-center justify-between">
             <p className="text-[13px] text-muted-foreground">{accounts.length} account{accounts.length === 1 ? '' : 's'}</p>
             <button onClick={() => setShowAdd(true)}
-              className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
+              className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
               + Add Account
             </button>
           </div>
@@ -238,7 +238,7 @@ export const BankingView: React.FC = () => {
             </div>
             <button onClick={connectBank} disabled={connecting}
               title="Start Stripe Connect onboarding — bank details are entered on Stripe only"
-              className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0 ml-4">
+              className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0 ml-4">
               {connecting ? 'Opening Stripe…' : 'Connect Bank'}
             </button>
             <button onClick={connectFinancialConnections} disabled={fcBusy}
@@ -297,7 +297,7 @@ export const BankingView: React.FC = () => {
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => setShowAdd(false)} className="flex-1 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
-                  <button onClick={addAccount} className="flex-1 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">Add</button>
+                  <button onClick={addAccount} className="flex-1 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">Add</button>
                 </div>
               </div>
             </div>
@@ -312,13 +312,13 @@ export const BankingView: React.FC = () => {
               {(['unreconciled', 'reconciled', 'all'] as const).map((f) => (
                 <button key={f} onClick={() => setFilter(f)}
                   className={`px-3 py-1.5 rounded-full text-[12px] font-medium capitalize cursor-pointer ${
-                    filter === f ? 'bg-ink text-white' : 'bg-muted/50 text-muted-foreground hover:bg-muted'}`}>
+                    filter === f ? 'bg-brand-teal/10 text-brand-teal' : 'bg-muted/50 text-muted-foreground hover:bg-muted'}`}>
                   {f}
                 </button>
               ))}
             </div>
             <button onClick={() => { setTAccount(accounts[0]?.id || ''); setShowAddTxn(true); }}
-              className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
+              className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
               + Add Transaction
             </button>
           </div>
@@ -380,7 +380,7 @@ export const BankingView: React.FC = () => {
                   className="w-full border border-border rounded-lg px-3 py-2 text-[13px] cursor-pointer" />
                 <div className="flex gap-2">
                   <button onClick={() => setShowAddTxn(false)} className="flex-1 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
-                  <button onClick={addTxn} className="flex-1 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">Add</button>
+                  <button onClick={addTxn} className="flex-1 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">Add</button>
                 </div>
               </div>
             </div>

@@ -116,7 +116,7 @@ export default function WebhooksPage() {
             type="button"
             disabled={busy}
             onClick={() => setCreating(true)}
-            className="inline-flex items-center gap-2 bg-foreground px-3 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-2 border border-border bg-card px-3 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <Plus className="size-4" /> New webhook
           </button>
@@ -203,7 +203,7 @@ function WebhookRow({
             >
               <span
                 className={`size-1.5 rounded-full ${
-                  hook.enabled ? "bg-foreground" : "bg-muted-foreground"
+                  hook.enabled ? "bg-brand-teal" : "bg-muted-foreground"
                 }`}
               />
               {hook.enabled ? "Active" : "Disabled"}
@@ -432,7 +432,7 @@ function CreateWebhookModal({
           <button
             onClick={submit}
             disabled={submitting}
-            className="bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting ? "Creating…" : "Create webhook"}
           </button>
@@ -507,7 +507,7 @@ function RevealSecretModal({
         <div className="flex justify-end border-t border-border pt-4">
           <button
             onClick={onClose}
-            className="bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90"
+            className="border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90"
           >
             I&apos;ve saved it
           </button>

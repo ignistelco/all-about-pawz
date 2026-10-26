@@ -93,7 +93,7 @@ function KeyedFormInner({
         type="button"
         onClick={charge}
         disabled={!stripe || busy}
-        className="w-full py-2.5 rounded-lg bg-ink text-white text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        className="w-full py-2.5 rounded-lg border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
       >
         {busy ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
         {busy ? "Charging…" : `Charge $${amount.toFixed(2)}`}

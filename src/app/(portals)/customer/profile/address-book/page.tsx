@@ -150,7 +150,7 @@ export default function AddressBookPage() {
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-foreground px-3.5 text-[12px] font-bold uppercase tracking-wide text-background transition hover:opacity-90"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3.5 text-[12px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90"
           >
             <Plus className="size-4" /> Add address
           </button>
@@ -191,7 +191,7 @@ export default function AddressBookPage() {
               type="button"
               onClick={save}
               disabled={saving}
-              className="inline-flex h-9 items-center rounded-md bg-foreground px-4 text-[12px] font-bold uppercase tracking-wide text-background transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-md border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90 disabled:opacity-50"
             >
               {saving ? 'Saving…' : 'Save address'}
             </button>

@@ -68,7 +68,7 @@ export default function AnalyticsOverview() {
       {/* Breakdown selector */}
       <div className="mb-6 flex gap-2">
         {["Campaign", "Ad Group", "Ad", "Audience", "Creative", "Delivery"].map((v, i) => (
-          <button key={v} onClick={() => setView(i)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${i === view ? "bg-neutral-900 text-white" : "border border-neutral-200 text-neutral-600 hover:bg-neutral-50"}`}>{v}</button>
+          <button key={v} onClick={() => setView(i)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${i === view ? "bg-brand-teal/10 text-brand-teal" : "border border-neutral-200 text-neutral-600 hover:bg-neutral-50"}`}>{v}</button>
         ))}
       </div>
 

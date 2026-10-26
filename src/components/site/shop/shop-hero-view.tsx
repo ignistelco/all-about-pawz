@@ -130,7 +130,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                   {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
                 </button>
                 {all.map((s, d) => (
-                  <button key={s.key} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === cur ? "bg-[#0A0A0A]" : "bg-[#0A0A0A]/25"}`} />
+                  <button key={s.key} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === cur ? "bg-brand-teal" : "bg-brand-teal/25"}`} />
                 ))}
               </div>
             </>

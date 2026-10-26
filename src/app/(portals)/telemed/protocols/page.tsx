@@ -129,7 +129,7 @@ export default function TelemedProtocolsPage() {
           type="button"
           onClick={() => setCategory('')}
           className={`rounded-full px-3 py-1 text-xs font-medium ${
-            category === '' ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'
+            category === '' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-zinc-100 text-zinc-600'
           }`}
         >
           All categories
@@ -140,7 +140,7 @@ export default function TelemedProtocolsPage() {
             type="button"
             onClick={() => setCategory(c)}
             className={`rounded-full px-3 py-1 text-xs font-medium ${
-              category === c ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'
+              category === c ? 'bg-brand-teal/10 text-brand-teal' : 'bg-zinc-100 text-zinc-600'
             }`}
           >
             {c}

@@ -197,14 +197,14 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             onClick={() => showToast('PREVIEWING CLIENT SELF-SERVICE PORTAL')}
-            className="h-8 px-3 bg-card border border-primary text-primary tabular-nums text-[13px] uppercase hover:bg-black hover:text-white transition-none flex items-center gap-1 cursor-pointer"
+            className="h-8 px-3 bg-card border border-primary text-primary tabular-nums text-[13px] uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none flex items-center gap-1 cursor-pointer"
           >
             <span>Preview Portal View</span>
             <span>↗</span>
           </button>
           <button
             onClick={handleResetDefaults}
-            className="h-8 px-3 bg-card border border-primary text-primary tabular-nums text-[13px] uppercase hover:bg-black hover:text-white transition-none flex items-center gap-1 cursor-pointer"
+            className="h-8 px-3 bg-card border border-primary text-primary tabular-nums text-[13px] uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none flex items-center gap-1 cursor-pointer"
           >
             <span>↺ Reset Defaults</span>
           </button>
@@ -488,13 +488,13 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     onClick={handleEnableAll}
-                    className="px-2 py-1 border border-border bg-card text-[9px] tabular-nums uppercase hover:bg-black hover:text-white cursor-pointer"
+                    className="px-2 py-1 border border-border bg-card text-[9px] tabular-nums uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
                   >
                     ENABLE ALL
                   </button>
                   <button
                     onClick={handleDisableAll}
-                    className="px-2 py-1 border border-border bg-card text-[9px] tabular-nums uppercase hover:bg-black hover:text-white cursor-pointer"
+                    className="px-2 py-1 border border-border bg-card text-[9px] tabular-nums uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
                   >
                     DISABLE ALL
                   </button>

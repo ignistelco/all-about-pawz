@@ -906,9 +906,9 @@ function PageLink({
       aria-current={active ? "page" : undefined}
       className={`inline-flex h-11 min-h-11 items-center justify-center px-5 text-[14px] font-bold tracking-[0.06em] uppercase transition-colors ${
         primary
-          ? "bg-black text-white hover:bg-neutral-800"
+          ? "bg-white text-brand-teal border border-border hover:border-brand-teal/60 hover:bg-brand-teal/5"
           : active
-            ? "bg-black text-white"
+            ? "bg-white text-brand-teal border border-border"
             : "border border-ink/15 bg-white text-ink hover:border-[#F05A24]"
       }`}
     >
@@ -937,11 +937,11 @@ function EmptyState({
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         {hasFilters && (
-          <Link href={basePath} className="inline-flex min-h-11 items-center justify-center rounded-md bg-[#0A0A0A] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#000000]">
+          <Link href={basePath} className="inline-flex min-h-11 items-center justify-center rounded-md border border-border bg-white px-5 text-[14px] font-bold tracking-[0.06em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
             CLEAR ALL FILTERS
           </Link>
         )}
-        <Link href="/shop" className={hasFilters ? "btn-ghost min-h-11 text-[14px]" : "inline-flex min-h-11 items-center justify-center rounded-md bg-[#0A0A0A] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#000000]"}>
+        <Link href="/shop" className={hasFilters ? "btn-ghost min-h-11 text-[14px]" : "inline-flex min-h-11 items-center justify-center rounded-md border border-border bg-white px-5 text-[14px] font-bold tracking-[0.06em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"}>
           {hasFilters ? "VIEW ALL PRODUCTS" : "BROWSE THE COLLECTION"}
         </Link>
       </div>

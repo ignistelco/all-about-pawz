@@ -204,7 +204,7 @@ export const StripeConnectionsView: React.FC<StripeConnectionsViewProps> = () =>
               <button
                 onClick={handleConnect}
                 disabled={busy !== null}
-                className="w-full bg-black hover:bg-muted text-white border border-border px-4 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
+                className="w-full bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-4 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
               >
                 {busy === 'connect' ? 'OPENING STRIPE…' : 'CONNECT WITH STRIPE'}
               </button>
@@ -244,7 +244,7 @@ export const StripeConnectionsView: React.FC<StripeConnectionsViewProps> = () =>
                   <button
                     onClick={handleConnect}
                     disabled={busy !== null}
-                    className="bg-black hover:bg-muted text-white border border-border px-4 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
+                    className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-4 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
                   >
                     {busy === 'connect' ? 'OPENING STRIPE…' : 'CONTINUE ONBOARDING'}
                   </button>

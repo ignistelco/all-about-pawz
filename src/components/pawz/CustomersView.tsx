@@ -1322,7 +1322,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 onClick={() => setCustomerViewMode('table')}
                 className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
                   customerViewMode === 'table'
-                    ? 'bg-foreground text-background border-foreground'
+                    ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                     : 'bg-background text-foreground border-border hover:bg-accent'
                 }`}
               >
@@ -1332,7 +1332,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 onClick={() => setCustomerViewMode('lifecycle')}
                 className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
                   customerViewMode === 'lifecycle'
-                    ? 'bg-foreground text-background border-foreground'
+                    ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
                     : 'bg-background text-foreground border-border hover:bg-accent'
                 }`}
               >
@@ -1632,7 +1632,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               setSelectedCustomerForRail(cust);
                               setIsQuickActionsModalOpen(true);
                             }}
-                            className="w-7 h-7 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer ml-auto"
+                            className="w-7 h-7 border border-border flex items-center justify-center hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-foreground cursor-pointer ml-auto"
                             title="Quick Actions"
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
@@ -1702,7 +1702,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenFullProfile(activeCustomer)}
-                  className="h-8 px-3 bg-black hover:bg-muted text-white text-[13px] font-semibold uppercase tracking-wider border border-border inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-8 px-3 bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase tracking-wider border border-border inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   title="Open Full Customer Profile"
                 >
                   <span>Full Profile</span>
@@ -1712,7 +1712,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsRailOpen(false)}
-                  className="w-8 h-8 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
+                  className="w-8 h-8 border border-border flex items-center justify-center hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-foreground cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1852,7 +1852,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('new-appointment')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Book Appt</span>
@@ -1862,7 +1862,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('add-pet')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <PawPrint className="w-3.5 h-3.5 shrink-0" />
                 <span>Add Pet</span>
@@ -1872,7 +1872,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('take-payment')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <DollarSign className="w-3.5 h-3.5 shrink-0" />
                 <span>Take Payment</span>
@@ -1882,7 +1882,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('send-message')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                 <span>Send Message</span>
@@ -1892,7 +1892,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('add-note')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>Add Note</span>
@@ -1902,7 +1902,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuickActionSubView('update-documents')}
-                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:bg-black hover:text-white transition-colors text-left cursor-pointer"
+                className="flex items-center gap-2 p-2 border border-border text-[13px] font-medium uppercase tracking-wider text-muted-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-left cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>Documents</span>
@@ -1915,7 +1915,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             <button
               type="button"
               onClick={() => handleOpenFullProfile(activeCustomer)}
-              className="w-full h-10 bg-black hover:bg-muted text-white font-semibold uppercase tracking-wider text-[13px] border border-border flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full h-10 bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold uppercase tracking-wider text-[13px] border border-border flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <span>See More in Full Customer Profile</span>
               <ArrowRight className="w-4 h-4" />
@@ -1942,7 +1942,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsNewCustomerModalOpen(false)}
-                className="w-8 h-8 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
+                className="w-8 h-8 border border-border flex items-center justify-center hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-colors text-foreground cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2106,7 +2106,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSavingCustomer}
-                  className="px-5 py-2 text-[13px] font-semibold uppercase tracking-wider text-white bg-black hover:bg-muted border border-border transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                  className="px-5 py-2 text-[13px] font-semibold uppercase tracking-wider text-brand-teal bg-card hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-2"
                 >
                   {isSavingCustomer ? (
                     <>

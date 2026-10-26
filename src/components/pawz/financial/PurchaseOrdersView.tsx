@@ -363,7 +363,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
           </button>
           <button
             onClick={() => setShowCreate(true)}
-            className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
+            className="h-9 px-4 bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>+ Create PO</span>
@@ -579,7 +579,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                 <h3 className="text-[13px] font-semibold uppercase tracking-wider">Line Items ({createLines.length})</h3>
                 <button
                   onClick={() => setSkuPickerFor('create')}
-                  className="h-8 px-3 bg-black text-white text-[12px] font-semibold uppercase flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold uppercase flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Line
                 </button>
@@ -668,7 +668,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
               <button
                 onClick={doCreatePoSubmit}
                 disabled={createPo.isPending}
-                className="h-9 px-4 bg-black text-white text-[13px] font-semibold uppercase cursor-pointer disabled:opacity-50"
+                className="h-9 px-4 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase cursor-pointer disabled:opacity-50"
               >
                 {createPo.isPending ? 'Creating…' : 'Create PO (Pending Approval)'}
               </button>
@@ -718,7 +718,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                   <div className="flex gap-2">
                     <button
                       onClick={() => doStatusChange(detailPo.id, 'sent')}
-                      className="h-8 px-3 bg-black text-white text-[12px] font-semibold uppercase cursor-pointer"
+                      className="h-8 px-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold uppercase cursor-pointer"
                     >
                       <Truck className="w-3.5 h-3.5 inline mr-1" /> Send to Vendor
                     </button>
@@ -761,7 +761,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                   <div className="flex gap-2">
                     {editingHeader ? (
                       <>
-                        <button onClick={doSaveHeader} className="h-8 px-3 bg-black text-white text-[12px] font-semibold uppercase cursor-pointer">Save</button>
+                        <button onClick={doSaveHeader} className="h-8 px-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold uppercase cursor-pointer">Save</button>
                         <button onClick={() => setEditingHeader(false)} className="h-8 px-3 border border-border text-[12px] font-semibold uppercase cursor-pointer">Cancel</button>
                       </>
                     ) : (
@@ -777,7 +777,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                   <div className="flex items-center justify-between mb-2">
                     <h3 className="text-[13px] font-semibold uppercase tracking-wider">Line Items ({detailLines.length})</h3>
                     {canEdit && !addingLine && (
-                      <button onClick={() => setAddingLine(true)} className="h-8 px-3 bg-black text-white text-[12px] font-semibold uppercase cursor-pointer flex items-center gap-1">
+                      <button onClick={() => setAddingLine(true)} className="h-8 px-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold uppercase cursor-pointer flex items-center gap-1">
                         <Plus className="w-3.5 h-3.5" /> Add Line
                       </button>
                     )}
@@ -852,7 +852,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                     <button
                       onClick={doReceive}
                       disabled={receivePo.isPending}
-                      className="h-9 px-4 bg-black text-white text-[13px] font-semibold uppercase cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                      className="h-9 px-4 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] font-semibold uppercase cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                     >
                       <Package className="w-4 h-4" />
                       {receivePo.isPending ? 'Receiving…' : 'Receive Selected Quantities'}
@@ -880,7 +880,7 @@ function AddLineRow({ sku, onAdd }: { sku: Sku; onAdd: (qty: number, cost: numbe
       </div>
       <input type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} className="w-16 h-8 px-1 text-right border border-border bg-card tabular-nums" placeholder="Qty" />
       <input type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(Math.max(0, Number(e.target.value) || 0))} className="w-24 h-8 px-1 text-right border border-border bg-card tabular-nums" placeholder="Cost" />
-      <button onClick={() => onAdd(qty, cost)} className="h-8 px-3 bg-black text-white text-[12px] font-semibold uppercase cursor-pointer">Add</button>
+      <button onClick={() => onAdd(qty, cost)} className="h-8 px-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold uppercase cursor-pointer">Add</button>
     </div>
   );
 }

@@ -183,7 +183,7 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
       <h3 className="mt-4 text-sm font-semibold text-neutral-900">{title}</h3>
       <p className="mt-1 max-w-sm text-sm text-neutral-500">{description}</p>
       {action && (
-        <a href={action.href} className="mt-4 rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-800">
+        <a href={action.href} className="mt-4 rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
           {action.label}
         </a>
       )}
@@ -381,9 +381,9 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> { va
 export function Button({ variant = "primary", className = "", ...props }: ButtonProps) {
   const base = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50";
   const styles: Record<string, string> = {
-    primary: "bg-neutral-900 text-white hover:bg-neutral-800",
+    primary: "border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5",
     secondary: "border border-neutral-200 text-neutral-700 hover:bg-neutral-50",
-    danger: "bg-red-600 text-white hover:bg-red-700",
+    danger: "border border-red-300 bg-white text-red-600 hover:bg-red-50",
     ghost: "text-neutral-600 hover:bg-neutral-100",
   };
   return <button className={`${base} ${styles[variant]} ${className}`} {...props} />;
@@ -616,7 +616,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
           <button onClick={onClose} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">Cancel</button>
           <button
             onClick={onConfirm}
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white ${variant === "danger" ? "bg-red-600 hover:bg-red-700" : "bg-neutral-900 hover:bg-neutral-800"}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium ${variant === "danger" ? "border border-red-300 bg-white text-red-600 hover:bg-red-50" : "border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"}`}
           >
             {confirmLabel}
           </button>

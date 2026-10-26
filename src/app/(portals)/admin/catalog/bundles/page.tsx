@@ -181,7 +181,7 @@ export default function CatalogBundlesPage() {
               </select>
             </label>
           </div>
-          <button onClick={createBundle} disabled={!createForm.name.trim()} className="mt-3 rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50">Create bundle</button>
+          <button onClick={createBundle} disabled={!createForm.name.trim()} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Create bundle</button>
         </div>
       </section>
 

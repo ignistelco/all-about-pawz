@@ -61,7 +61,7 @@ const STANDARD_SETTING_KEYS = [
 
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]';
 const labelCls = 'block text-[12px] font-medium text-muted-foreground mb-1';
-const saveBtnCls = 'px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer';
+const saveBtnCls = 'px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer';
 
 export default function MyWebsitePage() {
   const [data, setData] = useState<MyWebsiteData | null>(null);

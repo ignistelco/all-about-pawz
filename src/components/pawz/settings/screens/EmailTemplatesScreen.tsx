@@ -304,7 +304,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
           </div>
           <button
             onClick={retry}
-            className="h-9 px-4 bg-gold-deep text-cream border border-ink/20 text-[11px] font-semibold uppercase tracking-wider hover:bg-ink transition-colors inline-flex items-center gap-2 cursor-pointer rounded-md"
+            className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-semibold uppercase tracking-wider hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors inline-flex items-center gap-2 cursor-pointer rounded-md"
           >
             <RefreshCw className="size-3.5" />
             Retry
@@ -614,7 +614,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                         onClick={() => setViewport('desktop')}
                         className={`h-8 px-3 text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           viewport === 'desktop'
-                            ? 'bg-ink text-cream'
+                            ? 'bg-brand-teal/10 text-brand-teal'
                             : 'bg-card text-muted-foreground hover:bg-muted/40'
                         }`}
                       >
@@ -625,7 +625,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                         onClick={() => setViewport('mobile')}
                         className={`h-8 px-3 text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer border-l border-border transition-colors ${
                           viewport === 'mobile'
-                            ? 'bg-ink text-cream'
+                            ? 'bg-brand-teal/10 text-brand-teal'
                             : 'bg-card text-muted-foreground hover:bg-muted/40'
                         }`}
                       >
@@ -643,7 +643,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                     className={`h-9 px-4 border text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer rounded-md transition-colors ${
                       copiedKind === 'html'
                         ? 'bg-success text-white border-success'
-                        : 'bg-gold-deep text-cream border-ink/20 hover:bg-ink'
+                        : 'bg-card text-brand-teal border-border hover:border-brand-teal/60 hover:bg-brand-teal/5'
                     }`}
                   >
                     {copiedKind === 'html' ? (
@@ -716,7 +716,7 @@ export const EmailTemplatesScreen: React.FC<ScreenProps> = ({
                       <button
                         onClick={sendTest}
                         disabled={sending}
-                        className="h-9 px-4 bg-gold-deep text-cream border border-ink/20 text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:bg-ink transition-colors rounded-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        className="h-9 px-4 bg-card text-brand-teal border border-border text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-colors rounded-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         {sending ? (
                           <RefreshCw className="size-3.5 animate-spin" />

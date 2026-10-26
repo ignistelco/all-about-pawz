@@ -78,7 +78,7 @@ export const PaymentsTaxLegalScreen: React.FC<ScreenProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={() => onNavigateScreen?.('org-multiloc')}
-            className="border border-border bg-card px-2.5 py-1 hover:bg-black hover:text-white font-semibold text-[13px] uppercase flex items-center gap-1.5 cursor-pointer"
+            className="border border-border bg-card px-2.5 py-1 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal font-semibold text-[13px] uppercase flex items-center gap-1.5 cursor-pointer"
           >
             <span>+ ADD NEW LOCATION</span>
           </button>

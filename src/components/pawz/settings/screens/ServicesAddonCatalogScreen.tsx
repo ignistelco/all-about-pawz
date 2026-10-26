@@ -187,7 +187,7 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
                 key={tab.label}
                 onClick={() => onNavigateScreen?.(tab.id)}
                 className={`px-3 py-2 border-r border-border/30 tabular-nums text-[13px] cursor-pointer transition-none flex items-center gap-1.5 ${
-                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-black hover:text-white'
+                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-brand-teal/5 hover:text-brand-teal'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -297,13 +297,13 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => openEdit(item)}
-                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
+                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
                   >
                     Edit
                   </button>
                   <button
                     onClick={() => onNavigateScreen?.('services-pricing')}
-                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
+                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
                   >
                     Matrix
                   </button>
@@ -402,7 +402,7 @@ const GiftCardsBlockPanel: React.FC<{ showToast: (msg: string, isError?: boolean
           </div>
           <div className="flex justify-end">
             <button onClick={save} disabled={saving}
-              className="bg-black text-white px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+              className="border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
               {saving ? 'Saving…' : 'Save Block'}
             </button>
           </div>

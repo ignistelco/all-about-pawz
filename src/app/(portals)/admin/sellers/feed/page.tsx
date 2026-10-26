@@ -145,7 +145,7 @@ export default function SellerFeedPage() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`px-4 py-2 rounded-md text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer ${
-              tab === t.id ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+              tab === t.id ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             <t.icon className="size-4" /> {t.label}
@@ -171,7 +171,7 @@ export default function SellerFeedPage() {
                   key={s}
                   onClick={() => setStatus(s)}
                   className={`px-3 py-1.5 rounded-md text-[12px] font-medium capitalize cursor-pointer ${
-                    status === s ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+                    status === s ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {s}

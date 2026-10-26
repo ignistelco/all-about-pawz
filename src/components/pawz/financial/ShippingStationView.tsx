@@ -228,7 +228,7 @@ export const ShippingStationView: React.FC<ShippingStationViewProps> = ({ onNavi
             <button
               onClick={() => selectedOrderId && setShowLabelModal(true)}
               disabled={!selectedOrderId}
-              className="w-full h-12 bg-black hover:bg-muted text-white font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
+              className="w-full h-12 bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
             >
               <Printer className="w-4 h-4" />
               <span>Buy &amp; Print Label{currentRate ? ` ($${(currentRate.cents / 100).toFixed(2)})` : ''}</span>

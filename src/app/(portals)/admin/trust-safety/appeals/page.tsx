@@ -107,7 +107,7 @@ function AppealsInner() {
 
   const tabCls = (active: boolean) =>
     `px-3 py-1.5 rounded-lg text-[13px] font-semibold border transition-colors cursor-pointer ${
-      active ? 'bg-foreground text-background border-foreground' : 'border-border text-muted-foreground hover:text-foreground bg-card'
+      active ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border text-muted-foreground hover:text-foreground bg-card'
     }`;
 
   return (

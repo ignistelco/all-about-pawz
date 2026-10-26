@@ -388,7 +388,7 @@ export default function SellerLivePage() {
             <button
               onClick={saveSettings}
               disabled={savingSettings}
-              className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+              className="rounded border border-border bg-card px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
             >
               {savingSettings ? "Saving…" : "Save video provider"}
             </button>
@@ -451,7 +451,7 @@ export default function SellerLivePage() {
             <button
               onClick={create}
               disabled={creating || !title.trim() || picked.size === 0}
-              className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+              className="rounded border border-border bg-card px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
             >
               {creating ? "Creating…" : "Create live"}
             </button>

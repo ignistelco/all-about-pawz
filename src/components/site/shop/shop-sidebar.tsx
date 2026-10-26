@@ -468,7 +468,7 @@ function CheckRow({
           checked={checked}
           onChange={() => onToggle()}
           name={name}
-          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-[#0A0A0A] checked:bg-[#0A0A0A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F05A24]"
+          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-brand-teal checked:bg-brand-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F05A24]"
         />
         <svg
           viewBox="0 0 12 12"

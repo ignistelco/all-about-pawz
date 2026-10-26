@@ -296,7 +296,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
               <button onClick={() => doReview('reject')} disabled={reviewReturn.isPending}
                 className="px-4 py-2 text-sm border border-red-300 text-red-600 rounded hover:bg-red-50 disabled:opacity-50">Reject</button>
               <button onClick={() => doReview('approve')} disabled={reviewReturn.isPending}
-                className="px-4 py-2 text-sm bg-black text-white rounded hover:bg-muted disabled:opacity-50">Approve</button>
+                className="px-4 py-2 text-sm border border-border bg-card text-brand-teal rounded hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Approve</button>
             </div>
           </div>
         </div>

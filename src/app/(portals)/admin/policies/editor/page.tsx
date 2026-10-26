@@ -199,7 +199,7 @@ export default function PolicyEditorPage() {
           <button
             onClick={() => select('new')}
             className={`mb-2 w-full rounded-lg px-3 py-2 text-left text-sm font-medium ${
-              selectedId === 'new' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
+              selectedId === 'new' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
             }`}
           >
             + New draft policy
@@ -265,7 +265,7 @@ export default function PolicyEditorPage() {
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            <button onClick={save} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+            <button onClick={save} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
               <Save className="h-4 w-4" /> {selectedId === 'new' ? 'Create draft' : 'Save changes'}
             </button>
             {selected ? (

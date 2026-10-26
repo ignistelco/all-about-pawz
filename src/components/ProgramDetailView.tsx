@@ -353,7 +353,7 @@ export function ProgramDetailView({ program }: ProgramDetailViewProps) {
                       onClick={() => setCurriculumViewMode('terms')}
                       className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                         curriculumViewMode === 'terms'
-                          ? 'bg-[#17191c] text-white shadow-sm'
+                          ? 'bg-brand-teal/10 text-brand-teal shadow-sm'
                           : 'text-[#6c726b] hover:text-[#17191c]'
                       }`}
                     >
@@ -363,7 +363,7 @@ export function ProgramDetailView({ program }: ProgramDetailViewProps) {
                       onClick={() => setCurriculumViewMode('weekly')}
                       className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                         curriculumViewMode === 'weekly'
-                          ? 'bg-[#17191c] text-white shadow-sm'
+                          ? 'bg-brand-teal/10 text-brand-teal shadow-sm'
                           : 'text-[#6c726b] hover:text-[#17191c]'
                       }`}
                     >
@@ -373,7 +373,7 @@ export function ProgramDetailView({ program }: ProgramDetailViewProps) {
                       onClick={() => setCurriculumViewMode('catalog')}
                       className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                         curriculumViewMode === 'catalog'
-                          ? 'bg-[#17191c] text-white shadow-sm'
+                          ? 'bg-brand-teal/10 text-brand-teal shadow-sm'
                           : 'text-[#6c726b] hover:text-[#17191c]'
                       }`}
                     >

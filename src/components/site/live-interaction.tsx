@@ -216,7 +216,7 @@ export function LiveInteraction({ liveId }: { liveId: string }) {
             void send("chat", { name: name.trim() || "Viewer", text: text.trim(), at: new Date().toISOString() })
             setText("")
           }}
-          className="rounded bg-stone-900 px-3 py-2 text-sm font-semibold text-white"
+          className="rounded border border-border bg-white px-3 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
         >
           Send
         </button>

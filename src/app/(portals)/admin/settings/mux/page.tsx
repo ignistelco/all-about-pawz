@@ -131,7 +131,7 @@ export default function MuxSettingsPage() {
         <button
           onClick={save}
           disabled={saving}
-          className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          className="rounded border border-border bg-card px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

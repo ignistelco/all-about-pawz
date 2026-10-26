@@ -55,7 +55,7 @@ export const RevenueStripeGatewayScreen: React.FC<ScreenProps> = ({
                 key={tab.label}
                 onClick={() => onNavigateScreen?.(tab.id)}
                 className={`px-3 py-2 border-r border-border/30 tabular-nums text-[13px] cursor-pointer transition-none flex items-center gap-1.5 ${
-                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-black hover:text-white'
+                  tab.active ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:bg-brand-teal/5 hover:text-brand-teal'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -151,7 +151,7 @@ export const RevenueStripeGatewayScreen: React.FC<ScreenProps> = ({
               <span className="font-semibold text-foreground uppercase">01 // COUNTERTOP &amp; MOBILE EMV TERMINALS</span>
               <button
                 onClick={() => showToast('REGISTERING NEW WISEPOS E TERMINAL')}
-                className="border border-border px-2 py-0.5 text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
+                className="border border-border px-2 py-0.5 text-[9px] uppercase font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
               >
                 + Pair Reader
               </button>

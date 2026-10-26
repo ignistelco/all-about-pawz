@@ -505,7 +505,7 @@ function Stepper({ step, labels, onJump }: { step: number; labels: string[]; onJ
               disabled={!canJump}
               className={`flex flex-col items-center gap-1.5 ${canJump ? "cursor-pointer" : "cursor-default"}`}
             >
-              <span className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-[12px] font-bold transition-colors sm:h-9 sm:w-9 ${isActive ? "border-gold-deep bg-gold-deep text-cream" : isDone ? "border-gold-deep bg-gold-deep text-cream" : "border-gold/30 bg-cream text-gold-deep"}`}>
+              <span className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-[12px] font-bold transition-colors sm:h-9 sm:w-9 ${isActive ? "border-brand-teal bg-brand-teal text-white" : isDone ? "border-brand-teal bg-brand-teal text-white" : "border-gold/30 bg-cream text-gold-deep"}`}>
                 {isDone ? <Check size={14} weight="bold" /> : stepNumber}
               </span>
               <span className={`hidden text-[8px] font-bold tracking-[0.08em] sm:block ${isActive ? "text-gold-deep" : "text-ink-soft"}`}>
@@ -1193,7 +1193,7 @@ function StepSchedule({ bookingType, durationMinutes }: { bookingType: BookingTy
                       key={t}
                       type="button"
                       onClick={() => s.patch({ time: t })}
-                      className={`border px-3 py-2.5 text-[12px] font-semibold transition-colors ${s.time === t ? "border-gold-deep bg-gold-deep text-cream" : "border-gold/35 bg-cream text-ink hover:border-gold-deep hover:bg-cream-deep"}`}
+                      className={`border px-3 py-2.5 text-[12px] font-semibold transition-colors ${s.time === t ? "border-brand-teal bg-brand-teal/10 text-brand-teal" : "border-gold/35 bg-cream text-ink hover:border-gold-deep hover:bg-cream-deep"}`}
                     >
                       {t}
                     </button>
@@ -1475,7 +1475,7 @@ function CalendarGrid({ value, onChange }: { value: string; onChange: (v: string
               type="button"
               disabled={disabled}
               onClick={() => onChange(ds)}
-              className={`aspect-square text-[11px] font-semibold transition-colors ${ds === value ? "bg-gold-deep text-cream" : disabled ? "cursor-not-allowed text-ink-soft/30" : "text-ink hover:bg-cream-deep"}`}
+              className={`aspect-square text-[11px] font-semibold transition-colors ${ds === value ? "bg-brand-teal text-white" : disabled ? "cursor-not-allowed text-ink-soft/30" : "text-ink hover:bg-cream-deep"}`}
             >
               {d.getDate()}
             </button>

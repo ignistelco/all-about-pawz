@@ -246,7 +246,7 @@ export function WebRtcPublisher({ liveId }: { liveId: string }) {
         <button
           onClick={() => void start()}
           disabled={busy}
-          className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          className="rounded border border-border bg-white px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
         >
           {busy ? "Starting…" : "Go live from browser (WebRTC)"}
         </button>
@@ -399,7 +399,7 @@ export function LivePublisherStage({
         <button
           onClick={() => void goLive()}
           disabled={busy || !streamUrl}
-          className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          className="rounded border border-border bg-white px-4 py-2 text-sm font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40"
         >
           {busy ? "Starting…" : started ? "Listed live" : "Go live (Bitmovin stream)"}
         </button>

@@ -689,7 +689,7 @@ export function OnboardingFlow({ initialStep = 1 }: OnboardingFlowProps) {
                       <div
                         className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${
                           isChecked
-                            ? 'bg-ink text-on-dark'
+                            ? 'bg-brand-teal text-white'
                             : 'border border-[#cbbea9] bg-cream'
                         }`}
                       >

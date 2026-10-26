@@ -17,7 +17,7 @@ export function EnrollingSoon({ inPortal = false }: { inPortal?: boolean }) {
       </p>
       <WaitlistForm />
       <div className="mt-7 flex flex-wrap justify-center gap-3">
-        <Link href="/learn" className="rounded-md bg-ink px-6 py-3 text-xs font-bold uppercase tracking-widest text-cream hover:bg-gold-deep">Browse courses</Link>
+        <Link href="/learn" className="rounded-md border border-border bg-white px-6 py-3 text-xs font-bold uppercase tracking-widest text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Browse courses</Link>
         <Link href={inPortal ? "/customer/dashboard" : "/shop"} className="rounded-md border border-ink/20 px-6 py-3 text-xs font-bold uppercase tracking-widest text-ink hover:bg-cream">
           {inPortal ? "Back to dashboard" : "Shop"}
         </Link>

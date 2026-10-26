@@ -122,7 +122,7 @@ export default function AiFunctionsPage() {
                 <h2 className="text-[15px] font-semibold text-foreground">{def.label}</h2>
                 <p className="text-[11px] text-muted-foreground font-mono">{def.surface}</p>
               </div>
-              <button onClick={() => setShowForm((v) => !v)} className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer">
+              <button onClick={() => setShowForm((v) => !v)} className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer">
                 {showForm ? <X className="size-3.5" /> : <Plus className="size-3.5" />} Record AI output
               </button>
             </div>

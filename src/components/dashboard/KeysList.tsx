@@ -124,7 +124,7 @@ export function KeysList() {
           type="button"
           disabled={busy}
           onClick={() => setCreating(true)}
-          className="inline-flex items-center gap-2 bg-foreground px-3 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-2 border border-border bg-card px-3 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           <Plus className="size-4" /> Create key
         </button>
@@ -340,7 +340,7 @@ function CreateKeyModal({
                 onClick={() => setExpiry(o.v)}
                 className={`flex-1 border px-3 py-2 text-xs font-medium transition-colors ${
                   expiry === o.v
-                    ? "border-foreground bg-foreground text-background"
+                    ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                     : "border-border bg-background text-foreground hover:bg-surface"
                 }`}
               >
@@ -366,7 +366,7 @@ function CreateKeyModal({
           <button
             onClick={submit}
             disabled={!label.trim() || submitting}
-            className="bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting ? "Creating…" : "Create key"}
           </button>
@@ -446,7 +446,7 @@ function RevealModal({
         <div className="flex justify-end border-t border-border pt-4">
           <button
             onClick={onClose}
-            className="bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90"
+            className="border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 transition-opacity hover:opacity-90"
           >
             I&apos;ve saved it
           </button>

@@ -275,7 +275,7 @@ export default function SellerSocialPage() {
                     Analyze your community, the reach of your posts and your ad campaigns from a single dashboard.
                   </p>
                 </div>
-                <button onClick={() => go({ kind: "connections" })} className="rounded-lg bg-[#17191c] px-4 py-2 text-sm font-medium text-white">
+                <button onClick={() => go({ kind: "connections" })} className="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
                   Connect social networks
                 </button>
               </div>
@@ -508,7 +508,7 @@ export default function SellerSocialPage() {
               title="No hashtags tracked yet"
               description="Hashtag reach is read from your connected networks. Connect a network and publish with hashtags — tracked tags and their reach will collect here."
             />
-            <button onClick={() => go({ kind: "connections" })} className="rounded-lg bg-[#17191c] px-4 py-2 text-sm font-medium text-white">
+            <button onClick={() => go({ kind: "connections" })} className="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
               Connect social networks
             </button>
           </div>

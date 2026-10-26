@@ -238,7 +238,7 @@ export default function SignInForm({
             type="button"
             disabled={pending}
             onClick={() => setShowPhone(!showPhone)}
-            className="flex h-14 w-full items-center justify-center gap-3 rounded-full bg-neutral-900 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex h-14 w-full items-center justify-center gap-3 rounded-full border border-border bg-white font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
           >
             <PhoneIcon /> Continue with phone
           </button>
@@ -261,7 +261,7 @@ export default function SignInForm({
                 type="button"
                 disabled={!phone.trim() || pending}
                 onClick={sendOtp}
-                className={`mt-2 flex h-12 items-center justify-center rounded-full bg-neutral-900 font-medium text-white transition-opacity hover:opacity-90 ${
+                className={`mt-2 flex h-12 items-center justify-center rounded-full border border-border bg-white font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 ${
                   !phone.trim() ? "pointer-events-none opacity-40" : ""
                 }`}
               >
@@ -281,7 +281,7 @@ export default function SignInForm({
                   type="button"
                   disabled={otpCode.trim().length < 6 || pending}
                   onClick={verifyOtp}
-                  className={`mt-2 flex h-12 items-center justify-center rounded-full bg-neutral-900 font-medium text-white transition-opacity hover:opacity-90 ${
+                  className={`mt-2 flex h-12 items-center justify-center rounded-full border border-border bg-white font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 ${
                     otpCode.trim().length < 6 ? "pointer-events-none opacity-40" : ""
                   }`}
                 >
@@ -340,7 +340,7 @@ export default function SignInForm({
               type="button"
               disabled={!email.trim() || checkingEmail || pending}
               onClick={checkEmailAndContinue}
-              className="mt-4 h-14 w-full rounded-full bg-neutral-900 font-medium text-white transition-opacity hover:opacity-90 disabled:bg-neutral-200 disabled:text-neutral-400"
+              className="mt-4 h-14 w-full rounded-full border border-border bg-white font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:bg-neutral-200 disabled:text-neutral-400"
             >
               {checkingEmail ? "Checking…" : "Continue"}
             </button>
@@ -367,7 +367,7 @@ export default function SignInForm({
               type="button"
               disabled={!password.trim() || pending}
               onClick={submitPassword}
-              className={`mt-3 flex h-14 items-center justify-center rounded-full bg-neutral-900 font-medium text-white transition-opacity hover:opacity-90 ${
+              className={`mt-3 flex h-14 items-center justify-center rounded-full border border-border bg-white font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 ${
                 !password.trim() ? "pointer-events-none opacity-40" : ""
               }`}
             >

@@ -136,7 +136,7 @@ export default function AiAgentsPage() {
             <label className="text-[12px] text-muted-foreground md:col-span-2">Description<input className={inputCls} value={agentForm.description} onChange={(e) => setAgentForm({ ...agentForm, description: e.target.value })} /></label>
             <label className="text-[12px] text-muted-foreground md:col-span-2">Capabilities (comma-separated)<input className={inputCls} value={agentForm.capabilities} onChange={(e) => setAgentForm({ ...agentForm, capabilities: e.target.value })} placeholder="chat, product_search" /></label>
           </div>
-          <button onClick={createAgent} disabled={busy} className="mt-3 rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50">Register agent</button>
+          <button onClick={createAgent} disabled={busy} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Register agent</button>
         </div>
       </section>
 
@@ -186,7 +186,7 @@ export default function AiAgentsPage() {
               </select>
             </label>
           </div>
-          <button onClick={createMcp} disabled={busy} className="mt-3 rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50">Register connection</button>
+          <button onClick={createMcp} disabled={busy} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Register connection</button>
         </div>
       </section>
     </div>

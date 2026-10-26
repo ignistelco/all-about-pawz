@@ -32,7 +32,7 @@ export function CheckSquareRow({
         aria-hidden="true"
         className={cn(
           'flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border-2 transition-colors',
-          checked ? 'border-gold-deep bg-gold-deep' : 'border-neutral-300 bg-white',
+          checked ? 'border-brand-teal bg-brand-teal' : 'border-neutral-300 bg-white',
         )}
       >
         {checked && <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />}

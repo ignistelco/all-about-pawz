@@ -886,7 +886,7 @@ export default function PosPage() {
               <p className="text-[11px] text-muted-foreground mt-1">Your PIN is how you get access to the register — it opens the drawer under your name.</p>
             </div>
             <button onClick={openDrawer} disabled={busy}
-              className="w-full py-3 bg-ink text-white rounded-lg text-[13px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-60 cursor-pointer">
+              className="w-full py-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-60 cursor-pointer">
               {busy ? 'Opening…' : 'Open Register'}
             </button>
             {error && <p className="text-[12px] text-destructive text-center">{error}</p>}
@@ -1016,11 +1016,11 @@ export default function PosPage() {
             </button>
             {/* Audit 3.8: recent items toggle */}
             <button onClick={() => setShowRecent(!showRecent)}
-              className={cn('p-2.5 rounded-lg border cursor-pointer', showRecent ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}
+              className={cn('p-2.5 rounded-lg border cursor-pointer', showRecent ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}
               title="Recent items">
               <Clock className={cn('size-4', showRecent ? 'text-white' : 'text-muted-foreground')} />
             </button>
-            <button onClick={() => setShowQuickAdd(true)} className="px-3 py-2.5 rounded-lg bg-ink text-white text-[12px] font-semibold hover:opacity-90 cursor-pointer flex items-center gap-1.5" title="Quick add item">
+            <button onClick={() => setShowQuickAdd(true)} className="px-3 py-2.5 rounded-lg border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[12px] font-semibold hover:opacity-90 cursor-pointer flex items-center gap-1.5" title="Quick add item">
               <Plus className="size-4" /> Add Item
             </button>
           </div>
@@ -1039,7 +1039,7 @@ export default function PosPage() {
           <div className="flex items-center gap-1">
             <button onClick={() => setShowFavorites(!showFavorites)}
               className={cn('px-3 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1',
-                showFavorites ? 'bg-ink text-white' : 'bg-muted/50 text-muted-foreground hover:bg-muted')}>
+                showFavorites ? 'bg-brand-teal/10 text-brand-teal' : 'bg-muted/50 text-muted-foreground hover:bg-muted')}>
               <Star className={cn('size-3', showFavorites && 'fill-current')} /> Favorites
             </button>
             {categories.map((cat) => (
@@ -1048,7 +1048,7 @@ export default function PosPage() {
                 className={cn(
                   'px-3 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer',
                   (activeCategory === null && cat.name === 'All Items') || activeCategory === cat.name
-                    ? 'bg-ink text-white' : 'bg-muted/50 text-muted-foreground hover:bg-muted',
+                    ? 'bg-brand-teal/10 text-brand-teal' : 'bg-muted/50 text-muted-foreground hover:bg-muted',
                 )}
               >
                 {cat.name} <span className="opacity-60">({cat.itemCount})</span>
@@ -1376,7 +1376,7 @@ export default function PosPage() {
                 if (restrictedLines.length > 0 && !attestationCoversCart) { setShowAgeModal(true); return; }
                 setShowPayment(true);
               }}
-              className="w-full py-3 bg-ink text-white rounded-lg text-[14px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2">
+              className="w-full py-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[14px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2">
               <Wallet className="size-4" /> Charge ${amountDue.toFixed(2)}{!isOnline ? ' (offline — will queue)' : ''}
             </button>
             {restrictedLines.length > 0 && (
@@ -1509,7 +1509,7 @@ export default function PosPage() {
                 <RotateCcw className="size-3.5" /> {refundBusy ? 'Processing…' : 'Refund / Return'}
               </button>
               <button onClick={() => setLastSale(null)}
-                className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
+                className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer">
                 New Sale
               </button>
             </div>
@@ -1575,7 +1575,7 @@ export default function PosPage() {
               <h3 className="text-[14px] font-semibold flex items-center gap-2"><Eye className="size-4" /> Receipt Preview</h3>
               <div className="flex items-center gap-1.5">
                 <button onClick={() => window.open(receiptPrintUrl(previewSaleId), '_blank')}
-                  className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer flex items-center gap-1">
+                  className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer flex items-center gap-1">
                   <Printer className="size-3.5" /> Print
                 </button>
                 <button onClick={() => setPreviewSaleId(null)} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"><X className="size-5" /></button>
@@ -1604,7 +1604,7 @@ export default function PosPage() {
               className="w-full border border-border rounded-lg px-3 py-2.5 text-center text-[16px] tracking-[0.4em] focus:outline-none focus:border-ink" />
             {lockMsg && <p className="text-[12px] text-destructive">{lockMsg}</p>}
             <button onClick={unlockRegister} disabled={lockBusy || lockPin.length < 4}
-              className="w-full py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5">
+              className="w-full py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5">
               <KeyRound className="size-4" /> {lockBusy ? 'Checking…' : 'Unlock'}
             </button>
           </div>
@@ -1654,7 +1654,7 @@ function CashMoveModal({ onClose, onSubmit, busy }: {
           {(['cash_in', 'cash_out'] as const).map((t) => (
             <button key={t} onClick={() => setType(t)}
               className={cn('py-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer',
-                type === t ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                type === t ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}>
               {t === 'cash_in' ? 'Cash In' : 'Cash Out'}
             </button>
           ))}
@@ -1677,7 +1677,7 @@ function CashMoveModal({ onClose, onSubmit, busy }: {
           <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
           <button onClick={() => { if (Number(amount) > 0) onSubmit(type, Number(amount), reason || 'Petty cash'); }}
             disabled={busy || !(Number(amount) > 0)}
-            className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
             {busy ? 'Recording…' : 'Record'}
           </button>
         </div>
@@ -1710,7 +1710,7 @@ function SmsReceiptRow({ busy, msg, onSend }: {
           placeholder="Customer mobile number"
           className="flex-1 border border-border rounded-lg px-3 py-2 text-[13px] focus:outline-none focus:border-ink" />
         <button onClick={() => phone.trim() && onSend(phone.trim())} disabled={busy || !phone.trim()}
-          className="px-3 py-2 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+          className="px-3 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
           {busy ? 'Sending…' : 'Send'}
         </button>
         <button onClick={() => setOpen(false)} className="px-2 py-2 border border-border rounded-lg text-[12px] hover:bg-muted cursor-pointer">Cancel</button>
@@ -1757,7 +1757,7 @@ function RefundModal({ target, busy, onClose, onSubmit }: {
             {METHODS.map((m) => (
               <button key={m.v} onClick={() => setMethod(m.v)}
                 className={cn('px-2.5 py-1.5 rounded-full text-[12px] font-medium border cursor-pointer',
-                  method === m.v ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                  method === m.v ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}>
                 {m.l}
               </button>
             ))}
@@ -1865,7 +1865,7 @@ function CloseRegisterModal({ expected, busy, onClose, onSubmit }: {
         <div className="flex gap-2">
           <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
           <button onClick={() => onSubmit(Number(counted) || 0)} disabled={busy}
-            className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
             {busy ? 'Closing…' : 'Close Register'}
           </button>
         </div>
@@ -1916,7 +1916,7 @@ function AgeVerificationModal({ minAge, onClose, onVerified }: {
         {error && <p className="text-[12px] text-destructive">{error}</p>}
         <div className="flex gap-2">
           <button onClick={onClose} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel Sale Step</button>
-          <button onClick={verify} className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 cursor-pointer">Verify & Continue</button>
+          <button onClick={verify} className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 cursor-pointer">Verify & Continue</button>
         </div>
       </div>
     </div>
@@ -1992,7 +1992,7 @@ function RegisterLogModal({ busy, sales, report, registerName, receiptPdfUrl, on
                   <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Today&apos;s transactions</p>
                   <button onClick={() => setVoidsOnly(!voidsOnly)}
                     className={cn('px-2 py-1 rounded-full text-[11px] font-medium border cursor-pointer',
-                      voidsOnly ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                      voidsOnly ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}>
                     Voids &amp; Refunds
                   </button>
                 </div>
@@ -2458,7 +2458,7 @@ function PaymentDrawer({
                   {methods.map((m) => (
                     <button key={m.id} onClick={() => setSelectedMethod(m.id)}
                       className={cn('py-2 px-2 rounded-lg text-[12px] font-medium border transition-colors cursor-pointer',
-                        selectedMethod === m.id ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                        selectedMethod === m.id ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}>
                       {m.name}
                     </button>
                   ))}
@@ -2559,7 +2559,7 @@ function PaymentDrawer({
                   </select>
                 )}
                 <button onClick={chargeOnFile} disabled={cardBusy || remaining <= 0}
-                  className="w-full py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                  className="w-full py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer">
                   {cardBusy ? 'Charging…' : (() => {
                     const c = cardOptions?.savedCards?.find((x: any) => x.id === savedCardId) || cardOptions?.savedCards?.[0];
                     return c ? `Charge ${c.brand} •••• ${c.last4} — $${remaining.toFixed(2)}` : 'Charge card on file';
@@ -2619,7 +2619,7 @@ function PaymentDrawer({
                     {([['amount', 'Amount'], ['qty', 'Qty'], ['price', 'Price']] as const).map(([m, label]) => (
                       <button key={m} onClick={() => { setKeypadMode(m); setModeBuffer(''); setModeMsg(''); }}
                         className={cn('py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer',
-                          keypadMode === m ? 'bg-ink text-white border-ink' : 'border-border hover:bg-muted')}>
+                          keypadMode === m ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' : 'border-border hover:bg-muted')}>
                         {label}
                       </button>
                     ))}
@@ -2640,7 +2640,7 @@ function PaymentDrawer({
                             : '—')}
                         </span>
                         <button onClick={applyModeBuffer}
-                          className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
+                          className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer">
                           Apply {keypadMode === 'qty' ? 'Qty' : 'Price'}
                         </button>
                       </div>
@@ -2729,7 +2729,7 @@ function PaymentDrawer({
           <button
             onClick={() => onComplete(payments.length > 0 ? payments : [{ paymentMethodId: selectedMethod, amount: Number(amount) || total, tipAmount: Number(tip) || 0, giftCardNumber: isGiftCard ? giftCardNumber : undefined, checkReference: isCheck ? checkRef : undefined }])}
             disabled={busy || !selectedMethod}
-            className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
             {busy ? 'Processing…' : remaining > 0.01 ? 'Complete (Split)' : 'Complete Sale'}
           </button>
         </div>
@@ -2820,7 +2820,7 @@ function QuickAddItem({ onClose, onCreated }: {
             Cancel
           </button>
           <button onClick={create} disabled={busy}
-            className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
+            className="flex-1 py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer">
             {busy ? 'Creating…' : 'Add to Cart'}
           </button>
         </div>

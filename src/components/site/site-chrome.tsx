@@ -500,7 +500,7 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
             <Link
               href="/customer/dashboard"
               onClick={() => setOpen(false)}
-              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-md bg-ink px-4 text-[10.5px] font-bold tracking-[0.14em] text-cream transition-colors hover:bg-gold-deep"
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-md border border-border bg-white px-4 text-[10.5px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
             >
               <span className="flex items-center gap-2.5">
                 <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
@@ -746,7 +746,7 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
       </button>
       {/* No branding in sidebar — header carries "All About Pawz" per spec D */}
       <div className="px-7 pt-12">
-        <Link href="/book/appointment" onClick={onClose} className="flex w-full cursor-pointer items-center justify-center gap-2 border border-gold-deep/70 bg-cream-deep px-3 py-3.5 text-[9.5px] font-bold tracking-[0.14em] text-ink transition-colors hover:bg-gold-deep hover:text-on-dark">
+        <Link href="/book/appointment" onClick={onClose} className="flex w-full cursor-pointer items-center justify-center gap-2 border border-border bg-white px-3 py-3.5 text-[9.5px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
           <CalendarDays className="h-3.5 w-3.5 text-black" />
           BOOK APPOINTMENT
         </Link>
@@ -773,7 +773,7 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
                     aria-haspopup="dialog"
                     className="group relative flex w-full cursor-pointer items-center gap-3"
                   >
-                    <span className={`relative z-10 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border text-[9px] font-bold transition-colors ${active ? "border-gold-deep bg-gold-deep text-on-dark" : "border-gold/45 bg-cream text-black"}`}>
+                    <span className={`relative z-10 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border text-[9px] font-bold transition-colors ${active ? "border-brand-teal bg-brand-teal text-white" : "border-gold/45 bg-cream text-black"}`}>
                       {item.n}
                     </span>
                     <span className={`text-[10.5px] font-bold tracking-[0.13em] transition-colors ${active ? "text-black" : "text-ink-soft group-hover:text-black"}`}>
@@ -792,7 +792,7 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
                     }}
                     className="group relative flex cursor-pointer items-center gap-3"
                   >
-                    <span className={`relative z-10 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border text-[9px] font-bold transition-colors ${active ? "border-gold-deep bg-gold-deep text-on-dark" : "border-gold/45 bg-cream text-black"}`}>
+                    <span className={`relative z-10 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border text-[9px] font-bold transition-colors ${active ? "border-brand-teal bg-brand-teal text-white" : "border-gold/45 bg-cream text-black"}`}>
                       {item.n}
                     </span>
                     <span className={`text-[10.5px] font-bold tracking-[0.13em] transition-colors ${active ? "text-black" : "text-ink-soft group-hover:text-black"}`}>
@@ -834,7 +834,7 @@ function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, on
           { Icon: TikTok, href: social.tiktok || "https://www.tiktok.com/@allaboutpawz", label: `${brandName} on TikTok` },
           { Icon: Pinterest, href: social.pinterest || "https://www.pinterest.com/allaboutpawz", label: `${brandName} on Pinterest` },
         ].map(({ Icon, href, label }) => (
-          <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-cream transition-colors hover:bg-gold-deep">
+          <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-white text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
             <Icon className="h-3.5 w-3.5" />
           </a>
         ))}

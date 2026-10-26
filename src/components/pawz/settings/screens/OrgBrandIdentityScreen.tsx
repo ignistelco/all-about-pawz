@@ -95,7 +95,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => onNavigateScreen?.('org-multiloc')}
-            className="border border-border bg-card px-2.5 py-1 hover:bg-black hover:text-white font-semibold text-[13px] uppercase cursor-pointer"
+            className="border border-border bg-card px-2.5 py-1 hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal font-semibold text-[13px] uppercase cursor-pointer"
           >
             + ADD NEW LOCATION
           </button>
@@ -276,7 +276,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                   </button>
                   <button
                     onClick={() => onNavigateScreen?.('business-profile')}
-                    className="border border-border px-3 py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:bg-black hover:text-white cursor-pointer"
+                    className="border border-border px-3 py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer"
                     title="The wordmark is the business name — edit it in Business Profile"
                   >
                     EDIT NAME
@@ -428,7 +428,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                 <label className="text-muted-foreground uppercase text-[10px] block mb-1">CUSTOMER PORTAL HERO BANNER</label>
                 <div className="border border-border p-2 bg-muted/30 flex items-center justify-between">
                   <span className="text-[13px]">Managed in the CMS booking wizard</span>
-                  <button onClick={() => onNavigateScreen?.('cms-wizard')} className="border border-border px-2 py-0.5 text-[10px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer">CONFIGURE</button>
+                  <button onClick={() => onNavigateScreen?.('cms-wizard')} className="border border-border px-2 py-0.5 text-[10px] uppercase font-semibold hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal cursor-pointer">CONFIGURE</button>
                 </div>
               </div>
               <div>

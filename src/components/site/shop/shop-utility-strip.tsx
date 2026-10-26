@@ -154,7 +154,7 @@ function ZipDeliveryRow({ s, layout }: { s: ZipState; layout: "bar" | "drawer" }
             aria-label="Delivery zip code"
             className={`border border-neutral-300 bg-white px-2 text-[13px] ${drawer ? "h-10 w-28" : "h-8 w-24"}`}
           />
-          <button className={`bg-[#0A0A0A] px-3 text-[11px] font-bold uppercase tracking-wider text-white ${drawer ? "h-10" : "h-8"}`}>Save</button>
+          <button className={`border border-border bg-white px-3 text-[11px] font-bold uppercase tracking-wider text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 ${drawer ? "h-10" : "h-8"}`}>Save</button>
           <button type="button" onClick={() => s.setEditing(false)} className={`underline ${drawer ? "px-1 py-2 text-[13px]" : "text-[12px]"}`}>Cancel</button>
           {s.err && <span className="text-red-700">{s.err}</span>}
         </form>

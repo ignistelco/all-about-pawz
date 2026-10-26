@@ -355,7 +355,7 @@ export default function SellerTaxPage() {
               </select>
             </label>
             <div className="md:col-span-3">
-              <button className="rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50" disabled={saving} onClick={submit}>
+              <button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={saving} onClick={submit}>
                 {saving ? 'Recording…' : 'Record document'}
               </button>
             </div>
@@ -427,7 +427,7 @@ export default function SellerTaxPage() {
             <label className="text-[12px] text-muted-foreground">Filed at<input type="date" value={remitForm.filed_at} onChange={(e) => setRemitForm({ ...remitForm, filed_at: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
             <label className="text-[12px] text-muted-foreground">Confirmation number<input value={remitForm.confirmation_number} onChange={(e) => setRemitForm({ ...remitForm, confirmation_number: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
             <label className="text-[12px] text-muted-foreground">Notes<input value={remitForm.notes} onChange={(e) => setRemitForm({ ...remitForm, notes: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <div className="md:col-span-3"><button className="rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50" disabled={remitSaving} onClick={submitRemit}>{remitSaving ? 'Recording…' : 'Record filing'}</button></div>
+            <div className="md:col-span-3"><button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={remitSaving} onClick={submitRemit}>{remitSaving ? 'Recording…' : 'Record filing'}</button></div>
           </div>
         )}
         {remitError ? <p className="px-5 py-6 text-[13px] text-red-600">{remitError}</p> : loading ? <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div> : filings.length === 0 ? <p className="px-5 py-6 text-[13px] text-muted-foreground">No remittance filings recorded yet.</p> : (
@@ -447,7 +447,7 @@ export default function SellerTaxPage() {
             <label className="text-[12px] text-muted-foreground">Tax year
               <input value={genYear} onChange={(e) => setGenYear(e.target.value)} inputMode="numeric" className="ml-2 w-24 rounded-md border px-2 py-1.5 text-[13px]" />
             </label>
-            <button className="rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50" disabled={genBusy} onClick={runGeneration}>{genBusy ? 'Generating…' : 'Generate 1099-K forms'}</button>
+            <button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={genBusy} onClick={runGeneration}>{genBusy ? 'Generating…' : 'Generate 1099-K forms'}</button>
           </div>
         </div>
         <p className="px-5 py-3 text-[12px] text-muted-foreground border-b border-border">
@@ -486,7 +486,7 @@ export default function SellerTaxPage() {
             <label className="text-[12px] text-muted-foreground">Notes<input value={exemptForm.notes} onChange={(e) => setExemptForm({ ...exemptForm, notes: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
             <label className="text-[12px] text-muted-foreground">Valid from<input type="date" value={exemptForm.valid_from} onChange={(e) => setExemptForm({ ...exemptForm, valid_from: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
             <label className="text-[12px] text-muted-foreground">Valid to<input type="date" value={exemptForm.valid_to} onChange={(e) => setExemptForm({ ...exemptForm, valid_to: e.target.value })} className="mt-1 block w-full rounded-md border px-2 py-1.5 text-[13px]" /></label>
-            <div className="md:col-span-3"><button className="rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50" disabled={exemptSaving} onClick={submitExempt}>{exemptSaving ? 'Recording…' : 'Record exemption'}</button></div>
+            <div className="md:col-span-3"><button className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50" disabled={exemptSaving} onClick={submitExempt}>{exemptSaving ? 'Recording…' : 'Record exemption'}</button></div>
           </div>
         )}
         {exemptError ? <p className="px-5 py-6 text-[13px] text-red-600">{exemptError}</p> : loading ? <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div> : exemptions.length === 0 ? <p className="px-5 py-6 text-[13px] text-muted-foreground">No seller tax exemptions recorded yet.</p> : (

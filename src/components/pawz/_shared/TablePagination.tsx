@@ -149,7 +149,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
           type="button"
           onClick={() => onPageChange(safePage - 1)}
           disabled={safePage <= 1}
-          className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
+          className="px-2 py-1 border border-border text-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal disabled:hover:border-border uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
           aria-label="Previous page"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -179,7 +179,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
           type="button"
           onClick={() => onPageChange(safePage + 1)}
           disabled={safePage >= pageCount}
-          className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
+          className="px-2 py-1 border border-border text-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal disabled:hover:border-border uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
           aria-label="Next page"
         >
           <ChevronRight className="w-4 h-4" />

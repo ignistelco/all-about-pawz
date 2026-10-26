@@ -162,7 +162,7 @@ export function useNavPromoGate() {
           <button
             type="button"
             onClick={closeAndGo}
-            className="flex h-11 items-center gap-2 rounded-md bg-ink px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-cream transition-colors hover:bg-gold-deep"
+            className="flex h-11 items-center gap-2 rounded-md border border-border bg-white px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             Continue
             <ArrowRight className="h-4 w-4" aria-hidden="true" />

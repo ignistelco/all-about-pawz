@@ -223,7 +223,7 @@ export default function AdminMarketplacePoliciesPage() {
               </div>
               <Link
                 href="/admin/docs/marketplace"
-                className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white"
+                className="rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
               >
                 New policy — in the Document Center
               </Link>
@@ -447,7 +447,7 @@ export default function AdminMarketplacePoliciesPage() {
                     )
                   }
                   disabled={busy || !precForm.policy_id}
-                  className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  className="rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                 >
                   Set
                 </button>
@@ -512,7 +512,7 @@ export default function AdminMarketplacePoliciesPage() {
             </p>
             <Link
               href="/admin/docs/marketplace"
-              className="mt-3 inline-block rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white"
+              className="mt-3 inline-block rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
             >
               Open Marketplace Policy mode
             </Link>

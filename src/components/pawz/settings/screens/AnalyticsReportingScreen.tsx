@@ -742,7 +742,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button 
             onClick={exportCsv}
-            className="h-8 px-3 bg-card border border-border text-foreground tabular-nums text-[10px] uppercase hover:bg-black hover:text-white transition-none flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-3 bg-card border border-border text-foreground tabular-nums text-[10px] uppercase hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             EXPORT AUDIT LEDGER (CSV)

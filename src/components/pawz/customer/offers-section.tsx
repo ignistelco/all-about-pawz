@@ -77,7 +77,7 @@ function OfferCard({ offer }: { offer: Offer }) {
       </div>
       <Link
         href={finalHref}
-        className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-foreground px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-background transition-colors hover:bg-gold-deep hover:text-white"
+        className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-border bg-card px-5 text-[12px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
       >
         {isShopCta ? <ShoppingBag className="h-4 w-4" aria-hidden="true" /> : <CalendarDays className="h-4 w-4" aria-hidden="true" />}
         {ctaLabel}

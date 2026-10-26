@@ -117,7 +117,7 @@ function TaxonomyHero({
             <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#0A0A0A]/70">{eyebrow}</p>
             <h1 className="mt-2 font-display text-[34px] font-bold leading-tight text-[#0A0A0A] sm:text-[44px]">{title}</h1>
             <p className="mt-3 max-w-lg text-[16px] leading-relaxed text-neutral-700">{description}</p>
-            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 bg-[#0A0A0A] px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-white transition-colors hover:bg-[#F05A24]">
+            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 border border-border bg-white px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
               Browse categories <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
@@ -258,7 +258,7 @@ export async function AnimalLandingPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-white px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             Book a Groom →
           </Link>
@@ -443,7 +443,7 @@ export async function DepartmentPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-white px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             Book a Groom →
           </Link>
@@ -574,7 +574,7 @@ export async function SubcategoryPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-white px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             Book a Groom →
           </Link>

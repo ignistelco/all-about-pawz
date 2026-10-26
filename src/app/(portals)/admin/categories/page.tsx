@@ -192,7 +192,7 @@ export default function CategoriesPage() {
             seller catalog read. Changes here are the changes customers see.
           </p>
         </div>
-        <button onClick={() => startCreate('')} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white">
+        <button onClick={() => startCreate('')} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
           + New category
         </button>
       </div>
@@ -252,7 +252,7 @@ export default function CategoriesPage() {
             </label>
           </div>
           <div className="mt-4 flex gap-2">
-            <button onClick={save} disabled={busy || !form.name.trim()} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+            <button onClick={save} disabled={busy || !form.name.trim()} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">
               {editingId ? 'Save category' : 'Create category'}
             </button>
             <button onClick={() => { setShowForm(false); setEditingId(null); setForm(EMPTY_FORM); }} className="rounded-lg border border-gray-300 px-4 py-2 text-sm">
@@ -340,7 +340,7 @@ export default function CategoriesPage() {
                 <button
                   onClick={() => act({ action: 'decide_category_approval', seller_id: a.seller_id, node_id: a.node_id, decision: 'approve' }, 'Category approval granted.')}
                   disabled={busy}
-                  className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                  className="rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                 >
                   Approve
                 </button>

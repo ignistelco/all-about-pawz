@@ -205,7 +205,7 @@ export default function CustomerNotificationsPage() {
           <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
             Your notifications are private to your account.
           </p>
-          <Button asChild className="mt-6 h-11 bg-gold-deep text-on-dark hover:bg-gold-deep/90">
+          <Button asChild className="mt-6 h-11">
             <Link href="/access-customer?redirect=/customer/notifications">Sign in to your portal</Link>
           </Button>
         </div>
@@ -280,7 +280,7 @@ export default function CustomerNotificationsPage() {
               className={cn(
                 'flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[11.5px] font-semibold transition-colors',
                 active
-                  ? 'border-gold-deep bg-gold-deep text-on-dark'
+                  ? 'border-brand-teal bg-brand-teal/10 text-brand-teal'
                   : 'border-ink/15 bg-white text-ink/70 hover:border-gold-deep/50 hover:text-ink',
               )}
             >
@@ -325,7 +325,7 @@ export default function CustomerNotificationsPage() {
             </p>
             <Button
               onClick={load}
-              className="mt-2 h-10 bg-gold-deep text-on-dark hover:bg-gold-deep/90"
+              className="mt-2 h-10"
             >
               Try again
             </Button>
@@ -345,7 +345,7 @@ export default function CustomerNotificationsPage() {
             <Button
               asChild
               variant="outline"
-              className="mt-2 h-10 border-gold-deep/60 bg-white text-gold-deep hover:bg-gold-deep/10"
+              className="mt-2 h-10"
             >
               <Link href="/book/appointment">Book an appointment</Link>
             </Button>

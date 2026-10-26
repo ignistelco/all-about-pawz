@@ -233,7 +233,7 @@ export function RolesEditor() {
                     key={perm}
                     onClick={() => toggle(role, perm)}
                     className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                      on ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200"
+                      on ? "bg-brand-teal/10 text-brand-teal" : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200"
                     }`}
                   >
                     {perm}

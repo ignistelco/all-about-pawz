@@ -196,7 +196,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE COMPANY DETAILS
               </button>
@@ -268,7 +268,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE INTAKE CRITERIA
               </button>
@@ -328,7 +328,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-black hover:bg-muted text-white border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
               >
                 SAVE PORTAL PERMISSIONS
               </button>

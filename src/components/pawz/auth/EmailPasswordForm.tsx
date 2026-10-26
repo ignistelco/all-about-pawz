@@ -141,7 +141,7 @@ export function EmailPasswordForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full py-3 bg-black hover:bg-muted active:bg-card text-white font-medium text-[13px] tracking-[0.18em] uppercase rounded-md transition shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-60"
+          className="w-full py-3 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-medium text-[13px] tracking-[0.18em] uppercase rounded-md transition shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-60"
         >
           {isSubmitting ? (
             <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -362,7 +362,7 @@ function ForgotPasswordLink({ defaultEmail, portal }: { defaultEmail: string; po
                   type="button"
                   disabled={busy}
                   onClick={() => { const inp = document.querySelector('input[name=otp-email]') as HTMLInputElement; if (inp) sendCode(inp.value); }}
-                  className="w-full py-2.5 bg-black hover:bg-card text-white font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
+                  className="w-full py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
                 >
                   {busy ? 'Sending…' : 'Send Recovery Code'}
                 </button>
@@ -393,7 +393,7 @@ function ForgotPasswordLink({ defaultEmail, portal }: { defaultEmail: string; po
                   type="button"
                   disabled={busy || code.length !== 6}
                   onClick={() => verifyCode({ preventDefault: () => {}, stopPropagation: () => {} } as any)}
-                  className="w-full py-2.5 bg-black hover:bg-card text-white font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
+                  className="w-full py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
                 >
                   {busy ? 'Verifying…' : 'Verify Code'}
                 </button>
@@ -444,7 +444,7 @@ function ForgotPasswordLink({ defaultEmail, portal }: { defaultEmail: string; po
                   type="button"
                   disabled={busy}
                   onClick={() => submitNewPassword({ preventDefault: () => {}, stopPropagation: () => {} } as any)}
-                  className="w-full py-2.5 bg-black hover:bg-card text-white font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
+                  className="w-full py-2.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-60"
                 >
                   {busy ? 'Saving…' : 'Set Password & Sign In'}
                 </button>

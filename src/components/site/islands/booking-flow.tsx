@@ -229,7 +229,7 @@ function PrimaryAction({
       type="button"
       {...props}
       className={cn(
-        "flex h-12 w-full items-center justify-center gap-2 rounded-md bg-ink px-6 text-[13px] font-bold uppercase tracking-[0.08em] text-cream transition-colors enabled:hover:bg-gold-deep disabled:cursor-not-allowed disabled:opacity-40",
+        "flex h-12 w-full items-center justify-center gap-2 rounded-md border border-border bg-white px-6 text-[13px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors enabled:hover:border-brand-teal/60 enabled:hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40",
         className,
       )}
     >
@@ -266,7 +266,7 @@ function RadioCircle({ selected }: { selected: boolean }) {
         selected ? "border-gold-deep" : "border-neutral-300 bg-white",
       )}
     >
-      {selected && <span className="h-2.5 w-2.5 rounded-full bg-gold-deep" />}
+      {selected && <span className="h-2.5 w-2.5 rounded-full bg-brand-teal" />}
     </span>
   )
 }
@@ -277,7 +277,7 @@ function CheckSquare({ selected }: { selected: boolean }) {
       aria-hidden="true"
       className={cn(
         "flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border-2 transition-colors",
-        selected ? "border-gold-deep bg-gold-deep" : "border-neutral-300 bg-white",
+        selected ? "border-brand-teal bg-brand-teal" : "border-neutral-300 bg-white",
       )}
     >
       {selected && <CheckIcon className="h-3.5 w-3.5 text-white" strokeWidth={3} />}
@@ -323,10 +323,10 @@ function Stepper({
               aria-hidden="true"
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-full border-2 text-[13px] font-bold transition-colors",
-                done && "border-ink bg-ink text-white",
-                now && "border-gold-deep bg-gold-deep text-white",
+                done && "border-brand-teal bg-brand-teal text-white",
+                now && "border-brand-teal bg-brand-teal text-white",
                 !done && !now && "border-neutral-300 bg-white text-neutral-400",
-                clickable && "cursor-pointer group-hover:border-gold-deep group-hover:bg-gold-deep",
+                clickable && "cursor-pointer group-hover:border-brand-teal group-hover:bg-brand-teal",
               )}
             >
               {done ? <CheckIcon className="h-4 w-4" strokeWidth={3} /> : i + 1}
@@ -2140,7 +2140,7 @@ function TimeAccordion({
                 className={cn(
                   "flex min-h-[44px] items-center rounded-full border px-4 py-2 text-[13.5px] font-semibold transition-colors",
                   active
-                    ? "border-ink bg-ink text-cream"
+                    ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
                     : "border-neutral-300 bg-white text-ink enabled:hover:border-neutral-400",
                 )}
               >
@@ -2243,11 +2243,11 @@ function MonthCalendar({ selectedISO, onSelect }: { selectedISO: string; onSelec
               className={cn(
                 "flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-semibold transition-colors",
                 selected
-                  ? "bg-ink text-cream"
+                  ? "bg-brand-teal text-white"
                   : disabled
                     ? "cursor-not-allowed text-neutral-300"
                     : "text-ink enabled:hover:bg-neutral-100",
-                isToday && !selected && "ring-1 ring-gold-deep",
+                isToday && !selected && "ring-1 ring-brand-teal",
               )}
             >
               {day}
@@ -2734,7 +2734,7 @@ function Confirmation({
         </p>
         <Link
           href="/customer/appointments"
-          className="mt-6 inline-flex h-12 items-center justify-center rounded-md bg-ink px-8 text-[13px] font-bold uppercase tracking-[0.08em] text-cream transition-colors hover:bg-gold-deep"
+          className="mt-6 inline-flex h-12 items-center justify-center rounded-md border border-border bg-white px-8 text-[13px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
         >
           Manage my appointments
         </Link>
@@ -2895,7 +2895,7 @@ function Confirmation({
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <Link
             href="/customer/appointments"
-            className="flex h-12 items-center justify-center rounded-md bg-ink text-[13px] font-bold uppercase tracking-[0.08em] text-cream transition-colors hover:bg-gold-deep"
+            className="flex h-12 items-center justify-center rounded-md border border-border bg-white text-[13px] font-bold uppercase tracking-[0.08em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             Manage my appointments
           </Link>

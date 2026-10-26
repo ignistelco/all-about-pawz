@@ -138,7 +138,7 @@ export default function PrintingSettingsPage() {
 
       <button
         onClick={save} disabled={saving}
-        className="px-5 py-2.5 bg-black text-white text-sm font-semibold rounded hover:opacity-90 disabled:opacity-50"
+        className="px-5 py-2.5 border border-border bg-card text-brand-teal text-sm font-semibold rounded hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
       >
         {saving ? 'Saving…' : 'Save printing settings'}
       </button>

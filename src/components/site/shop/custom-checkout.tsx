@@ -472,7 +472,7 @@ function PaymentInner({
         type="button"
         onClick={() => void pay()}
         disabled={submitting || !stripe || !elements}
-        className="mt-[18px] h-14 w-full rounded-lg border-none bg-[#17191c] text-[16px] font-bold tracking-[0.05em] text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+        className="mt-[18px] h-14 w-full rounded-lg border border-border bg-white text-[16px] font-bold tracking-[0.05em] text-brand-teal transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
       >
         {submitting ? "PROCESSING…" : `PAY ${formatCents(quote.dueCents)}`}
       </button>
@@ -995,7 +995,7 @@ export function CustomCheckout() {
         <PawPrint size={40} className="mx-auto text-[#6b7280]" />
         <h1 className="mt-4 text-[28px] font-bold text-[#17191c]">Your bag is empty</h1>
         <p className="mt-2 text-[14px] text-[#6b7280]">Add a few pawfection favorites, then check out here — one page, no handoffs.</p>
-        <a href="/shop" className="mt-6 inline-block rounded-lg bg-[#17191c] px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-white">
+        <a href="/shop" className="mt-6 inline-block rounded-lg border border-border bg-white px-6 py-3 text-[13px] font-bold tracking-[0.06em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">
           CONTINUE SHOPPING
         </a>
       </div>
@@ -1326,7 +1326,7 @@ export function CustomCheckout() {
                   type="button"
                   onClick={() => void completeGiftCardOrder()}
                   disabled={completingGiftCard}
-                  className="mt-[18px] h-14 w-full rounded-lg border-none bg-[#17191c] text-[16px] font-bold tracking-[0.05em] text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-[18px] h-14 w-full rounded-lg border border-border bg-white text-[16px] font-bold tracking-[0.05em] text-brand-teal disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {completingGiftCard ? "COMPLETING…" : "COMPLETE ORDER — $0.00 DUE"}
                 </button>
@@ -1393,7 +1393,7 @@ export function CustomCheckout() {
                 <button
                   type="button"
                   disabled
-                  className="mt-[18px] h-14 w-full cursor-not-allowed rounded-lg border-none bg-[#17191c] text-[16px] font-bold tracking-[0.05em] text-white opacity-50"
+                  className="mt-[18px] h-14 w-full cursor-not-allowed rounded-lg border border-border bg-white text-[16px] font-bold tracking-[0.05em] text-brand-teal opacity-50"
                 >
                   {quote ? `PAY ${formatCents(quote.dueCents)}` : "PAY"}
                 </button>

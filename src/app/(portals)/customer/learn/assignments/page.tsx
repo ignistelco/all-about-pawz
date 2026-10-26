@@ -127,7 +127,7 @@ function StatusPipeline({ assignment }: { assignment: AssignmentRow }) {
                 i < current
                   ? 'bg-primary'
                   : i === current
-                    ? 'bg-foreground'
+                    ? 'bg-brand-teal'
                     : 'bg-muted-foreground/30',
               )}
             />

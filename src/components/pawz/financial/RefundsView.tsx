@@ -870,7 +870,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               </div>
               <button 
                 onClick={() => setShowIssueModal(false)}
-                className="text-[12px] font-semibold text-foreground hover:bg-black hover:text-white px-2 py-0.5 border border-border cursor-pointer"
+                className="text-[12px] font-semibold text-foreground hover:border-brand-teal/60 hover:bg-brand-teal/5 hover:text-brand-teal px-2 py-0.5 border border-border cursor-pointer"
               >
                 [X]
               </button>

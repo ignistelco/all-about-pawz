@@ -236,7 +236,7 @@ export default function InsurancePage() {
             type="button"
             disabled={busy}
             onClick={() => void fileClaim()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-foreground px-4 text-[12px] font-bold uppercase tracking-wide text-background disabled:opacity-40"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-brand-teal disabled:opacity-40"
           >
             <FilePlus2 className="size-3.5" /> {busy ? 'Filing…' : 'File claim'}
           </button>

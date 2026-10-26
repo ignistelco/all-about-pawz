@@ -158,7 +158,7 @@ export default async function GroomingLocationPage({ params }: Params) {
             </a>
             <Link
               href="/book/appointment"
-              className="flex items-center gap-2 border border-gold-deep/70 bg-cream-deep px-5 py-2.5 text-[10px] font-bold tracking-[0.14em] text-ink hover:bg-gold-deep hover:text-cream"
+              className="flex items-center gap-2 border border-brand-teal/50 bg-white px-5 py-2.5 text-[10px] font-bold tracking-[0.14em] text-brand-teal hover:border-brand-teal hover:bg-brand-teal/5"
             >
               <CalendarDays className="h-3.5 w-3.5" />
               BOOK APPOINTMENT

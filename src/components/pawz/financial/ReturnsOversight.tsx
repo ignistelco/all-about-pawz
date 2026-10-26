@@ -162,7 +162,7 @@ export const ReturnsOversight: React.FC<{ onNavigateSection?: (s: DawgNavSection
         <div className="flex flex-wrap gap-2 mt-4">
           {facetChips.map((c) => (
             <button key={c.id} onClick={() => setFacet(c.id)}
-              className={`px-3 py-1.5 text-xs font-medium border ${facet === c.id ? 'bg-foreground text-background' : 'bg-background'}`}>
+              className={`px-3 py-1.5 text-xs font-medium border ${facet === c.id ? 'bg-brand-teal/10 text-brand-teal' : 'bg-background'}`}>
               {c.label} · {loading ? '…' : (facets[c.id] ?? 0)}
             </button>
           ))}
@@ -289,7 +289,7 @@ export const ReturnsOversight: React.FC<{ onNavigateSection?: (s: DawgNavSection
                     <button
                       onClick={() => void recordTracking(r.id)}
                       disabled={trackBusy === r.id}
-                      className="px-2 py-1 text-[11px] font-medium bg-foreground text-background disabled:opacity-50"
+                      className="px-2 py-1 text-[11px] font-medium border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
                     >
                       {trackBusy === r.id ? 'Saving…' : r.tracking_number ? 'Update tracking' : 'Record tracking'}
                     </button>
@@ -577,7 +577,7 @@ const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) =>
               <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="border px-2 py-1.5" placeholder="e.g. State consumer-law floor" />
             </label>
           </div>
-          <button onClick={createPolicy} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white">Save window</button>
+          <button onClick={createPolicy} className="rounded border border-border bg-card px-3 py-1.5 text-xs font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Save window</button>
         </div>
 
         <div className="border p-4 space-y-3">
@@ -612,7 +612,7 @@ const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) =>
               <textarea value={sellerForm.conditions} onChange={(e) => setSellerForm({ ...sellerForm, conditions: e.target.value })} rows={2} className="border px-2 py-1.5 w-full" placeholder='{"max_value_usd": 25}' />
             </label>
           </div>
-          <button onClick={createSellerRule} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white">Create seller rule</button>
+          <button onClick={createSellerRule} className="rounded border border-border bg-card px-3 py-1.5 text-xs font-semibold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">Create seller rule</button>
         </div>
       </div>
 

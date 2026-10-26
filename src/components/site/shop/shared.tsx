@@ -62,7 +62,7 @@ export function ParentHero({ node }: { node: NavCategory }) {
           hand-selected by our groomers for quality, comfort, and style.
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
-          <Link href="#categories" className="inline-flex items-center justify-center rounded-md bg-[#0A0A0A] px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#000000]">
+          <Link href="#categories" className="inline-flex items-center justify-center rounded-md border border-border bg-white px-5 py-2.5 text-[12px] font-bold tracking-[0.12em] text-brand-teal uppercase transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
             SHOP BY CATEGORY <ChevronRight className="ml-1 inline h-3.5 w-3.5" strokeWidth={2} />
           </Link>
           <Link href="/book" className="btn-ghost">BOOK A GROOM</Link>
@@ -209,7 +209,7 @@ export function SiblingTabs({ nodes, currentPath, parentPath, parentLabel }: {
         href={parentPath}
         className={`shrink-0 border px-3.5 py-1.5 text-[10px] font-bold tracking-[0.08em] uppercase transition-colors ${
           currentPath === parentPath
-            ? "border-[#0A0A0A] bg-[#0A0A0A] text-white"
+            ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
             : "border-ink/15 bg-white text-ink-soft hover:border-[#F05A24] hover:bg-[#FDE6DE] hover:text-[#0A0A0A]"
         }`}
       >
@@ -222,7 +222,7 @@ export function SiblingTabs({ nodes, currentPath, parentPath, parentLabel }: {
           aria-current={n.path === currentPath ? "page" : undefined}
           className={`shrink-0 border px-3.5 py-1.5 text-[10px] font-bold tracking-[0.08em] uppercase transition-colors ${
             n.path === currentPath
-              ? "border-[#0A0A0A] bg-[#0A0A0A] text-white"
+              ? "border-brand-teal bg-brand-teal/10 text-brand-teal"
               : "border-ink/15 bg-white text-ink-soft hover:border-[#F05A24] hover:bg-[#FDE6DE] hover:text-[#0A0A0A]"
           }`}
         >

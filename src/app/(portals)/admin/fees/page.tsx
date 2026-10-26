@@ -121,7 +121,7 @@ export default function FeesPage() {
         </div>
         <button
           onClick={() => setShowForm((v) => !v)}
-          className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer"
+          className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer"
         >
           {showForm ? <X className="size-4" /> : <Plus className="size-4" />} Add Fee Schedule
         </button>
@@ -222,7 +222,7 @@ export default function FeesPage() {
             <button
               onClick={submit}
               disabled={saving}
-              className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[13px] font-semibold cursor-pointer disabled:opacity-50"
             >
               {saving ? 'Saving…' : 'Save fee schedule'}
             </button>

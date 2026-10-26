@@ -314,7 +314,7 @@ export default function ProductsPage({
             setEditing(null);
             setShowForm(true);
           }}
-          className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold"
+          className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-sm font-semibold"
         >
           + Add Product
         </button>
@@ -341,7 +341,7 @@ export default function ProductsPage({
               setPage(1);
             }}
             className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
-              sourceFilter === f.id ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+              sourceFilter === f.id ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {f.label}
@@ -791,13 +791,13 @@ function ProductForm({
                 {tags.map((t) => (
                   <span
                     key={t}
-                    className="inline-flex items-center gap-1 rounded-full bg-ink text-white px-2.5 py-1 text-xs font-medium"
+                    className="inline-flex items-center gap-1 rounded-full bg-brand-teal/10 text-brand-teal px-2.5 py-1 text-xs font-medium"
                   >
                     {t}
                     <button
                       type="button"
                       onClick={() => removeTag(t)}
-                      className="ml-1 hover:text-red-300 cursor-pointer"
+                      className="ml-1 hover:text-red-600 cursor-pointer"
                       aria-label={`Remove tag ${t}`}
                     >
                       ✕
@@ -820,7 +820,7 @@ function ProductForm({
               <button
                 type="button"
                 onClick={addTag}
-                className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold cursor-pointer"
+                className="px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-sm font-semibold cursor-pointer"
               >
                 Add
               </button>
@@ -910,7 +910,7 @@ function ProductForm({
                           onClick={() => toggleFilterValue(section.query_param, v.slug)}
                           className={`px-3 py-1.5 rounded-full text-sm border transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-black ${
                             active
-                              ? 'bg-black text-white border-black font-semibold'
+                              ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/40 font-semibold'
                               : 'bg-white text-foreground border-border hover:border-black'
                           }`}
                         >
@@ -1278,7 +1278,7 @@ function ProductForm({
                 supplier_reorder_url: form.supplier_reorder_url,
               })
             }
-            className="px-6 py-2 bg-ink text-white rounded-lg text-sm font-semibold"
+            className="px-6 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-sm font-semibold"
           >
             {product ? 'Save Changes' : 'Create Product'}
           </button>

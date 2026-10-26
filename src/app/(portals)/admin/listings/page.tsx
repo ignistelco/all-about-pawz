@@ -247,7 +247,7 @@ export default function ListingsPage() {
                             <button
                               onClick={() => decide(l, formFor.action)}
                               disabled={busy || (formFor.action === 'reject' && !reason.trim())}
-                              className="px-3 py-1.5 bg-foreground text-background rounded-lg text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
+                              className="px-3 py-1.5 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 rounded-lg text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
                             >
                               {busy ? 'Recording…' : formFor.action === 'reject' ? 'Record rejection' : 'Record suppression'}
                             </button>

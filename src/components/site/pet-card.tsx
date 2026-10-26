@@ -184,8 +184,8 @@ export function PetCard({
       title="Upload pet photo"
       className={
         isCustomer
-          ? 'absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-gold-deep text-white shadow ring-2 ring-cream hover:bg-gold'
-          : 'absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900 text-white shadow ring-2 ring-white hover:bg-zinc-700'
+          ? 'absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-brand-teal text-white shadow ring-2 ring-cream hover:bg-brand-teal/85'
+          : 'absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand-teal text-white shadow ring-2 ring-white hover:bg-brand-teal/85'
       }
     >
       <Camera size={isCustomer ? 11 : 9} weight="bold" />

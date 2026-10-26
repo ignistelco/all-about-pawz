@@ -370,7 +370,7 @@ function CustomerIntelligencePanel({ crmId }: { crmId: string }) {
             <button
               onClick={applySuggested}
               disabled={applying}
-              className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-foreground text-background hover:opacity-90 disabled:opacity-40 cursor-pointer"
+              className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
             >
               {applying ? 'Applying…' : 'Apply Suggested Stage'}
             </button>
@@ -2138,7 +2138,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 if (onOpenNewAppointment) onOpenNewAppointment();
                 else setActiveQuickAction('new_appointment');
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-black hover:bg-muted text-white text-[13px] tabular-nums font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 text-[13px] tabular-nums font-semibold uppercase tracking-wider transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New Appointment</span>
@@ -2510,7 +2510,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <button
                   onClick={saveLeadInfo}
                   disabled={leadSaving || !crmId}
-                  className="px-3 py-1.5 text-[12px] font-semibold rounded-md bg-foreground text-background hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  className="px-3 py-1.5 text-[12px] font-semibold rounded-md border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-40 cursor-pointer"
                 >
                   {leadSaving ? 'Saving…' : leadSavedTick ? 'Saved ✓' : 'Save Lead Info'}
                 </button>

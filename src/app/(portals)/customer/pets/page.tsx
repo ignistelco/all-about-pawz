@@ -400,7 +400,7 @@ export default function CustomerPetsPage() {
           </p>
           <Button
             asChild
-            className="mt-5 h-10 rounded-lg bg-ink px-5 text-[12px] font-bold uppercase tracking-[0.12em] text-white hover:bg-ink-soft"
+            className="mt-5 h-10 rounded-lg border border-border bg-card px-5 text-[12px] font-bold uppercase tracking-[0.12em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             <Link href="/access-customer">Sign in</Link>
           </Button>
@@ -428,7 +428,7 @@ export default function CustomerPetsPage() {
         {petList.length > 0 && (
           <Button
             onClick={openAdd}
-            className="h-10 rounded-lg bg-ink px-4 text-[12px] font-bold text-white hover:bg-ink-soft"
+            className="h-10 rounded-lg border border-border bg-card px-4 text-[12px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             <Plus className="size-3.5" />
             Add a pet
@@ -471,7 +471,7 @@ export default function CustomerPetsPage() {
           </p>
           <Button
             onClick={openAdd}
-            className="mt-5 h-11 rounded-lg bg-ink px-6 text-[12px] font-bold uppercase tracking-[0.12em] text-white hover:bg-ink-soft"
+            className="mt-5 h-11 rounded-lg border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.12em] text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             <Plus className="size-3.5" />
             Add your first pup
@@ -869,7 +869,7 @@ export default function CustomerPetsPage() {
             <Button
               onClick={submit}
               disabled={saving}
-              className="h-10 rounded-lg bg-ink text-[12px] font-bold text-white hover:bg-ink-soft"
+              className="h-10 rounded-lg border border-border bg-card text-[12px] font-bold text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5"
             >
               {saving && <Loader2 className="size-3.5 animate-spin" />}
               {editingPet ? 'Save changes' : 'Add pet'}

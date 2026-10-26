@@ -279,7 +279,7 @@ export default function SellersPage() {
               key={s}
               onClick={() => setStatus(s)}
               className={`px-3 py-1.5 rounded-md text-[12px] font-medium capitalize cursor-pointer ${
-                status === s ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+                status === s ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {s}{s !== 'all' && counts[s as keyof Counts] > 0 ? ` (${counts[s as keyof Counts]})` : ''}
@@ -289,7 +289,7 @@ export default function SellersPage() {
           <button
             onClick={() => setStatus('reactivations')}
             className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
-              status === 'reactivations' ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+              status === 'reactivations' ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
             title="Suspended or closed sellers who were previously approved — the reactivation population"
           >
