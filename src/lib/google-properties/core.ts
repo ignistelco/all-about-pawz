@@ -10,13 +10,15 @@
 //     kind, DISTINCT from an auth failure and from a no-access 403:
 //     a project that has not enabled an API is an honest recorded
 //     state ("disabled"), not an error to retry or a credential to
-//     doubt. The four property APIs (Content for Shopping, Search
-//     Console, Analytics Admin, Analytics Data) start out disabled
-//     in the platform's Cloud project; each consumer lights up the
-//     moment its API is enabled, with no code change.
-//   - response parsers for each API (productstatuses incl. issue
-//     extraction, searchanalytics rows, sitemap entries, GA4
-//     account summaries + report rows)
+//     doubt. The property APIs (Search Console, Analytics Admin,
+//     Analytics Data) start out disabled in the platform's Cloud
+//     project; each consumer lights up the moment its API is
+//     enabled, with no code change. (Merchant Center product sync
+//     lives in lib/google-merchant on the Merchant API v1 — it
+//     reuses this module's error classification and the same
+//     credential gate.)
+//   - response parsers for each API (searchanalytics rows, sitemap
+//     entries, GA4 account summaries + report rows)
 //   - property selection (which Search Console property / GA4
 //     property is this platform's, when discovery lists several)
 //   - the per-leg isolation runner: one leg's failure never blocks
@@ -33,12 +35,10 @@
 // Scopes, bases, windows
 // ---------------------------------------------------------------------------
 
-export const GOOGLE_MERCHANT_SCOPE = "https://www.googleapis.com/auth/content"
 export const GOOGLE_SEARCH_CONSOLE_SCOPE =
   "https://www.googleapis.com/auth/webmasters.readonly"
 export const GOOGLE_GA4_SCOPE = "https://www.googleapis.com/auth/analytics.readonly"
 
-export const MERCHANT_API_BASE = "https://shoppingcontent.googleapis.com/content/v2.1"
 export const SEARCH_CONSOLE_API_BASE = "https://searchconsole.googleapis.com/webmasters/v3"
 export const GA4_ADMIN_API_BASE = "https://analyticsadmin.googleapis.com/v1beta"
 export const GA4_DATA_API_BASE = "https://analyticsdata.googleapis.com/v1beta"
@@ -53,28 +53,23 @@ export const SEARCH_CONSOLE_WINDOW_DAYS = 7
 // GA4 headline reporting: the trailing 30 days ending yesterday.
 export const GA4_WINDOW_DAYS = 30
 
-// Productstatuses page size (the list API's max) and a hard page cap
-// so a pathological merchant account cannot run the cron forever:
-// 200 pages × 250 = 50,000 products, far past the current catalog.
-export const MERCHANT_PAGE_SIZE = 250
-export const MERCHANT_MAX_PAGES = 200
-
-export const PROPERTY_LEGS = ["merchant", "search_console", "ga4"] as const
+export const PROPERTY_LEGS = ["search_console", "ga4"] as const
 export type PropertyLeg = (typeof PROPERTY_LEGS)[number]
 
 // ---------------------------------------------------------------------------
 // Seeded account/property ids — the platform's own, supplied by the
-// owner (Merchant Center + GA4, 2026-10-25). These are IDENTIFIERS,
-// not credentials. Enablement lands in stages (the GA4 Data API was
-// live while the Analytics Admin API was still SERVICE_DISABLED),
-// so discovery cannot be the only path to an id: precedence is
+// owner (GA4, 2026-10-25). These are IDENTIFIERS, not credentials.
+// Enablement lands in stages (the GA4 Data API was live while the
+// Analytics Admin API was still SERVICE_DISABLED), so discovery
+// cannot be the only path to an id: precedence is
 //   app_settings value  →  these known defaults  →  API discovery
 // An app_settings value always wins; discovery, when its API is
 // enabled, refreshes and stores. The defaults are the floor that
-// lets a live API's leg run before its discovery API exists.
+// lets a live API's leg run before its discovery API exists. (The
+// Merchant account/data-source ids seed the same way, in
+// lib/google-merchant.)
 // ---------------------------------------------------------------------------
 
-export const KNOWN_MERCHANT_ACCOUNT_ID = "5879428613"
 export const KNOWN_GA4_PROPERTY_ID = "554711589"
 export const KNOWN_GA4_ACCOUNT_ID = "408499060"
 
@@ -159,119 +154,6 @@ export function classifyGoogleApiError(
   if (httpStatus === 403) return { kind: "no_access", detail }
   if (httpStatus >= 500) return { kind: "transient", detail }
   return { kind: "fatal", detail }
-}
-
-// ---------------------------------------------------------------------------
-// Merchant Center — Content API for Shopping
-// ---------------------------------------------------------------------------
-
-/** The REST id of a product is channel:contentLanguage:targetCountry:
- *  offerId (e.g. online:en:US:my-slug). The platform's feed emits
- *  <g:id> = the product slug, so the offer id IS the slug: strip the
- *  first three segments and re-join the rest (an offer id may itself
- *  contain colons). Ids with fewer segments pass through unchanged. */
-export function offerIdFromProductId(productId: string): string {
-  const parts = String(productId || "").split(":")
-  if (parts.length <= 3) return String(productId || "")
-  return parts.slice(3).join(":")
-}
-
-export type MerchantIssue = {
-  code: string
-  servability: string
-  resolution: string
-  description: string
-  detail: string | null
-  attributeName: string | null
-}
-
-export type MerchantProductStatus = {
-  merchantAccountId: string
-  productId: string
-  offerId: string
-  title: string | null
-  destination: string | null
-  approvalStatus: string
-  issues: MerchantIssue[]
-}
-
-/** accounts/authinfo → the merchant ids the credential can see.
- *  The first is the account the sync resolves to (a platform has one
- *  Merchant Center account; an aggregator view would list several
- *  and the first remains the deterministic choice, recorded in
- *  app_settings so later runs never re-decide). */
-export function parseMerchantAuthInfo(json: unknown): string[] {
-  const root = (json ?? {}) as {
-    accountIdentifiers?: { merchantId?: unknown }[]
-  }
-  if (!Array.isArray(root.accountIdentifiers)) return []
-  return root.accountIdentifiers
-    .map((a) => String(a?.merchantId ?? "").trim())
-    .filter(Boolean)
-}
-
-type DestinationStatus = { destination?: unknown; status?: unknown }
-
-/** One productstatuses resource → the persisted row shape. The
- *  approval that matters for the shopping feed is the "Shopping"
- *  destination ("ShoppingAds" is the fallback when a product is
- *  only in ads); issues are the itemLevelIssues verbatim, reduced
- *  to the fields the admin read shows. */
-export function parseMerchantProductStatus(
-  resource: unknown,
-  merchantAccountId: string,
-): MerchantProductStatus | null {
-  const r = (resource ?? {}) as {
-    productId?: unknown
-    title?: unknown
-    destinationStatuses?: DestinationStatus[]
-    itemLevelIssues?: Record<string, unknown>[]
-  }
-  const productId = String(r.productId ?? "").trim()
-  if (!productId) return null
-  const destinations = Array.isArray(r.destinationStatuses) ? r.destinationStatuses : []
-  const chosen =
-    destinations.find((d) => String(d?.destination) === "Shopping") ??
-    destinations.find((d) => String(d?.destination) === "ShoppingAds") ??
-    destinations[0]
-  const issues: MerchantIssue[] = (Array.isArray(r.itemLevelIssues) ? r.itemLevelIssues : []).map(
-    (issue) => ({
-      code: String(issue?.code ?? ""),
-      servability: String(issue?.servability ?? ""),
-      resolution: String(issue?.resolution ?? ""),
-      description: String(issue?.description ?? ""),
-      detail: issue?.detail != null ? String(issue.detail) : null,
-      attributeName: issue?.attributeName != null ? String(issue.attributeName) : null,
-    }),
-  )
-  return {
-    merchantAccountId,
-    productId,
-    offerId: offerIdFromProductId(productId),
-    title: r.title != null ? String(r.title) : null,
-    destination: chosen ? String(chosen.destination ?? "") || null : null,
-    approvalStatus: chosen ? String(chosen.status ?? "") || "unknown" : "unknown",
-    issues,
-  }
-}
-
-export function parseMerchantProductStatusesPage(json: unknown): {
-  statuses: MerchantProductStatus[]
-  nextPageToken: string | null
-  // merchantAccountId is filled by the caller (the page body does not
-  // carry it); parse with a placeholder and stamp after.
-} {
-  const root = (json ?? {}) as { resources?: unknown[]; nextPageToken?: unknown }
-  const resources = Array.isArray(root.resources) ? root.resources : []
-  const statuses: MerchantProductStatus[] = []
-  for (const resource of resources) {
-    const parsed = parseMerchantProductStatus(resource, "")
-    if (parsed) statuses.push(parsed)
-  }
-  return {
-    statuses,
-    nextPageToken: root.nextPageToken != null ? String(root.nextPageToken) || null : null,
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -547,9 +429,6 @@ export function parseGa4LandingReport(json: unknown): Ga4LandingRow[] {
 // Natural keys — the upsert identities. A re-pull of the same window
 // produces the same keys, so ON CONFLICT updates in place.
 // ---------------------------------------------------------------------------
-
-export const merchantStatusKey = (merchantAccountId: string, productId: string): string =>
-  `${merchantAccountId}\n${productId}`
 
 export const scDailyKey = (property: string, page: string, date: string): string =>
   `${property}\n${page}\n${date}`

@@ -1,12 +1,13 @@
 import "server-only"
 
 // ---------------------------------------------------------------------------
-// Google property consumers — server side: Merchant Center (Content
-// API for Shopping), Search Console, and GA4 (Analytics Admin +
-// Data). All three read Google's view of the platform back into the
-// platform's own tables: what the XML feed cannot tell us (per-
-// product approval + issues), how search actually performs (per
-// page/day), and how traffic converts (GA4 headline commerce).
+// Google property consumers — server side: Search Console and GA4
+// (Analytics Admin + Data). Both read Google's view of the platform
+// back into the platform's own tables: how search actually performs
+// (per page/day) and how traffic converts (GA4 headline commerce).
+// Merchant Center product sync is NOT here: it lives in
+// lib/google-merchant on the Merchant API v1 (the legacy Content
+// API leg that used to ride this module was removed with it).
 //
 // THE credential gate is the google-indexing gate
 // (lib/google-indexing/client.ts → resolveGoogleIndexingConfig):
@@ -18,26 +19,25 @@ import "server-only"
 // Probe-gated, the step-7/8 pattern: the tables are migration
 // record 20261200 (RECORD ONLY until the coordinator applies it).
 // Every leg probes to_regclass and reports skipped until its
-// tables exist. And the four property APIs start out NOT ENABLED
-// in the Cloud project: they answer 403 SERVICE_DISABLED, which
-// classifies (core.ts) as its own honest state — status
-// "disabled", recorded per leg, never retried in a hot loop and
-// never mistaken for a credential failure. The moment an API is
-// enabled, its leg lights up on the next daily run with no code
-// change: discovery resolves the account/property, stores the ids
-// in app_settings, and the pulls begin.
+// tables exist. And the property APIs start out NOT ENABLED in the
+// Cloud project: they answer 403 SERVICE_DISABLED, which classifies
+// (core.ts) as its own honest state — status "disabled", recorded
+// per leg, never retried in a hot loop and never mistaken for a
+// credential failure. The moment an API is enabled, its leg lights
+// up on the next daily run with no code change: discovery resolves
+// the property, stores the ids in app_settings, and the pulls begin.
 //
 // Resolved ids (self-populating, one gate): precedence is
 // app_settings → the owner's known ids (core.ts KNOWN_* — the
-// Merchant account and GA4 property/account the owner supplied)
-// → API discovery, which stores what it finds in app_settings
-// (google.merchant_account_id / google.search_console_property /
-// google.ga4_property_id / google.ga4_account_id). The seed
-// matters because enablement lands in stages: the GA4 Data API
-// was live while the Analytics Admin API was still disabled, so
-// the GA4 leg runs on the seeded property and treats Admin-API
-// discovery as a non-fatal probe (it also self-heals the stored
-// account id when the Admin API lights up).
+// GA4 property/account the owner supplied) → API discovery,
+// which stores what it finds in app_settings
+// (google.search_console_property / google.ga4_property_id /
+// google.ga4_account_id). The seed matters because enablement lands
+// in stages: the GA4 Data API was live while the Analytics Admin
+// API was still disabled, so the GA4 leg runs on the seeded
+// property and treats Admin-API discovery as a non-fatal probe (it
+// also self-heals the stored account id when the Admin API lights
+// up).
 // ---------------------------------------------------------------------------
 
 import { pgExec, pgQuery } from "@/lib/pg"
@@ -51,14 +51,9 @@ import {
   GA4_ADMIN_API_BASE,
   GA4_DATA_API_BASE,
   GOOGLE_GA4_SCOPE,
-  GOOGLE_MERCHANT_SCOPE,
   GOOGLE_SEARCH_CONSOLE_SCOPE,
   KNOWN_GA4_ACCOUNT_ID,
   KNOWN_GA4_PROPERTY_ID,
-  KNOWN_MERCHANT_ACCOUNT_ID,
-  MERCHANT_API_BASE,
-  MERCHANT_MAX_PAGES,
-  MERCHANT_PAGE_SIZE,
   PROPERTY_LEGS,
   SEARCH_CONSOLE_API_BASE,
   classifyGoogleApiError,
@@ -66,8 +61,6 @@ import {
   parseGa4AccountSummaries,
   parseGa4DailyReport,
   parseGa4LandingReport,
-  parseMerchantAuthInfo,
-  parseMerchantProductStatusesPage,
   parseScSearchAnalytics,
   parseScSites,
   parseScSitemaps,
@@ -79,7 +72,6 @@ import {
   type ClassifiedGoogleError,
   type Ga4DailyRow,
   type Ga4LandingRow,
-  type MerchantProductStatus,
   type PropertyLeg,
   type ScDailyRow,
   type ScSitemap,
@@ -165,7 +157,6 @@ async function googleJson(
 // ---------------------------------------------------------------------------
 
 export type PropertyTables = {
-  merchant: boolean
   searchConsoleDaily: boolean
   searchConsoleSitemaps: boolean
   ga4Daily: boolean
@@ -174,7 +165,6 @@ export type PropertyTables = {
 }
 
 const NO_TABLES: PropertyTables = {
-  merchant: false,
   searchConsoleDaily: false,
   searchConsoleSitemaps: false,
   ga4Daily: false,
@@ -185,8 +175,7 @@ const NO_TABLES: PropertyTables = {
 export async function propertyTablesInstalled(): Promise<PropertyTables> {
   try {
     const rows = await pgQuery<Record<string, string | null>>(
-      `SELECT to_regclass('public.google_merchant_product_status') AS merchant,
-              to_regclass('public.google_search_console_daily') AS sc_daily,
+      `SELECT to_regclass('public.google_search_console_daily') AS sc_daily,
               to_regclass('public.google_search_console_sitemaps') AS sc_sitemaps,
               to_regclass('public.google_ga4_daily') AS ga4_daily,
               to_regclass('public.google_ga4_landing_pages') AS ga4_landing,
@@ -194,7 +183,6 @@ export async function propertyTablesInstalled(): Promise<PropertyTables> {
     )
     const r = rows[0] ?? {}
     return {
-      merchant: Boolean(r.merchant),
       searchConsoleDaily: Boolean(r.sc_daily),
       searchConsoleSitemaps: Boolean(r.sc_sitemaps),
       ga4Daily: Boolean(r.ga4_daily),
@@ -210,7 +198,6 @@ export async function propertyTablesInstalled(): Promise<PropertyTables> {
 // Resolved ids in app_settings (self-populating, one gate)
 // ---------------------------------------------------------------------------
 
-const SETTING_MERCHANT_ACCOUNT = "google.merchant_account_id"
 const SETTING_SC_PROPERTY = "google.search_console_property"
 const SETTING_GA4_PROPERTY = "google.ga4_property_id"
 const SETTING_GA4_ACCOUNT = "google.ga4_account_id"
@@ -272,45 +259,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
   return out
-}
-
-async function upsertMerchantStatuses(rows: MerchantProductStatus[]): Promise<number> {
-  let written = 0
-  for (const part of chunk(rows, 200)) {
-    const params: unknown[] = []
-    const values = part.map((r, i) => {
-      const b = i * 8
-      params.push(
-        r.merchantAccountId,
-        r.productId,
-        r.offerId,
-        r.title,
-        r.destination,
-        r.approvalStatus,
-        JSON.stringify(r.issues),
-        r.issues.length,
-      )
-      return `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}::jsonb, $${b + 8}, now(), now(), now())`
-    })
-    await pgQuery(
-      `INSERT INTO google_merchant_product_status
-         (merchant_account_id, product_id, offer_id, title, destination,
-          approval_status, issues, issue_count, pulled_at, created_at, updated_at)
-       VALUES ${values.join(", ")}
-       ON CONFLICT (merchant_account_id, product_id) DO UPDATE SET
-         offer_id = EXCLUDED.offer_id,
-         title = EXCLUDED.title,
-         destination = EXCLUDED.destination,
-         approval_status = EXCLUDED.approval_status,
-         issues = EXCLUDED.issues,
-         issue_count = EXCLUDED.issue_count,
-         pulled_at = now(),
-         updated_at = now()`,
-      params,
-    )
-    written += part.length
-  }
-  return written
 }
 
 async function upsertScDaily(property: string, rows: ScDailyRow[]): Promise<number> {
@@ -431,91 +379,7 @@ async function upsertGa4Landing(propertyId: string, rows: Ga4LandingRow[]): Prom
 }
 
 // ---------------------------------------------------------------------------
-// Leg 1 — Merchant Center: per-product approval status + issues.
-// The XML feed stays the submission path; this leg reads back what
-// the feed can never report: Google's own verdict per product.
-// ---------------------------------------------------------------------------
-
-type LegContext = { sa: ServiceAccount; tables: PropertyTables }
-
-async function runMerchantLeg(ctx: LegContext): Promise<LegResult> {
-  const leg: PropertyLeg = "merchant"
-  if (!ctx.tables.merchant) {
-    return { leg, status: "skipped", rowsUpserted: 0, detail: "table_not_installed" }
-  }
-  try {
-    let merchantId = resolveSeededId(
-      await readSetting(SETTING_MERCHANT_ACCOUNT),
-      KNOWN_MERCHANT_ACCOUNT_ID,
-    )
-    if (!merchantId) {
-      const authInfo = await googleJson(
-        ctx.sa,
-        [GOOGLE_MERCHANT_SCOPE],
-        `${MERCHANT_API_BASE}/accounts/authinfo`,
-      )
-      const ids = parseMerchantAuthInfo(authInfo)
-      if (ids.length === 0) {
-        return {
-          leg,
-          status: "error",
-          rowsUpserted: 0,
-          detail:
-            "no_access: the service account sees no Merchant Center account (accounts/authinfo returned none)",
-        }
-      }
-      merchantId = ids[0]
-      await writeSetting(
-        SETTING_MERCHANT_ACCOUNT,
-        merchantId,
-        "Google Merchant Center account id (auto-discovered via Content API authinfo)",
-      )
-    }
-
-    let pageToken: string | null = null
-    let pages = 0
-    let total = 0
-    let approved = 0
-    let disapproved = 0
-    let truncated = false
-    do {
-      const url =
-        `${MERCHANT_API_BASE}/${encodeURIComponent(merchantId)}/productstatuses` +
-        `?maxResults=${MERCHANT_PAGE_SIZE}` +
-        (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "")
-      const pageJson = await googleJson(ctx.sa, [GOOGLE_MERCHANT_SCOPE], url)
-      const page = parseMerchantProductStatusesPage(pageJson)
-      const rows = page.statuses.map((s) => ({ ...s, merchantAccountId: merchantId }))
-      total += await upsertMerchantStatuses(rows)
-      for (const r of rows) {
-        if (r.approvalStatus === "approved") approved += 1
-        else if (r.approvalStatus === "disapproved" || r.approvalStatus === "not_approved") {
-          disapproved += 1
-        }
-      }
-      pageToken = page.nextPageToken
-      pages += 1
-      if (pageToken && pages >= MERCHANT_MAX_PAGES) {
-        truncated = true
-        pageToken = null
-      }
-    } while (pageToken)
-
-    return {
-      leg,
-      status: "ok",
-      rowsUpserted: total,
-      detail:
-        `merchant=${merchantId} statuses=${total} approved=${approved} disapproved=${disapproved}` +
-        (truncated ? ` truncated_at_${MERCHANT_MAX_PAGES}_pages` : ""),
-    }
-  } catch (e) {
-    return legError(leg, e)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Leg 2 — Search Console: per page/day search analytics for the
+// Leg 1 — Search Console: per page/day search analytics for the
 // trailing window + the property's sitemap states (submitted vs
 // downloaded, errors) recorded alongside.
 // ---------------------------------------------------------------------------
@@ -595,7 +459,7 @@ async function runSearchConsoleLeg(ctx: LegContext): Promise<LegResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Leg 3 — GA4: the headline commerce/traffic report (sessions,
+// Leg 2 — GA4: the headline commerce/traffic report (sessions,
 // users, conversions, revenue by date) + top landing pages.
 // ---------------------------------------------------------------------------
 
@@ -717,7 +581,7 @@ async function runGa4Leg(ctx: LegContext): Promise<LegResult> {
 }
 
 // ---------------------------------------------------------------------------
-// The daily sync — all three legs, isolated (one leg's failure,
+// The daily sync — both legs, isolated (one leg's failure,
 // disabled state, or missing tables never blocks the others), every
 // outcome recorded.
 // ---------------------------------------------------------------------------
@@ -753,7 +617,6 @@ export async function runGooglePropertiesSync(): Promise<GooglePropertiesSyncSum
     },
   })
   const settled = await settleLegs<LegResult>([
-    wrap("merchant", runMerchantLeg),
     wrap("search_console", runSearchConsoleLeg),
     wrap("ga4", runGa4Leg),
   ])
@@ -790,19 +653,12 @@ export type GooglePropertiesStatus = {
   projectId: string | null
   tables: PropertyTables
   resolved: {
-    merchantAccountId: string | null
     searchConsoleProperty: string | null
     ga4PropertyId: string | null
     ga4AccountId: string | null
   }
   reachability: Record<PropertyLeg, ApiReachability>
   stats: {
-    merchant: {
-      total: number
-      approved: number
-      disapproved: number
-      latestPullAt: string | null
-    } | null
     searchConsole: {
       rows: number
       latestDate: string | null
@@ -817,10 +673,6 @@ export async function getGooglePropertiesStatus(): Promise<GooglePropertiesStatu
   const config = await resolveGoogleIndexingConfig()
   const tables = await propertyTablesInstalled()
   const resolved = {
-    merchantAccountId: resolveSeededId(
-      await readSetting(SETTING_MERCHANT_ACCOUNT),
-      KNOWN_MERCHANT_ACCOUNT_ID,
-    ),
     searchConsoleProperty: await readSetting(SETTING_SC_PROPERTY),
     ga4PropertyId: resolveSeededId(
       await readSetting(SETTING_GA4_PROPERTY),
@@ -833,7 +685,6 @@ export async function getGooglePropertiesStatus(): Promise<GooglePropertiesStatu
   }
 
   const reachability: Record<PropertyLeg, ApiReachability> = {
-    merchant: { state: "never_run", detail: null, at: null },
     search_console: { state: "never_run", detail: null, at: null },
     ga4: { state: "never_run", detail: null, at: null },
   }
@@ -865,33 +716,6 @@ export async function getGooglePropertiesStatus(): Promise<GooglePropertiesStatu
       }
     } catch {
       // The recorded state stays never_run — honest when unreadable.
-    }
-  }
-
-  let merchantStats: GooglePropertiesStatus["stats"]["merchant"] = null
-  if (tables.merchant) {
-    try {
-      const rows = await pgQuery<{
-        total: string
-        approved: string
-        disapproved: string
-        latest: string | null
-      }>(
-        `SELECT count(*)::text AS total,
-                count(*) FILTER (WHERE approval_status = 'approved')::text AS approved,
-                count(*) FILTER (WHERE approval_status IN ('disapproved', 'not_approved'))::text AS disapproved,
-                max(pulled_at)::text AS latest
-           FROM google_merchant_product_status`,
-      )
-      const r = rows[0]
-      merchantStats = {
-        total: Number(r?.total) || 0,
-        approved: Number(r?.approved) || 0,
-        disapproved: Number(r?.disapproved) || 0,
-        latestPullAt: r?.latest ?? null,
-      }
-    } catch {
-      merchantStats = null
     }
   }
 
@@ -946,6 +770,6 @@ export async function getGooglePropertiesStatus(): Promise<GooglePropertiesStatu
     tables,
     resolved,
     reachability,
-    stats: { merchant: merchantStats, searchConsole: scStats, ga4: ga4Stats },
+    stats: { searchConsole: scStats, ga4: ga4Stats },
   }
 }

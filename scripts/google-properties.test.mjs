@@ -1,22 +1,20 @@
 // ---------------------------------------------------------------------------
 // google-properties.test.mjs — automated evidence for the Google
-// property consumers (Merchant Center / Search Console / GA4),
-// against the PURE decision core the daily cron, the three API
-// legs, and the admin status surface are built from:
+// property consumers (Search Console / GA4), against the PURE
+// decision core the daily cron, the API legs, and the admin status
+// surface are built from. (Merchant API v1 sync coverage lives in
+// scripts/google-merchant.test.mjs.)
 //
 //   node --test scripts/google-properties.test.mjs
 //
 //   Classification: a 403 carrying SERVICE_DISABLED is "disabled" —
 //     distinct from an auth failure (401) and from a no-access 403:
-//     the platform's four property APIs answer SERVICE_DISABLED
-//     until the owner enables them, and that state must never read
-//     as a broken credential.
-//   Parsers: productstatuses (approval from the Shopping
-//     destination, item-level issues extracted, the offer id — the
-//     feed's <g:id> slug — recovered from the REST product id,
-//     colons inside an offer id included); Search Console
-//     searchanalytics rows + sitemap entries; GA4 account summaries
-//     and report rows (YYYYMMDD dates -> ISO).
+//     the platform's property APIs answer SERVICE_DISABLED until
+//     the owner enables them, and that state must never read as a
+//     broken credential.
+//   Parsers: Search Console searchanalytics rows + sitemap
+//     entries; GA4 account summaries and report rows (YYYYMMDD
+//     dates -> ISO).
 //   Selection: the platform's Search Console property (URL-prefix
 //     first, sc-domain second, unverified never) and GA4 property
 //     (one -> it, several -> the brand-named one) resolve
@@ -29,6 +27,8 @@
 //   Gate extension: the indexing JWT builder mints tokens for the
 //     property scopes while its default stays the indexing scope —
 //     one credential gate, scope-parameterized, no second path.
+//     (The merchant sync mints its content-scope token through the
+//     same builder; google-merchant.test.mjs asserts that.)
 //   Seeding: account/property ids resolve app_settings > the
 //     owner's known ids > discovery — the GA4 Data API leg runs on
 //     the seeded property while the Admin API is still disabled,
@@ -40,24 +40,17 @@ import assert from "node:assert/strict"
 
 import {
   GOOGLE_GA4_SCOPE,
-  GOOGLE_MERCHANT_SCOPE,
   GOOGLE_SEARCH_CONSOLE_SCOPE,
   KNOWN_GA4_ACCOUNT_ID,
   KNOWN_GA4_PROPERTY_ID,
-  KNOWN_MERCHANT_ACCOUNT_ID,
   classifyGoogleApiError,
   ga4DailyKey,
   ga4LandingKey,
   ga4Window,
   googleErrorReasons,
-  merchantStatusKey,
-  offerIdFromProductId,
   parseGa4AccountSummaries,
   parseGa4DailyReport,
   parseGa4LandingReport,
-  parseMerchantAuthInfo,
-  parseMerchantProductStatus,
-  parseMerchantProductStatusesPage,
   parseScSearchAnalytics,
   parseScSites,
   parseScSitemaps,
@@ -108,7 +101,7 @@ test("SERVICE_DISABLED is recognized from the message alone (no details block)",
     error: {
       code: 403,
       message:
-        "Content API for Shopping has not been used in project 476841328245 before or it is disabled.",
+        "Search Console API has not been used in project 476841328245 before or it is disabled.",
       status: "PERMISSION_DENIED",
     },
   })
@@ -124,84 +117,6 @@ test("a plain 403 is no_access, a 401 is unauthorized, 429 rate_limited, 5xx tra
   assert.equal(classifyGoogleApiError(429, "slow down").kind, "rate_limited")
   assert.equal(classifyGoogleApiError(503, "backend error").kind, "transient")
   assert.equal(classifyGoogleApiError(400, "bad request").kind, "fatal")
-})
-
-// ------------------------------------------------------------------
-// Merchant Center parsers
-// ------------------------------------------------------------------
-
-test("authinfo yields the merchant ids the credential can see", () => {
-  assert.deepEqual(
-    parseMerchantAuthInfo({
-      accountIdentifiers: [{ merchantId: "1234567" }, { merchantId: 7654321 }],
-    }),
-    ["1234567", "7654321"],
-  )
-  assert.deepEqual(parseMerchantAuthInfo({}), [])
-  assert.deepEqual(parseMerchantAuthInfo(null), [])
-})
-
-test("offer id is the segment after channel:language:country — the feed's <g:id>", () => {
-  assert.equal(offerIdFromProductId("online:en:US:blue-chew-toy"), "blue-chew-toy")
-  assert.equal(offerIdFromProductId("online:en:US:weird:offer:id"), "weird:offer:id")
-  assert.equal(offerIdFromProductId("plain-id"), "plain-id")
-})
-
-const merchantResource = {
-  productId: "online:en:US:blue-chew-toy",
-  title: "Blue Chew Toy",
-  destinationStatuses: [
-    { destination: "ShoppingAds", status: "approved" },
-    { destination: "Shopping", status: "disapproved" },
-  ],
-  itemLevelIssues: [
-    {
-      code: "missing_product_image",
-      servability: "disapproved",
-      resolution: "merchant_action",
-      attributeName: "image link",
-      description: "Missing image",
-      detail: "Upload a product image",
-    },
-    {
-      code: "price_updated",
-      servability: "unaffected",
-      resolution: "merchant_action",
-      description: "Price recently updated",
-    },
-  ],
-}
-
-test("productstatus: Shopping destination wins, issues extracted verbatim", () => {
-  const row = parseMerchantProductStatus(merchantResource, "1234567")
-  assert.equal(row.merchantAccountId, "1234567")
-  assert.equal(row.offerId, "blue-chew-toy")
-  assert.equal(row.destination, "Shopping")
-  assert.equal(row.approvalStatus, "disapproved")
-  assert.equal(row.issues.length, 2)
-  assert.equal(row.issues[0].code, "missing_product_image")
-  assert.equal(row.issues[0].servability, "disapproved")
-  assert.equal(row.issues[0].attributeName, "image link")
-  assert.equal(row.issues[1].detail, null)
-})
-
-test("productstatus page: ShoppingAds fallback, unknown without destinations, page token", () => {
-  const page = parseMerchantProductStatusesPage({
-    nextPageToken: "tok-2",
-    resources: [
-      {
-        productId: "online:en:US:ads-only",
-        destinationStatuses: [{ destination: "ShoppingAds", status: "approved" }],
-      },
-      { productId: "online:en:US:no-destinations" },
-      { title: "no product id — skipped" },
-    ],
-  })
-  assert.equal(page.nextPageToken, "tok-2")
-  assert.equal(page.statuses.length, 2)
-  assert.equal(page.statuses[0].approvalStatus, "approved")
-  assert.equal(page.statuses[0].destination, "ShoppingAds")
-  assert.equal(page.statuses[1].approvalStatus, "unknown")
 })
 
 // ------------------------------------------------------------------
@@ -369,28 +284,28 @@ test("settleLegs: a throwing leg never blocks the others; outcomes stay in leg o
   const ran = []
   const settled = await settleLegs([
     {
-      name: "merchant",
+      name: "alpha",
       run: async () => {
-        ran.push("merchant")
+        ran.push("alpha")
         throw new Error("boom")
       },
     },
     {
-      name: "search_console",
+      name: "beta",
       run: async () => {
-        ran.push("search_console")
+        ran.push("beta")
         return "sc-ok"
       },
     },
     {
-      name: "ga4",
+      name: "gamma",
       run: async () => {
-        ran.push("ga4")
+        ran.push("gamma")
         return "ga4-ok"
       },
     },
   ])
-  assert.deepEqual(ran, ["merchant", "search_console", "ga4"])
+  assert.deepEqual(ran, ["alpha", "beta", "gamma"])
   assert.equal(settled[0].ok, false)
   assert.match(settled[0].error, /boom/)
   assert.deepEqual(
@@ -407,26 +322,6 @@ function upsertAll(store, rows, keyOf) {
   for (const row of rows) store.set(keyOf(row), row)
   return store
 }
-
-test("re-pulling the same merchant statuses updates in place — no duplicates", () => {
-  const store = new Map()
-  const first = parseMerchantProductStatusesPage({ resources: [merchantResource] })
-    .statuses.map((s) => ({ ...s, merchantAccountId: "1234567" }))
-  upsertAll(store, first, (r) => merchantStatusKey(r.merchantAccountId, r.productId))
-  assert.equal(store.size, 1)
-  // Same product, now approved with issues cleared: same key, new values.
-  const fixed = parseMerchantProductStatus(
-    {
-      ...merchantResource,
-      destinationStatuses: [{ destination: "Shopping", status: "approved" }],
-      itemLevelIssues: [],
-    },
-    "1234567",
-  )
-  upsertAll(store, [fixed], (r) => merchantStatusKey(r.merchantAccountId, r.productId))
-  assert.equal(store.size, 1)
-  assert.equal([...store.values()][0].approvalStatus, "approved")
-})
 
 test("re-pulling the same SC / GA4 windows updates in place — no duplicates", () => {
   const sc = new Map()
@@ -474,7 +369,6 @@ test("re-pulling the same SC / GA4 windows updates in place — no duplicates", 
 // ------------------------------------------------------------------
 
 test("seeded ids are the owner's supplied identifiers", () => {
-  assert.equal(KNOWN_MERCHANT_ACCOUNT_ID, "5879428613")
   assert.equal(KNOWN_GA4_PROPERTY_ID, "554711589")
   assert.equal(KNOWN_GA4_ACCOUNT_ID, "408499060")
 })
@@ -482,7 +376,7 @@ test("seeded ids are the owner's supplied identifiers", () => {
 test("resolveSeededId precedence: setting > known default > null", () => {
   assert.equal(resolveSeededId("999", KNOWN_GA4_PROPERTY_ID), "999")
   assert.equal(resolveSeededId(null, KNOWN_GA4_PROPERTY_ID), "554711589")
-  assert.equal(resolveSeededId("  ", KNOWN_MERCHANT_ACCOUNT_ID), "5879428613")
+  assert.equal(resolveSeededId("  ", KNOWN_GA4_PROPERTY_ID), "554711589")
   assert.equal(resolveSeededId(null, null), null)
   assert.equal(resolveSeededId("", ""), null)
 })
@@ -499,7 +393,7 @@ test("scoped JWTs: each property API gets its own scope; the default stays index
   }
   const def = buildServiceAccountJwtParts(sa, NOW.getTime())
   assert.equal(def.claims.scope, GOOGLE_INDEXING_SCOPE)
-  for (const scope of [GOOGLE_MERCHANT_SCOPE, GOOGLE_SEARCH_CONSOLE_SCOPE, GOOGLE_GA4_SCOPE]) {
+  for (const scope of [GOOGLE_SEARCH_CONSOLE_SCOPE, GOOGLE_GA4_SCOPE]) {
     const parts = buildServiceAccountJwtParts(sa, NOW.getTime(), [scope])
     assert.equal(parts.claims.scope, scope)
     assert.equal(parts.claims.iss, sa.clientEmail)

@@ -1,22 +1,27 @@
--- 20261200 — Google property consumers: Merchant Center product
--- statuses, Search Console search analytics + sitemaps, GA4 daily
--- commerce/traffic, and the per-leg sync-run record.
+-- 20261200 — Google property consumers: Search Console analytics
+-- + sitemaps, GA4 daily commerce/traffic, the per-leg sync-run
+-- record, and the Merchant API v1 product-sync ledger
+-- (lib/google-merchant).
 --
 -- RECORD ONLY: per the standing schema rule this file is the
 -- bookkeeping copy. The coordinator applies it to the live Supabase
--- database separately; applying it IS the arming step for the daily
--- sync (the consumers in src/lib/google-properties probe
--- to_regclass per table and report their legs skipped, submitting
--- and storing nothing, until the tables exist).
+-- database separately; applying it IS the arming step for the syncs
+-- (the consumers probe to_regclass per table and report their legs
+-- skipped, submitting and storing nothing, until the tables exist).
 --
--- google_merchant_product_status: one row per (merchant account,
--- product). The XML feed (src/lib/shop/google-feed.ts) remains the
--- submission path; this table is the READ-BACK the feed can never
--- provide — Google's approval verdict per product (approved /
--- disapproved / …) with the item-level issues verbatim as jsonb.
--- offer_id is the feed's <g:id> (the product slug), parsed out of
--- the Content API's channel:language:country:offerId product id.
--- Re-pulls upsert on (merchant_account_id, product_id).
+-- google_merchant_sync_state: the Merchant API v1 sync ledger — one
+-- row per offer_id pushed to the platform's API-input data source
+-- (accounts/5879428613/dataSources/10786941263). offer_id is the
+-- catalog slug, or slug[0:38] + "-" + sha256(slug)[0:8] when the
+-- slug exceeds the API's 50-char offerId limit. content_hash is the
+-- hash of the exact attributes last pushed: the incremental sync
+-- re-pushes only when it differs, and deletes a product input when
+-- its catalog item departs the feed's sellable set. state is
+-- pushed / failed (last_error kept) / deleted.
+--
+-- google_merchant_sync_runs: one row per merchant sync run with
+-- the mode and the counts (inserted / updated / deleted / failed /
+-- skipped) — the run record the admin surface reads.
 --
 -- google_search_console_daily: one row per (property, page, date)
 -- from searchanalytics.query with dimensions [page, date]. The
@@ -33,35 +38,52 @@
 -- per date, plus top landing pages per date — for the trailing 30
 -- days, upserted on (property_id, report_date[, landing_page]).
 --
--- google_property_sync_runs: one row per leg per run (merchant /
--- search_console / ga4) with the outcome — ok, disabled (the API
+-- google_property_sync_runs: one row per properties leg per run
+-- (search_console / ga4) with the outcome — ok, disabled (the API
 -- is not enabled in the Cloud project yet: 403 SERVICE_DISABLED,
 -- an honest recorded state, not a failure), error (with the
 -- classified detail), or skipped (not armed / tables missing).
 -- The admin status surface reads the latest row per leg as the
 -- per-API reachability, so the state is visible without log-diving
 -- and lights up on the first run after an API is enabled.
+--
+-- The merchant seed rows at the bottom record the platform's
+-- Merchant Center account id + API data-source id in app_settings
+-- (google.merchant_account_id / google.merchant_data_source_id) —
+-- identifiers, not credentials; the sync reads them at runtime
+-- with the same values as code-level fallback constants.
 
-CREATE TABLE IF NOT EXISTS public.google_merchant_product_status (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  merchant_account_id text NOT NULL,
-  product_id text NOT NULL,
-  offer_id text NOT NULL,
-  title text,
-  destination text,
-  approval_status text NOT NULL DEFAULT 'unknown',
-  issues jsonb NOT NULL DEFAULT '[]'::jsonb,
-  issue_count integer NOT NULL DEFAULT 0,
-  pulled_at timestamptz NOT NULL DEFAULT now(),
+CREATE TABLE IF NOT EXISTS public.google_merchant_sync_state (
+  offer_id text PRIMARY KEY,
+  catalog_item_id text NOT NULL,
+  content_hash text NOT NULL,
+  state text NOT NULL DEFAULT 'pushed'
+    CHECK (state IN ('pushed', 'failed', 'deleted')),
+  google_product_name text,
+  last_error text,
+  pushed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (merchant_account_id, product_id)
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_google_merchant_status_approval
-  ON public.google_merchant_product_status (merchant_account_id, approval_status);
-CREATE INDEX IF NOT EXISTS idx_google_merchant_status_offer
-  ON public.google_merchant_product_status (offer_id);
+CREATE INDEX IF NOT EXISTS idx_google_merchant_sync_state
+  ON public.google_merchant_sync_state (state);
+
+CREATE TABLE IF NOT EXISTS public.google_merchant_sync_runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  mode text NOT NULL CHECK (mode IN ('full', 'incremental')),
+  inserted integer NOT NULL DEFAULT 0,
+  updated integer NOT NULL DEFAULT 0,
+  deleted integer NOT NULL DEFAULT 0,
+  failed integer NOT NULL DEFAULT 0,
+  skipped integer NOT NULL DEFAULT 0,
+  detail text,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_google_merchant_runs_recent
+  ON public.google_merchant_sync_runs (finished_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.google_search_console_daily (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -128,7 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_google_ga4_landing_date
 CREATE TABLE IF NOT EXISTS public.google_property_sync_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   leg text NOT NULL
-    CHECK (leg IN ('merchant', 'search_console', 'ga4')),
+    CHECK (leg IN ('search_console', 'ga4')),
   status text NOT NULL
     CHECK (status IN ('ok', 'disabled', 'error', 'skipped')),
   detail text,
@@ -140,9 +162,18 @@ CREATE TABLE IF NOT EXISTS public.google_property_sync_runs (
 CREATE INDEX IF NOT EXISTS idx_google_property_runs_leg_recent
   ON public.google_property_sync_runs (leg, finished_at DESC);
 
-ALTER TABLE public.google_merchant_product_status ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.google_merchant_sync_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.google_merchant_sync_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_search_console_daily ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_search_console_sitemaps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_ga4_daily ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_ga4_landing_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_property_sync_runs ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO app_settings (key, value, description, updated_at)
+VALUES
+  ('google.merchant_account_id', '"5879428613"'::jsonb,
+   'Google Merchant Center account id', now()),
+  ('google.merchant_data_source_id', '"10786941263"'::jsonb,
+   'Google Merchant API (v1) primary API-input data source id', now())
+ON CONFLICT (key) DO NOTHING;

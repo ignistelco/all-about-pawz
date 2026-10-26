@@ -20,9 +20,20 @@ import { SITE_URL } from "@/lib/site-url"
 // price) above zero, deduped to one row per slug (cheapest first). The
 // items query is shared-cached for an hour so crawler fetches never fan
 // out against the database.
+//
+// The SAME item set is the catalog source for the Merchant API sync
+// (src/lib/google-merchant): every product the feed serves flows to
+// Google Shopping through the API as well. The loader therefore also
+// carries the fields only the API mapping needs — the catalog item id
+// (the sync ledger's identity), the CJ family key (cj_pid, falling
+// back to family_key — the grouping the PDP/checkout variant bridges
+// use), and every media URL (the primary stays `image`; the rest are
+// the API's additionalImageLinks). One sellable definition, two
+// submission paths — never a forked second query.
 // ---------------------------------------------------------------------------
 
 export type GoogleFeedItem = {
+  id: string
   slug: string
   name: string
   brand: string | null
@@ -33,13 +44,16 @@ export type GoogleFeedItem = {
   shippingCost: number | null
   inStock: boolean
   image: string | null
+  additionalImages: string[]
   barcode: string | null
   categoryName: string | null
+  familyKey: string | null
 }
 
-const getGoogleFeedItems = unstable_cache(
+export const getGoogleFeedItems = unstable_cache(
   async (): Promise<GoogleFeedItem[]> => {
     const rows = await pgQuery<{
+      id: string
       slug: string
       name: string
       brand: string | null
@@ -50,8 +64,10 @@ const getGoogleFeedItems = unstable_cache(
       shipping_cost: string | number | null
       in_stock: boolean
       image: string | null
+      all_images: string[] | null
       barcode: string | null
       category_name: string | null
+      family_key: string | null
     }>(
       `WITH items AS (
          SELECT
@@ -66,6 +82,7 @@ const getGoogleFeedItems = unstable_cache(
            cp.shipping_cost AS shipping_cost,
            COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
            es.barcode AS barcode,
+           COALESCE(ci.metadata->>'cj_pid', ci.metadata->>'family_key') AS family_key,
            ROW_NUMBER() OVER (
              PARTITION BY ci.metadata->>'slug'
              ORDER BY COALESCE(cp.price, es.unit_price) ASC NULLS LAST, ci.created_at DESC
@@ -84,12 +101,16 @@ const getGoogleFeedItems = unstable_cache(
            AND COALESCE(ci.metadata->>'slug', '') <> ''
            AND COALESCE(cp.price, es.unit_price) > 0
        )
-       SELECT i.slug, i.name, i.brand, i.description, i.short_description,
+       SELECT i.id::text AS id, i.slug, i.name, i.brand, i.description, i.short_description,
               i.price, i.compare_at, i.shipping_cost, i.in_stock, i.barcode,
+              i.family_key,
               (SELECT m.url FROM commerce_product_media m
                 WHERE m.catalog_item_id = i.id
                 ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST
                 LIMIT 1) AS image,
+              (SELECT COALESCE(array_agg(m.url ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST), ARRAY[]::text[])
+                 FROM commerce_product_media m
+                WHERE m.catalog_item_id = i.id) AS all_images,
               (SELECT COALESCE(n.display_name, n.name)
                  FROM erp_product_skus es2
                  JOIN product_taxonomy_nodes ptn ON ptn.product_id = es2.product_id AND ptn.is_primary
@@ -101,22 +122,30 @@ const getGoogleFeedItems = unstable_cache(
         ORDER BY i.name`,
       [TENANT_ID()],
     )
-    return rows.map((r) => ({
-      slug: r.slug,
-      name: r.name,
-      brand: r.brand || null,
-      description: r.description || null,
-      shortDescription: r.short_description || null,
-      price: Number(r.price),
-      compareAt: r.compare_at != null ? Number(r.compare_at) : null,
-      shippingCost: r.shipping_cost != null ? Number(r.shipping_cost) : null,
-      inStock: r.in_stock !== false,
-      image: r.image || null,
-      barcode: r.barcode || null,
-      categoryName: r.category_name || null,
-    }))
+    return rows.map((r) => {
+      const image = r.image || null
+      const allImages = Array.isArray(r.all_images) ? r.all_images.filter(Boolean) : []
+      return {
+        id: String(r.id),
+        slug: r.slug,
+        name: r.name,
+        brand: r.brand || null,
+        description: r.description || null,
+        shortDescription: r.short_description || null,
+        price: Number(r.price),
+        compareAt: r.compare_at != null ? Number(r.compare_at) : null,
+        shippingCost: r.shipping_cost != null ? Number(r.shipping_cost) : null,
+        inStock: r.in_stock !== false,
+        image,
+        // Every media URL except the primary (order preserved).
+        additionalImages: allImages.filter((u) => u !== image),
+        barcode: r.barcode || null,
+        categoryName: r.category_name || null,
+        familyKey: r.family_key || null,
+      }
+    })
   },
-  ["google-shopping-feed-items-v1"],
+  ["google-shopping-feed-items-v2"],
   { revalidate: 3600, tags: ["catalog", "google-feed"] },
 )
 

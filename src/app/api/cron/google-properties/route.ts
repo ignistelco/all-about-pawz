@@ -8,13 +8,13 @@ export const maxDuration = 300
 // ---------------------------------------------------------------------------
 // GET /api/cron/google-properties — the daily Google property sync.
 //
-// Three independent legs, one run (lib/google-properties): Merchant
-// Center per-product approval statuses + issues (the read-back the
-// XML feed can never give), Search Console per page/day analytics
-// for the trailing window + sitemap states, and GA4's headline
-// commerce report + top landing pages. One leg's failure never
-// blocks the others; every leg's outcome is recorded in
-// google_property_sync_runs and reported here.
+// Two independent legs, one run (lib/google-properties): Search
+// Console per page/day analytics for the trailing window + sitemap
+// states, and GA4's headline commerce report + top landing pages.
+// One leg's failure never blocks the others; every leg's outcome is
+// recorded in google_property_sync_runs and reported here. (Merchant
+// Center product sync runs on its own cron:
+// /api/cron/google-merchant-sync.)
 //
 // Pre-arming / pre-enablement states are reported honestly, not as
 // failures:
