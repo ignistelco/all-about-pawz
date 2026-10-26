@@ -514,12 +514,16 @@ export async function POST(req: NextRequest) {
       paymentIntent = await getStripe().paymentIntents.create({
         amount: stripeDueCents,
         currency: "usd",
-        // Redirects "always": PayPal / Klarna / Cash App Pay confirm by
-        // sending the buyer to the provider to authenticate and back
-        // to the page's return_url — the unified checkout's whole
-        // point. "never" (the pre-unification value) silently removed
-        // every redirect method from the Elements.
-        automatic_payment_methods: { enabled: true, allow_redirects: "always" },
+        // The shop method set is pinned HERE, at our layer (owner
+        // ruling, same as the checkout attempt engine): card + Link
+        // on; Apple Pay / Google Pay ride the card rails through the
+        // Express Checkout Element. PayPal is NEVER offered — the
+        // merchant PayPal account is PAYEE_ACCOUNT_RESTRICTED — and
+        // neither are the other redirect methods (Klarna / Cash App /
+        // Amazon Pay). automatic_payment_methods is deliberately NOT
+        // used: it would offer whatever the account configuration
+        // enables and drift from this ruling.
+        payment_method_types: ["card", "link"],
         ...(stripeCustomerId
           ? { customer: stripeCustomerId, setup_future_usage: "off_session" }
           : { receipt_email: String(email).toLowerCase() }),

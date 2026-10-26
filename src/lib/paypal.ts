@@ -11,8 +11,11 @@ import "server-only"
 //                 paypal.webhook_id / paypal.env /
 //                 paypal.checkout_enabled
 //   env:          PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET /
-//                 PAYPAL_WEBHOOK_ID / PAYPAL_ENV = "live" | "sandbox" /
-//                 PAYPAL_CHECKOUT_ENABLED
+//                 PAYPAL_WEBHOOK_ID / PAYPAL_ENV = "live" | "sandbox"
+// EXCEPTION: paypal.checkout_enabled (the shopper gate) reads
+// app_settings ONLY and fails closed — no row, or a row other than
+// "true", means shoppers are never offered PayPal. The env var of the
+// same name is not consulted for the gate.
 // Values are NEVER hardcoded; the owner's PayPal app credentials
 // (creds file, "PayPal API" section: Platform Partner App /
 // Client_ID / Secret_key / Webhook URL / Webhook_ID) are placed into
@@ -45,16 +48,18 @@ export function paypalConfig(): PaypalConfig {
     env,
     base: env === "sandbox" ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com",
     enabled: Boolean(clientId && secret),
-    // Shopper-facing kill switch (2026-10-22): the live merchant account
-    // is restricted (PayPal answers PAYEE_ACCOUNT_RESTRICTED), so every
-    // shopper-started PayPal order fails AFTER the shopper has chosen
-    // PayPal — the button renders, the checkout errors. Credentials alone
-    // no longer turn the shopper surfaces on: /api/paypal/config reports
-    // enabled only when PAYPAL_CHECKOUT_ENABLED="true" is also set in the
-    // environment. Set it when the account restriction lifts. The webhook
-    // and capture routes stay armed on `enabled` so in-flight events keep
-    // reconciling either way.
-    checkoutEnabled: process.env.PAYPAL_CHECKOUT_ENABLED === "true",
+    // Shopper-facing gate — FAIL-CLOSED (owner ruling): the live
+    // merchant account is restricted (PayPal answers
+    // PAYEE_ACCOUNT_RESTRICTED), so a shopper-started PayPal order
+    // fails AFTER the shopper has chosen PayPal. The ONLY authority
+    // for the shopper surfaces is the app_settings row
+    // paypal.checkout_enabled, read in resolvePaypalConfig below:
+    // the row must exist and equal "true". A missing row means OFF —
+    // this env-only snapshot therefore reports false, and the env var
+    // PAYPAL_CHECKOUT_ENABLED no longer turns shopper surfaces on.
+    // The webhook and capture routes stay armed on `enabled` so
+    // in-flight events keep reconciling either way.
+    checkoutEnabled: false,
     webhookId: process.env.PAYPAL_WEBHOOK_ID || "",
   }
 }
@@ -68,8 +73,11 @@ const PAYPAL_SETTINGS_KEYS = [
 ] as const
 
 /** The resolved gate: app_settings overlay the env snapshot (cached
- *  5 min, the shipping-settings pattern). A DB outage degrades to the
- *  env snapshot — credentials in env keep working. */
+ *  5 min, the shipping-settings pattern) for CREDENTIALS. The shopper
+ *  gate (checkoutEnabled) fails closed: it is true only when the
+ *  app_settings row paypal.checkout_enabled exists and equals "true";
+ *  a missing row, a false row, or a DB failure all mean PayPal is not
+ *  offered to shoppers. */
 export async function resolvePaypalConfig(): Promise<PaypalConfig> {
   return cached("paypal:config", 5 * 60 * 1000, async () => {
     const base = paypalConfig()
@@ -96,11 +104,15 @@ export async function resolvePaypalConfig(): Promise<PaypalConfig> {
         env,
         base: env === "sandbox" ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com",
         enabled: Boolean(clientId && secret),
-        checkoutEnabled: checkoutRaw != null ? checkoutRaw === "true" : base.checkoutEnabled,
+        // Fail-closed: ONLY an explicit "true" row opens the shopper
+        // gate. Missing row = OFF (never the env fallback).
+        checkoutEnabled: checkoutRaw === "true",
         webhookId: str("paypal.webhook_id") || base.webhookId,
       } satisfies PaypalConfig
     } catch {
-      return base
+      // DB failure: credentials degrade to the env snapshot, but the
+      // shopper gate stays closed.
+      return { ...base, checkoutEnabled: false }
     }
   })
 }
