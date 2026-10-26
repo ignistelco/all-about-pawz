@@ -1879,6 +1879,17 @@ body.lock {
 .pawz-landing {
     padding-bottom: 63px;
   }
+  /* The 63px above is bottom-bar clearance for a PAGE root — it exists so
+     page content can scroll clear of the fixed .mobilebar. The global
+     header's root (.pawz-global-header) is also a .pawz-landing element
+     but wraps ONLY the header, so the same padding landed between the
+     headspacer and the page's first section: a 63px empty white block
+     pushing the hero down under the zip band on mobile (owner screenshot,
+     2026-10-25; measured: header wrap 167px = 104px spacer + 63px of this
+     padding). Header roots take no page clearance. */
+.pawz-landing.pawz-global-header {
+    padding-bottom: 0;
+  }
 .pawz-landing .hero-flat {
     min-height: 520px;
   }
