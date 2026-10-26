@@ -19,7 +19,7 @@ import {
 // per-user settings surfaces (customer Settings, employee HR & Profile).
 //
 // The choice colors the top band + sidebar of the shared portal shell
-// (Sunny, 2026-10-14: White · Black · Blue · Orange · Turquoise — "We
+// (Sunny, 2026-10-14: White · Black · Orange · Turquoise — "We
 // shouldn't force people into a Gray"). It persists on the user's account
 // through the session-scoped /api/account/theme route — never local state —
 // and "Saved" shows only after the server confirms, at which point the
