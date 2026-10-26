@@ -150,9 +150,11 @@ function AddressField() {
 // mode (the research's gesture-safe pattern: details are collected
 // first; the attempt + intent are created inside the confirm handler
 // and confirmed against the server quote for the WALLET's address).
-// Wallets ride the card rails — there is deliberately NO paypal entry
-// here (Stripe's PayPal is not offered to US accounts; PayPal arrives
-// as a custom payment method, seamed below the Payment Element).
+// Wallets ride the card rails — the method set is the owner's ruling:
+// Apple Pay + Google Pay + Link on; PayPal, Klarna and Amazon Pay are
+// NEVER offered (the attempt PaymentIntent is pinned to card + link
+// server-side, and the PayPal custom method below the Payment Element
+// stays gated off while the merchant account is restricted).
 // Unavailability is SURFACED with its reason, never silently hidden.
 // ===========================================================================
 
@@ -175,8 +177,8 @@ function ExpressStripInner({
           applePay: "always",
           googlePay: "always",
           link: "auto",
-          amazonPay: "auto",
-          klarna: "auto",
+          amazonPay: "never",
+          klarna: "never",
         },
       }}
       onReady={({ availablePaymentMethods }) => {

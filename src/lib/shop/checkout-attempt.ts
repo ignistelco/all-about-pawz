@@ -40,9 +40,9 @@ import "server-only"
 // modal, untouched): same line resolution, discount + gift-card
 // semantics, attribution/split writers, destination-charge rule,
 // redemption counting, and alerts — with rated shipping from the
-// quote in place of the baked-in $0, and
-// automatic_payment_methods.allow_redirects = "if_required" per the
-// callback research (redirect only where the method requires it).
+// quote in place of the baked-in $0, and the PaymentIntent's method
+// set pinned to card + Link (owner ruling; wallets ride the card
+// rails — see the create call below).
 // ---------------------------------------------------------------------------
 
 import { createHash, randomBytes } from "node:crypto"
@@ -838,12 +838,16 @@ export async function initCheckoutAttempt(
     paymentIntent = await getStripe().paymentIntents.create({
       amount: stripeDueCents,
       currency: "usd",
-      // Per the callback research: redirect ONLY where the method
-      // requires external interaction (PayPal-family/Klarna/Cash App
-      // authenticate off-page by design); everything else confirms
-      // in the branded page. Never a google_pay type — wallets ride
-      // the card rails through the Express Checkout Element.
-      automatic_payment_methods: { enabled: true, allow_redirects: "if_required" },
+      // The shop method set is pinned HERE, at our layer (owner
+      // ruling): card + Link on; Apple Pay / Google Pay ride the card
+      // rails through the Express Checkout Element (never a google_pay
+      // type). PayPal is NEVER offered on this checkout — the merchant
+      // PayPal account is PAYEE_ACCOUNT_RESTRICTED — and neither are
+      // Klarna / Cash App / Amazon Pay. automatic_payment_methods is
+      // deliberately NOT used: it offers whatever the account's
+      // payment method configuration enables, so the method set would
+      // drift with dashboard state instead of this ruling.
+      payment_method_types: ["card", "link"],
       ...(stripeCustomerId
         ? { customer: stripeCustomerId, setup_future_usage: "off_session" as const }
         : { receipt_email: sessionEmail }),
