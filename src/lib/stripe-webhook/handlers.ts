@@ -1114,6 +1114,37 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] seller settlements failed:", e?.message)
       }
 
+      // 2f. STRIPE TAX TRANSACTION — turn the order's persisted
+      //     Stripe Tax calculation (quote-time, stamped into the
+      //     order's fulfillment_snapshot.tax) into its tax
+      //     TRANSACTION now that the order is finalized paid: the
+      //     record filing reports from. Runs on EVERY finalization
+      //     and converges on the persisted transaction stamp, so
+      //     re-drives create exactly one transaction; orders with
+      //     no calculation (pre-wiring orders, zero-base orders)
+      //     skip by the decision in checkout-tax-core. Failure-
+      //     isolated like the other steps, logged loudly — a
+      //     missing tax transaction is a filing defect, never a
+      //     reason to strand a payment. The gift-card and PayPal
+      //     finalize paths run the same ensure as their twin step.
+      try {
+        const { ensureOrderTaxTransaction } = await import("@/lib/shop/checkout-tax")
+        const { sellerQueryFnForPgClient } = await import("@/lib/sellers/order-split")
+        await withPg(async (c) => {
+          const res = await ensureOrderTaxTransaction(
+            sellerQueryFnForPgClient(c as any),
+            { tenantId: TENANT_ID(), orderId: String(commerceOrderId) },
+          )
+          if (res.recorded) {
+            console.log(
+              `[stripe/webhook] tax transaction: order=${commerceOrderId} txn=${res.transactionId || res.reason || ""}`,
+            )
+          }
+        })
+      } catch (e: any) {
+        console.error("[stripe/webhook] tax transaction failed:", e?.message)
+      }
+
       // 3. Decrement inventory + log fulfillment event.
       // Claim-gated (step 7): only the finalization that flipped the
       // order runs these. The decrement ALSO dedupes on its source

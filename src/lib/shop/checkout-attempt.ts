@@ -55,6 +55,7 @@ import { pgQueryStrict } from "@/lib/pg"
 import { buildCheckoutQuote, type CheckoutQuoteInput } from "@/lib/shop/checkout-quote"
 import type { CheckoutQuote } from "@/lib/shop/checkout-quote-core"
 import { attemptDecisionFor } from "@/lib/shop/checkout-quote-core"
+import { destinationTaxHoldbackCents } from "@/lib/shop/checkout-tax-core"
 import { ATTEMPT_TTL_MS, stateFromPaymentIntentStatus, type CheckoutState } from "@/lib/shop/checkout-state"
 import { recordShopRedemption } from "@/lib/shop/promo"
 import { sendOrderReceipt } from "@/lib/email"
@@ -223,6 +224,28 @@ async function ensureSettlementsForGiftCardOrder(orderId: string): Promise<void>
   }
 }
 
+/** The tax twin of the two convergence helpers above: create the
+ *  order's Stripe Tax transaction from its persisted calculation —
+ *  a gift-card-paid order owes filing records exactly like a
+ *  card-paid one. Idempotent (ensureOrderTaxTransaction checks the
+ *  persisted transaction stamp first) and failure-isolated. */
+async function ensureTaxTransactionForGiftCardOrder(orderId: string): Promise<void> {
+  try {
+    const { ensureOrderTaxTransaction } = await import("@/lib/shop/checkout-tax")
+    const { pgQuery } = await import("@/lib/pg")
+    const res = await ensureOrderTaxTransaction(
+      async (sql, params) =>
+        (await pgQuery(sql, params as any[])) as Record<string, unknown>[],
+      { tenantId: TENANT_ID, orderId },
+    )
+    if (res.recorded) {
+      console.log(`[shop/checkout] tax transaction recorded: order=${orderId} txn=${res.transactionId || res.reason || ""}`)
+    }
+  } catch (e: any) {
+    console.error("[shop/checkout] tax transaction failed:", e?.message)
+  }
+}
+
 /** Finalize a gift-card-only order (the card covers the whole total,
  *  so there is no Stripe payment): the same paid-flip + debit +
  *  receipt the unified intent route runs, driven entirely from the
@@ -242,6 +265,7 @@ async function finalizeGiftCardOnlyOrder(
       // is retried by any later finalize.
       await ensurePlanForGiftCardOrder(orderId)
       await ensureSettlementsForGiftCardOrder(orderId)
+      await ensureTaxTransactionForGiftCardOrder(orderId)
       return { ok: true }
     }
     const meta = (row.metadata || {}) as any
@@ -254,10 +278,15 @@ async function finalizeGiftCardOnlyOrder(
     await redeemGiftCardForOrder(orderId)
     await ensurePlanForGiftCardOrder(orderId)
     await ensureSettlementsForGiftCardOrder(orderId)
+    await ensureTaxTransactionForGiftCardOrder(orderId)
     try {
       const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
       await enrollCustomer({ email: ctx.email, source: "purchase" })
     } catch { /* best-effort, same as the webhook */ }
+    const snapTax = (meta.fulfillment_snapshot?.tax || {}) as {
+      behavior?: string
+      tax_cents?: number | null
+    }
     await sendOrderReceipt({
       customerId: ctx.customerId || undefined,
       email: ctx.email,
@@ -266,7 +295,10 @@ async function finalizeGiftCardOnlyOrder(
       items: items.map((oi: any) => ({ name: oi.name, qty: oi.quantity, price: oi.unitPrice })),
       subtotal: fmt(Math.round(parseFloat(String((row as any).total_amount || "0").replace(/[^0-9.]/g, "")) * 100) || 0),
       shipping: "See order details",
-      tax: "Included",
+      tax:
+        snapTax.behavior === "exclusive" && snapTax.tax_cents != null
+          ? fmt(snapTax.tax_cents)
+          : "Included",
       total: String((row as any).total_amount || ""),
       orderId,
     }).catch((e: any) => console.error("[shop/checkout] gift-card receipt failed:", e?.message))
@@ -389,7 +421,31 @@ export async function createCheckoutOrderRecord(input: {
       seller_id: l.sellerId,
       group_key: l.groupKey,
     })),
-    tax: { tax_cents: quote.taxCents, behavior: quote.taxBehavior, basis_zip: quote.taxBasisZip },
+    // The order's TAX RECORD (Stripe Tax): the calculation id
+    // finalization turns into the tax transaction filing reports
+    // from, plus the per-line jurisdiction breakdown reporting
+    // attributes per seller. Persisted from the ACCEPTED quote —
+    // never recomputed from mutable records. transaction_id /
+    // transaction_reference are stamped at finalization by
+    // ensureOrderTaxTransaction (lib/shop/checkout-tax.ts).
+    tax: {
+      tax_cents: quote.taxCents,
+      behavior: quote.taxBehavior,
+      source: quote.taxSource,
+      basis_zip: quote.taxBasisZip,
+      calculation_id: quote.taxCalculationId,
+      transaction_id: null,
+      shipping_tax_cents: quote.shippingTaxCents,
+      shipping_jurisdictions: quote.shippingTaxJurisdictions,
+      lines: quote.taxLines.map((l) => ({
+        product_id: l.productId,
+        seller_id: l.sellerId,
+        amount_cents: l.amountCents,
+        tax_cents: l.taxCents,
+        tax_code: l.taxCode,
+        jurisdictions: l.jurisdictions,
+      })),
+    },
   }
 
   const commerceOrder = (await repo.create("commerce_orders", {
@@ -730,6 +786,16 @@ export async function initCheckoutAttempt(
   // -- Destination charge (single attributed seller only — the same
   //    decided money model as the hosted + intent routes; a gift-card
   //    tender keeps the order on the direct charge).
+  //    The fee resolves on the PRE-TAX total (merchandise − discount
+  //    + shipping): that is the seller's settlement basis exactly, and
+  //    it is what totalCents meant before tax could be added on top.
+  //    Under EXCLUSIVE tax behavior the platform additionally holds
+  //    the order's tax back in the application fee (the PI metadata
+  //    records the holdback; the order stamp keeps recording the
+  //    pure commission), so the seller's transfer is exactly their
+  //    settlement net and the tax never leaves the platform balance.
+  const preTaxTotalCents = Math.max(0, subtotalCents - discountCents + quote.shippingCents)
+  const orderTaxHoldbackCents = destinationTaxHoldbackCents(quote.taxBehavior, quote.taxCents)
   let destinationCharge: SellerDestinationCharge | null = null
   if (commerceOrder?.id && attributedSellerId && giftCardAppliedCents === 0 && stripeDueCents > 0 && stripeDueCents === totalCents) {
     try {
@@ -741,7 +807,7 @@ export async function initCheckoutAttempt(
       destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
         tenantId: TENANT_ID,
         sellerId: attributedSellerId,
-        amountCents: totalCents,
+        amountCents: preTaxTotalCents,
       })
     } catch (e: any) {
       console.error("[shop/checkout] destination charge resolution failed:", e?.message)
@@ -750,7 +816,7 @@ export async function initCheckoutAttempt(
   }
   const destIntent = destinationCharge
     ? buildDestinationChargeIntentPayload({
-        amountCents: totalCents,
+        amountCents: stripeDueCents,
         applicationFeeCents: destinationCharge.applicationFeeCents,
         destinationAccountId: destinationCharge.destinationAccountId,
         tenantId: TENANT_ID,
@@ -759,6 +825,7 @@ export async function initCheckoutAttempt(
         description: `Order ${orderId} — All About Pawz`,
       })
     : null
+  const destTaxHoldbackCents = destinationCharge ? orderTaxHoldbackCents : 0
 
   const giftCardOnly = quote.giftCardOnly
   let paymentIntent: Stripe.PaymentIntent | null = null
@@ -781,7 +848,16 @@ export async function initCheckoutAttempt(
         ? { customer: stripeCustomerId, setup_future_usage: "off_session" as const }
         : { receipt_email: sessionEmail }),
       ...(destIntent
-        ? { application_fee_amount: destIntent.application_fee_amount, transfer_data: destIntent.transfer_data }
+        ? {
+            // The marketplace commission PLUS the exclusive-tax
+            // holdback (0 under inclusive behavior): Stripe keeps
+            // both on the platform balance; only the commission is
+            // the seller's fee — the holdback is the tax the
+            // platform remits, recorded on the PI metadata and the
+            // order's tax record.
+            application_fee_amount: (destIntent.application_fee_amount ?? 0) + destTaxHoldbackCents,
+            transfer_data: destIntent.transfer_data,
+          }
         : {}),
       description: destIntent?.description || `Order ${orderId} — All About Pawz`,
       metadata: {
@@ -799,6 +875,7 @@ export async function initCheckoutAttempt(
           ? { gift_card_applied_cents: String(giftCardAppliedCents), gift_card_last4: giftCardRow.cardNumber.slice(-4) }
           : {}),
         ...(destIntent ? destIntent.metadata : {}),
+        ...(destTaxHoldbackCents > 0 ? { tax_holdback_cents: String(destTaxHoldbackCents) } : {}),
       },
     })
 
@@ -873,7 +950,12 @@ export async function initCheckoutAttempt(
       items: orderItems.map((oi) => ({ name: oi.name, qty: oi.quantity, price: oi.unitPrice })),
       subtotal: fmt(subtotalCents),
       shipping: isPickup ? "Pickup at the salon" : fmt(quote.shippingCents),
-      tax: quote.taxCents != null ? `Included (${fmt(quote.taxCents)})` : "Included in prices",
+      tax:
+        quote.taxCents != null
+          ? quote.taxBehavior === "exclusive"
+            ? fmt(quote.taxCents)
+            : `Included (${fmt(quote.taxCents)})`
+          : "Included in prices",
       total: fmt(totalCents),
       ...(shippingAddress ? { shipTo: shippingAddress } : {}),
       orderId,

@@ -232,10 +232,140 @@ export const TaxesView: React.FC<TaxesViewProps> = ({ onNavigateSection }) => {
         </div>
       </div>
 
+      {/* STRIPE TAX — the shop checkout's tax engine: status +
+          registrations from Stripe, collections from our own paid
+          orders' tax records (/api/admin/taxes/stripe). */}
+      <StripeTaxPanel />
+
       {/* TAX FORMS — payroll_tax_forms via fin_view_tax_forms (the forms
           themselves are produced by the payroll engine, BL-3). Sellers'
           1099-Ks are issued by Stripe for Connect payouts. */}
       <TaxFormsPanel />
+    </div>
+  );
+};
+
+type StripeTaxSummary = {
+  configured: boolean;
+  status: string | null;
+  provider: string | null;
+  taxBehavior: string | null;
+  defaultTaxCode: string | null;
+  headOffice: { line1: string; city: string; state: string; postalCode: string; country: string } | null;
+  registrations: { id: string; country: string; state: string | null; type: string | null; activeFrom: string | null; expiresAt: string | null }[];
+  collectedByState: { state: string; taxCents: number; orders: number }[];
+  collectedTotalCents: number;
+  ordersWithTaxRecord: number;
+  ordersWithTransaction: number;
+};
+
+const fmtCents = (c: number) => `$${(c / 100).toFixed(2)}`;
+
+const StripeTaxPanel: React.FC = () => {
+  const [summary, setSummary] = useState<StripeTaxSummary | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/taxes/stripe', { cache: 'no-store' });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Failed to load');
+        setSummary(d as StripeTaxSummary);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : 'Failed to load');
+      }
+    })();
+  }, []);
+
+  return (
+    <div className="border border-border bg-card p-6 shadow-card-md space-y-4">
+      <div className="border-b border-border pb-3">
+        <span className="font-medium text-[11px] uppercase tracking-wider text-muted-foreground">Checkout Tax Engine</span>
+        <h3 className="font-display text-md font-semibold tracking-tight text-foreground mt-0.5">Stripe Tax — Shop Checkout</h3>
+        <p className="text-[11px] text-muted-foreground mt-1 max-w-3xl">
+          Sales tax on shop orders is calculated by Stripe Tax at quote time, against the customer&apos;s delivery
+          address (pickup orders at the head-office address), and recorded per order for filing. The rules above
+          govern the POS register only. Registrations are legal filings — they are created in Stripe as nexus
+          accrues in a state, and Stripe Tax collects only where a registration is active.
+        </p>
+      </div>
+      {err && <p className="text-[12px] text-destructive">{err}</p>}
+      {summary === null && !err ? (
+        <p className="text-[12px] text-muted-foreground">Loading Stripe Tax status…</p>
+      ) : summary && !summary.configured ? (
+        <p className="text-[12px] text-muted-foreground">Stripe is not configured — checkout tax cannot be calculated until the Stripe keys are set.</p>
+      ) : summary ? (
+        <div className="space-y-5">
+          <div className="flex flex-wrap gap-x-8 gap-y-2 text-[12px]">
+            <span>Status: <strong className="uppercase">{summary.status || '—'}</strong></span>
+            <span>Behavior: <strong className="uppercase">{summary.taxBehavior || '—'}</strong>
+              <span className="text-muted-foreground"> (prices {summary.taxBehavior === 'exclusive' ? 'exclude tax; it is added at checkout' : 'include tax'})</span></span>
+            <span>Default tax code: <strong>{summary.defaultTaxCode || '—'}</strong></span>
+            <span>Head office: <strong>{summary.headOffice ? `${summary.headOffice.city}, ${summary.headOffice.state} ${summary.headOffice.postalCode}` : '—'}</strong></span>
+            <span>Collected to date: <strong>{fmtCents(summary.collectedTotalCents)}</strong>
+              <span className="text-muted-foreground"> across {summary.ordersWithTaxRecord} taxed order{summary.ordersWithTaxRecord === 1 ? '' : 's'} ({summary.ordersWithTransaction} with a filing transaction)</span></span>
+          </div>
+
+          <div>
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Registrations</h4>
+            {summary.registrations.length === 0 ? (
+              <p className="text-[12px] text-muted-foreground">No Stripe Tax registrations yet — tax is collected nowhere until the first registration is created in Stripe.</p>
+            ) : (
+              <div className="overflow-x-auto border border-border">
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="bg-muted/40 text-left">
+                      <th className="p-3 border-r border-border">Jurisdiction</th>
+                      <th className="p-3 border-r border-border">Type</th>
+                      <th className="p-3 border-r border-border">Active From</th>
+                      <th className="p-3">Expires</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.registrations.map((r) => (
+                      <tr key={r.id} className="border-t border-border">
+                        <td className="p-3 border-r border-border font-semibold">{r.state ? `${r.state} · ` : ''}{r.country}</td>
+                        <td className="p-3 border-r border-border">{(r.type || '—').replace(/_/g, ' ')}</td>
+                        <td className="p-3 border-r border-border tabular-nums">{r.activeFrom ? new Date(r.activeFrom).toLocaleDateString() : '—'}</td>
+                        <td className="p-3 tabular-nums">{r.expiresAt ? new Date(r.expiresAt).toLocaleDateString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Collected by State (paid orders)</h4>
+            {summary.collectedByState.length === 0 ? (
+              <p className="text-[12px] text-muted-foreground">No tax collected yet — per-state totals appear here as taxed orders are paid.</p>
+            ) : (
+              <div className="overflow-x-auto border border-border">
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="bg-muted/40 text-left">
+                      <th className="p-3 border-r border-border">State</th>
+                      <th className="p-3 border-r border-border text-right">Tax Collected</th>
+                      <th className="p-3 text-right">Orders</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.collectedByState.map((s) => (
+                      <tr key={s.state} className="border-t border-border">
+                        <td className="p-3 border-r border-border font-semibold">{s.state}</td>
+                        <td className="p-3 border-r border-border text-right tabular-nums">{fmtCents(s.taxCents)}</td>
+                        <td className="p-3 text-right tabular-nums">{s.orders}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

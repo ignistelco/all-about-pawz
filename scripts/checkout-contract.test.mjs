@@ -17,9 +17,11 @@
 //     ANY charged-input change (items, address, code, selection,
 //     totals) → a different revision; the attempt decision retrieves
 //     an open attempt at the same revision and never a superseded
-//     one; tax wobble does NOT stale a quote (taxCents is excluded
-//     from the revision by construction — the payload type has no
-//     tax field).
+//     one. Since the Stripe Tax wiring, taxCents + taxBehavior are
+//     INSIDE the revision (the tax figure is engine-computed money
+//     the customer pays or the platform remits, recorded for
+//     filing), so a tax change stales a quote like any other
+//     charged change — proven below and in checkout-tax.test.mjs.
 //   State machine (research §7.1): paid derives ONLY from a server
 //   read of payment_intent.succeeded; processing is pending, never
 //   success or failure; a fresh intent is collecting, a fallen-back
@@ -122,6 +124,8 @@ const basePayload = {
   subtotalCents: 1110,
   discountCents: 111,
   shippingCents: 695,
+  taxCents: 152,
+  taxBehavior: "inclusive",
   giftCardAppliedCents: 0,
   totalCents: 1694,
   dueCents: 1694,
@@ -150,6 +154,8 @@ test("revision: any charged-input change moves the revision (stale detection)", 
     { selections: [{ groupKey: "house@38119", rateKey: "ups|next-day-air", cents: 2995 }] },
     { shippingCents: 1495, totalCents: 2494, dueCents: 2494 },
     { deliveryMethod: "pickup", address: null, shippingCents: 0, totalCents: 999, dueCents: 999 },
+    { taxCents: 200 },
+    { taxBehavior: "exclusive" },
   ]
   for (const m of mutations) {
     assert.notEqual(quoteRevisionFor({ ...basePayload, ...m }), a, `mutation must stale the quote: ${JSON.stringify(m)}`)

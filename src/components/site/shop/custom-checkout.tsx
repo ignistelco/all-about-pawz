@@ -596,9 +596,9 @@ function SummaryRail({ quote, quoteBusy }: { quote: CheckoutQuote | null; quoteB
             {quote
               ? quote.taxCents != null
                 ? `${formatCents(quote.taxCents)} `
-                : "Included in prices"
+                : "Calculated once your address is in"
               : "—"}
-            {quote && quote.taxCents != null && <span className="text-[11px] text-[#6b7280]">(included in prices)</span>}
+            {quote && quote.taxCents != null && quote.taxBehavior === "inclusive" && <span className="text-[11px] text-[#6b7280]">(included in prices)</span>}
           </span>
         </div>
         <div className="mt-2 flex justify-between border-t pt-3 text-[17px] font-extrabold" style={{ borderColor: "#cfd6cf" }}>

@@ -181,6 +181,21 @@ async function ensureSettlementsForOrder(orderId: string): Promise<void> {
   }
 }
 
+async function ensureTaxTransactionForOrder(orderId: string): Promise<void> {
+  try {
+    const { ensureOrderTaxTransaction } = await import("@/lib/shop/checkout-tax")
+    const res = await ensureOrderTaxTransaction(
+      async (sql, params) => (await pgQuery(sql, params as any[])) as Record<string, unknown>[],
+      { tenantId: TENANT_ID, orderId },
+    )
+    if (res.recorded) {
+      console.log(`[shop/checkout/paypal] tax transaction recorded: order=${orderId} txn=${res.transactionId || res.reason || ""}`)
+    }
+  } catch (e: any) {
+    console.error("[shop/checkout/paypal] tax transaction failed:", e?.message)
+  }
+}
+
 /** Finalize a VERIFIED PayPal capture — the same composition the
  *  gift-card finalize runs (checkout-attempt.ts): guarded paid flip
  *  + ledger + gift-card debit (inside finalizeQuickOrderPaid), then
@@ -200,6 +215,7 @@ export async function finalizePaypalOrder(
   })
   await ensurePlanForOrder(orderId)
   await ensureSettlementsForOrder(orderId)
+  await ensureTaxTransactionForOrder(orderId)
   if (!finalized.alreadyPaid) {
     try {
       const { enrollCustomer } = await import("@/lib/auth/enroll-customer")

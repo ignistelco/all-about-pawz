@@ -22,11 +22,14 @@ import "server-only"
 //   discount  — resolveShopDiscount (enterprise promotions/coupons)
 //   gift card — validateGiftCardForCheckout (a tender, after discount
 //               and shipping; debited only at paid time)
-//   tax       — the business's calculate-tax edge function (the same
-//               engine the bag's estimate uses), called server-side
-//               for the delivery ZIP. Prices are tax-INCLUSIVE, so
-//               the figure is the included portion, shown as its own
-//               line per the owner's acceptance criteria.
+//   tax       — Stripe Tax (lib/shop/checkout-tax.ts), calculated
+//               server-side against the full delivery address
+//               (pickup: the head-office address). The account's
+//               tax_behavior, read from Stripe Tax settings at
+//               runtime, decides whether the figure is the included
+//               portion of the total (inclusive) or an amount added
+//               on top (exclusive). An unanswered engine FAILS the
+//               quote — no checkout ever charges without its tax.
 //
 // The result is stamped with a revision (checkout-quote-core). The
 // attempt endpoint recomputes this quote from the raw inputs and
@@ -44,6 +47,8 @@ import { hasFreeShipping } from "@/lib/shipping-club"
 import { getDefaultShipFrom } from "@/lib/shipping/ship-from"
 import { shippoRates, type ShippoRate } from "@/lib/shippo"
 import { resolveLineSellers, type LineSeller } from "@/lib/sellers/order-split"
+import { TaxEngineError, calculateQuoteTax } from "@/lib/shop/checkout-tax"
+import type { QuoteTaxResult } from "@/lib/shop/checkout-tax-core"
 import {
   classifyServiceTier,
   computeQuoteTotals,
@@ -59,9 +64,6 @@ import {
 
 const TENANT_ID = resolveTenantId()
 const QUOTE_TTL_MS = 15 * 60 * 1000
-/** The salon ZIP — the estimate basis until a delivery ZIP exists
- *  (same fallback the bag's tax estimate uses). */
-const SALON_ZIP = "38119"
 const HOUSE_SELLER_NAME = "All About Pawz"
 
 export type CheckoutQuoteInput = {
@@ -183,31 +185,6 @@ function normalizeRates(rates: ShippoRate[]): QuoteRateOption[] {
   return [...byKey.values()].sort(
     (a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier] || a.cents - b.cents,
   )
-}
-
-/** The included-tax portion of an amount for a ZIP, from the
- *  business's own calculate-tax edge function (TaxJar-backed; the
- *  same call the bag's client estimate makes). Null when the engine
- *  doesn't answer — the quote still renders its tax line, honestly
- *  amount-less, rather than inventing a figure. */
-async function includedTaxFor(amountCents: number, zip: string): Promise<{ taxCents: number; source: string } | null> {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!base || !anon || amountCents <= 0) return null
-  try {
-    const res = await fetch(`${base}/functions/v1/calculate-tax`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: anon },
-      body: JSON.stringify({ zip, subtotal: amountCents / 100 }),
-      signal: AbortSignal.timeout(8000),
-    })
-    if (!res.ok) return null
-    const d = await res.json()
-    if (typeof d?.tax_amount !== "number" || !(d.tax_amount > 0)) return null
-    return { taxCents: Math.round(d.tax_amount * 100), source: String(d.source || "edge") }
-  } catch {
-    return null
-  }
 }
 
 export async function buildCheckoutQuote(input: CheckoutQuoteInput): Promise<CheckoutQuoteResult> {
@@ -387,17 +364,59 @@ export async function buildCheckoutQuote(input: CheckoutQuoteInput): Promise<Che
     }
   }
 
+  // --- Tax (Stripe Tax): calculated on the discounted lines + the
+  // charged shipping, against the full delivery address (pickup:
+  // the head-office address the engine resolves). An unanswered
+  // engine fails the quote (TaxEngineError → 503) — a checkout that
+  // cannot compute tax never charges without it. The one null-tax
+  // state is a SHIP quote with no delivery address yet: display
+  // only, never chargeable — the attempt endpoint requires the
+  // address, recomputes WITH tax, and the revision lock forces the
+  // taxed quote on the shopper before any money moves.
+  let tax: QuoteTaxResult | null = null
+  if (isPickup || input.address) {
+    try {
+      tax = await calculateQuoteTax({
+        lines: lines.map((l) => ({
+          productId: l.productId,
+          catalogItemId: l.catalogItemId,
+          sellerId: sellerIdOf(l.productId),
+          quantity: l.quantity,
+          lineTotalCents: (l.unitCents ?? 0) * l.quantity,
+        })),
+        discountCents,
+        shippingCents,
+        delivery: isPickup
+          ? { kind: "pickup" }
+          : {
+              kind: "ship",
+              address: {
+                line1: input.address!.address,
+                line2: input.address!.addressLine2 || "",
+                city: input.address!.city,
+                state: input.address!.state,
+                postalCode: input.address!.postalCode,
+              },
+            },
+      })
+    } catch (e) {
+      if (e instanceof TaxEngineError) {
+        return { ok: false, status: e.status, error: e.message }
+      }
+      throw e
+    }
+  }
+  const taxBasisZip =
+    tax?.basis.postalCode || (/^\d{5}$/.test(toZip) ? toZip : "")
+
   const totals = computeQuoteTotals({
     subtotalCents,
     discountCents,
     shippingCents,
     giftCardBalanceCents: giftCard ? giftCard.balanceCents : null,
+    taxCents: tax?.taxCents ?? 0,
+    taxBehavior: tax?.taxBehavior ?? "inclusive",
   })
-
-  // --- Tax line (included portion; basis = the delivery ZIP when we
-  // have one, else the salon's — the bag estimate's own rule).
-  const taxBasisZip = /^\d{5}$/.test(toZip) ? toZip : SALON_ZIP
-  const tax = totals.totalCents > 0 ? await includedTaxFor(totals.totalCents, taxBasisZip) : null
 
   const now = new Date()
   const revision = quoteRevisionFor({
@@ -421,6 +440,8 @@ export async function buildCheckoutQuote(input: CheckoutQuoteInput): Promise<Che
     subtotalCents,
     discountCents,
     shippingCents,
+    taxCents: tax?.taxCents ?? 0,
+    taxBehavior: tax?.taxBehavior ?? "inclusive",
     giftCardAppliedCents: totals.giftCardAppliedCents,
     totalCents: totals.totalCents,
     dueCents: totals.dueCents,
@@ -502,9 +523,13 @@ export async function buildCheckoutQuote(input: CheckoutQuoteInput): Promise<Che
       shippingComplete,
       shippingWaivedByClub: freeShippingClub && !isPickup && shippingCents === 0 && groups.some((g) => (g.ratedCents ?? 0) > 0),
       taxCents: tax?.taxCents ?? null,
-      taxBehavior: "inclusive",
+      taxBehavior: tax?.taxBehavior ?? "inclusive",
       taxSource: tax?.source ?? null,
       taxBasisZip,
+      taxCalculationId: tax?.calculationId ?? null,
+      taxLines: tax?.lines ?? [],
+      shippingTaxCents: tax?.shippingTaxCents ?? 0,
+      shippingTaxJurisdictions: tax?.shippingJurisdictions ?? [],
       giftCard,
       giftCardRefusal,
       giftCardAppliedCents: totals.giftCardAppliedCents,

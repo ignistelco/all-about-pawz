@@ -473,12 +473,25 @@ export async function stampDestinationChargeFromPaymentIntent(
   const destinationId =
     typeof destination === "string" ? destination : destination?.id
   if (!sellerId || !destinationId) return false
+  // The PI's application_fee_amount can carry the exclusive-tax
+  // holdback (the tax the platform retains to remit — stamped into
+  // the PI metadata at creation by the checkout); the stamp records
+  // the pure marketplace commission, exactly as checkout's own
+  // stamp does, so a repaired order settles identically to an
+  // unrepaired one.
+  const taxHoldbackCents = Math.max(
+    0,
+    Math.trunc(Number(pi.metadata?.tax_holdback_cents || 0) || 0),
+  )
   await stampDestinationChargeOnOrder(client, {
     tenantId,
     orderId,
     sellerId,
     stripeAccountId: String(destinationId),
-    applicationFeeCents: Number(pi.application_fee_amount ?? 0),
+    applicationFeeCents: Math.max(
+      0,
+      Number(pi.application_fee_amount ?? 0) - taxHoldbackCents,
+    ),
   })
   return true
 }

@@ -17,17 +17,26 @@
 // refuses (409) when the recomputed revision differs — a stale tab or
 // a changed bag can never charge a superseded total.
 //
-// TAX POSTURE: shop prices are TAX-INCLUSIVE (Stripe Tax account
-// default, TN head office — the posture every existing surface
-// asserts). The quote therefore carries taxCents as the INCLUDED tax
-// portion of the total (computed by the business's calculate-tax edge
-// function for the delivery ZIP) and renders it as its own line, per
-// the owner's acceptance criteria — it is never ADDED to the total.
-// taxBehavior is carried on the quote so a future exclusive switch
-// flips exactly one place.
+// TAX POSTURE: sales tax is computed by STRIPE TAX inside the
+// quote service (lib/shop/checkout-tax.ts) against the customer's
+// full ship-to address (pickup: the head-office/store address) —
+// there is no other tax engine in this pipeline, and no fallback
+// rate: an unanswered engine fails the quote rather than charging
+// without tax. taxBehavior is read from the account's Stripe Tax
+// settings at runtime: INCLUSIVE (the account's current default)
+// carries taxCents as the included portion of the total, rendered
+// as its own line and never added; EXCLUSIVE adds taxCents on top
+// of the total. Either way taxCents is INSIDE the revision below —
+// tax is real money the customer pays or the platform remits, so a
+// tax change re-locks the attempt like any other charged change.
 // ---------------------------------------------------------------------------
 
 import { createHash } from "node:crypto"
+import type {
+  QuoteTaxLine,
+  TaxBehavior,
+  TaxJurisdictionAmount,
+} from "@/lib/shop/checkout-tax-core"
 
 export type ServiceTier = "ground" | "expedited" | "overnight" | "other"
 
@@ -94,10 +103,33 @@ export type CheckoutQuote = {
   /** True when every ship group has a selected rated option. */
   shippingComplete: boolean
   shippingWaivedByClub: boolean
+  /** The order's tax as Stripe Tax computed it. Null ONLY in the
+   *  pre-address display state of a ship quote (no delivery address
+   *  yet) — a state the attempt endpoint can never charge from: it
+   *  requires the address and recomputes the quote WITH tax, which
+   *  moves the revision and forces the taxed quote on the shopper. */
   taxCents: number | null
-  taxBehavior: "inclusive"
+  /** The behavior the calculation actually used, read from the
+   *  account's Stripe Tax settings at quote time. */
+  taxBehavior: TaxBehavior
   taxSource: string | null
   taxBasisZip: string
+  /** The Stripe Tax calculation behind taxCents (taxcalc_…) —
+   *  persisted on the order so finalization can create the tax
+   *  transaction filing reports from. Null on the engineered zero
+   *  (zero merchandise base) and in the pre-address state. */
+  taxCalculationId: string | null
+  /** Per-line tax + jurisdiction attribution from the calculation's
+   *  breakdown — persisted on the order's tax record so reporting
+   *  can attribute collected tax per seller. Tax is never part of a
+   *  seller's settlement share. */
+  taxLines: QuoteTaxLine[]
+  /** The shipping cost's share of taxCents, kept apart from the
+   *  merchandise lines' tax. */
+  shippingTaxCents: number
+  /** The shipping tax's jurisdiction breakdown (same attribution
+   *  record as the lines'). */
+  shippingTaxJurisdictions: TaxJurisdictionAmount[]
   giftCard: { last4: string; balanceCents: number } | null
   giftCardRefusal: string | null
   giftCardAppliedCents: number
@@ -163,15 +195,24 @@ export function etaLabelFor(days: number | null, from: Date = new Date()): strin
 
 /** The charged-total math — one definition, used by the quote service
  *  and asserted by the contract tests. Gift card is a TENDER applied
- *  after discount and shipping; it never goes below zero and never
- *  exceeds the live balance. */
+ *  after discount, shipping and (exclusive) tax; it never goes below
+ *  zero and never exceeds the live balance. Tax joins the total ONLY
+ *  under exclusive behavior — under inclusive behavior the prices
+ *  already carry it and taxCents is a breakout, never an addition. */
 export function computeQuoteTotals(input: {
   subtotalCents: number
   discountCents: number
   shippingCents: number
   giftCardBalanceCents: number | null
+  taxCents?: number
+  taxBehavior?: TaxBehavior
 }): { totalCents: number; giftCardAppliedCents: number; dueCents: number; giftCardOnly: boolean } {
-  const totalCents = Math.max(0, input.subtotalCents - input.discountCents + input.shippingCents)
+  const exclusiveTaxCents =
+    input.taxBehavior === "exclusive" ? Math.max(0, Math.trunc(input.taxCents || 0)) : 0
+  const totalCents = Math.max(
+    0,
+    input.subtotalCents - input.discountCents + input.shippingCents + exclusiveTaxCents,
+  )
   const giftCardAppliedCents =
     input.giftCardBalanceCents != null ? Math.min(input.giftCardBalanceCents, totalCents) : 0
   const dueCents = totalCents - giftCardAppliedCents
@@ -179,10 +220,13 @@ export function computeQuoteTotals(input: {
 }
 
 /** Canonical revision payload — every input that can change what the
- *  customer pays, plus the charged outputs it produced. Deliberately
- *  EXCLUDES taxCents: under inclusive pricing the tax line is a
- *  breakout of the total, never part of it, so a tax-estimate wobble
- *  can never stale a quote whose charge is unchanged. */
+ *  customer pays, plus the charged outputs it produced. taxCents and
+ *  taxBehavior are INSIDE the payload: since the Stripe Tax wiring,
+ *  the tax figure is computed by a real engine against the delivery
+ *  address, is money the customer pays (exclusive) or the platform
+ *  remits out of the total (inclusive), and is recorded against the
+ *  order for filing — a tax change is a charged change, so it
+ *  re-locks the attempt like any other. */
 export type RevisionPayload = {
   items: { productId: string; quantity: number }[]
   deliveryMethod: "ship" | "pickup"
@@ -194,6 +238,8 @@ export type RevisionPayload = {
   subtotalCents: number
   discountCents: number
   shippingCents: number
+  taxCents: number
+  taxBehavior: TaxBehavior
   giftCardAppliedCents: number
   totalCents: number
   dueCents: number
@@ -224,6 +270,8 @@ export function canonicalRevisionPayload(p: RevisionPayload): string {
     subtotalCents: p.subtotalCents,
     discountCents: p.discountCents,
     shippingCents: p.shippingCents,
+    taxCents: Math.max(0, Math.trunc(p.taxCents || 0)),
+    taxBehavior: p.taxBehavior,
     giftCardAppliedCents: p.giftCardAppliedCents,
     totalCents: p.totalCents,
     dueCents: p.dueCents,
