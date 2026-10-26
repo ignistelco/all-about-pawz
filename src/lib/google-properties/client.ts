@@ -27,11 +27,17 @@ import "server-only"
 // change: discovery resolves the account/property, stores the ids
 // in app_settings, and the pulls begin.
 //
-// Resolved ids (self-populating, one gate): on first successful
-// discovery the leg stores google.merchant_account_id /
-// google.search_console_property / google.ga4_property_id /
-// google.ga4_account_id in app_settings; later runs read them
-// back instead of re-discovering.
+// Resolved ids (self-populating, one gate): precedence is
+// app_settings → the owner's known ids (core.ts KNOWN_* — the
+// Merchant account and GA4 property/account the owner supplied)
+// → API discovery, which stores what it finds in app_settings
+// (google.merchant_account_id / google.search_console_property /
+// google.ga4_property_id / google.ga4_account_id). The seed
+// matters because enablement lands in stages: the GA4 Data API
+// was live while the Analytics Admin API was still disabled, so
+// the GA4 leg runs on the seeded property and treats Admin-API
+// discovery as a non-fatal probe (it also self-heals the stored
+// account id when the Admin API lights up).
 // ---------------------------------------------------------------------------
 
 import { pgExec, pgQuery } from "@/lib/pg"
@@ -47,6 +53,9 @@ import {
   GOOGLE_GA4_SCOPE,
   GOOGLE_MERCHANT_SCOPE,
   GOOGLE_SEARCH_CONSOLE_SCOPE,
+  KNOWN_GA4_ACCOUNT_ID,
+  KNOWN_GA4_PROPERTY_ID,
+  KNOWN_MERCHANT_ACCOUNT_ID,
   MERCHANT_API_BASE,
   MERCHANT_MAX_PAGES,
   MERCHANT_PAGE_SIZE,
@@ -62,6 +71,7 @@ import {
   parseScSearchAnalytics,
   parseScSites,
   parseScSitemaps,
+  resolveSeededId,
   searchConsoleWindow,
   selectGa4Property,
   selectScProperty,
@@ -434,7 +444,10 @@ async function runMerchantLeg(ctx: LegContext): Promise<LegResult> {
     return { leg, status: "skipped", rowsUpserted: 0, detail: "table_not_installed" }
   }
   try {
-    let merchantId = await readSetting(SETTING_MERCHANT_ACCOUNT)
+    let merchantId = resolveSeededId(
+      await readSetting(SETTING_MERCHANT_ACCOUNT),
+      KNOWN_MERCHANT_ACCOUNT_ID,
+    )
     if (!merchantId) {
       const authInfo = await googleJson(
         ctx.sa,
@@ -592,7 +605,17 @@ async function runGa4Leg(ctx: LegContext): Promise<LegResult> {
     return { leg, status: "skipped", rowsUpserted: 0, detail: "table_not_installed" }
   }
   try {
-    let propertyId = await readSetting(SETTING_GA4_PROPERTY)
+    let propertyId = resolveSeededId(
+      await readSetting(SETTING_GA4_PROPERTY),
+      KNOWN_GA4_PROPERTY_ID,
+    )
+    // The leg's subject is the Data API. Discovery (Analytics Admin)
+    // is only a means to a property id — with a seeded id it is a
+    // NON-FATAL probe: its staged enablement stays visible in the
+    // leg detail (admin_api=disabled/ok/…), and when it lights up
+    // the stored account id self-heals from it. An Admin failure
+    // never fails a Data API pull.
+    let adminNote = "admin_api=not_probed"
     if (!propertyId) {
       const summariesJson = await googleJson(
         ctx.sa,
@@ -611,6 +634,7 @@ async function runGa4Leg(ctx: LegContext): Promise<LegResult> {
         }
       }
       propertyId = choice.propertyId
+      adminNote = "admin_api=ok"
       await writeSetting(
         SETTING_GA4_PROPERTY,
         propertyId,
@@ -622,6 +646,29 @@ async function runGa4Leg(ctx: LegContext): Promise<LegResult> {
           choice.accountId,
           "GA4 account id (auto-discovered via Analytics Admin accountSummaries)",
         )
+      }
+    } else {
+      try {
+        const summariesJson = await googleJson(
+          ctx.sa,
+          [GOOGLE_GA4_SCOPE],
+          `${GA4_ADMIN_API_BASE}/accountSummaries?pageSize=200`,
+        )
+        const choice = selectGa4Property(parseGa4AccountSummaries(summariesJson))
+        adminNote = "admin_api=ok"
+        if (choice?.accountId) {
+          const stored = await readSetting(SETTING_GA4_ACCOUNT)
+          if (stored !== choice.accountId) {
+            await writeSetting(
+              SETTING_GA4_ACCOUNT,
+              choice.accountId,
+              "GA4 account id (auto-discovered via Analytics Admin accountSummaries)",
+            )
+          }
+        }
+      } catch (e) {
+        adminNote =
+          e instanceof GoogleApiRequestError ? `admin_api=${e.kind}` : "admin_api=error"
       }
     }
 
@@ -661,7 +708,7 @@ async function runGa4Leg(ctx: LegContext): Promise<LegResult> {
       status: "ok",
       rowsUpserted: dailyWritten + landingWritten,
       detail:
-        `property=${propertyId} window=${startDate}..${endDate} ` +
+        `property=${propertyId} ${adminNote} window=${startDate}..${endDate} ` +
         `daily_rows=${dailyWritten} landing_rows=${landingWritten}`,
     }
   } catch (e) {
@@ -770,10 +817,19 @@ export async function getGooglePropertiesStatus(): Promise<GooglePropertiesStatu
   const config = await resolveGoogleIndexingConfig()
   const tables = await propertyTablesInstalled()
   const resolved = {
-    merchantAccountId: await readSetting(SETTING_MERCHANT_ACCOUNT),
+    merchantAccountId: resolveSeededId(
+      await readSetting(SETTING_MERCHANT_ACCOUNT),
+      KNOWN_MERCHANT_ACCOUNT_ID,
+    ),
     searchConsoleProperty: await readSetting(SETTING_SC_PROPERTY),
-    ga4PropertyId: await readSetting(SETTING_GA4_PROPERTY),
-    ga4AccountId: await readSetting(SETTING_GA4_ACCOUNT),
+    ga4PropertyId: resolveSeededId(
+      await readSetting(SETTING_GA4_PROPERTY),
+      KNOWN_GA4_PROPERTY_ID,
+    ),
+    ga4AccountId: resolveSeededId(
+      await readSetting(SETTING_GA4_ACCOUNT),
+      KNOWN_GA4_ACCOUNT_ID,
+    ),
   }
 
   const reachability: Record<PropertyLeg, ApiReachability> = {

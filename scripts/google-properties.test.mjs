@@ -29,6 +29,10 @@
 //   Gate extension: the indexing JWT builder mints tokens for the
 //     property scopes while its default stays the indexing scope —
 //     one credential gate, scope-parameterized, no second path.
+//   Seeding: account/property ids resolve app_settings > the
+//     owner's known ids > discovery — the GA4 Data API leg runs on
+//     the seeded property while the Admin API is still disabled,
+//     and treats discovery as a non-fatal probe.
 // ---------------------------------------------------------------------------
 
 import { test } from "node:test"
@@ -38,6 +42,9 @@ import {
   GOOGLE_GA4_SCOPE,
   GOOGLE_MERCHANT_SCOPE,
   GOOGLE_SEARCH_CONSOLE_SCOPE,
+  KNOWN_GA4_ACCOUNT_ID,
+  KNOWN_GA4_PROPERTY_ID,
+  KNOWN_MERCHANT_ACCOUNT_ID,
   classifyGoogleApiError,
   ga4DailyKey,
   ga4LandingKey,
@@ -54,6 +61,7 @@ import {
   parseScSearchAnalytics,
   parseScSites,
   parseScSitemaps,
+  resolveSeededId,
   scDailyKey,
   searchConsoleWindow,
   selectGa4Property,
@@ -455,6 +463,28 @@ test("re-pulling the same SC / GA4 windows updates in place — no duplicates", 
   upsertAll(landing, landingRows, (r) => ga4LandingKey("123456789", r.date, r.landingPage))
   upsertAll(landing, landingRows, (r) => ga4LandingKey("123456789", r.date, r.landingPage))
   assert.equal(landing.size, 1)
+})
+
+// ------------------------------------------------------------------
+// Seeded ids — app_settings wins, the owner's known ids are the
+// floor, discovery is the last resort. This is what lets the GA4
+// Data API leg (live first) run while the Admin API is still
+// SERVICE_DISABLED: the property id never depends on a discovery
+// call that cannot succeed yet.
+// ------------------------------------------------------------------
+
+test("seeded ids are the owner's supplied identifiers", () => {
+  assert.equal(KNOWN_MERCHANT_ACCOUNT_ID, "5879428613")
+  assert.equal(KNOWN_GA4_PROPERTY_ID, "554711589")
+  assert.equal(KNOWN_GA4_ACCOUNT_ID, "408499060")
+})
+
+test("resolveSeededId precedence: setting > known default > null", () => {
+  assert.equal(resolveSeededId("999", KNOWN_GA4_PROPERTY_ID), "999")
+  assert.equal(resolveSeededId(null, KNOWN_GA4_PROPERTY_ID), "554711589")
+  assert.equal(resolveSeededId("  ", KNOWN_MERCHANT_ACCOUNT_ID), "5879428613")
+  assert.equal(resolveSeededId(null, null), null)
+  assert.equal(resolveSeededId("", ""), null)
 })
 
 // ------------------------------------------------------------------

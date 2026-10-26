@@ -11,9 +11,11 @@ import { getGooglePropertiesStatus } from "@/lib/google-properties/client"
 //   credential material is NEVER returned; the credential itself is
 //   managed on the google-indexing settings surface, the ONE gate),
 //   which of the 20261200 tables are installed,
-//   the resolved account/property ids (auto-discovered by the sync
-//   and stored in app_settings — merchant account, Search Console
-//   property, GA4 property + account),
+//   the resolved account/property ids (app_settings when stored,
+//   else the owner's known ids seeded in lib/google-properties —
+//   merchant account, Search Console property, GA4 property +
+//   account; discovery refreshes the stored values when its API
+//   is enabled),
 //   per-API reachability from the latest recorded sync run:
 //   enabled (pulling) / disabled (the API is not enabled in the
 //   Cloud project yet — 403 SERVICE_DISABLED) / error (with the

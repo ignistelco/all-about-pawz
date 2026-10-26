@@ -63,6 +63,35 @@ export const PROPERTY_LEGS = ["merchant", "search_console", "ga4"] as const
 export type PropertyLeg = (typeof PROPERTY_LEGS)[number]
 
 // ---------------------------------------------------------------------------
+// Seeded account/property ids — the platform's own, supplied by the
+// owner (Merchant Center + GA4, 2026-10-25). These are IDENTIFIERS,
+// not credentials. Enablement lands in stages (the GA4 Data API was
+// live while the Analytics Admin API was still SERVICE_DISABLED),
+// so discovery cannot be the only path to an id: precedence is
+//   app_settings value  →  these known defaults  →  API discovery
+// An app_settings value always wins; discovery, when its API is
+// enabled, refreshes and stores. The defaults are the floor that
+// lets a live API's leg run before its discovery API exists.
+// ---------------------------------------------------------------------------
+
+export const KNOWN_MERCHANT_ACCOUNT_ID = "5879428613"
+export const KNOWN_GA4_PROPERTY_ID = "554711589"
+export const KNOWN_GA4_ACCOUNT_ID = "408499060"
+
+/** Resolve an account/property id: the stored setting when present,
+ *  else the known default, else null (discovery decides). Blank
+ *  strings count as absent on both sides. */
+export function resolveSeededId(
+  settingValue: string | null,
+  knownDefault: string | null,
+): string | null {
+  const fromSetting = String(settingValue ?? "").trim()
+  if (fromSetting) return fromSetting
+  const fromDefault = String(knownDefault ?? "").trim()
+  return fromDefault ? fromDefault : null
+}
+
+// ---------------------------------------------------------------------------
 // Error classification
 // ---------------------------------------------------------------------------
 
