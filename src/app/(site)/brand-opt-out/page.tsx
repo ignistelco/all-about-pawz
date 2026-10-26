@@ -166,7 +166,7 @@ export default function BrandOptOutPage() {
           </p>
         </fieldset>
 
-        <button onClick={submit} disabled={busy} className="w-full rounded-md bg-orange-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-orange-700 disabled:opacity-50">
+        <button onClick={submit} disabled={busy} className="w-full rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2.5 text-sm font-semibold disabled:opacity-50">
           {busy ? 'Filing…' : 'File brand opt-out claim'}
         </button>
       </div>

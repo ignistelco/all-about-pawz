@@ -9,7 +9,7 @@ export function AskPawzslyBreedButton({ breedName }: { breedName: string }) {
     <button
       type="button"
       onClick={() => window.dispatchEvent(new Event("pawzsly:open"))}
-      className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f05a24] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#d94e1e]"
+      className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-6 py-3 text-sm font-bold transition-colors"
     >
       Ask Pawzsly about the {breedName}
     </button>

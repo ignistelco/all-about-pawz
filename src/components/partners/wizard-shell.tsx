@@ -115,7 +115,7 @@ export function PartnerWizardShell({
             aria-valuemax={total}
             aria-label={`Step ${clamped} of ${total}`}
           >
-            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
+            <div className="h-full rounded-full bg-brand-teal transition-all" style={{ width: `${percent}%` }} />
           </div>
           <ol className="space-y-1">
             {steps.map((step, i) => {
@@ -126,8 +126,8 @@ export function PartnerWizardShell({
                   <span
                     className={cn(
                       "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold",
-                      state === "current" && "border-primary bg-primary text-primary-foreground",
-                      state === "completed" && "border-primary bg-primary/10 text-primary",
+                      state === "current" && "border-brand-teal bg-brand-teal text-white",
+                      state === "completed" && "border-brand-teal bg-brand-teal/10 text-brand-teal",
                       state === "locked" && "border-border bg-background text-muted-foreground",
                     )}
                     aria-hidden="true"
@@ -145,7 +145,7 @@ export function PartnerWizardShell({
               )
               const classes = cn(
                 "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors",
-                state === "current" && "bg-primary font-semibold text-primary-foreground [&_span:first-child]:border-primary-foreground/40 [&_span:first-child]:bg-primary-foreground/15 [&_span:first-child]:text-primary-foreground",
+                state === "current" && "bg-brand-teal/10 font-semibold text-brand-teal",
                 state === "completed" && "text-foreground hover:bg-muted",
                 state === "locked" && "cursor-not-allowed text-muted-foreground opacity-70",
               )

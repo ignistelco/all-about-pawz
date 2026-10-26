@@ -83,7 +83,7 @@ export default function LeadForm({
         type="button"
         disabled={busy || !form.name.trim() || !form.email.trim()}
         onClick={() => void submit()}
-        className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-sm font-semibold disabled:opacity-50"
       >
         {busy ? "Sending…" : `Send request to ${businessName}`}
       </button>

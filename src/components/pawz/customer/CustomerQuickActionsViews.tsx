@@ -841,7 +841,7 @@ export const QuickActionNewAppointmentView: React.FC<CustomerQuickActionsProps> 
                       onClick={() => setSelectedPetId(pet.id)}
                       className={`relative rounded-xl p-3.5 flex items-center gap-3.5 cursor-pointer transition-all ${
                         selectedPetId === pet.id
-                          ? 'border-2 border-primary bg-primary/5/20 shadow-xs ring-2 ring-indigo-600/10'
+                          ? 'border-2 border-primary bg-primary/5/20 shadow-xs ring-2 ring-brand-teal/10'
                           : 'border border-border bg-card hover:border-border hover:bg-muted/40/40'
                       }`}
                     >

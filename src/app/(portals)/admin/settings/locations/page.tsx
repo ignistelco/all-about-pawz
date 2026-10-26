@@ -31,7 +31,7 @@ type TenantOpt = { id: string; name: string; slug: string; tenant_type: string }
 
 const TYPE_BADGES: Record<string, string> = {
   internal: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
-  franchise: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
+  franchise: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
   master: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
 };
 

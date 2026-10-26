@@ -34,7 +34,7 @@ const STATUS_STYLE: Record<string, string> = {
   failed: "bg-red-100 text-red-900",
   blocked: "bg-red-100 text-red-900",
   needs_info: "bg-orange-100 text-orange-900",
-  verified: "bg-sky-100 text-sky-900",
+  verified: "bg-brand-teal/10 text-brand-teal",
 }
 
 function DataBlock({ data }: { data: Any }) {

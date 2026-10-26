@@ -28,7 +28,7 @@ const CLS_CLS: Record<string, string> = {
   amount_mismatch: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   local_only: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
   no_reference: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-  stripe_only: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
+  stripe_only: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
 };
 
 export default function ReconciliationPage() {

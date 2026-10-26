@@ -247,7 +247,7 @@ function SetPasswordContent() {
 
                 <div className="pt-1">
                   <button
-                    className="w-full bg-primary text-white font-semibold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition duration-150 shadow-2xs cursor-pointer disabled:opacity-60"
+                    className="w-full border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 font-semibold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition duration-150 shadow-2xs cursor-pointer disabled:opacity-60"
                     type="submit"
                     disabled={submitting}
                   >

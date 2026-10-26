@@ -29,7 +29,7 @@ type Status = "active" | "paused" | "draft" | "completed" | "pending_review" | "
 const statusStyles: Record<Status, string> = {
   active: "bg-emerald-50 text-emerald-700",
   paused: "bg-neutral-100 text-neutral-500",
-  draft: "bg-blue-50 text-blue-700",
+  draft: "bg-brand-teal/10 text-brand-teal",
   completed: "bg-neutral-100 text-neutral-600",
   pending_review: "bg-amber-50 text-amber-700",
   rejected: "bg-red-50 text-red-600",
@@ -332,7 +332,7 @@ export function PolicyPanel({ issues }: PolicyPanelProps) {
       <div className="space-y-2">
         {issues.map((issue, i) => (
           <div key={i} className={`flex items-start gap-2 rounded-lg p-2.5 text-sm ${
-            issue.severity === "error" ? "bg-red-50 text-red-700" : issue.severity === "warning" ? "bg-amber-50 text-amber-700" : "bg-blue-50 text-blue-700"
+            issue.severity === "error" ? "bg-red-50 text-red-700" : issue.severity === "warning" ? "bg-amber-50 text-amber-700" : "bg-brand-teal/10 text-brand-teal"
           }`}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
               {issue.severity === "error" ? <><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></> : <><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></>}

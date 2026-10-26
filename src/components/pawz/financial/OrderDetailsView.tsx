@@ -755,7 +755,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
             {labelError && <p className="text-[12px] text-red-700 bg-red-50 border border-red-200 p-2">{labelError}</p>}
             {labelResult && (
               <div className="border border-border bg-muted/30 p-2 text-[12px] space-y-1">
-                {labelResult.testMode && <p className="font-semibold text-blue-700">TEST MODE — not a real label</p>}
+                {labelResult.testMode && <p className="font-semibold text-brand-teal">TEST MODE — not a real label</p>}
                 <p>Carrier: <span className="font-semibold">{labelResult.provider} {labelResult.service || ''}</span></p>
                 <p>Tracking: <span className="font-mono">{labelResult.trackingNumber}</span></p>
                 {typeof labelResult.rateCents === 'number' && <p>Cost: ${(labelResult.rateCents / 100).toFixed(2)}</p>}

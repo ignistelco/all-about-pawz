@@ -68,7 +68,7 @@ export default function InviteGrid({
             <button
               type="button"
               onClick={() => go(p)}
-              className="mt-4 w-full rounded-full bg-[#f05a24] px-5 py-2.5 text-sm font-semibold text-white"
+              className="mt-4 w-full rounded-full border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-5 py-2.5 text-sm font-semibold"
             >
               View product
             </button>

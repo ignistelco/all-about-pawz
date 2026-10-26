@@ -353,7 +353,7 @@ function CustomerIntelligencePanel({ crmId }: { crmId: string }) {
         ? 'bg-red-50 text-red-700 border-red-300'
         : tone === 'violet'
           ? 'bg-violet-50 text-violet-700 border-violet-300'
-          : 'bg-blue-50 text-blue-700 border-blue-300'
+          : 'bg-brand-teal/10 text-brand-teal border-brand-teal/40'
       : 'bg-muted/40 text-muted-foreground/60 border-border';
 
   return (
@@ -4087,7 +4087,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     .map((act) => (
                       <div key={act.id} className="relative flex items-start space-x-3 text-[13px]">
                         <div className={`relative z-10 w-3.5 h-3.5 rounded-full border-2 border-white ring-2 shrink-0 mt-0.5 ${
-                          act.isPinned ? 'bg-warning/100 ring-amber-200' : 'bg-primary ring-indigo-100'
+                          act.isPinned ? 'bg-warning/100 ring-amber-200' : 'bg-primary ring-brand-teal/20'
                         }`} />
                         <div className="flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                           <div>

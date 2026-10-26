@@ -48,7 +48,7 @@ export function HeroSection() {
             {/* CTA Button */}
             <Link
               href="/learn/enroll"
-              className="inline-flex items-center justify-center gap-2 font-sans font-semibold rounded-full transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a24] bg-[#f05a24] text-[#141b16] hover:bg-[#d94817] active:bg-[#c2410c] px-7 py-3.5 text-sm sm:text-base tracking-wide shadow-lg"
+              className="inline-flex items-center justify-center gap-2 font-sans font-semibold rounded-full transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#126e68] bg-white text-[#126e68] border border-[#126e68]/40 hover:border-[#126e68] hover:bg-[#eef2ed] active:bg-[#eef2ed] px-7 py-3.5 text-sm sm:text-base tracking-wide shadow-lg"
             >
               <span>Get Started &amp; Enroll</span>
               <ArrowRight className="w-4 h-4" />

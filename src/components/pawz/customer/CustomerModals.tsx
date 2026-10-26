@@ -517,7 +517,7 @@ export const AddonServiceModal: React.FC<{
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => {}}
-                    className="accent-indigo-600 w-4 h-4"
+                    className="accent-brand-teal w-4 h-4"
                   />
                 </div>
               );
@@ -1306,7 +1306,7 @@ export const OptInOutModal: React.FC<{
               type="checkbox"
               checked={sms}
               onChange={(e) => setSms(e.target.checked)}
-              className="accent-indigo-600 w-4 h-4"
+              className="accent-brand-teal w-4 h-4"
             />
           </label>
 
@@ -1319,7 +1319,7 @@ export const OptInOutModal: React.FC<{
               type="checkbox"
               checked={email}
               onChange={(e) => setEmail(e.target.checked)}
-              className="accent-indigo-600 w-4 h-4"
+              className="accent-brand-teal w-4 h-4"
             />
           </label>
 
@@ -1332,7 +1332,7 @@ export const OptInOutModal: React.FC<{
               type="checkbox"
               checked={marketing}
               onChange={(e) => setMarketing(e.target.checked)}
-              className="accent-indigo-600 w-4 h-4"
+              className="accent-brand-teal w-4 h-4"
             />
           </label>
 
@@ -1345,7 +1345,7 @@ export const OptInOutModal: React.FC<{
               type="checkbox"
               checked={marketingSms}
               onChange={(e) => setMarketingSms(e.target.checked)}
-              className="accent-indigo-600 w-4 h-4"
+              className="accent-brand-teal w-4 h-4"
             />
           </label>
 

@@ -47,12 +47,12 @@ function fmtDay(v: string | null): string { return v ? String(v).slice(0, 10) : 
 
 const STATUS_STYLES: Record<string, string> = {
   pending: 'bg-amber-100 text-amber-800',
-  received: 'bg-sky-100 text-sky-800',
+  received: 'bg-brand-teal/10 text-brand-teal',
   verified: 'bg-emerald-100 text-emerald-800',
   issued: 'bg-emerald-100 text-emerald-800',
   rejected: 'bg-red-100 text-red-700',
   draft: 'bg-stone-100 text-stone-600',
-  filed: 'bg-sky-100 text-sky-800',
+  filed: 'bg-brand-teal/10 text-brand-teal',
   accepted: 'bg-emerald-100 text-emerald-800',
   amended: 'bg-amber-100 text-amber-800',
   pending_review: 'bg-amber-100 text-amber-800',

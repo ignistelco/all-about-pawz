@@ -97,7 +97,7 @@ export default async function CollectionsPage({ params }: PageProps) {
           <h1 className="mt-3 max-w-3xl text-4xl font-black leading-tight text-stone-950 lg:text-6xl">{theme.title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-stone-700">{theme.description}</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/shop/dog" className="inline-flex min-h-11 items-center bg-stone-950 px-5 text-sm font-bold text-white transition-colors hover:bg-orange-800">Shop for dogs</Link>
+            <Link href="/shop/dog" className="inline-flex min-h-11 items-center border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-5 text-sm font-bold transition-colors">Shop for dogs</Link>
             <Link href="/shop/cat" className="inline-flex min-h-11 items-center border border-stone-400 px-5 text-sm font-bold text-stone-950 transition-colors hover:bg-white">Shop for cats</Link>
           </div>
         </div>

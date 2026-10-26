@@ -104,7 +104,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   filed: { label: 'Filed', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   pending_review: { label: 'Pending review', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   not_submitted: { label: 'Not submitted', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
-  verified: { label: 'Verified', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300' },
+  verified: { label: 'Verified', cls: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal' },
   applied: { label: 'Applied', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
   withdrawn: { label: 'Withdrawn', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
 };

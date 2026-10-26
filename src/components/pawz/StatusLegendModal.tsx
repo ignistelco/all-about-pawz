@@ -12,7 +12,7 @@ const LEGEND_ITEMS = [
     status: 'Scheduled',
     desc: 'Appointment is scheduled.',
     badgeClass: 'bg-primary/5 text-primary border-primary/20',
-    dotClass: 'bg-primary/50 ring-4 ring-blue-100',
+    dotClass: 'bg-primary/50 ring-4 ring-brand-teal/20',
   },
   {
     status: 'Confirmed',

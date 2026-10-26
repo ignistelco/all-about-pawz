@@ -106,8 +106,8 @@ export default function VetWizard() {
       <div className="mt-6 flex items-center justify-between">
         <button type="button" disabled={current === 1 || saving} onClick={() => setCurrent(current - 1)} className="rounded-md border px-4 py-2 text-sm font-medium text-foreground disabled:opacity-50 cursor-pointer">Back</button>
         {current < 10
-          ? <button type="button" disabled={saving} onClick={next} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 cursor-pointer">Save & continue</button>
-          : <button type="button" disabled={saving} onClick={submit} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 cursor-pointer">{saving ? 'Submitting…' : 'Submit application'}</button>}
+          ? <button type="button" disabled={saving} onClick={next} className="rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-sm font-semibold disabled:opacity-50 cursor-pointer">Save & continue</button>
+          : <button type="button" disabled={saving} onClick={submit} className="rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-sm font-semibold disabled:opacity-50 cursor-pointer">{saving ? 'Submitting…' : 'Submit application'}</button>}
       </div>
       {current === 10 && <p className="mt-3 text-xs text-muted-foreground">Placement states: {stateCodes(d.placementStates || d.licenseStates || d.licenseState).join(', ') || '—'}</p>}
     </WizardShell></div>);

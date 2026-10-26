@@ -128,7 +128,7 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
         return {
           bg: 'bg-primary/50/10 border-primary/20 text-primary',
           badge: 'text-primary border-primary/20',
-          borderLeft: 'border-l-4 border-l-blue-500',
+          borderLeft: 'border-l-4 border-l-brand-teal',
         };
     }
   };

@@ -15,7 +15,7 @@ type LeadRow = {
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-const statusColor: Record<string, string> = { New: "bg-blue-50 text-blue-700", Contacted: "bg-amber-50 text-amber-700", Qualified: "bg-emerald-50 text-emerald-700", Disqualified: "bg-neutral-100 text-neutral-500" };
+const statusColor: Record<string, string> = { New: "bg-brand-teal/10 text-brand-teal", Contacted: "bg-amber-50 text-amber-700", Qualified: "bg-emerald-50 text-emerald-700", Disqualified: "bg-neutral-100 text-neutral-500" };
 
 export default function LeadsCenterPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());

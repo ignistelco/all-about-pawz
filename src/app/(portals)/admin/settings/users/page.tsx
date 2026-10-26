@@ -34,7 +34,7 @@ const LEVELS = [
 
 const LEVEL_STYLES: Record<string, string> = {
   none: 'border-border text-muted-foreground hover:bg-muted',
-  read: 'bg-blue-100 text-blue-800 border-transparent font-semibold dark:bg-blue-900 dark:text-blue-200',
+  read: 'bg-brand-teal/10 text-brand-teal border-transparent font-semibold dark:bg-brand-teal/20 dark:text-brand-teal',
   write: 'bg-amber-100 text-amber-800 border-transparent font-semibold dark:bg-amber-900 dark:text-amber-200',
   all: 'bg-green-100 text-green-800 border-transparent font-semibold dark:bg-green-900 dark:text-green-200',
 };
@@ -42,8 +42,8 @@ const LEVEL_STYLES: Record<string, string> = {
 const ROLE_BADGES: Record<string, string> = {
   owner: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
   internal_employee: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
-  franchise_owner: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
-  franchise_employee: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200',
+  franchise_owner: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
+  franchise_employee: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
   seller: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
   vet: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200',
   pharmacy: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200',

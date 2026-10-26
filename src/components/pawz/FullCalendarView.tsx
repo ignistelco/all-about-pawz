@@ -85,8 +85,8 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
         bg = '#f43f5e'; // rose
         border = '#e11d48';
       } else if (appt.status === 'Scheduled') {
-        bg = '#3b82f6'; // blue
-        border = '#2563eb';
+        bg = '#007c7d'; // brand teal
+        border = '#00585a';
       }
 
       return {

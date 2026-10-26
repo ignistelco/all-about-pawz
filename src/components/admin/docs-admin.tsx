@@ -68,11 +68,11 @@ export function StatusPill({ status }: { status: string | null }) {
 
 export function TypeBadge({ t }: { t: string }) {
   const map: Record<string, string> = {
-    article: 'bg-blue-100 text-blue-800',
+    article: 'bg-brand-teal/10 text-brand-teal',
     tooltip: 'bg-purple-100 text-purple-800',
     policy: 'bg-red-100 text-red-800',
     faq: 'bg-teal-100 text-teal-800',
-    reference: 'bg-indigo-100 text-indigo-800',
+    reference: 'bg-brand-teal/10 text-brand-teal',
   };
   const cls = map[t] || 'bg-stone-200 text-stone-700';
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{t}</span>;

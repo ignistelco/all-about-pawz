@@ -31,7 +31,7 @@ const CATEGORIES: { value: string; label: string }[] = [
 ];
 
 const STATUS_STYLE: Record<string, string> = {
-  open: 'bg-sky-100 text-sky-800',
+  open: 'bg-brand-teal/10 text-brand-teal',
   pending: 'bg-amber-100 text-amber-800',
   resolved: 'bg-emerald-100 text-emerald-800',
   closed: 'bg-stone-200 text-stone-600',

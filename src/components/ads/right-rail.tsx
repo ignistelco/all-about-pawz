@@ -113,7 +113,7 @@ export function ContextualRightRail({
               <div className="space-y-1.5">
                 {policyIssues.map((issue, i) => (
                   <div key={i} className={`flex items-start gap-1.5 rounded p-2 text-xs ${
-                    issue.severity === "error" ? "bg-red-50 text-red-700" : issue.severity === "warning" ? "bg-amber-50 text-amber-700" : "bg-blue-50 text-blue-700"
+                    issue.severity === "error" ? "bg-red-50 text-red-700" : issue.severity === "warning" ? "bg-amber-50 text-amber-700" : "bg-brand-teal/10 text-brand-teal"
                   }`}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
                       {issue.severity === "error"

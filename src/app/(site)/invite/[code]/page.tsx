@@ -75,7 +75,7 @@ export default async function InvitePage({
         </p>
         <Link
           href="/shop"
-          className="mt-8 inline-block rounded-full bg-[#f05a24] px-6 py-3 text-sm font-semibold text-white"
+          className="mt-8 inline-block rounded-full border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-6 py-3 text-sm font-semibold"
         >
           Browse the shop
         </Link>

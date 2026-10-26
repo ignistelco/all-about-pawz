@@ -170,7 +170,7 @@ export default function AuditPage() {
       </div>
 
       {note && (
-        <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl px-4 py-3 text-[13px] text-blue-800 dark:text-blue-200 flex items-start gap-2">
+        <div className="bg-brand-teal/5 dark:bg-brand-teal/10 border border-brand-teal/20 dark:border-brand-teal/30 rounded-xl px-4 py-3 text-[13px] text-brand-teal dark:text-brand-teal flex items-start gap-2">
           <Info className="size-4 mt-0.5 shrink-0" />
           <span>{note}</span>
         </div>

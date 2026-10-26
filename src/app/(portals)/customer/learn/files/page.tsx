@@ -73,7 +73,7 @@ function categoryOf(f: FileRow): string {
 }
 
 const BADGE_STYLES: Record<string, string> = {
-  document: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
+  document: 'bg-brand-teal/15 text-brand-teal dark:text-brand-teal',
   image: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
   video: 'bg-violet-500/15 text-violet-700 dark:text-violet-400',
   audio: 'bg-pink-500/15 text-pink-700 dark:text-pink-400',

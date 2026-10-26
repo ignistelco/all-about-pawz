@@ -386,7 +386,7 @@ export default function ProductsPage({
                     className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                       isDropship(p)
                         ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300'
-                        : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'
+                        : 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
                     }`}
                   >
                     {isDropship(p) ? 'Dropship' : 'In-Store'}
@@ -432,7 +432,7 @@ export default function ProductsPage({
                       setEditing(p);
                       setShowForm(true);
                     }}
-                    className="text-blue-600 hover:underline text-xs"
+                    className="text-brand-teal hover:underline text-xs"
                   >
                     Edit
                   </button>

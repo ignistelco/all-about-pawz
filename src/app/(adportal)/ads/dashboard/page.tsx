@@ -260,8 +260,8 @@ export default function DashboardPage() {
                 ...(visibleCols.includes("budget") ? [{ key: "budget" as const, label: "Budget" }] : []),
                 ...(visibleCols.includes("spend") ? [{ key: "spend" as const, label: "Spend", render: (v: string) => <span className="font-medium text-neutral-900">{v}</span> }] : []),
                 ...(visibleCols.includes("results") ? [{ key: "results" as const, label: "Results" }] : []),
-                ...(visibleCols.includes("ctr") ? [{ key: "ctr" as const, label: "CTR", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/ctr" className="font-medium text-neutral-900 hover:text-blue-600 hover:underline">{v}</Link> }] : []),
-                ...(visibleCols.includes("clickers") ? [{ key: "clickers" as const, label: "Clickers", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/click-metrics" className="font-medium text-neutral-900 hover:text-blue-600 hover:underline">{v}</Link> }] : []),
+                ...(visibleCols.includes("ctr") ? [{ key: "ctr" as const, label: "CTR", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/ctr" className="font-medium text-neutral-900 hover:text-brand-teal hover:underline">{v}</Link> }] : []),
+                ...(visibleCols.includes("clickers") ? [{ key: "clickers" as const, label: "Clickers", render: (v: string) => v === "—" ? <span className="text-neutral-400">{v}</span> : <Link href="/ads/analytics/click-metrics" className="font-medium text-neutral-900 hover:text-brand-teal hover:underline">{v}</Link> }] : []),
                 { key: "_actions" as const, label: "", render: (_: string, row: DashRow) => (
                   <div className="flex items-center gap-2">
                     <ActionsDropdown actions={[
@@ -386,7 +386,7 @@ export default function DashboardPage() {
               order revenue, so gross merchandise value and ROAS cannot be computed from real data
               and are not displayed. The figures above are the attributed outcomes that do exist.
             </p>
-            <Link href="/ads/analytics" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-neutral-900 hover:text-blue-600">
+            <Link href="/ads/analytics" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-neutral-900 hover:text-brand-teal">
               View Analytics →
             </Link>
           </div>

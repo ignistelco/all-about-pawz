@@ -57,7 +57,7 @@ function ApplySection() {
             <p className="mt-1 text-sm leading-relaxed text-stone-700">{d.blurb}</p>
             <Link
               href={d.href}
-              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-7 text-sm font-bold transition-colors"
             >
               {d.cta}
             </Link>

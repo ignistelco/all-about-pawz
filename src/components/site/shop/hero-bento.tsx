@@ -105,7 +105,7 @@ function BentoCard({
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
         />
       ) : (
-        <div className="absolute inset-0 bg-[#0A0A0A] transition-colors duration-300 group-hover:bg-[#0A3A73]" aria-hidden="true" />
+        <div className="absolute inset-0 bg-[#0A0A0A] transition-colors duration-300 group-hover:bg-[#126e68]" aria-hidden="true" />
       )}
       {!tile.accent && (
         <div

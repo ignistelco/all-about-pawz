@@ -300,7 +300,7 @@ export default function BrandsPage() {
                   <button
                     onClick={() => openEdit(b)}
                     disabled={busy}
-                    className="text-blue-600 hover:underline text-xs"
+                    className="text-brand-teal hover:underline text-xs"
                   >
                     Edit
                   </button>

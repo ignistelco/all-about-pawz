@@ -46,7 +46,7 @@ export default function ClaimPanel({
         </p>
         <Link
           href="/onboarding"
-          className="mt-3 inline-block rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          className="mt-3 inline-block rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-sm font-semibold"
         >
           Sign in to claim this listing
         </Link>
@@ -93,7 +93,7 @@ export default function ClaimPanel({
       <button
         onClick={claim}
         disabled={busy}
-        className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+        className="mt-3 rounded-md border border-border bg-white text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-sm font-semibold disabled:opacity-60"
       >
         {busy ? "Starting your claim…" : "Claim this listing"}
       </button>

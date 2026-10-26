@@ -158,7 +158,7 @@ export default function ShippingLabelModal({
               </span>
             )}
             {result.testMode && !result.simulated && (
-              <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+              <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal">
                 TEST MODE — NOT A REAL LABEL
               </span>
             )}

@@ -13,7 +13,7 @@ const columns = [
   { key: "detail", label: "Detail" },
   { key: "time", label: "Time" },
   { key: "severity", label: "Severity", render: (v: string) => (
-    <span className={`text-xs font-medium ${v === "warning" ? "text-amber-600" : "text-blue-600"}`}>{v}</span>
+    <span className={`text-xs font-medium ${v === "warning" ? "text-amber-600" : "text-brand-teal"}`}>{v}</span>
   )},
 ];
 

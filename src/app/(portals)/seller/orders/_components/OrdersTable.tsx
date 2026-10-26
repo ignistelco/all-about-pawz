@@ -45,10 +45,10 @@ export function orderStatus(row: OrderRow): string {
 const STATUS_STYLES: Record<string, string> = {
   shipped: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
   delivered: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
-  acknowledged: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+  acknowledged: "bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal",
   cancelled: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
   refunded: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
-  paid: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+  paid: "bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal",
 }
 
 export function OrderStatusBadge({ order }: { order: OrderRow }) {

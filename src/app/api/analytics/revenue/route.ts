@@ -117,8 +117,8 @@ export async function GET(req: NextRequest) {
       count: allBookings.length,
       subtext: "Total bookings",
       conversionPercent: "100%",
-      bgClass: "bg-indigo-50",
-      textClass: "text-indigo-700",
+      bgClass: "bg-brand-teal/10",
+      textClass: "text-brand-teal",
     },
     {
       stage: "Confirmed",

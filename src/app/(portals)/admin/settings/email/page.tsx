@@ -151,7 +151,7 @@ export default function EmailSettingsPage() {
           <span className={`px-2 py-1 rounded ${config.configured ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-muted text-muted-foreground'}`}>
             Resend {config.configured ? (config.hasOwnRow ? '· tenant key' : '· env key') : '· not configured'}
           </span>
-          <span className="px-2 py-1 rounded bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+          <span className="px-2 py-1 rounded bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal">
             Templates · brand-controlled
           </span>
         </div>

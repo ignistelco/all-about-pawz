@@ -83,7 +83,7 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
 // ---- Lifecycle stages ----
 const LIFECYCLE_STAGES = [
   { value: 'new_lead', label: 'New Lead', color: 'bg-gray-100 text-gray-700 border-gray-300' },
-  { value: 'new_customer', label: 'New Customer', color: 'bg-blue-100 text-blue-700 border-blue-300' },
+  { value: 'new_customer', label: 'New Customer', color: 'bg-brand-teal/10 text-brand-teal border-brand-teal/40' },
   { value: 'active', label: 'Active', color: 'bg-green-100 text-green-700 border-green-300' },
   { value: 'vip', label: 'VIP', color: 'bg-purple-100 text-purple-700 border-purple-300' },
   { value: 'returning', label: 'Returning', color: 'bg-teal-100 text-teal-700 border-teal-300' },

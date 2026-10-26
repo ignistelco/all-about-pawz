@@ -52,12 +52,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         {/* Top Brand Logo */}
         <div>
           <div className="flex items-center gap-3 px-3 mb-8">
-            <div className="text-[#0D62F3]">
+            <div className="text-brand-teal">
               <svg className="w-9 h-9" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M12 2C11.17 2 10.5 2.67 10.5 3.5C10.5 4.33 11.17 5 12 5C12.83 5 13.5 4.33 13.5 3.5C13.5 2.67 12.83 2 12 2ZM8 4.5C7.17 4.5 6.5 5.17 6.5 6C6.5 6.83 7.17 7.5 8 7.5C8.83 7.5 9.5 6.83 9.5 6C9.5 5.17 8.83 4.5 8 4.5ZM16 4.5C15.17 4.5 14.5 5.17 14.5 6C14.5 6.83 15.17 7.5 16 7.5C16.83 7.5 17.5 6.83 17.5 6C17.5 5.17 16.83 4.5 16 4.5ZM5.5 8.5C4.67 8.5 4 9.17 4 10C4 10.83 4.67 11.5 5.5 11.5C6.33 11.5 7 10.83 7 10C7 9.17 6.33 8.5 5.5 8.5ZM18.5 8.5C17.67 8.5 17 9.17 17 10C17 10.83 17.67 11.5 18.5 11.5C19.33 11.5 20 10.83 20 10C20 9.17 19.33 8.5 18.5 8.5ZM12 7C9.5 7 7 9.5 7 12.5C7 15 8.5 17.5 10 19C10.5 19.5 11.2 20 12 20C12.8 20 13.5 19.5 14 19C15.5 17.5 17 15 17 12.5C17 9.5 14.5 7 12 7Z" />
               </svg>
             </div>
-            <span className="font-extrabold text-xl leading-tight tracking-tight text-[#0D62F3]">
+            <span className="font-extrabold text-xl leading-tight tracking-tight text-brand-teal">
               All About<br />
               <span className="font-semibold text-foreground text-lg tracking-normal">Pawz</span>
             </span>
@@ -70,7 +70,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('dashboard')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-semibold text-sm transition cursor-pointer text-left ${
                 activeTab === 'dashboard'
-                  ? 'bg-primary/5 text-[#0D62F3]'
+                  ? 'bg-primary/5 text-brand-teal'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -85,7 +85,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('my-pets')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'my-pets'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -100,7 +100,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('appointments')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'appointments'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -115,7 +115,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('book-appointment')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'book-appointment'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -130,7 +130,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('live-groom-status')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'live-groom-status'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -145,7 +145,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('my-invoices')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'my-invoices'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -160,7 +160,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('payments-cards')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'payments-cards'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -175,7 +175,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('packages-memberships')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'packages-memberships'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -190,7 +190,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('rewards')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'rewards'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -205,7 +205,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('documents')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'documents'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -220,7 +220,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('my-profile')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'my-profile'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -235,7 +235,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('messages')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'messages'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -250,7 +250,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('settings')}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer text-left ${
                 activeTab === 'settings'
-                  ? 'bg-primary/5 text-[#0D62F3] font-semibold'
+                  ? 'bg-primary/5 text-brand-teal font-semibold'
                   : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
               }`}
             >
@@ -280,10 +280,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         <div className="mt-8 bg-primary/5/70 border border-primary/10 rounded-xl p-4 text-center">
           <h4 className="text-[13px] font-semibold text-foreground">Need help?</h4>
           <p className="text-[13px] text-muted-foreground mt-1">We&apos;re here for you!</p>
-          <p className="text-[13px] font-semibold text-[#0D62F3] mt-1">(901) 722-1114</p>
+          <p className="text-[13px] font-semibold text-brand-teal mt-1">(901) 722-1114</p>
           <button
             onClick={() => setShowMessageModal(true)}
-            className="mt-3 w-full inline-flex items-center justify-center gap-2 bg-card border border-primary/20 shadow-2xs rounded-lg px-3 py-2 text-[13px] font-semibold text-[#0D62F3] hover:bg-primary/5 transition cursor-pointer"
+            className="mt-3 w-full inline-flex items-center justify-center gap-2 bg-card border border-primary/20 shadow-2xs rounded-lg px-3 py-2 text-[13px] font-semibold text-brand-teal hover:bg-primary/5 transition cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" strokeLinecap="round" strokeLinejoin="round" />
@@ -327,7 +327,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setShowRoleMenu(!showRoleMenu)}
               className="flex items-center gap-3 pl-3 border-l border-border cursor-pointer hover:opacity-85 transition"
             >
-              <div className="w-8 h-8 rounded-full bg-primary/10 text-[#0D62F3] font-semibold text-[13px] flex items-center justify-center border border-primary/20">
+              <div className="w-8 h-8 rounded-full bg-primary/10 text-brand-teal font-semibold text-[13px] flex items-center justify-center border border-primary/20">
                 SJ
               </div>
               <div className="text-left hidden sm:block">
@@ -396,14 +396,14 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <div>
                 <div className="flex items-center justify-between pb-4 border-b border-border">
                   <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
-                    <svg className="w-4 h-4 text-[#0D62F3]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 text-brand-teal" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                     Upcoming Appointment
                   </div>
                   <button
                     onClick={() => setActiveTab('appointments')}
-                    className="text-[13px] font-semibold text-[#0D62F3] hover:underline cursor-pointer"
+                    className="text-[13px] font-semibold text-brand-teal hover:underline cursor-pointer"
                   >
                     View all
                   </button>
@@ -423,7 +423,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     <p className="text-2xl font-extrabold text-foreground mt-0.5">10:30 AM</p>
                     <p className="text-sm font-semibold text-foreground mt-0.5">Full Groom + Blueberry Facial</p>
                     <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground mt-1">
-                      <svg className="w-3.5 h-3.5 text-[#0D62F3]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <svg className="w-3.5 h-3.5 text-brand-teal" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                         <path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" strokeLinecap="round" strokeLinejoin="round" />
                         <path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
@@ -447,7 +447,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </div>
                 <button
                   onClick={() => setActiveTab('appointments')}
-                  className="bg-[#0D62F3] hover:bg-primary text-white text-[13px] font-semibold px-5 py-2.5 rounded-lg shadow-2xs transition cursor-pointer"
+                  className="bg-brand-teal hover:bg-primary text-white text-[13px] font-semibold px-5 py-2.5 rounded-lg shadow-2xs transition cursor-pointer"
                 >
                   View Details
                 </button>
@@ -460,7 +460,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               data-purpose="live-groom-status"
             >
               {/* Top Blue Banner with Pet Info */}
-              <div className="bg-[#0D62F3] p-5 text-white flex items-center justify-between">
+              <div className="bg-brand-teal p-5 text-white flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-white/80 flex-shrink-0 bg-card/10">
                     <img
@@ -492,7 +492,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <div className="absolute left-3 right-3 top-3.5 -translate-y-1/2 h-0.5 bg-muted z-0" />
                   {/* Active completed track line */}
                   <div
-                    className="absolute left-3 top-3.5 -translate-y-1/2 h-0.5 bg-[#0D62F3] z-0 transition-all duration-300"
+                    className="absolute left-3 top-3.5 -translate-y-1/2 h-0.5 bg-brand-teal z-0 transition-all duration-300"
                     style={{
                       width:
                         groomStep === 1
@@ -512,7 +512,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   >
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-semibold shadow-2xs ${
-                        groomStep >= 1 ? 'bg-[#0D62F3] text-white' : 'bg-muted/40 border border-border text-muted-foreground/70'
+                        groomStep >= 1 ? 'bg-brand-teal text-white' : 'bg-muted/40 border border-border text-muted-foreground/70'
                       }`}
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -531,7 +531,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-semibold shadow-2xs ${
                         groomStep >= 2
-                          ? 'bg-[#0D62F3] text-white ring-4 ring-blue-100'
+                          ? 'bg-brand-teal text-white ring-4 ring-brand-teal/20'
                           : 'bg-muted/40 border border-border text-muted-foreground/70'
                       }`}
                     >
@@ -541,12 +541,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     </div>
                     <span
                       className={`text-[11px] font-semibold mt-1.5 ${
-                        groomStep === 2 ? 'text-[#0D62F3]' : 'text-foreground'
+                        groomStep === 2 ? 'text-brand-teal' : 'text-foreground'
                       }`}
                     >
                       In Service
                     </span>
-                    <span className="text-[10px] text-[#0D62F3] font-medium">9:15 AM</span>
+                    <span className="text-[10px] text-brand-teal font-medium">9:15 AM</span>
                   </div>
 
                   {/* Step 3: Finishing Up */}
@@ -557,7 +557,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-medium shadow-2xs ${
                         groomStep >= 3
-                          ? 'bg-[#0D62F3] text-white ring-4 ring-blue-100'
+                          ? 'bg-brand-teal text-white ring-4 ring-brand-teal/20'
                           : 'bg-muted/40 border border-border text-muted-foreground/70'
                       }`}
                     >
@@ -613,7 +613,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 <h2 className="font-semibold text-sm text-foreground">My Pets</h2>
                 <button
                   onClick={() => setActiveTab('my-pets')}
-                  className="text-[13px] font-semibold text-[#0D62F3] hover:underline cursor-pointer"
+                  className="text-[13px] font-semibold text-brand-teal hover:underline cursor-pointer"
                 >
                   View all pets
                 </button>
@@ -679,9 +679,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 {/* Pet Card 3: Add New Pet */}
                 <button
                   onClick={() => setShowAddPetModal(true)}
-                  className="border-2 border-dashed border-border rounded-xl p-4 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/30 hover:text-[#0D62F3] hover:bg-primary/5/20 transition min-h-[160px] cursor-pointer"
+                  className="border-2 border-dashed border-border rounded-xl p-4 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/30 hover:text-brand-teal hover:bg-primary/5/20 transition min-h-[160px] cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-full bg-primary/5 text-[#0D62F3] flex items-center justify-center mb-2">
+                  <div className="w-9 h-9 rounded-full bg-primary/5 text-brand-teal flex items-center justify-center mb-2">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <path d="M12 4v16m8-8H4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
@@ -703,7 +703,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     <span className="text-[13px] font-semibold text-muted-foreground">Current Balance</span>
                     <button
                       onClick={() => setActiveTab('my-invoices')}
-                      className="text-[13px] font-semibold text-[#0D62F3] hover:underline cursor-pointer"
+                      className="text-[13px] font-semibold text-brand-teal hover:underline cursor-pointer"
                     >
                       View Invoices
                     </button>
@@ -711,7 +711,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <p className="text-2xl font-extrabold text-success mt-1">$0.00</p>
                   <p className="text-[13px] text-muted-foreground mt-0.5">You&apos;re all caught up! 🎉</p>
                 </div>
-                <div className="w-12 h-12 rounded-full bg-primary/5 flex items-center justify-center text-[#0D62F3]">
+                <div className="w-12 h-12 rounded-full bg-primary/5 flex items-center justify-center text-brand-teal">
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
                     <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -727,7 +727,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <span className="text-[13px] font-semibold text-foreground">Payment Methods</span>
                   <button
                     onClick={() => setActiveTab('payments-cards')}
-                    className="text-[13px] font-semibold text-[#0D62F3] hover:underline cursor-pointer"
+                    className="text-[13px] font-semibold text-brand-teal hover:underline cursor-pointer"
                   >
                     Manage Cards
                   </button>
@@ -750,7 +750,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 {/* Add Payment Method Button */}
                 <button
                   onClick={() => setShowAddPaymentModal(true)}
-                  className="w-full mt-3 border border-dashed border-primary/20 rounded-lg py-2 text-[13px] font-semibold text-[#0D62F3] hover:bg-primary/5/50 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full mt-3 border border-dashed border-primary/20 rounded-lg py-2 text-[13px] font-semibold text-brand-teal hover:bg-primary/5/50 transition flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                     <path d="M12 4v16m8-8H4" strokeLinecap="round" strokeLinejoin="round" />
@@ -772,7 +772,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 <h3 className="font-semibold text-sm text-foreground">Recent Appointments</h3>
                 <button
                   onClick={() => setActiveTab('appointments')}
-                  className="text-[13px] font-semibold text-[#0D62F3] hover:underline cursor-pointer"
+                  className="text-[13px] font-semibold text-brand-teal hover:underline cursor-pointer"
                 >
                   View all
                 </button>
@@ -888,7 +888,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               className="xl:col-span-4 bg-card border border-border rounded-xl p-6 shadow-2xs flex flex-col items-center justify-center text-center"
               data-purpose="referral-banner"
             >
-              <div className="w-14 h-14 rounded-full bg-primary/5 text-[#0D62F3] flex items-center justify-center mb-3">
+              <div className="w-14 h-14 rounded-full bg-primary/5 text-brand-teal flex items-center justify-center mb-3">
                 <svg className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
                   <path d="M12 8v13m0-13V4a2 2 0 112 2h-2zm0 0V4a2 2 0 10-2 2h2zm-7 4h14v10a1 1 0 01-1 1H6a1 1 0 01-1-1V12zm0 0H3.5A1.5 1.5 0 012 10.5v-1A1.5 1.5 0 013.5 8H5m14 4h1.5a1.5 1.5 0 001.5-1.5v-1A1.5 1.5 0 0020.5 8H19" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -899,7 +899,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </p>
               <button
                 onClick={() => setReferralModal(true)}
-                className="mt-5 w-full bg-[#0D62F3] hover:bg-primary text-white font-semibold text-[13px] py-2.5 rounded-lg shadow-2xs transition cursor-pointer"
+                className="mt-5 w-full bg-brand-teal hover:bg-primary text-white font-semibold text-[13px] py-2.5 rounded-lg shadow-2xs transition cursor-pointer"
               >
                 Refer Now
               </button>
@@ -913,7 +913,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('book-appointment')}
               className="bg-card border border-border rounded-xl p-4 flex items-start gap-3.5 shadow-2xs hover:border-primary/20 transition cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-lg bg-primary/5 text-[#0D62F3] flex items-center justify-center flex-shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-primary/5 text-brand-teal flex items-center justify-center flex-shrink-0">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -921,7 +921,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <div>
                 <h4 className="text-[13px] font-semibold text-foreground">Easy Online Booking</h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">Book appointments 24/7 at your convenience.</p>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D62F3] mt-2">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-teal mt-2">
                   Book Now <span>→</span>
                 </span>
               </div>
@@ -932,7 +932,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setActiveTab('rewards')}
               className="bg-card border border-border rounded-xl p-4 flex items-start gap-3.5 shadow-2xs hover:border-primary/20 transition cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-lg bg-primary/5 text-[#0D62F3] flex items-center justify-center flex-shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-primary/5 text-brand-teal flex items-center justify-center flex-shrink-0">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -940,7 +940,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <div>
                 <h4 className="text-[13px] font-semibold text-foreground">VIP Rewards</h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">Earn points with every visit and unlock special perks.</p>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D62F3] mt-2">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-teal mt-2">
                   View Rewards <span>→</span>
                 </span>
               </div>
@@ -951,7 +951,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               onClick={() => setShowMessageModal(true)}
               className="bg-card border border-border rounded-xl p-4 flex items-start gap-3.5 shadow-2xs hover:border-primary/20 transition cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-lg bg-primary/5 text-[#0D62F3] flex items-center justify-center flex-shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-primary/5 text-brand-teal flex items-center justify-center flex-shrink-0">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -959,7 +959,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <div>
                 <h4 className="text-[13px] font-semibold text-foreground">Need Help?</h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">We&apos;re here for you and your pups!</p>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D62F3] mt-2">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-teal mt-2">
                   Contact Us <span>→</span>
                 </span>
               </div>
@@ -1033,7 +1033,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#0D62F3] text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
+                  className="px-4 py-2 bg-brand-teal text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
                 >
                   Save Pet
                 </button>
@@ -1114,7 +1114,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#0D62F3] text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
+                  className="px-4 py-2 bg-brand-teal text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
                 >
                   Save Card
                 </button>
@@ -1166,7 +1166,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     alert('Message sent to salon reception and groomer station!');
                     setShowMessageModal(false);
                   }}
-                  className="px-4 py-2 bg-[#0D62F3] text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
+                  className="px-4 py-2 bg-brand-teal text-white rounded-lg font-semibold hover:bg-primary cursor-pointer"
                 >
                   Send Message
                 </button>
@@ -1180,7 +1180,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       {referralModal && (
         <div className="fixed inset-0 z-50 bg-card/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center animate-in fade-in zoom-in-95">
-            <div className="w-12 h-12 rounded-full bg-primary/5 text-[#0D62F3] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-full bg-primary/5 text-brand-teal flex items-center justify-center mx-auto">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <path d="M12 8v13m0-13V4a2 2 0 112 2h-2zm0 0V4a2 2 0 10-2 2h2zm-7 4h14v10a1 1 0 01-1 1H6a1 1 0 01-1-1V12zm0 0H3.5A1.5 1.5 0 012 10.5v-1A1.5 1.5 0 013.5 8H5m14 4h1.5a1.5 1.5 0 001.5-1.5v-1A1.5 1.5 0 0020.5 8H19" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -1202,7 +1202,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   setReferralCopied(true);
                   setTimeout(() => setReferralCopied(false), 2000);
                 }}
-                className="px-3 py-1.5 bg-[#0D62F3] text-white text-[13px] font-semibold rounded-lg hover:bg-primary transition cursor-pointer"
+                className="px-3 py-1.5 bg-brand-teal text-white text-[13px] font-semibold rounded-lg hover:bg-primary transition cursor-pointer"
               >
                 {referralCopied ? 'Copied! ✓' : 'Copy'}
               </button>

@@ -113,7 +113,7 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
         <header className="px-6 py-4 border-b border-border flex items-start justify-between bg-card sticky top-0 z-10">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-center text-primary flex-shrink-0 shadow-xs">
-              <Zap className="w-5 h-5 text-primary fill-indigo-100" />
+              <Zap className="w-5 h-5 text-primary fill-brand-teal/20" />
             </div>
             <div>
               <h2 id="modal-title" className="text-lg font-semibold text-foreground leading-tight flex items-center gap-2">

@@ -97,7 +97,7 @@ function ReviewBadge({ p }: { p: Policy }) {
   }
   if (state === 'in_review') {
     return (
-      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
+      <span className="rounded-full bg-brand-teal/10 px-2 py-0.5 text-xs font-semibold text-brand-teal">
         In review
       </span>
     );

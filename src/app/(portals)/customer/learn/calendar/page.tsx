@@ -62,8 +62,8 @@ const KIND_META: Record<CalEvent['kind'], { label: string; chip: string; dot: st
   },
   cohort_event: {
     label: 'Cohort event',
-    chip: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
-    dot: 'bg-sky-500',
+    chip: 'bg-brand-teal/15 text-brand-teal dark:text-brand-teal',
+    dot: 'bg-brand-teal',
   },
   assignment_due: {
     label: 'Assignment due',

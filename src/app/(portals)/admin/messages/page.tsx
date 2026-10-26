@@ -150,7 +150,7 @@ const RELATION_TYPE_OPTIONS: { value: string; label: string }[] = [
 
 const ACTION_BADGE: Record<string, { label: string; cls: string }> = {
   requested: { label: 'Awaiting approval', cls: 'bg-amber-100 text-amber-800' },
-  approved: { label: 'Approved', cls: 'bg-sky-100 text-sky-800' },
+  approved: { label: 'Approved', cls: 'bg-brand-teal/10 text-brand-teal' },
   executed: { label: 'Executed', cls: 'bg-emerald-100 text-emerald-800' },
   failed: { label: 'Failed', cls: 'bg-red-100 text-red-800' },
   rejected: { label: 'Rejected', cls: 'bg-neutral-200 text-neutral-700' },
@@ -276,7 +276,7 @@ const fmtDuration = (sec: number | null) => {
 };
 
 const STATUS_STYLE: Record<string, string> = {
-  open: 'bg-sky-100 text-sky-800',
+  open: 'bg-brand-teal/10 text-brand-teal',
   pending: 'bg-amber-100 text-amber-800',
   resolved: 'bg-emerald-100 text-emerald-800',
   closed: 'bg-stone-200 text-stone-600',
@@ -338,7 +338,7 @@ const SLA_STATE_STYLE: Record<string, string> = {
   met: 'bg-emerald-100 text-emerald-800',
   breached: 'bg-red-100 text-red-700',
   warning: 'bg-amber-100 text-amber-800',
-  ok: 'bg-sky-100 text-sky-800',
+  ok: 'bg-brand-teal/10 text-brand-teal',
   paused: 'bg-violet-100 text-violet-800',
   none: 'bg-stone-100 text-stone-500',
 };
@@ -1660,9 +1660,9 @@ export default function SupportDeskPage() {
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-stone-500">
                     {t.ticketRef}
-                    {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-sky-600 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
+                    {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-brand-teal px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
                     {visibilityBadge(t.visibilityLevel)}
-                    {t.accessGrantLevel && <span className="ml-1.5 rounded bg-sky-100 px-1 py-0.5 font-sans text-[10px] font-semibold text-sky-800">SHARED · {t.accessGrantLevel}</span>}
+                    {t.accessGrantLevel && <span className="ml-1.5 rounded bg-brand-teal/10 px-1 py-0.5 font-sans text-[10px] font-semibold text-brand-teal">SHARED · {t.accessGrantLevel}</span>}
                   </td>
                   <td className="max-w-[300px] px-2 py-2">
                     <div className="truncate font-medium text-stone-800">{t.subject}</div>
@@ -1714,7 +1714,7 @@ export default function SupportDeskPage() {
                     <h2 className="text-[15px] font-semibold text-stone-800">{detail.ticket.subject}</h2>
                     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.ticket.status] || ''}`}>{detail.ticket.status}</span>
                     {visibilityBadge(detail.ticket.visibilityLevel)}
-                    {detail.accessGrantLevel && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-800">Shared with your tenant · {detail.accessGrantLevel}</span>}
+                    {detail.accessGrantLevel && <span className="rounded bg-brand-teal/10 px-1.5 py-0.5 text-[11px] font-medium text-brand-teal">Shared with your tenant · {detail.accessGrantLevel}</span>}
                     {detail.ticket.teamName && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">Team: {detail.ticket.teamName}</span>}
                     <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-stone-400 underline">Close</button>
                   </div>
@@ -1734,13 +1734,13 @@ export default function SupportDeskPage() {
                           <span>·</span><span>{m.channel}</span><span>·</span><span>{fmtFull(m.at)}</span>
                           {m.presend?.state === 'held' && (
                             <>
-                              <span className="rounded bg-sky-100 px-1 py-px font-medium text-sky-800">
+                              <span className="rounded bg-brand-teal/10 px-1 py-px font-medium text-brand-teal">
                                 Sending — held until {m.presend.heldUntil ? m.presend.heldUntil.slice(0, 19).replace('T', ' ') : '…'}
                               </span>
                               <button
                                 onClick={() => undoSend(m.id)}
                                 disabled={busy}
-                                className="font-medium text-sky-700 underline decoration-dotted underline-offset-2 hover:text-sky-900 disabled:opacity-50"
+                                className="font-medium text-brand-teal underline decoration-dotted underline-offset-2 hover:text-brand-teal/80 disabled:opacity-50"
                               >
                                 Undo send
                               </button>
@@ -1991,7 +1991,7 @@ export default function SupportDeskPage() {
                               <Paperclip className="h-3.5 w-3.5 text-stone-400" />
                               <span className="font-medium text-stone-700">{a.filename || 'Untitled file'}</span>
                               <span className="text-stone-400">{fmtBytes(a.sizeBytes)}</span>
-                              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${a.visibility === 'public' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>
+                              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${a.visibility === 'public' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-amber-100 text-amber-800'}`}>
                                 {a.visibility === 'public' ? 'Visible to requester' : 'Internal'}
                               </span>
                               <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.label}</span>
@@ -2213,7 +2213,7 @@ export default function SupportDeskPage() {
                     ))}
                     {ticketRelations.map((r) => (
                       <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
-                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-700">
+                        <span className="rounded bg-brand-teal/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-brand-teal">
                           {RELATION_TYPE_OPTIONS.find((t) => t.value === r.relationType)?.label ?? r.relationType}
                         </span>
                         <span className="font-mono text-[11px] text-stone-500">{r.direction === 'incoming' ? '←' : '→'} {r.otherRef ?? '—'}</span>
@@ -2597,11 +2597,11 @@ export default function SupportDeskPage() {
                       note at their level. Revocation is a stamp —
                       the grant history is kept, never deleted. */}
                   {detail.accessGrantLevel ? (
-                    <div className="rounded-md border border-sky-200 bg-sky-50/60 p-3">
-                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-sky-700"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
+                    <div className="rounded-md border border-brand-teal/20 bg-brand-teal/5 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-brand-teal"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
                       <p className="text-xs text-stone-600">
                         This ticket is <span className="font-medium">shared with your tenant</span> at{' '}
-                        <span className="rounded bg-white px-1 py-px font-medium text-sky-700">{detail.accessGrantLevel}</span> level
+                        <span className="rounded bg-white px-1 py-px font-medium text-brand-teal">{detail.accessGrantLevel}</span> level
                         by the owning tenant.
                         {detail.accessGrantLevel === 'view'
                           ? ' View is read-only — replies, notes and changes are disabled.'
@@ -2609,8 +2609,8 @@ export default function SupportDeskPage() {
                       </p>
                     </div>
                   ) : ticketGrants && (
-                    <div className="rounded-md border border-sky-200 bg-sky-50/60 p-3">
-                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-sky-700"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
+                    <div className="rounded-md border border-brand-teal/20 bg-brand-teal/5 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-brand-teal"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
                       <p className="text-xs text-stone-500">Share this one ticket with another tenant&apos;s support desk — a grant never widens beyond this ticket.</p>
                       {ticketGrants.length === 0 ? (
                         <p className="mt-2 text-xs text-stone-500">Not shared — visible only to its owning tenant.</p>
@@ -2619,11 +2619,11 @@ export default function SupportDeskPage() {
                           {ticketGrants.map((g) => (
                             <li key={g.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-600">
                               <span className="font-medium text-stone-700">{g.granteeName || g.granteeTenantId}</span>
-                              <span className={`rounded px-1 py-px font-medium ${g.active ? 'bg-sky-100 text-sky-800' : 'bg-stone-200 text-stone-500'}`}>{g.level}</span>
+                              <span className={`rounded px-1 py-px font-medium ${g.active ? 'bg-brand-teal/10 text-brand-teal' : 'bg-stone-200 text-stone-500'}`}>{g.level}</span>
                               {g.active ? (
                                 <>
                                   <span>granted {fmt(g.grantedAt)}{g.grantedByName ? ` by ${g.grantedByName}` : ''}</span>
-                                  <button disabled={grantBusy} onClick={() => runRevoke(g)} className="ml-auto rounded border border-sky-200 bg-white px-1.5 py-0.5 font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-50">Revoke</button>
+                                  <button disabled={grantBusy} onClick={() => runRevoke(g)} className="ml-auto rounded border border-brand-teal/30 bg-white px-1.5 py-0.5 font-medium text-brand-teal hover:bg-brand-teal/5 disabled:opacity-50">Revoke</button>
                                 </>
                               ) : (
                                 <span className="text-stone-400">revoked {fmt(g.revokedAt)}{g.revokedByName ? ` by ${g.revokedByName}` : ''}</span>
@@ -2632,7 +2632,7 @@ export default function SupportDeskPage() {
                           ))}
                         </ul>
                       )}
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-sky-100 pt-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-brand-teal/10 pt-2">
                         <select value={grantTenantId} onChange={(e) => setGrantTenantId(e.target.value)} className="max-w-[170px] rounded border border-stone-200 bg-white px-1.5 py-1 text-xs">
                           <option value="">Share with tenant…</option>
                           {grantTenants.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
@@ -2641,7 +2641,7 @@ export default function SupportDeskPage() {
                           <option value="view">View — read-only</option>
                           <option value="collaborate">Collaborate — reply &amp; work</option>
                         </select>
-                        <button disabled={grantBusy || !grantTenantId} onClick={runGrant} className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50">Grant access</button>
+                        <button disabled={grantBusy || !grantTenantId} onClick={runGrant} className="rounded bg-brand-teal px-2 py-1 text-xs font-medium text-white hover:bg-brand-teal/90 disabled:opacity-50">Grant access</button>
                       </div>
                       <p className="mt-1.5 text-[11px] text-stone-400">Granting a tenant that already holds access updates its level. Every grant and revocation lands in the ticket history and the audit log.</p>
                     </div>

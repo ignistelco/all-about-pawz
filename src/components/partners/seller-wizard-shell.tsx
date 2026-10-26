@@ -78,7 +78,7 @@ export function WizardShell({
             aria-valuemax={total}
           >
             <div
-              className="h-full rounded-full bg-primary transition-all"
+              className="h-full rounded-full bg-brand-teal transition-all"
               style={{ width: `${((currentIdx + 1) / total) * 100}%` }}
             />
           </div>
@@ -101,7 +101,7 @@ export function WizardShell({
                       className={cn(
                         "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors",
                         isCurrent
-                          ? "bg-primary font-semibold text-primary-foreground"
+                          ? "bg-brand-teal/10 font-semibold text-brand-teal"
                           : isLocked
                             ? "cursor-not-allowed text-muted-foreground/60"
                             : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -111,9 +111,9 @@ export function WizardShell({
                         className={cn(
                           "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs",
                           isCurrent
-                            ? "border-primary-foreground/40"
+                            ? "border-brand-teal/40"
                             : isDone
-                              ? "border-primary bg-primary text-primary-foreground"
+                              ? "border-brand-teal bg-brand-teal text-white"
                               : "border-border bg-background",
                         )}
                       >

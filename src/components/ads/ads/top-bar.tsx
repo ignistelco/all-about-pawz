@@ -442,7 +442,7 @@ function NotificationDrawer({ tab, onTabChange, onClose }: {
               {items.map((item, i) => (
                 <div key={i} className={`rounded-lg border p-3 text-sm transition-colors ${item.read ? "border-neutral-100 bg-white" : "border-neutral-200 bg-neutral-50"}`}>
                   <div className="flex items-start gap-2">
-                    {!item.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-blue-500" />}
+                    {!item.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-teal" />}
                     <div>
                       <p className={`text-neutral-900 ${!item.read ? "font-medium" : ""}`}>{item.title}</p>
                       <p className="mt-1 text-xs text-neutral-400">{item.time}</p>

@@ -592,7 +592,7 @@ export default function OrdersPage() {
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
-                        <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillmentStatus || 'pending', tracking_number: o.trackingNumber || '', carrier: o.carrier || '' }); }} className="text-blue-600 hover:underline text-xs">Edit</button>
+                        <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillmentStatus || 'pending', tracking_number: o.trackingNumber || '', carrier: o.carrier || '' }); }} className="text-brand-teal hover:underline text-xs">Edit</button>
                         <a href={`/admin/order-details?id=${o.id}`} className="text-xs underline" title="View order details">View</a>
                         <button onClick={() => doSlip(o.id)} className="text-xs underline" title="Packing slip">Slip</button>
                         <button onClick={() => doLabel(o.id)} className="text-xs underline" title="Shipping label">Label</button>

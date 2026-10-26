@@ -538,7 +538,7 @@ function ResourceSection({ resKey, data, reload }: { resKey: string; data: Confi
                   {!!r.locked_by_master && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">Locked by master</span>}
                   {r.locked === true && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">Locked</span>}
                   {!!r.is_default && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700">Default</span>}
-                  {r.inherits_from_id && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-700">Refines a master row</span>}
+                  {r.inherits_from_id && <span className="rounded bg-brand-teal/10 px-1.5 py-0.5 text-brand-teal">Refines a master row</span>}
                 </p>
               </div>
               {!rowReadOnly(r) && (
