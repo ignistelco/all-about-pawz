@@ -5,6 +5,7 @@ import {
   listPharmacyPartners,
 } from "@/lib/telemedicine/customer"
 import { telemedSession } from "@/lib/telemedicine/session"
+import { listMyUploadedPrescriptions } from "@/lib/telemedicine/vet-authorization"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -24,9 +25,17 @@ export async function GET() {
   const out = await withPg(async (client) => ({
     prescriptions: await listMyPrescriptions(client, identity),
     pharmacyPartners: await listPharmacyPartners(client),
+    // Uploaded prescriptions (the customer's own vet wrote them) sit in
+    // the same inbox, as their own list: their authorization chain is a
+    // different shape from a platform Rx's VCPR provenance, and merging
+    // the two would blur exactly the distinction the pharmacy reads.
+    uploadedPrescriptions: identity.crmCustomerId
+      ? await listMyUploadedPrescriptions(client, identity.crmCustomerId).catch(() => [])
+      : [],
   }))
   return NextResponse.json({
     prescriptions: out?.prescriptions ?? [],
     pharmacyPartners: out?.pharmacyPartners ?? [],
+    uploadedPrescriptions: out?.uploadedPrescriptions ?? [],
   })
 }
