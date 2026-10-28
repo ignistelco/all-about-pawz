@@ -1472,11 +1472,15 @@ textarea.pawzsly-field {
    the announcement strip above the hero (removed in markup in
    global-header.tsx; this block covers every scoped page's own strip —
    affiliate orange, leashed orange, seller-shop teal, shop-by-animal
-   black announce), ALL eyebrows, and the hero's teal needs band
-   (.pawz-landing .intro — part of the hero unit). One central block,
-   deliberately !important so no scoped page stylesheet (33 files define
-   their own .eyebrow) can resurrect them; markup underneath is
-   untouched, so removing this block restores everything.
+   black announce) and ALL eyebrows. One central block, deliberately
+   !important so no scoped page stylesheet (33 files define their own
+   .eyebrow) can resurrect them; markup underneath is untouched, so
+   removing this block restores everything.
+   OWNER RESTORATION (2026-10-28): the hero's teal needs band
+   (.pawz-landing .intro — "What brings you here today?", black band
+   since the 2026-10-23 directive) is back on the home page — only its
+   selector is lifted from this block; eyebrows and announce strips
+   stay out.
    NOT stripped (restored after the owner's correction — the strip-out
    was hero-only): the footer EMAIL BAND (.newsletter), the
    /shop-by-animal email band (.sba-page .news), and every closing CTA
@@ -1487,7 +1491,6 @@ textarea.pawzsly-field {
    ========================================================================== */
 .eyebrow,
 .announcement,
-.announce,
-.pawz-landing .intro {
+.announce {
   display: none !important;
 }

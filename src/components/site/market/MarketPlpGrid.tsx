@@ -48,6 +48,9 @@ export function MarketPlpGrid({
   children,
   /** Category label for the empty-state copy (e.g. "Dog Supplies"). */
   scopeLabel,
+  /** Rail heading — search pages render "Brands" (the search's own facet
+   *  rail); category pages keep "Browse categories". */
+  sidebarTitle,
 }: {
   items: MarketGridItem[]
   /** The market taxonomy sidebar (server/client elements). */
@@ -65,6 +68,7 @@ export function MarketPlpGrid({
   /** Extra server-rendered nodes (GA4 view_item_list island). */
   children?: React.ReactNode
   scopeLabel?: string
+  sidebarTitle?: string
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const router = useRouter()
@@ -165,9 +169,12 @@ export function MarketPlpGrid({
 
       <div className="catalog-layout" id="products">
         {sidebar && (
-          <aside className="category-sidebar" aria-label="Browse categories">
+          <aside
+            className="category-sidebar"
+            aria-label={sidebarTitle ?? "Browse categories"}
+          >
             <div className="sidebar-head">
-              <h3>Browse categories</h3>
+              <h3>{sidebarTitle ?? "Browse categories"}</h3>
               {hasFilters && (
                 <button
                   type="button"
