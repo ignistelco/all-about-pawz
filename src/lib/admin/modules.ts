@@ -98,7 +98,7 @@ export async function requireModuleApi(module: ModuleCode, level: AccessLevel): 
         if (isModuleDeniedForTenant(module, r.tenant_id, masterTenantId)) return false
         if (r.role === "owner") return true
         const level = r.access_level === "all" ? "full" : (r.access_level as string | null)
-        return (RANK[level || "none"] ?? 0) >= RANK[level]
+        return (RANK[level || "none"] ?? 0) >= (RANK[level as string] as number)
       })
       if (granted) return null
     }

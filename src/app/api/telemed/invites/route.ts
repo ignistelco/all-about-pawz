@@ -30,7 +30,7 @@ async function inviterOrResponse() {
       ),
     }
   }
-  const inviter = await withPg((client) => resolveInviter(client, user.id))
+  const inviter = await withPg((client) => resolveInviter(client, user.authUserId ?? ""))
   if (!inviter) {
     return {
       response: NextResponse.json(
@@ -72,6 +72,9 @@ export async function POST(req: NextRequest) {
         typeof body?.inviteeEmail === "string" ? body.inviteeEmail : null,
     }),
   )
+  if (!result) {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+  }
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 })
   }

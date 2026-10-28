@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
-import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
+import { isAlgoliaConfigured, searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { getCatalogStockByIds } from "@/lib/enterprise/catalog"
 import { getDayAvailability, parseTimeToMin, checkSlotAvailable } from "@/lib/booking/availability"
@@ -776,7 +776,7 @@ async function openProducts(species: "dog" | "cat" | null) {
   const out: ReturnType<typeof toProductCard>[] = []
   for (const [query, want] of plans) {
     if (out.length >= OPEN_CARD_CAP) break
-    const found = await searchAlgoliaProducts(query, OPEN_POOL)
+    const found = isAlgoliaConfigured() ? await searchAlgoliaProducts(query, OPEN_POOL) : []
     let took = 0
     for (const p of found) {
       if (took >= want || out.length >= OPEN_CARD_CAP) break
@@ -1370,7 +1370,7 @@ export async function POST(req: NextRequest) {
       ceiling != null ? cards.filter((p) => p.price <= ceiling) : cards
     const pick = await productQuery(message, reply, pets, deadline)
     if (pick) {
-      const hits = await searchAlgoliaProducts(pick.query, 4, ceilingOpts)
+      const hits = isAlgoliaConfigured() ? await searchAlgoliaProducts(pick.query, 4, ceilingOpts) : []
       products = underCeiling(await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about"))))
     }
     // Deterministic backstop (owner report 2026-10-22: conversational
@@ -1388,7 +1388,7 @@ export async function POST(req: NextRequest) {
         const sp =
           species ?? (/\b(cat|kitten|kitty)\b/i.test(message) ? "cat" : /\b(dog|puppy|labrador|retriever|poodle|bulldog|shepherd|corgi|dachshund)\b/i.test(message) ? "dog" : null)
         const q = `${sp ? `${sp} ` : ""}${noun.toLowerCase()}`
-        const hits = await searchAlgoliaProducts(q, 4, ceilingOpts)
+        const hits = isAlgoliaConfigured() ? await searchAlgoliaProducts(q, 4, ceilingOpts) : []
         if (hits.length) {
           products = underCeiling(await attachStock(hits.map((p) => toProductCard(p, "Matches what you asked about"))))
         }

@@ -68,5 +68,5 @@ export async function POST(req: NextRequest) {
     const status = result.code === "FORBIDDEN" ? 403 : result.code === "DB_UNAVAILABLE" ? 503 : 422;
     return NextResponse.json({ error: result.error, code: result.code }, { status });
   }
-  return NextResponse.json({ ok: true, ...result });
+  return NextResponse.json({ ...result, ok: true });
 }

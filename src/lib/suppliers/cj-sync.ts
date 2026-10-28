@@ -361,6 +361,13 @@ export async function syncCjInventoryStock(
   })
 
   const result: CjInventorySyncResult = { scanned: 0, updated: 0, zeroStock: 0, failed: 0, failures: [] }
+  if (!variants) {
+    // The variant read itself failed (withPg null) — report it as a
+    // failed run, never as a clean zero-scan.
+    result.failed++
+    result.failures.push({ vid: "*", error: "variant read failed (database unavailable)" })
+    return result
+  }
   for (const v of variants) {
     result.scanned++
     try {

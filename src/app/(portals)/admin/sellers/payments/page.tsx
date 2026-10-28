@@ -130,11 +130,12 @@ export default function SellerPaymentsPage() {
 
   const reserveAction = async (clear: boolean) => {
     if (!selected) return;
-    const percent = clear ? null : Number(reservePct);
-    if (!clear && (!Number.isFinite(percent) || percent < 0 || percent > 100)) {
+    const pct = Number(reservePct);
+    if (!clear && (!Number.isFinite(pct) || pct < 0 || pct > 100)) {
       setError('Enter a reserve percentage between 0 and 100.');
       return;
     }
+    const percent = clear ? null : pct;
     setError(null);
     setActing(true);
     try {

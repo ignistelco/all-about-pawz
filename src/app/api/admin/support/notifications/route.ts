@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   const tenantId = resolveTenantId(req)
   const limit = parseInt(new URL(req.url).searchParams.get("limit") || "50", 10) || 50
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const staff = await resolveActingStaff()
       if (!staff) return NextResponse.json({ notifications: [], unread: 0, staff: null })
       const { notifications, unread } = await listStaffNotifications(
@@ -42,7 +42,8 @@ export async function GET(req: NextRequest) {
         notifications, unread,
         staff: { staffId: staff.staffId, name: staff.name },
       })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     console.error("[api/admin/support/notifications GET]", error)
     return NextResponse.json(
@@ -63,14 +64,15 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "id or all:true is required" }, { status: 400 })
   }
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const staff = await resolveActingStaff()
       if (!staff) return NextResponse.json({ ok: true, marked: 0 })
       const marked = await markStaffNotificationsRead(
         c as any, tenantId, staff.staffId, all ? { all: true } : { id: id as string },
       )
       return NextResponse.json({ ok: true, marked })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     console.error("[api/admin/support/notifications PATCH]", error)
     return NextResponse.json(

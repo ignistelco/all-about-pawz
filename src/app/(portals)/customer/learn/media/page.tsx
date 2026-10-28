@@ -347,17 +347,17 @@ export default function LearnMediaPage() {
 
           {/* Recent activity (§6.16.12.8): newest media additions and
               newest learning records, merged newest-first. */}
-          {(items.length > 0 || xapiStatements.length > 0) && (
+          {(media.length > 0 || xapiStatements.length > 0) && (
             <div className="rounded-xl border bg-card p-4 shadow-sm">
               <p className="text-[13px] font-semibold text-foreground">Recent activity</p>
               <ul className="mt-2 space-y-1.5">
                 {[
-                  ...items.slice(0, 3).map((m) => ({
-                    label: `${m.kind === 'model3d' ? '3D model' : 'Added'} · ${m.title}`,
+                  ...media.slice(0, 3).map((m) => ({
+                    label: `${kindOf(m) === 'model3d' ? '3D model' : 'Added'} · ${m.title}`,
                     at: m.createdAt,
                   })),
                   ...xapiStatements.slice(0, 3).map((s) => ({
-                    label: `${s.verb} · ${s.objectName}`,
+                    label: [s.verb, s.objectType].filter(Boolean).join(' · ') || 'Learning activity',
                     at: s.createdAt,
                   })),
                 ]

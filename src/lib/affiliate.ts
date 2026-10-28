@@ -829,7 +829,7 @@ export async function executeAffiliatePayout(
     if (!gate.allowed) {
       throw new PayoutExecutionError("MODE_GATE", gate.reason || "Payout execution is not allowed in this environment");
     }
-    mode = gate.mode;
+    mode = gate.mode === "unconfigured" ? "manual" : gate.mode;
     if (!transferId) {
       const methods = await pgQueryStrict<{ details: Record<string, unknown> }>(
         `SELECT details FROM public.affiliate_payout_methods

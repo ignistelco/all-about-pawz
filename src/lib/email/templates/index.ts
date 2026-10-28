@@ -767,7 +767,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     channel: "resend",
     description: "The 'You're subscribed' receipt for a newsletter signup — the reference instance of the alerts pattern.",
     subject: "You're on the list — All About Pawz",
-    html: newsletterConfirmationHtml(),
+    html: newsletterConfirmationHtml("https://www.aapawz.com/api/newsletter/confirm?token=sample"),
     wired: "Sent by /api/newsletter/subscribe through the alerts pattern (src/lib/notify.ts) the moment the subscriber row lands.",
   },
 

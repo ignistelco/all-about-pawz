@@ -23,12 +23,13 @@ async function sendRejectionEmail(opts: {
   business: string
   reason: string
 }) {
-  if (!opts.to) return
+  const to = opts.to
+  if (!to) return
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   try {
     await deferWork(() => sendEmail({
-      to: opts.to,
+      to,
       tenantId: opts.tenantId,
       template: "seller_application_rejected",
       subject: "Your All About Pawz seller application",
@@ -58,12 +59,13 @@ async function sendApprovalEmail(opts: {
   to: string | null
   business: string
 }) {
-  if (!opts.to) return
+  const to = opts.to
+  if (!to) return
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   try {
     await deferWork(() => sendEmail({
-      to: opts.to,
+      to,
       tenantId: opts.tenantId,
       template: "seller_application_approved",
       subject: "Your All About Pawz seller account is approved",

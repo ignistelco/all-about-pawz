@@ -41,6 +41,15 @@ export function algoliaAppId(): string {
   return id
 }
 
+/** True when both Algolia env vars are present. Optional consumers
+ *  (Pawzly product cards) check this and skip search entirely on an
+ *  unconfigured deployment instead of throwing ALGOLIA_NOT_CONFIGURED
+ *  into a 500 — the throw stays the contract for paths where search
+ *  IS the product (the search route falls back to the database). */
+export function isAlgoliaConfigured(): boolean {
+  return Boolean(process.env.ALGOLIA_APP_ID && process.env.ALGOLIA_SEARCH_API_KEY)
+}
+
 function algoliaSearchKey(): string {
   const key = process.env.ALGOLIA_SEARCH_API_KEY
   if (!key) {

@@ -53,7 +53,7 @@ export async function GET(
   const tenantId = resolveTenantId(req)
   const { id } = await params
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const ticket = await getTicketById(c as any, tenantId, id)
       if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
       const actor = await actorFor(req, tenantId)
@@ -63,7 +63,8 @@ export async function GET(
         resolveApprovalLineCents(c as any, tenantId),
       ])
       return NextResponse.json({ actions, authority, thresholdCents })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     return fail(error)
   }
@@ -80,7 +81,7 @@ export async function POST(
   let body: Record<string, unknown>
   try { body = await req.json() } catch { return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }) }
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const ticket = await getTicketById(c as any, tenantId, id)
       if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
       const actor = await actorFor(req, tenantId)
@@ -93,7 +94,8 @@ export async function POST(
         note: body.note != null ? String(body.note) : null,
       }, actor, authority)
       return NextResponse.json({ ok: true, ...result })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     return fail(error)
   }

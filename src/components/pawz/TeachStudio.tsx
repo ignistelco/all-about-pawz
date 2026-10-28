@@ -70,9 +70,9 @@ export function TeachStudio() {
 
   const loadCourse = useCallback(async (id: string) => {
     const [detail, quizData, sessionData] = await Promise.all([
-      fetch(`/api/vet/teach/courses/${id}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})),
-      fetch(`/api/vet/teach/courses/${id}/quizzes`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})),
-      fetch(`/api/vet/teach/courses/${id}/sessions`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})),
+      fetch(`/api/vet/teach/courses/${id}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})) as Promise<any>,
+      fetch(`/api/vet/teach/courses/${id}/quizzes`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})) as Promise<any>,
+      fetch(`/api/vet/teach/courses/${id}/sessions`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})) as Promise<any>,
     ]);
     setModules(Array.isArray(detail.modules) ? detail.modules : []);
     setLessons(Array.isArray(detail.lessons) ? detail.lessons : []);

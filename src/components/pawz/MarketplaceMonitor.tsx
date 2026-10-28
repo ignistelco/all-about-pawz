@@ -3,11 +3,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Search, Loader2, AlertTriangle, RefreshCw, Zap, Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  PartnerQuickActions,
-  type PartnerSubject,
-  type PartnerType,
-} from '@/components/pawz/PartnerQuickActions';
+import { PartnerQuickActions } from '@/components/pawz/PartnerQuickActions';
+
+// This monitor's own partner taxonomy (the values its search API
+// returns) — not the quick-actions panel's tab ids, which are a
+// different set ('groomers' | 'vets' | ...). The types used to be
+// imported from PartnerQuickActions, which never exported them.
+type PartnerType = 'seller' | 'groomer' | 'pharmacy' | 'vet';
+type PartnerSubject = {
+  partnerType: PartnerType;
+  partnerId: string;
+  partnerName: string;
+  partnerStatus: string | null;
+  listing?: { id: string; title: string; status: string; suppressionReason: string | null };
+};
 
 // ---------------------------------------------------------------------------
 // MarketplaceMonitor — the §2.4 directive's marketplace leg, inside the
@@ -261,10 +270,8 @@ export function MarketplaceMonitor() {
 
       {subject && (
         <PartnerQuickActions
-          subject={subject}
+          open
           onClose={() => setSubject(null)}
-          onChanged={load}
-          onViewListings={(sellerId) => { setSeller(sellerId); setPage(0); }}
         />
       )}
     </div>

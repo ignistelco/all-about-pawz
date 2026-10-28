@@ -840,6 +840,29 @@ export default function PosPage() {
     setRefundTarget({ saleId: lastSale.saleId, total: Number(lastSale.total) || 0, label: lastSale.saleNumber || 'Sale' });
   };
 
+  // Customer-display broadcast: every cart/total change and every
+  // completed sale goes to the display window bound to this register.
+  useEffect(() => {
+    if (!activeRegister || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+    const ch = new BroadcastChannel('pos-display');
+    if (lastSale) {
+      ch.postMessage({
+        type: 'complete', registerId: activeRegister.id,
+        saleNumber: lastSale.saleNumber, total: Number(lastSale.total) || 0,
+        changeDue: Number(lastSale.changeDue) || 0,
+      });
+    } else {
+      ch.postMessage({
+        type: 'cart', registerId: activeRegister.id,
+        registerName: activeRegister.name,
+        lines: cart.map((l) => ({ description: l.description, quantity: l.quantity, lineTotal: l.quantity * l.unitPrice - l.discountAmount })),
+        total: grandTotal,
+      });
+    }
+    return () => ch.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, grandTotal, lastSale, activeRegister?.id]);
+
   if (loading) return <div className="p-6 text-muted-foreground">Loading POS…</div>;
 
   // ---- No active session → open drawer screen ----
@@ -910,29 +933,6 @@ export default function PosPage() {
       </div>
     );
   }
-
-  // Customer-display broadcast: every cart/total change and every
-  // completed sale goes to the display window bound to this register.
-  useEffect(() => {
-    if (!activeRegister || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
-    const ch = new BroadcastChannel('pos-display');
-    if (lastSale) {
-      ch.postMessage({
-        type: 'complete', registerId: activeRegister.id,
-        saleNumber: lastSale.saleNumber, total: Number(lastSale.total) || 0,
-        changeDue: Number(lastSale.changeDue) || 0,
-      });
-    } else {
-      ch.postMessage({
-        type: 'cart', registerId: activeRegister.id,
-        registerName: activeRegister.name,
-        lines: cart.map((l) => ({ description: l.description, quantity: l.quantity, lineTotal: l.quantity * l.unitPrice - l.discountAmount })),
-        total: grandTotal,
-      });
-    }
-    return () => ch.close();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, grandTotal, lastSale, activeRegister?.id]);
 
   // Age gate helpers — the cart's strictest requirement wins.
   const restrictedLines = cart.filter((l) => l.ageRestricted);

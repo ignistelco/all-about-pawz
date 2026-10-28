@@ -98,8 +98,8 @@ export async function GET() {
       if (!cap.canAdvertise) return { campaigns: [], canAdvertise: false, capability: cap.row };
       const advertiser = await ensureAdvertiser(
         c,
-        user.id,
-        sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser",
+        String(user.id),
+        String(sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser"),
       );
       if (!advertiser) return { campaigns: [], canAdvertise: true, capability: cap.row };
       const res = await c.query(
@@ -153,8 +153,8 @@ export async function POST(req: NextRequest) {
       }
       const advertiser = await ensureAdvertiser(
         c,
-        user.id,
-        sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser",
+        String(user.id),
+        String(sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser"),
       );
       if (!advertiser) return { failed: true as const };
       if (advertiser.status === "suspended") return { suspended: true as const };
@@ -257,8 +257,8 @@ export async function PATCH(req: NextRequest) {
       if (!cap.canAdvertise) return { denied: true as const };
       const advertiser = await ensureAdvertiser(
         c,
-        user.id,
-        sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser",
+        String(user.id),
+        String(sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser"),
       );
       if (!advertiser) return { missing: true as const };
       const cur = await c.query(
@@ -345,8 +345,8 @@ export async function DELETE(req: NextRequest) {
     const out = await withPg(async (c) => {
       const advertiser = await ensureAdvertiser(
         c,
-        user.id,
-        sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser",
+        String(user.id),
+        String(sc.ctx.seller?.display_name ?? sc.ctx.seller?.legal_name ?? "Advertiser"),
       );
       if (!advertiser) return { missing: true as const };
       const existing = await c.query(

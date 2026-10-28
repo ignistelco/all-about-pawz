@@ -26,7 +26,7 @@ async function instructorGate() {
   const user = sessionFromPayload(payload)
   if (!user?.authUserId) return null
   if (user.scope === "admin" || user.scope === "employee") return user
-  const rows = await withPg(async (c) => {
+  const rows = (await withPg(async (c) => {
     const { rows } = await c.query(
       `SELECT 1 FROM lms.course_instructors WHERE instructor_user_id = $1::uuid AND is_active
        UNION ALL SELECT 1 FROM lms.cohort_instructors WHERE instructor_user_id = $1::uuid AND is_active
@@ -34,7 +34,7 @@ async function instructorGate() {
       [user.authUserId],
     )
     return rows
-  }).catch(() => [])
+  }).catch(() => [])) ?? []
   return rows.length ? user : null
 }
 
@@ -73,6 +73,7 @@ export async function GET() {
     )
     return { queue: queue.rows, attempts: attempts.rows, sessions: sessions.rows }
   })
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   return NextResponse.json({
     reviewQueue: out.queue.map((r: any) => {
       const ctx = (r.escalation_context || {}) as Record<string, any>

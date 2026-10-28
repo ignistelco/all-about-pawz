@@ -37,7 +37,7 @@ export default function AudioCreativesPage() {
         <EmptyState
           title="No audio creatives yet"
           description="Add an audio URL to a creative and it appears here, ready for a companion image."
-          action={{ label: "Create a creative", href: "/ads/creatives/create" }}
+          action={<Link href="/ads/creatives/create" className="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">Create a creative</Link>}
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

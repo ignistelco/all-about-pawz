@@ -32,9 +32,9 @@ const UUID_RE =
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
-  const id = params.id;
+  const { id } = await params;
   if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: "Invalid commitment id." }, { status: 400 });
   }

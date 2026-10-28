@@ -579,6 +579,7 @@ export async function completeSelfServeSeller(args: {
           applicant_type: args.applicantType,
         },
       });
+      if (!t) return null;
       await client.query(
         `UPDATE public.seller_self_serve_profiles SET completion_ticket_ref = $2, updated_at = now()
           WHERE seller_id = $1::uuid`,
@@ -672,6 +673,7 @@ export async function checkSellerTaxFormThreshold(sellerId: string): Promise<Tax
           `Filed automatically by the self-serve onboarding system.`,
         metadata: { source: "self_serve_onboarding", event: "tax_form_required", seller_id: sellerId, recorded_earnings: earnings },
       });
+      if (t) {
       ticketRef = t.ticketRef;
       status = "required_prompted";
       await client.query(
@@ -681,6 +683,7 @@ export async function checkSellerTaxFormThreshold(sellerId: string): Promise<Tax
           WHERE seller_id = $1::uuid`,
         [sellerId, ticketRef],
       );
+      }
     }
     const fresh = (
       await client.query(

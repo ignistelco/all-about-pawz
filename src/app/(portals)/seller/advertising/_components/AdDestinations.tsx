@@ -154,7 +154,7 @@ export default function AdDestinations() {
             {
               key: "actions",
               label: "",
-              render: (r: Destination) => (
+              render: (r: any) => (
                 <button type="button" disabled={busy === r.id} onClick={() => remove(r.id)} className="inline-flex items-center gap-1 text-sm font-medium text-destructive hover:underline disabled:opacity-50">
                   <Trash2 className="h-3.5 w-3.5" /> Delete
                 </button>

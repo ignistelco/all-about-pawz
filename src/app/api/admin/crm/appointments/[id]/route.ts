@@ -9,8 +9,9 @@ import {
 const TABLE = "crm_appointments";
 const SCHEMA = "public";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const res = await adminGet(TABLE, params.id, { tenantId: resolveTenantId(req),  schema: SCHEMA, legacyKey: "appointments" });
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const res = await adminGet(TABLE, id, { tenantId: resolveTenantId(req),  schema: SCHEMA, legacyKey: "appointments" });
   // M2: the admin detail reads through the lenses — full projections for
   // the three admin audiences (operator / manager / platform) ride
   // alongside the untouched adminGet body. A projection failure never
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!res.ok) return res;
   try {
     const body = (await res.json()) as any;
-    const input = await fetchCommitmentLensInput(params.id, resolveTenantId(req));
+    const input = await fetchCommitmentLensInput(id, resolveTenantId(req));
     if (!input) return NextResponse.json(body);
     const lensRows = await loadCommitmentLensRows();
     return NextResponse.json({
@@ -34,11 +35,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const body = await req.json().catch(() => null);
-  return adminUpdate(TABLE, params.id, body, { tenantId: resolveTenantId(req),  schema: SCHEMA, legacyKey: "appointments" });
+  return adminUpdate(TABLE, id, body, { tenantId: resolveTenantId(req),  schema: SCHEMA, legacyKey: "appointments" });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  return adminDelete(TABLE, params.id, { tenantId: resolveTenantId(req),  schema: SCHEMA });
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return adminDelete(TABLE, id, { tenantId: resolveTenantId(req),  schema: SCHEMA });
 }

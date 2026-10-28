@@ -189,8 +189,9 @@ async function sendWelcomeEmail(
   const clientName = input.customerName || "One of your clients"
   const petName = input.petName || "their pet"
   const joinUrl = `${SITE_URL}/become-a-veterinary-partner`
-  const html = frame(
-    h1(`Welcome to All About Pawz, ${esc(vet.name.split(" ")[0] || "Doctor")}`) +
+  const html = frame({
+    body:
+      h1(`Welcome to All About Pawz, ${esc(vet.name.split(" ")[0] || "Doctor")}`) +
       p(
         `${esc(clientName)} — a client of yours — is using All About Pawz for ${esc(petName)}'s care, ` +
           `and asked us to coordinate with you directly. When one of your prescriptions lands with us, ` +
@@ -202,7 +203,7 @@ async function sendWelcomeEmail(
           `<a href="${joinUrl}">${joinUrl}</a>`,
       ) +
       p(`— All About Pawz, Memphis`),
-  )
+  })
   try {
     await sendEmail({
       to: vet.email,
@@ -478,8 +479,9 @@ export async function requestPrescriptionAuthorization(
   const link = `${SITE_URL}/vet-authorize/${token}`
   let delivered = false
   if (vet.email) {
-    const html = frame(
-      h1(`Prescription authorization — ${esc(petLabel)}`) +
+    const html = frame({
+      body:
+        h1(`Prescription authorization — ${esc(petLabel)}`) +
         p(
           `${esc(input.customerName || "Your client")} uploaded a prescription for ${esc(petLabel)} ` +
             `(${esc(rx.medicationName)}) to All About Pawz and named you as the prescribing veterinarian. ` +
@@ -487,7 +489,7 @@ export async function requestPrescriptionAuthorization(
         ) +
         p(`Review and respond here — no account needed: <a href="${link}">${link}</a>`) +
         p(`This link stays live for ${TOKEN_TTL_DAYS} days. — All About Pawz, Memphis`),
-    )
+    })
     delivered = await sendEmail({
       to: vet.email,
       template: "telemed_vet_authorization",

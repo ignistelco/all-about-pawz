@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "queueId and a valid decision are required." }, { status: 400 })
   }
   if (user.scope !== "admin" && user.scope !== "employee") {
-    const rows = await withPg(async (c) => {
+    const rows = (await withPg(async (c) => {
       const { rows } = await c.query(
         `SELECT 1 FROM lms.course_instructors WHERE instructor_user_id = $1::uuid AND is_active
          UNION ALL SELECT 1 FROM lms.cohort_instructors WHERE instructor_user_id = $1::uuid AND is_active
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
         [user.authUserId],
       )
       return rows
-    }).catch(() => [])
+    }).catch(() => [])) ?? []
     if (!rows.length) return NextResponse.json({ error: "Instructor sign-in required." }, { status: 403 })
   }
 

@@ -68,6 +68,7 @@ export async function GET() {
     )
     return { eligible: eligible.rows, requests: requests.rows }
   })
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   return NextResponse.json({
     eligible: out.eligible.map((o: any) => ({
       id: o.id,

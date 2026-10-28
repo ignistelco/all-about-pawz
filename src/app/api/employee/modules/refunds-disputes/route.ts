@@ -7,6 +7,7 @@ import {
   resolveEmployeeModule,
 } from "@/lib/employee/module-gate";
 import { postEmployeeGl } from "@/lib/employee/gl";
+import { isUuid } from "@/lib/catalog/category-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -361,7 +362,7 @@ export async function POST(req: NextRequest) {
     });
     if (out) {
       for (const entry of glEntries) {
-        await postEmployeeGl(resolveTenantId(req), entry).catch((e) =>
+        await postEmployeeGl(resolveTenantId(req), { source: entry.entryType, sourceId: entry.referenceId, reference: entry.referenceType, memo: entry.description, lines: entry.lines }).catch((e) =>
           console.error("[employee refunds GL]", e.message),
         );
       }

@@ -1,4 +1,7 @@
 import pg from "pg"
+
+/** The client type withPg/withPgStrict hand to their callbacks. */
+export type PgClient = pg.Client
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
 import { getPg, pgConnectionString } from "@/lib/pg";
 import { resolveTenantId } from "@/lib/tenant-id";

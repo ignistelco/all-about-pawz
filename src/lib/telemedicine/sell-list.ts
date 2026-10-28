@@ -1001,7 +1001,7 @@ export async function submitVetReview(
     await writeTelemedAudit(client, {
       tenantId: MASTER_TENANT(),
       actorId: input.actorAuthUserId,
-      actorType: "customer",
+      actorType: "pet_owner",
       action: "review.submitted",
       details: { vetId: input.vetId, reviewId: review.id, rating: review.rating },
       ipAddress: requestIp(req),

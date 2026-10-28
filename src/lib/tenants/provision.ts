@@ -427,6 +427,10 @@ export async function provisionBusinessTenant(input: BusinessTenantInput): Promi
     }
 
     // --- Owner: portal user + grant + membership + staff ------------------
+    // tenantId is always set by here (reused in the slug loop or
+    // inserted in the !tenantId branch above); the guard makes that
+    // invariant explicit for the typed calls below.
+    if (!tenantId) throw new Error("tenant provisioning lost its tenant id")
     const portalUserId = await upsertPortalUser(client as any, {
       tenantId, userId: auth.userId, roleType: "franchise_owner", portal: "admin",
       displayName: input.ownerName || businessName, email: ownerEmail,
