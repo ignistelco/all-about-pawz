@@ -37,8 +37,10 @@ import {
   CJ_SUPPLIER_ID,
   cjConfig,
   cjMissingConfig,
+  cjVariantTotalStock,
   createCjOrder,
   listCjOrders,
+  queryCjVariantStock,
   CjApiError,
   CjNotConfiguredError,
   type CjCreateOrderInput,
@@ -305,4 +307,84 @@ export async function syncCjSupplierOrderTracking(
     }).catch((e: any) => console.error("[cj-sync] shipped email failed:", e?.message))
   }
   return { supplierOrderId, synced: true, cjStatus, trackingNumber: tracking, carrier }
+}
+
+// ---------------------------------------------------------------------------
+// Inventory sync — pull CJ's live count for every catalog variant that
+// carries a cj_vid and write it where the catalog reads counts:
+// erp_product_variants.attributes.stock_quantity (+ in_stock derived
+// from it). Added 2026-10-28: before this, NOTHING imported or refreshed
+// CJ counts — 6,075 of 8,075 CJ variants had no count at all, and no
+// Google path could publish one.
+//
+// Discipline:
+//   • Gated on CJ_API_KEY alone (inventory needs no logistics channel);
+//     unconfigured throws CjNotConfiguredError before any network call.
+//   • CJ rate limit is 1 call/second: variants are processed serially
+//     with a 1.1s spacing. A run is bounded by `limit`; the cron calls
+//     it every 2 hours and rotation is by updated_at (this writer stamps
+//     updated_at on every write), so the whole catalog cycles.
+//   • Variants with NO count yet sort first (stock_quantity NULLS FIRST)
+//     — a backfill drains the missing before it refreshes the stale.
+//   • A variant whose CJ call fails is counted and named in the result;
+//     the run never aborts on one variant, and a failed variant's stored
+//     count is left untouched (never zeroed on an error).
+// ---------------------------------------------------------------------------
+
+export type CjInventorySyncResult = {
+  scanned: number
+  updated: number
+  zeroStock: number
+  failed: number
+  failures: { vid: string; error: string }[]
+}
+
+const CJ_STOCK_SPACING_MS = 1100
+
+export async function syncCjInventoryStock(
+  tenantId: string,
+  opts?: { limit?: number },
+): Promise<CjInventorySyncResult> {
+  if (!cjConfig().apiKey) throw new CjNotConfiguredError(cjMissingConfig())
+  const limit = Math.max(1, Math.min(1000, Math.trunc(opts?.limit ?? 250)))
+
+  const variants = await withPg(async (c) => {
+    const { rows } = await c.query(
+      `SELECT id, attributes->>'cj_vid' AS cj_vid
+         FROM public.erp_product_variants
+        WHERE tenant_id = $1 AND attributes->>'cj_vid' IS NOT NULL
+        ORDER BY (attributes->>'stock_quantity') IS NOT NULL, updated_at ASC
+        LIMIT $2`,
+      [tenantId, limit],
+    )
+    return rows as { id: string; cj_vid: string }[]
+  })
+
+  const result: CjInventorySyncResult = { scanned: 0, updated: 0, zeroStock: 0, failed: 0, failures: [] }
+  for (const v of variants) {
+    result.scanned++
+    try {
+      const count = cjVariantTotalStock(await queryCjVariantStock(String(v.cj_vid)))
+      await withPg(async (c) => {
+        await c.query(
+          `UPDATE public.erp_product_variants
+              SET attributes = COALESCE(attributes, '{}'::jsonb)
+                               || jsonb_build_object('stock_quantity', $2::int, 'in_stock', $2::int > 0),
+                  updated_at = now()
+            WHERE id = $1`,
+          [v.id, count],
+        )
+      })
+      result.updated++
+      if (count === 0) result.zeroStock++
+    } catch (e) {
+      result.failed++
+      result.failures.push({
+        vid: String(v.cj_vid),
+        error: e instanceof CjApiError ? e.message : e instanceof Error ? e.message : String(e),
+      })
+    }
+    await new Promise((r) => setTimeout(r, CJ_STOCK_SPACING_MS))
+  }
+  return result
 }

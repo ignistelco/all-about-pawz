@@ -210,6 +210,44 @@ async function cjCall<T>(path: string, init: { method: "GET" | "POST"; body?: un
 }
 
 // ---------------------------------------------------------------------------
+// Inventory — the stock count per variant, per warehouse.
+// GET /product/stock/queryByVid?vid=… returns one row per warehouse the
+// variant is stocked in; totalInventoryNum is that warehouse's sellable
+// count (storageNum mirrors it). The catalog count for a variant is the
+// SUM across warehouses. Verified live 2026-10-28. This is the ONLY way
+// counts leave CJ — CJ has no bulk inventory export in API 2.0, and the
+// rate limit (1 call/second) makes a full-catalog pass a background job,
+// never a request-path call.
+// ---------------------------------------------------------------------------
+
+export type CjVariantStockWarehouse = {
+  vid: string
+  areaId?: string
+  areaEn?: string
+  countryCode?: string
+  storageNum?: number
+  totalInventoryNum?: number
+  cjInventoryNum?: number
+  factoryInventoryNum?: number
+  [k: string]: unknown
+}
+
+/** Live stock rows (one per warehouse) for one CJ variant id. */
+export async function queryCjVariantStock(vid: string): Promise<CjVariantStockWarehouse[]> {
+  const data = await cjCall<CjVariantStockWarehouse[]>(
+    `/product/stock/queryByVid?vid=${encodeURIComponent(vid)}`,
+    { method: "GET" },
+  )
+  return Array.isArray(data) ? data : []
+}
+
+/** The variant's total sellable count: totalInventoryNum summed across
+ *  every warehouse row CJ returns. No rows = no stock anywhere = 0. */
+export function cjVariantTotalStock(rows: readonly CjVariantStockWarehouse[]): number {
+  return rows.reduce((sum, w) => sum + (Number(w?.totalInventoryNum) || 0), 0)
+}
+
+// ---------------------------------------------------------------------------
 // Orders
 // ---------------------------------------------------------------------------
 
