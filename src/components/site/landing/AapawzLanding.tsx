@@ -373,56 +373,6 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
-        {/* COLLECTION GRID — PAWZ letter tiles (owner mockup home-mockup__6;
-            part of the one connected hero, between the photo hero and the
-            campaign band). */}
-        <section
-          className="collection-grid"
-          aria-label="PAWZ letter collection"
-        >
-          <span className="grid-title">PAWZ letter collection</span>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-p.jpg"
-              alt="Person wearing a cream shirt with a large P"
-              data-parallax="0.09"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-a.jpg"
-              alt="Person wearing an olive shirt with a large A"
-              data-parallax="0.12"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-w.jpg"
-              alt="Person wearing a blue shirt with a large W"
-              data-parallax="0.08"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-z.jpg"
-              alt="Person wearing a rose shirt with a large Z"
-              data-parallax="0.1"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-        </section>
-
         {/* CAMPAIGN BAND (owner mockup — part of the hero). */}
         <section className="campaign">
           <div className="campaign-copy">
@@ -443,58 +393,6 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </a>
           </div>
         </section>
-
-        {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
-            band; same four needs and destinations as the intent section it
-            replaces). */}
-        <section className="intro" id="start">
-          <div className="intro-head">
-            <h2>What brings you here today?</h2>
-            <p>
-              Start with what you need. We&apos;ll shape the next step around
-              you.
-            </p>
-          </div>
-          <div className="needs">
-            <a className="need" href="/book/appointment">
-              <div className="need-top">
-                <span className="need-num">01</span>
-                <h3>I need care</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Grooming, veterinary services, appointments</p>
-            </a>
-            <a className="need" href="/shop">
-              <div className="need-top">
-                <span className="need-num">02</span>
-                <h3>I&apos;m shopping</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Find essentials for your animal</p>
-            </a>
-            <a className="need" href="/e-triage/onboard">
-              <div className="need-top">
-                <span className="need-num">03</span>
-                <h3>I have a concern</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Start guided pet-care triage</p>
-            </a>
-            <a className="need" href="/learn">
-              <div className="need-top">
-                <span className="need-num">04</span>
-                <h3>I want to learn</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Clear answers, useful lessons, better care</p>
-            </a>
-          </div>
-        </section>
-
-        {/* home_hero_secondary (Ads v2) — below the complete hero unit:
-            hero + letter tiles + campaign band + needs band stay one
-            composition (owner correction 2026-10-23); the ad sits under it. */}
-        <AdSlot placement="home_hero_secondary" />
 
         {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
@@ -634,6 +532,74 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
               </button>
             </div>
         </section>
+
+                {/* BOOK A GROOM BAND (owner directive 2026-10-30 — black banner
+            directly below Shop by Animal, routes straight into grooming
+            booking; added without removing any section). */}
+        <section className="book-band" aria-label="Book a groom">
+          <div className="book-band-inner">
+            <div>
+              <span className="eyebrow">THE SALON</span>
+              <h2>Book a groom.</h2>
+              <p>Bath, haircut, and spa — straight into booking, no detours.</p>
+            </div>
+            <a className="book-band-btn" href="/book/appointment">
+              BOOK A GROOM&nbsp;&nbsp;↗
+            </a>
+          </div>
+        </section>
+
+{/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
+            band; same four needs and destinations as the intent section it
+            replaces). */}
+        <section className="intro" id="start">
+          <div className="intro-head">
+            <h2>What brings you here today?</h2>
+            <p>
+              Start with what you need. We&apos;ll shape the next step around
+              you.
+            </p>
+          </div>
+          <div className="needs">
+            <a className="need" href="/book/appointment">
+              <div className="need-top">
+                <span className="need-num">01</span>
+                <h3>I need care</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Grooming, veterinary services, appointments</p>
+            </a>
+            <a className="need" href="/shop">
+              <div className="need-top">
+                <span className="need-num">02</span>
+                <h3>I&apos;m shopping</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Find essentials for your animal</p>
+            </a>
+            <a className="need" href="/e-triage/onboard">
+              <div className="need-top">
+                <span className="need-num">03</span>
+                <h3>I have a concern</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Start guided pet-care triage</p>
+            </a>
+            <a className="need" href="/learn">
+              <div className="need-top">
+                <span className="need-num">04</span>
+                <h3>I want to learn</h3>
+                <span className="arrow">↗</span>
+              </div>
+              <p>Clear answers, useful lessons, better care</p>
+            </a>
+          </div>
+        </section>
+
+        {/* home_hero_secondary (Ads v2) — below the complete hero unit:
+            hero + letter tiles + campaign band + needs band stay one
+            composition (owner correction 2026-10-23); the ad sits under it. */}
+        <AdSlot placement="home_hero_secondary" />
 
         {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
             2026-10-25, her Shop by Category reference: tall feature tile,

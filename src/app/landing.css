@@ -17,7 +17,7 @@
   --teal: #126e68;
   --tealLight: #dcebe6;
   --orange: #f05a24;
-  --lime: #d9e98b;
+  --lime: #000000;
   --serif: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "SFMono-Regular", Consolas, monospace;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -331,7 +331,7 @@ body.lock {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(8, 8, 10, .82) 0%, rgba(8, 8, 10, .55) 48%, rgba(8, 8, 10, .30) 100%);
+  background: rgba(8, 8, 10, .58);
 }
 .pawz-landing .hero-inner {
   position: relative;
@@ -508,7 +508,7 @@ body.lock {
 /* CAMPAIGN BAND (owner mockup — part of the hero) */
 .pawz-landing .campaign {
   min-height: 460px;
-  background: #171518 url(/images/home-campaign.jpg) center/cover no-repeat;
+  background: #171518;
   color: white;
   display: flex;
   align-items: center;
@@ -521,7 +521,7 @@ body.lock {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(8, 8, 10, .80) 0%, rgba(8, 8, 10, .50) 46%, rgba(8, 8, 10, .34) 100%);
+  background: none;
 }
 .pawz-landing .campaign-copy {
   position: relative;
@@ -1079,13 +1079,13 @@ body.lock {
   top: 18px;
   left: 18px;
   background: var(--lime);
-  color: var(--ink);
+  color: #fff;
   padding: 8px 10px;
   font: 9px var(--mono);
   text-transform: uppercase;
 }
 .pawz-landing .featurecopy .eyebrow {
-  color: var(--lime);
+  color: #fff;
 }
 .pawz-landing .featurecopy h2 {
   font: clamp(3rem, 6vw, 6rem)/.92 var(--serif);
@@ -1094,7 +1094,7 @@ body.lock {
   margin: 18px 0 24px;
 }
 .pawz-landing .featurecopy h2 em {
-  color: var(--lime);
+  color: #fff;
   font-style: normal;
 }
 .pawz-landing .featurecopy > p {
@@ -1117,14 +1117,14 @@ body.lock {
 }
 .pawz-landing .featureline .n {
   font: 10px var(--mono);
-  color: var(--lime);
+  color: #fff;
 }
 .pawz-landing .featureline strong {
   font: 19px var(--serif);
   font-weight: 400;
 }
 .pawz-landing .featureline span:last-child {
-  color: var(--lime);
+  color: #fff;
 }
 .pawz-landing .featurecopy .btn {
   border-color: white;
@@ -1211,6 +1211,7 @@ body.lock {
   top: 11px;
   left: 11px;
   background: var(--lime);
+  color: #fff;
   padding: 6px 8px;
   font: 8px var(--mono);
   text-transform: uppercase;
@@ -1408,16 +1409,17 @@ body.lock {
 .pawz-landing .newsform .btn {
   background: var(--lime);
   border-color: var(--lime);
-  color: var(--ink);
+  color: #fff;
   white-space: nowrap;
 }
 .pawz-landing .newsform .btn:hover {
   background: white;
   border-color: white;
+  color: var(--ink);
 }
 .pawz-landing .formfeedback {
   font-size: 11px;
-  color: var(--lime);
+  color: #fff;
   min-height: 18px;
   margin-top: 7px;
 }
@@ -2617,4 +2619,86 @@ html:has(.pawz-landing) {
   font-size: 11.5px;
   font-weight: 600;
   padding: 9px 16px;
+}
+
+/* OWNER EDIT 2026-10-30 — Shop by Animal: round circles (the bento mosaic is
+   out), names/notes below the circle in ink; Book-a-Groom black band. */
+.pawz-landing .animals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 34px 30px;
+  height: auto;
+  margin-left: 0;
+}
+.pawz-landing .animal {
+  position: static;
+  overflow: visible;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 168px;
+  flex: none;
+}
+.pawz-landing .animal:first-child { grid-row: auto; }
+.pawz-landing .animal:last-child { grid-column: auto; }
+.pawz-landing .animal::after { content: none; }
+.pawz-landing .animalimg {
+  position: relative;
+  inset: auto;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+}
+.pawz-landing .animalname {
+  position: static;
+  color: var(--ink);
+  margin-top: 12px;
+  justify-content: center;
+}
+.pawz-landing .animalname strong { font-size: 20px; }
+.pawz-landing .animalname span { color: var(--ink); }
+.pawz-landing .animalnote {
+  position: static;
+  color: var(--muted, #5c5c58);
+  margin-top: 3px;
+}
+.pawz-landing .book-band {
+  background: #000;
+  color: #fff;
+}
+.pawz-landing .book-band-inner {
+  width: min(calc(100% - 52px), 1400px);
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 36px 0;
+}
+.pawz-landing .book-band .eyebrow { color: #fff; font-size: 9px; letter-spacing: 1.4px; font-weight: 800; }
+.pawz-landing .book-band h2 {
+  font-family: var(--sans);
+  font-size: clamp(30px, 3.4vw, 46px);
+  font-weight: 800;
+  letter-spacing: -1.6px;
+  text-transform: uppercase;
+  margin: 8px 0 6px;
+  line-height: .95;
+}
+.pawz-landing .book-band p { font-size: 12px; color: #ffffffb3; margin: 0; }
+.pawz-landing .book-band-btn {
+  display: inline-block;
+  background: #fff;
+  color: #000;
+  padding: 14px 22px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  text-decoration: none;
 }
