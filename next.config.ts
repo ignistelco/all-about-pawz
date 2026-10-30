@@ -110,7 +110,11 @@ const nextConfig: NextConfig = {
       { source: "/portal/groomer", destination: "/employee", permanent: true },
       { source: "/portal/groomer/:path*", destination: "/employee/:path*", permanent: true },
       { source: "/portal/shop", destination: "/shop", permanent: true },
-      { source: "/portal/grooming", destination: "/book", permanent: true },
+      { source: "/portal/grooming", destination: "/book/appointment", permanent: true },
+      // The legacy /book detour page is retired (owner ruling 2026-10-30,
+      // CTA click-audit): booking lives at /book/appointment, services are
+      // browsed at /services. Old /book links land in the real flow.
+      { source: "/book", destination: "/book/appointment", permanent: true },
       { source: "/portal/learner", destination: "/learn", permanent: true },
       { source: "/portal/unauthorized", destination: "/access-customer", permanent: true },
       // Common typed / bookmarked storefront paths that 404'd — the bare

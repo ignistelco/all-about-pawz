@@ -92,7 +92,7 @@ export function MarketEditorial() {
             </div>
             <div className="grooming-side">
               <p>From a tidy trim to a full spa-day reset, find the services that help your companion feel their best.</p>
-              <Link className="orange-link" href="/book">
+              <Link className="orange-link" href="/services">
                 Explore grooming options <span>↗</span>
               </Link>
             </div>
@@ -110,7 +110,7 @@ export function MarketEditorial() {
               </div>
             </div>
             <div className="grooming-services" role="list">
-              <Link className="grooming-service" href="/book" role="listitem">
+              <Link className="grooming-service" href="/services" role="listitem">
                 <span className="grooming-no">01</span>
                 <span className="grooming-detail">
                   <strong>Grooming</strong>
@@ -118,7 +118,7 @@ export function MarketEditorial() {
                 </span>
                 <span className="grooming-arrow">↗</span>
               </Link>
-              <Link className="grooming-service" href="/book" role="listitem">
+              <Link className="grooming-service" href="/services" role="listitem">
                 <span className="grooming-no">02</span>
                 <span className="grooming-detail">
                   <strong>Bath &amp; spa</strong>
@@ -126,7 +126,7 @@ export function MarketEditorial() {
                 </span>
                 <span className="grooming-arrow">↗</span>
               </Link>
-              <Link className="grooming-service" href="/book" role="listitem">
+              <Link className="grooming-service" href="/services" role="listitem">
                 <span className="grooming-no">03</span>
                 <span className="grooming-detail">
                   <strong>Nail &amp; paw care</strong>
@@ -134,7 +134,7 @@ export function MarketEditorial() {
                 </span>
                 <span className="grooming-arrow">↗</span>
               </Link>
-              <Link className="grooming-service" href="/book" role="listitem">
+              <Link className="grooming-service" href="/services" role="listitem">
                 <span className="grooming-no">04</span>
                 <span className="grooming-detail">
                   <strong>Add-on services</strong>
