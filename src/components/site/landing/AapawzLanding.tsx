@@ -373,28 +373,23 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
-        {/* CAMPAIGN BAND (owner mockup — part of the hero). */}
-        <section className="campaign">
-          <div className="campaign-copy">
-            <span className="eyebrow">MEET THE NEW OBSESSION</span>
-            <h2>
-              BIG
-              <br />
-              PERSONALITY.
-              <br />
-              BETTER FINDS.
-            </h2>
-            <p>
-              For the zoomies, the slow mornings, the long walks, and every
-              moment in between.
-            </p>
-            <a className="pill" href="/shop">
-              DISCOVER THE EDIT&nbsp;&nbsp;↗
+        {/* BOOK A GROOM BAND (owner directive 2026-10-30 — black banner
+            in the old campaign band slot directly below the hero, routes straight into grooming
+            booking; added without removing any section). */}
+        <section className="book-band" aria-label="Book a groom">
+          <div className="book-band-inner">
+            <div>
+              <span className="eyebrow">THE SALON</span>
+              <h2>Book a groom.</h2>
+              <p>Bath, haircut, and spa — straight into booking, no detours.</p>
+            </div>
+            <a className="book-band-btn" href="/book/appointment">
+              BOOK A GROOM&nbsp;&nbsp;↗
             </a>
           </div>
         </section>
 
-        {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
+{/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
           <div className="container">
             <div className="sectionhead">
@@ -533,23 +528,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </div>
         </section>
 
-                {/* BOOK A GROOM BAND (owner directive 2026-10-30 — black banner
-            directly below Shop by Animal, routes straight into grooming
-            booking; added without removing any section). */}
-        <section className="book-band" aria-label="Book a groom">
-          <div className="book-band-inner">
-            <div>
-              <span className="eyebrow">THE SALON</span>
-              <h2>Book a groom.</h2>
-              <p>Bath, haircut, and spa — straight into booking, no detours.</p>
-            </div>
-            <a className="book-band-btn" href="/book/appointment">
-              BOOK A GROOM&nbsp;&nbsp;↗
-            </a>
-          </div>
-        </section>
-
-{/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
+                {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
             band; same four needs and destinations as the intent section it
             replaces). */}
         <section className="intro" id="start">
