@@ -11,6 +11,10 @@ import {
   type SortKey,
 } from "@/lib/shop/catalog"
 import { queryTaxProducts, getTaxFacets, getNodeFacetSections, type TaxProduct } from "@/lib/shop/taxonomy-db"
+import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
+import { displayBrand } from "@/lib/shop/supplier-blocklist"
 import { buildNavTreeFromTaxonomy } from "@/lib/shop-nav"
 import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
@@ -21,6 +25,7 @@ import { MarketPlpGrid } from "../market/MarketPlpGrid"
 import { MarketToolbar } from "../market/MarketToolbar"
 import { MarketUnifiedSidebar } from "../market/MarketUnifiedSidebar"
 import { CategoryBranchSidebar } from "../market/CategoryBranchSidebar"
+import { MarketFilters } from "../market/MarketFilters"
 
 // ---------------------------------------------------------------------------
 // Plp — the shared server-rendered Product Listing Page section used by
@@ -38,6 +43,11 @@ export type PlpScope =
   | { kind: "all" }
   | { kind: "category"; node: NavCategory }
   | { kind: "merch"; merch: MerchKey; title: string; blurb: string }
+  // SEARCH scope — /shop?q=… results (owner unification ticket 2026-10-28):
+  // the relevance-ranked enterprise full-text search, rendered through the
+  // SAME market-skin pipeline as every taxonomy scope (unified sidebar
+  // disposition, MarketProductCard, toolbar/chips/pagination, quick-add).
+  | { kind: "search"; q: string }
   // LIVE taxonomy scope — products resolve from the Supabase catalog
   // (products / product_nodes / taxonomy_nodes) instead of the legacy
   // mini-catalog. The sidebar tree is built from the LIVE taxonomy.
@@ -228,6 +238,73 @@ export async function Plp({
     filterSections = taxonomyFilterSections(facets, dbSections)
     result = tax
     gridItems = tax.items.map((t) => taxProductToCard(t, fallbackImage)) as unknown as Array<Record<string, unknown>>
+  } else if (scope.kind === "search") {
+    // ---- SEARCH branch (owner unification ticket 2026-10-28) ----
+    // The same relevance-ranked full-text search the old /shop?q= page ran
+    // (search_enterprise_products over commerce_catalog_items), now feeding
+    // the EXACT market-skin pipeline — same MarketProductCard, same unified
+    // sidebar disposition, same toolbar/chips/pagination/filter drawer and
+    // the same working quick-add modal. Brands stay the search's facet
+    // (owner: "keeping brands"). min/max arrive in CENTS from
+    // parseSearchParams and convert to the DOLLAR bounds the search filter
+    // compares. Unknown sort keys (newest/top-rated) fall back to the
+    // search's relevance rank.
+    const res = await searchEnterpriseProducts({
+      q: scope.q,
+      page: state.page,
+      perPage,
+      sort: state.sort,
+      brands: state.facets?.brand,
+      minPrice: state.filters.minPrice != null ? state.filters.minPrice / 100 : undefined,
+      maxPrice: state.filters.maxPrice != null ? state.filters.maxPrice / 100 : undefined,
+    })
+    const soldByMap = await loadSoldByForItems(res.items.map((p) => p.id))
+    filterSections =
+      res.brands.length > 0
+        ? [
+            {
+              kind: "check",
+              key: "brand",
+              label: "Brand",
+              options: res.brands.map((b) => ({ value: b.name, label: b.name, count: b.count })),
+              searchable: true,
+              collapsible: true,
+              defaultVisible: 8,
+            },
+          ]
+        : []
+    result = res as unknown as { items: Array<Record<string, unknown>>; total: number; page: number; pages: number }
+    // Card mapping mirrors taxProductToCard exactly (the same object the
+    // taxonomy scopes hand toMarketGridItem), so the cards render with the
+    // same seller line, rating row, sale/compare pricing and quick-add.
+    // OWNER FIX 2026-10-29 — BRAND NAMES: the legacy search cards showed
+    // each product's brand on the card; the unified grid dropped it. The
+    // brand rides the card's eyebrow again (brandEyebrow override on
+    // toMarketGridItem), supplier names filtered out per R5 (supplier
+    // names never appear in public UI).
+    gridItems = res.items.map((p) => {
+      const s = soldByMap.get(p.id)
+      return {
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        price: formatCents(p.priceCents ?? 0),
+        priceCents: p.priceCents,
+        basePriceCents: p.priceCents,
+        compareAtPriceCents: p.compareAtPriceCents,
+        image: p.image ?? fallbackImage ?? null,
+        alt: p.name,
+        category: null,
+        brandEyebrow: displayBrand(p.brand),
+        shortDescription: p.shortDescription,
+        isOnSale: p.isOnSale,
+        isNew: p.isNew,
+        isBestseller: p.isBestseller,
+        inStock: p.inStock,
+        rating: { avg: p.ratingAvg ?? 0, count: p.ratingCount },
+        soldBy: s ?? soldByAttribution([]),
+      } as unknown as Record<string, unknown>
+    })
   } else {
     // Legacy branch: merch collections, filter sections, and the grid
     // query are likewise independent (scope/path/URL state only), so
@@ -286,8 +363,8 @@ export async function Plp({
 
   // GA4 view_item_list — the server knows the exact rendered list, so it
   // hands the page's items to a null-rendering tracking island.
-  const listId = isTax ? `taxonomy-${scope.path}` : scope.kind === "category" ? `category-${scope.node.path}` : scope.kind === "merch" ? `merch-${scope.merch}` : "shop-all"
-  const listName = isTax ? scope.title : scope.kind === "category" ? scope.node.displayName : scope.kind === "merch" ? scope.title || scope.merch : "All Products"
+  const listId = isTax ? `taxonomy-${scope.path}` : scope.kind === "search" ? `search-${scope.q}` : scope.kind === "category" ? `category-${scope.node.path}` : scope.kind === "merch" ? `merch-${scope.merch}` : "shop-all"
+  const listName = isTax ? scope.title : scope.kind === "search" ? `Search results for "${scope.q}"` : scope.kind === "category" ? scope.node.displayName : scope.kind === "merch" ? scope.title || scope.merch : "All Products"
   const analyticsItems = gridItems.map((p) => ({
     item_id: String(p.id),
     item_name: String(p.name),
@@ -404,12 +481,24 @@ export async function Plp({
         items={marketItems}
         scopeLabel={scopeLabel ?? (isTax ? scope.title : listName)}
         sidebar={
-          branchSidebar ? (
+          scope.kind === "search" ? (
+            // SEARCH RAIL = BRANDS (owner ticket 2026-10-29: "What is
+            // supposed to appear in the sidebar? The goddamn brands.").
+            // A shopper who just searched knows where they are — the full
+            // taxonomy tree is noise. The rail renders the search's own
+            // brand facet (counts, type-to-filter, show-all) with the same
+            // instant-apply commit logic as the category rail: every check
+            // pushes ?q=…&brand=… and the server re-resolves the grid.
+            filterSections.length > 0 ? (
+              <MarketFilters key="search-brands" sections={filterSections} applied={applied} hideHeader />
+            ) : null
+          ) : branchSidebar ? (
             <CategoryBranchSidebar key="sidebar" data={branchSidebar} />
           ) : (
             <MarketUnifiedSidebar key="sidebar" nodes={unifiedTree} currentPath={currentPath} />
           )
         }
+        sidebarTitle={scope.kind === "search" ? "Brands" : undefined}
         filterSections={filterSections}
         applied={applied}
         toolbar={<MarketToolbar key="toolbar" total={result.total} shown={result.items.length} sort={state.sort} />}

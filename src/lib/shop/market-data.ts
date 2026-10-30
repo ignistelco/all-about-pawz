@@ -1034,6 +1034,11 @@ export function toMarketGridItem(
     ratingCount?: number
     rating?: { avg: number; count: number } | null
     soldBy?: { name: string; href: string | null } | null
+    /** Explicit eyebrow override (owner fix 2026-10-29): the SEARCH
+     *  results pass the product's real brand here — the legacy search
+     *  cards showed the brand on every card, and the unified search
+     *  grid must too. Supplier names are filtered upstream. */
+    brandEyebrow?: string | null
     /** Live taxonomy group when the grid scope resolved one (department
      *  pages) — feeds the design's “DOG · NUTRITION” eyebrow. */
     group?: string | null
@@ -1056,13 +1061,15 @@ export function toMarketGridItem(
   const animalLabel = opts.animalLabel ?? null
   const group = opts.group ?? p.group ?? null
   const groupHref = opts.groupHref ?? (p.group ? groupHrefFor(opts.animalLabel, p.group) : null)
-  const kind = animalLabel
-    ? eyebrowKind(animalLabel, group, p.name)
-    : (() => {
-        const intents = intentsForName(p.name)
-        const short = intents.map((i) => INTENT_SHORT[i]).find(Boolean)
-        return short ?? "Marketplace"
-      })()
+  const kind =
+    p.brandEyebrow ??
+    (animalLabel
+      ? eyebrowKind(animalLabel, group, p.name)
+      : (() => {
+          const intents = intentsForName(p.name)
+          const short = intents.map((i) => INTENT_SHORT[i]).find(Boolean)
+          return short ?? "Marketplace"
+        })())
 
   const ratingCount = p.ratingCount ?? p.rating?.count ?? 0
   const ratingAvg = p.ratingAvg ?? p.rating?.avg ?? null

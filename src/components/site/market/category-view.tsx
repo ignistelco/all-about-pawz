@@ -7,6 +7,7 @@ import { Plp } from "@/components/site/shop/plp"
 import { MarketCategoryShell } from "@/components/site/market/MarketCategoryShell"
 import { MarketCategoryHeader } from "@/components/site/market/category-header"
 import { MarketShortcuts } from "@/components/site/market/MarketShortcuts"
+import { MarketEditorial } from "@/components/site/market/MarketEditorial"
 import { ShopHero } from "@/components/site/shop/shop-hero"
 import {
   MERCH_META,
@@ -271,6 +272,10 @@ function MarketCategoryPage({
         </div>
         <div className="container">{plp}</div>
       </section>
+      {/* OWNER PLACEMENT 2026-10-28: the three /shop editorial bands close
+          EVERY category / subcategory / merch page at the bottom — the same
+          journey /shop ends with (MarketEditorial, single source). */}
+      <MarketEditorial />
       {/* SEO block — hidden, machine-readable for crawlers only */}
       {seo && seo.copyParagraphs.length > 0 && (
         <details className="hidden">

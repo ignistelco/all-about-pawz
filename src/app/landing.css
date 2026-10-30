@@ -433,6 +433,21 @@ body.lock {
   background: var(--tealLight);
   border-color: var(--teal);
 }
+/* Owner directive 2026-10-28: the two conversion CTAs go brand orange —
+   "Meet Pawzsly" (story section) and "Start a triage" (dark section).
+   Scoped by id so the rest of the white/teal button system is untouched. */
+.pawz-landing #storyAsk,
+.pawz-landing #triageOpen {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+.pawz-landing #storyAsk:hover,
+.pawz-landing #triageOpen:hover {
+  background: #d94e1c;
+  border-color: #d94e1c;
+  color: #fff;
+}
 .pawz-landing .quiet {
   border-color: var(--line);
 }
@@ -2586,8 +2601,13 @@ html:has(.pawz-landing) {
 /* Shop the Latest treatment (owner reimagine 2026-10-25): the products
    grid leaves the container and runs edge to edge — hairline column
    gaps instead of white channels — and the filter chips grow to the
-   reference pill size (the active one already fills black). */
-.pawz-landing .pawz-market {
+   reference pill size (the active one already fills black).
+   OWNER FIX 2026-10-29: the margin was scoped `.pawz-landing .pawz-market`,
+   so it ALSO caught the MarketEditorial wrapper (which must carry the
+   .pawz-market class for its own scoped styles) — insetting the editorial
+   bands 2.2vw and making them read as inset cards instead of full bleed.
+   The treatment now targets ONLY the home grid wrapper by its id. */
+.pawz-landing #latestMarket {
   margin-left: clamp(18px, 2.2vw, 34px);
 }
 .pawz-landing .pawz-market .products.marketgrid {

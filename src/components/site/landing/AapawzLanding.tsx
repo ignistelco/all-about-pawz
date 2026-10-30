@@ -70,6 +70,7 @@ import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
+import { MarketEditorial } from "@/components/site/market/MarketEditorial"
 import { AdSlot } from '@/components/ads/ad-slot';
 
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal' | 'Aquatics';
@@ -750,6 +751,107 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
+        {/* SECTION 3: PRODUCTS — the REAL catalog grid (owner directive
+            2026-10-20: 4 columns × max 2 rows, capped at 8 — the ONE shared
+            MarketProductCard with exactly 7 elements, no description on the
+            card; clicking a card opens the shared PDP quick-look).
+            OWNER MOVE 2026-10-28: the grid renders directly beneath the
+            Shop-by-category section. */}
+        <section className="content section" id="products">
+          <div className="container">
+            <div className="sectionhead">
+              <div>
+                <h2>
+                  Good choices for <em>everyday care.</em>
+                </h2>
+              </div>
+              <p>
+                Real products from the live marketplace — pricing and stock
+                straight from the catalog, with quick checkout.
+              </p>
+            </div>
+
+            <div className="toolbar">
+              <div
+                className="filters"
+                role="group"
+                aria-label="Filter products"
+              >
+                {(
+                  [
+                    'All',
+                    'Dog',
+                    'Cat',
+                    'Bird',
+                    'Reptiles',
+                    'Small Animal',
+                  ] as FilterKey[]
+                ).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`chip ${activeFilter === f ? 'active' : ''}`}
+                    onClick={() => setActiveFilter(f)}
+                  >
+                    {f === 'All'
+                      ? 'All products'
+                      : f === 'Small Animal'
+                      ? 'Small animal'
+                      : f}
+                  </button>
+                ))}
+              </div>
+              <span
+                className="productcount"
+                id="productCount"
+                aria-live="polite"
+              >
+                {String(filteredProducts.length).padStart(2, '0')} product
+                {filteredProducts.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+          </div>
+
+          {filteredProducts.length > 0 ? (
+            /* .pawz-market scopes the ONE shared card's stylesheet — the
+               same MarketProductCard the /shop grid and every category
+               page render; the provider bridges the landing's toast + the
+               real AI opener into the shared card/overlay. FULL-BLEED
+               (owner reimagine 2026-10-25): the grid sits OUTSIDE the
+               container and runs edge to edge like her Shop the Latest
+               reference; the head and toolbar above stay containered.
+               #latestMarket — the Shop the Latest margin treatment
+               (landing.css) targets THIS wrapper by id, not by
+               .pawz-market, so the MarketEditorial wrapper (same class,
+               no margin) stays full bleed (owner fix 2026-10-29). */
+            <div className="pawz-market" id="latestMarket">
+              <div className="products marketgrid" id="productGrid">
+                {filteredProducts.slice(0, 8).map((p) => (
+                  <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="container">
+              <div className="findempty" role="status">
+                <p>
+                  Browse every department in the{' '}
+                  <Link href="/shop">full marketplace</Link>.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="container">
+            <div className="center">
+              <Link className="btn primary" href="/shop">
+                Explore the marketplace <span>↗</span>
+              </Link>
+            </div>
+          </div>
+        </section>
+
         {/* STORY / PAWZSLY SECTION (SAGE) */}
         <section className="content section story" id="pawzsly">
           <div className="container storygrid">
@@ -949,101 +1051,6 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
-        {/* SECTION 3: PRODUCTS — the REAL catalog grid (owner directive
-            2026-10-20: 4 columns × max 2 rows, capped at 8 — the ONE shared
-            MarketProductCard with exactly 7 elements, no description on the
-            card; clicking a card opens the shared PDP quick-look). */}
-        <section className="content section" id="products">
-          <div className="container">
-            <div className="sectionhead">
-              <div>
-                <h2>
-                  Good choices for <em>everyday care.</em>
-                </h2>
-              </div>
-              <p>
-                Real products from the live marketplace — pricing and stock
-                straight from the catalog, with quick checkout.
-              </p>
-            </div>
-
-            <div className="toolbar">
-              <div
-                className="filters"
-                role="group"
-                aria-label="Filter products"
-              >
-                {(
-                  [
-                    'All',
-                    'Dog',
-                    'Cat',
-                    'Bird',
-                    'Reptiles',
-                    'Small Animal',
-                  ] as FilterKey[]
-                ).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    className={`chip ${activeFilter === f ? 'active' : ''}`}
-                    onClick={() => setActiveFilter(f)}
-                  >
-                    {f === 'All'
-                      ? 'All products'
-                      : f === 'Small Animal'
-                      ? 'Small animal'
-                      : f}
-                  </button>
-                ))}
-              </div>
-              <span
-                className="productcount"
-                id="productCount"
-                aria-live="polite"
-              >
-                {String(filteredProducts.length).padStart(2, '0')} product
-                {filteredProducts.length === 1 ? '' : 's'}
-              </span>
-            </div>
-
-          </div>
-
-          {filteredProducts.length > 0 ? (
-            /* .pawz-market scopes the ONE shared card's stylesheet — the
-               same MarketProductCard the /shop grid and every category
-               page render; the provider bridges the landing's toast + the
-               real AI opener into the shared card/overlay. FULL-BLEED
-               (owner reimagine 2026-10-25): the grid sits OUTSIDE the
-               container and runs edge to edge like her Shop the Latest
-               reference; the head and toolbar above stay containered. */
-            <div className="pawz-market">
-              <div className="products marketgrid" id="productGrid">
-                {filteredProducts.slice(0, 8).map((p) => (
-                  <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="container">
-              <div className="findempty" role="status">
-                <p>
-                  Browse every department in the{' '}
-                  <Link href="/shop">full marketplace</Link>.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="container">
-            <div className="center">
-              <Link className="btn primary" href="/shop">
-                Explore the marketplace <span>↗</span>
-              </Link>
-            </div>
-          </div>
-        </section>
-
         {/* CARE SERVICES SECTION (WHITE) */}
         <section className="content section white" id="care">
           <div className="container">
@@ -1209,6 +1216,15 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </div>
           </div>
         </section>
+
+        {/* OWNER PLACEMENT 2026-10-28: the three /shop editorial bands
+            ("More ways to care." / "A little refresh." / "The details
+            matter.") close the HOME page too — the same journey every
+            shop category page ends with (MarketEditorial, single source).
+            The wrapper class comes from MarketEditorial itself
+            (.pawz-market) since this landing's root only carries
+            .pawz-landing. */}
+        <MarketEditorial />
 
         {/* NEWSLETTER — REMOVED here (owner directive 2026-10-22: the page
             rendered the teal band TWICE — a double email bar). The ONE

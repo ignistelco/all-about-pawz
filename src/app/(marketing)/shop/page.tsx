@@ -2,9 +2,14 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Suspense } from "react"
 import { SITE_URL } from "@/lib/site-url"
-import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { Marketplace } from "@/components/site/market/Marketplace"
+import { Plp } from "@/components/site/shop/plp"
+import { MarketCategoryShell } from "@/components/site/market/MarketCategoryShell"
+import { MarketCategoryHeader } from "@/components/site/market/category-header"
+import { MarketEditorial } from "@/components/site/market/MarketEditorial"
+import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
+import { breadcrumbSchema } from "@/lib/business"
 import { getAllProductsPage, getUnifiedMarketTree } from "@/lib/shop/market-data"
 
 const baseMetadata: Metadata = {
@@ -52,7 +57,73 @@ type PageProps = {
 export default async function ShopPage({ searchParams }: PageProps) {
   const sp = await searchParams
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim()
-  if (q) return <SearchResults searchParams={sp} />
+  if (q) {
+    // SEARCH UNIFIED WITH THE REDESIGN (owner ticket 2026-10-28): both the
+    // header search and the on-page marketplace bar submit to /shop?q=… —
+    // this branch renders the SAME surface every category/subcategory page
+    // renders: market chrome + category header + the market-skin Plp
+    // (unified sidebar disposition, MarketProductCard grid, toolbar, brand
+    // facets, filter drawer, pagination, working hover quick-add modal).
+    // The legacy Price/Brand SearchResults page (search-results.tsx) is
+    // retired from this route — its file stays on disk for rollback.
+    //
+    // OWNER REVISIONS 2026-10-29:
+    //   • Header reads "N+ results for “dog”" — the search's own hit count;
+    //     the FTS hit list caps at 240, so a capped search renders "240+"
+    //     (the exact pattern the owner specced).
+    //   • Breadcrumb trail is Home / Shop / “dog” — the duplicated "Shop"
+    //     crumb (the old trail re-listed Shop) is gone; every crumb is a
+    //     link (owner: crumbs exist to navigate back).
+    //   • The editorial journey closes the search page too — Sponsored
+    //     Listings + the three bands (owner: "the search pages are missing
+    //     the editorial sections").
+    const [countRes] = await Promise.all([
+      searchEnterpriseProducts({ q, page: 1, perPage: 1 }).catch(() => ({
+        items: [],
+        total: 0,
+        page: 1,
+        pages: 1,
+        brands: [],
+      })),
+    ])
+    const total = countRes.total
+    const countLabel = total >= 240 ? "240+" : total.toLocaleString("en-US")
+    return (
+      <MarketCategoryShell>
+        <MarketCategoryHeader
+          eyebrow="ALL ABOUT PAWZ / SHOP / SEARCH"
+          title={total > 0 ? `${countLabel} results for “${q}”` : `No results for “${q}”`}
+          trail={[{ name: `“${q}”`, path: `/shop?q=${encodeURIComponent(q)}` }]}
+          blurb={`Results for “${q}” across the whole marketplace — the same catalog, cards, and quick-add as every category aisle.`}
+        />
+        <section className="content section market-section">
+          <div className="container">
+            <Plp
+              skin="market"
+              scope={{ kind: "search", q }}
+              searchParams={sp}
+              path="/shop"
+              marketAnimal={null}
+              scopeLabel={`Search: “${q}”`}
+            />
+          </div>
+        </section>
+        <MarketEditorial />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(
+              breadcrumbSchema([
+                { name: "Home", url: "/" },
+                { name: "Shop", url: "/shop" },
+                { name: `Search: ${q}`, url: `/shop?q=${encodeURIComponent(q)}` },
+              ]),
+            ),
+          }}
+        />
+      </MarketCategoryShell>
+    )
+  }
 
   const [firstPage, unifiedTree] = await Promise.all([
     getAllProductsPage({ page: 1 }).catch(() => ({ items: [], total: 0, page: 1, pages: 0 })),
