@@ -435,17 +435,18 @@ body.lock {
 }
 /* Owner directive 2026-10-28: the two conversion CTAs go brand orange —
    "Meet Pawzsly" (story section) and "Start a triage" (dark section).
-   Scoped by id so the rest of the white/teal button system is untouched. */
+   Scoped by id so the rest of the white/teal button system is untouched.
+   SUPERSEDED 2026-10-30: all homepage CTAs are black now, these included. */
 .pawz-landing #storyAsk,
 .pawz-landing #triageOpen {
-  background: var(--orange);
-  border-color: var(--orange);
+  background: #000;
+  border-color: #000;
   color: #fff;
 }
 .pawz-landing #storyAsk:hover,
 .pawz-landing #triageOpen:hover {
-  background: #d94e1c;
-  border-color: #d94e1c;
+  background: #000;
+  border-color: #000;
   color: #fff;
 }
 .pawz-landing .quiet {
@@ -2723,6 +2724,7 @@ html:has(.pawz-landing) {
 .pawz-landing #triageOpen { background: #000; }
 .pawz-landing .add:hover { background: #000; }
 .pawz-landing #latestMarket {
-  margin-left: clamp(18px, 2.2vw, 34px);
-  margin-right: clamp(18px, 2.2vw, 34px);
+  width: min(calc(100% - 52px), 1400px);
+  margin-left: auto;
+  margin-right: auto;
 }
