@@ -359,7 +359,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
               for the animals who make your life better.
             </p>
             <div className="hero-ctas">
-              <a className="cta-dark" href="#start">
+              <a className="cta-dark" href="#shop">
                 FIND YOUR NEXT STEP&nbsp;&nbsp;↗
               </a>
               <button
@@ -528,59 +528,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </div>
         </section>
 
-                {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
-            band; same four needs and destinations as the intent section it
-            replaces). */}
-        <section className="intro" id="start">
-          <div className="intro-head">
-            <h2>What brings you here today?</h2>
-            <p>
-              Start with what you need. We&apos;ll shape the next step around
-              you.
-            </p>
-          </div>
-          <div className="needs">
-            <a className="need" href="/book/appointment">
-              <div className="need-top">
-                <span className="need-num">01</span>
-                <h3>I need care</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Grooming, veterinary services, appointments</p>
-            </a>
-            <a className="need" href="/shop">
-              <div className="need-top">
-                <span className="need-num">02</span>
-                <h3>I&apos;m shopping</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Find essentials for your animal</p>
-            </a>
-            <a className="need" href="/e-triage/onboard">
-              <div className="need-top">
-                <span className="need-num">03</span>
-                <h3>I have a concern</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Start guided pet-care triage</p>
-            </a>
-            <a className="need" href="/learn">
-              <div className="need-top">
-                <span className="need-num">04</span>
-                <h3>I want to learn</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Clear answers, useful lessons, better care</p>
-            </a>
-          </div>
-        </section>
-
-        {/* home_hero_secondary (Ads v2) — below the complete hero unit:
-            hero + letter tiles + campaign band + needs band stay one
-            composition (owner correction 2026-10-23); the ad sits under it. */}
-        <AdSlot placement="home_hero_secondary" />
-
-        {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
+                {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
             2026-10-25, her Shop by Category reference: tall feature tile,
             labels on the photo, hairline gaps, edge to edge). Tiles are
             REAL taxonomy departments with their live hero images and
@@ -1022,7 +970,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
                   Explore grooming services and appointment options, starting with
                   Memphis and expanding to the wider marketplace.
                 </p>
-                <a className="textlink" href="#start">
+                <a className="textlink" href="#shop">
                   Explore grooming <span>↗</span>
                 </a>
               </article>

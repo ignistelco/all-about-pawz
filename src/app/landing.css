@@ -2702,3 +2702,27 @@ html:has(.pawz-landing) {
   letter-spacing: .6px;
   text-decoration: none;
 }
+
+/* OWNER EDIT 2026-10-30 (round 2) — slim Book band; ALL homepage CTAs black;
+   product grid gets side space (no full bleed). */
+.pawz-landing .book-band-inner { padding: 16px 0; }
+.pawz-landing .book-band h2 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.8px; margin: 4px 0 2px; }
+.pawz-landing .book-band p { font-size: 11.5px; }
+.pawz-landing .book-band-btn { padding: 10px 16px; }
+.pawz-landing .btn,
+.pawz-landing .btn.primary,
+.pawz-landing .cta-light,
+.pawz-landing .pill {
+  background: #000;
+  border-color: #000;
+  color: #fff;
+}
+.pawz-landing .btn:hover,
+.pawz-landing .cta-light:hover { background: #000; color: #fff; }
+.pawz-landing .featurecopy .btn { border-color: #fff; }
+.pawz-landing #triageOpen { background: #000; }
+.pawz-landing .add:hover { background: #000; }
+.pawz-landing #latestMarket {
+  margin-left: clamp(18px, 2.2vw, 34px);
+  margin-right: clamp(18px, 2.2vw, 34px);
+}
