@@ -30,8 +30,8 @@ type Policy = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:outline-none';
-const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-gray-500 uppercase';
+  'w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none';
+const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-neutral-500 uppercase';
 
 const EMPTY = {
   title: '',
@@ -177,14 +177,14 @@ export default function PolicyEditorPage() {
 
   return (
     <div className="mx-auto max-w-6xl p-6">
-      <Link href="/admin/policies" className="mb-4 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
+      <Link href="/admin/policies" className="mb-4 inline-flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-900">
         <ArrowLeft className="h-4 w-4" /> Policies
       </Link>
       <div className="mb-6 flex items-center gap-3">
-        <FileEdit className="h-6 w-6 text-gray-700" />
+        <FileEdit className="h-6 w-6 text-neutral-700" />
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Policy editor</h1>
-          <p className="text-sm text-gray-500">
+          <h1 className="text-xl font-semibold text-neutral-900">Policy editor</h1>
+          <p className="text-sm text-neutral-500">
             Draft, edit and move marketplace seller policies through review, legal sign-off and publish.
             Saves write through the governed policies API and are audit-trailed.
           </p>
@@ -195,29 +195,29 @@ export default function PolicyEditorPage() {
       {notice ? <div className="mb-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div> : null}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
-        <div className="rounded-xl border border-gray-200 bg-white p-3">
+        <div className="rounded-xl border border-neutral-200 bg-white p-3">
           <button
             onClick={() => select('new')}
             className={`mb-2 w-full rounded-lg px-3 py-2 text-left text-sm font-medium ${
-              selectedId === 'new' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
+              selectedId === 'new' ? 'bg-brand-teal/10 text-brand-teal' : 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200'
             }`}
           >
             + New draft policy
           </button>
           {loading ? (
-            <p className="px-2 py-3 text-sm text-gray-400">Loading policies…</p>
+            <p className="px-2 py-3 text-sm text-neutral-400">Loading policies…</p>
           ) : (
-            <ul className="divide-y divide-gray-100">
+            <ul className="divide-y divide-neutral-100">
               {policies.map((p) => (
                 <li key={p.id}>
                   <button
                     onClick={() => select(p.id)}
                     className={`w-full rounded-lg px-3 py-2 text-left ${
-                      selectedId === p.id ? 'bg-gray-100' : 'hover:bg-gray-50'
+                      selectedId === p.id ? 'bg-neutral-100' : 'hover:bg-neutral-50'
                     }`}
                   >
-                    <span className="block text-sm font-medium text-gray-900">{p.title}</span>
-                    <span className="block text-xs text-gray-500">
+                    <span className="block text-sm font-medium text-neutral-900">{p.title}</span>
+                    <span className="block text-xs text-neutral-500">
                       {p.status || 'draft'} · {p.review_state || 'draft'} · v{p.current_version ?? 0}
                     </span>
                   </button>
@@ -227,7 +227,7 @@ export default function PolicyEditorPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label className={labelCls}>Title</label>
@@ -261,7 +261,7 @@ export default function PolicyEditorPage() {
           <div className="mt-4">
             <label className={labelCls}>Enforcement rules (JSON)</label>
             <textarea className={`${inputCls} min-h-[110px] font-mono text-xs`} value={form.enforcement_rules} onChange={(e) => setForm({ ...form, enforcement_rules: e.target.value })} />
-            <p className="mt-1 text-xs text-gray-400">Validated server-side by the policy enforcement rule validator; an invalid rule set is refused, never stored.</p>
+            <p className="mt-1 text-xs text-neutral-400">Validated server-side by the policy enforcement rule validator; an invalid rule set is refused, never stored.</p>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -270,11 +270,11 @@ export default function PolicyEditorPage() {
             </button>
             {selected ? (
               <>
-                <button onClick={() => workflow('submit_review')} disabled={busy} className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">Submit for review</button>
-                <button onClick={() => workflow('request_changes')} disabled={busy} className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">Request changes</button>
-                <button onClick={() => workflow('sign_off')} disabled={busy} className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">Legal sign-off</button>
-                <button onClick={() => workflow('publish_policy')} disabled={busy} className="rounded-lg border border-gray-900 px-3 py-2 text-sm font-medium disabled:opacity-50">Publish</button>
-                <button onClick={() => workflow('unpublish_policy')} disabled={busy} className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">Unpublish</button>
+                <button onClick={() => workflow('submit_review')} disabled={busy} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50">Submit for review</button>
+                <button onClick={() => workflow('request_changes')} disabled={busy} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50">Request changes</button>
+                <button onClick={() => workflow('sign_off')} disabled={busy} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50">Legal sign-off</button>
+                <button onClick={() => workflow('publish_policy')} disabled={busy} className="rounded-lg border border-neutral-900 px-3 py-2 text-sm font-medium disabled:opacity-50">Publish</button>
+                <button onClick={() => workflow('unpublish_policy')} disabled={busy} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50">Unpublish</button>
               </>
             ) : null}
           </div>

@@ -529,7 +529,7 @@ export default function PromotionsPage() {
                 </td>
                 <td className="p-3 font-medium">{p.name}</td>
                 <td className="p-3">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                     {p.promotionType === 'percent_off' && <Percent className="size-3" />}
                     {p.promotionType === 'bogo' && <Ticket className="size-3" />}
                     {promoTypeLabel(p.promotionType)}
@@ -538,7 +538,7 @@ export default function PromotionsPage() {
                 <td className="p-3 text-muted-foreground">{fmtValue(p)}</td>
                 <td className="p-3 text-muted-foreground">{scopeLabel(p)}</td>
                 <td className="p-3">
-                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  <span className="inline-flex items-center rounded-lg bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                     {p.isAutomatic ? 'Automatic' : 'Code'}
                   </span>
                 </td>

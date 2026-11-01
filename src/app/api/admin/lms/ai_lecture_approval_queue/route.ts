@@ -12,18 +12,17 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const limit = Math.min(500, Math.max(1, Number(searchParams.get('limit') ?? 100)));
   const offset = Math.max(0, Number(searchParams.get('offset') ?? 0));
-  const r = await adminList(SCHEMA, 'ai_lecture_approval_queue', {
+  return adminList('ai_lecture_approval_queue', {
     search: searchParams.get('search') ?? undefined,
     searchCols: SEARCH_COLS,
     filters: {},
     limit,
     offset,
+    schema: SCHEMA,
   });
-  return NextResponse.json(r.body, { status: r.status });
 }
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const r = await adminCreate(SCHEMA, 'ai_lecture_approval_queue', body);
-  return NextResponse.json(r.body, { status: r.status });
+  return adminCreate('ai_lecture_approval_queue', body, { schema: SCHEMA });
 }

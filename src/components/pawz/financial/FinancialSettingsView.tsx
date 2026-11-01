@@ -129,7 +129,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
 
       {saveMsg && (
         <div className="px-6 pt-4">
-          <div className="rounded-md border border-border bg-muted/40 px-4 py-2 text-[12px]">{saveMsg}</div>
+          <div className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-[12px]">{saveMsg}</div>
         </div>
       )}
 
@@ -149,7 +149,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md"
+                    className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg"
                     type="text"
                   />
                 </div>
@@ -158,7 +158,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <select
                     value={baseCurrency}
                     onChange={(e) => setBaseCurrency(e.target.value)}
-                    className="w-full bg-card border border-border px-2 py-2 text-[13px] text-foreground focus:outline-none rounded-md cursor-pointer"
+                    className="w-full bg-card border border-border px-2 py-2 text-[13px] text-foreground focus:outline-none rounded-lg cursor-pointer"
                   >
                     <option value="USD">USD ($) // UNITED STATES DOLLAR</option>
                     <option value="EUR">EUR (€) // EUROPEAN UNION EURO</option>
@@ -173,7 +173,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <select
                     value={fiscalYearEnd}
                     onChange={(e) => setFiscalYearEnd(e.target.value)}
-                    className="w-full bg-card border border-border px-2 py-2 text-[13px] text-foreground focus:outline-none rounded-md cursor-pointer"
+                    className="w-full bg-card border border-border px-2 py-2 text-[13px] text-foreground focus:outline-none rounded-lg cursor-pointer"
                   >
                     <option value="DECEMBER_31">DECEMBER 31 // STANDARD CALENDAR CALC</option>
                     <option value="JUNE_30">JUNE 30 // RETROGRADE TERM END</option>
@@ -183,7 +183,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                 <div>
                   <label className="block text-[10px] text-muted-foreground mb-1 uppercase">PRIMARY REGIONAL JURISDICTION</label>
                   <input
-                    className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md"
+                    className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg"
                     type="text"
                     defaultValue="TENNESSEE // UNITED STATES"
                     disabled
@@ -196,7 +196,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-lg disabled:opacity-50"
               >
                 SAVE COMPANY DETAILS
               </button>
@@ -226,7 +226,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     checked={requireDeposit}
                     onChange={(e) => setRequireDeposit(e.target.checked)}
-                    className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer"
+                    className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer"
                     type="checkbox"
                   />
                   <span className="tabular-nums font-semibold text-foreground uppercase">ENFORCE_DEP</span>
@@ -239,7 +239,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     value={defaultDepositAmt}
                     onChange={(e) => setDefaultDepositAmt(e.target.value)}
-                    className="bg-card border border-border px-3 py-1.5 text-[13px] text-foreground focus:outline-none rounded-md max-w-xs"
+                    className="bg-card border border-border px-3 py-1.5 text-[13px] text-foreground focus:outline-none rounded-lg max-w-xs"
                     type="text"
                   />
                 </div>
@@ -268,7 +268,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-lg disabled:opacity-50"
               >
                 SAVE INTAKE CRITERIA
               </button>
@@ -298,7 +298,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     checked={allowSelfBooking}
                     onChange={(e) => setAllowSelfBooking(e.target.checked)}
-                    className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer"
+                    className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer"
                     type="checkbox"
                   />
                   <span className="tabular-nums font-semibold text-foreground uppercase">ALLOW_PORTAL</span>
@@ -316,7 +316,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                   <input
                     checked={showInvoiceHistory}
                     onChange={(e) => setShowInvoiceHistory(e.target.checked)}
-                    className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer"
+                    className="w-4 h-4 rounded-lg accent-black border border-border cursor-pointer"
                     type="checkbox"
                   />
                   <span className="tabular-nums font-semibold text-foreground uppercase">EXPOSE_LEDGER</span>
@@ -328,7 +328,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
               <button
                 onClick={handleSaveSettings}
                 disabled={saveBusy}
-                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md disabled:opacity-50"
+                className="bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 border border-border px-5 py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-lg disabled:opacity-50"
               >
                 SAVE PORTAL PERMISSIONS
               </button>

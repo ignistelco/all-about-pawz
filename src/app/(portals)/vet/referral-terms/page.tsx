@@ -38,28 +38,28 @@ export default function ReferralTermsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Vet Care Referral Terms</h1>
+      <h1 className="text-2xl font-semibold text-neutral-900">Vet Care Referral Terms</h1>
 
       {error ? (
         <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       ) : published === null ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : published && doc ? (
         <>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-neutral-500">
             {doc.number ? `${doc.number} · ` : ''}
             {doc.publishedAt
               ? `Published ${new Date(doc.publishedAt).toLocaleDateString()}`
               : ''}
           </p>
-          <div className="mt-6 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+          <div className="mt-6 whitespace-pre-wrap text-sm leading-relaxed text-neutral-800">
             {doc.body ?? 'This document has no body text yet.'}
           </div>
         </>
       ) : (
-        <div className="mt-6 space-y-4 text-sm leading-relaxed text-gray-700">
+        <div className="mt-6 space-y-4 text-sm leading-relaxed text-neutral-700">
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
             The Vet Care Referral Terms have not been published yet. When the
             platform publishes them, the full text appears here. Nothing below

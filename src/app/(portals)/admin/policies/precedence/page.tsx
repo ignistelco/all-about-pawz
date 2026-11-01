@@ -23,8 +23,8 @@ type PrecedenceRow = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none';
-const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-gray-500 uppercase';
+  'w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900 focus:border-neutral-900 focus:outline-none';
+const labelCls = 'mb-1 block text-xs font-semibold tracking-wide text-neutral-500 uppercase';
 
 export default function PolicyPrecedencePage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
@@ -101,14 +101,14 @@ export default function PolicyPrecedencePage() {
 
   return (
     <div className="mx-auto max-w-5xl p-6">
-      <Link href="/admin/policies" className="mb-4 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
+      <Link href="/admin/policies" className="mb-4 inline-flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-900">
         <ArrowLeft className="h-4 w-4" /> Policies
       </Link>
       <div className="mb-6 flex items-center gap-3">
-        <ListOrdered className="h-6 w-6 text-gray-700" />
+        <ListOrdered className="h-6 w-6 text-neutral-700" />
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Policy precedence</h1>
-          <p className="text-sm text-gray-500">
+          <h1 className="text-xl font-semibold text-neutral-900">Policy precedence</h1>
+          <p className="text-sm text-neutral-500">
             The precedence matrix over marketplace seller policies: lower numbers govern first, and a policy
             may be recorded as overriding another. Writes go through the governed policies API.
           </p>
@@ -118,29 +118,29 @@ export default function PolicyPrecedencePage() {
       {error ? <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div> : null}
       {notice ? <div className="mb-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div> : null}
 
-      <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5">
+      <div className="mb-6 rounded-xl border border-neutral-200 bg-white p-5">
         {loading ? (
-          <p className="text-sm text-gray-400">Loading precedence…</p>
+          <p className="text-sm text-neutral-400">Loading precedence…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-gray-500">No precedence rows recorded yet. Set the first one below.</p>
+          <p className="text-sm text-neutral-500">No precedence rows recorded yet. Set the first one below.</p>
         ) : (
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-gray-100 text-xs uppercase tracking-wide text-gray-400">
+              <tr className="border-b border-neutral-100 text-xs uppercase tracking-wide text-neutral-400">
                 <th className="py-2 pr-3">Order</th>
                 <th className="py-2 pr-3">Policy</th>
                 <th className="py-2 pr-3">Overrides</th>
                 <th className="py-2" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="py-2 pr-3 font-medium text-gray-900">{r.precedence}</td>
-                  <td className="py-2 pr-3 text-gray-800">{r.policy_title}</td>
-                  <td className="py-2 pr-3 text-gray-600">{r.overrides_title || '—'}</td>
+                  <td className="py-2 pr-3 font-medium text-neutral-900">{r.precedence}</td>
+                  <td className="py-2 pr-3 text-neutral-800">{r.policy_title}</td>
+                  <td className="py-2 pr-3 text-neutral-600">{r.overrides_title || '—'}</td>
                   <td className="py-2 text-right">
-                    <button onClick={() => remove(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs disabled:opacity-50">
+                    <button onClick={() => remove(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2 py-1 text-xs disabled:opacity-50">
                       <Trash2 className="h-3.5 w-3.5" /> Remove
                     </button>
                   </td>
@@ -151,8 +151,8 @@ export default function PolicyPrecedencePage() {
         )}
       </div>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-5">
-        <h2 className="mb-4 text-sm font-semibold text-gray-900">Set precedence</h2>
+      <div className="rounded-xl border border-neutral-200 bg-white p-5">
+        <h2 className="mb-4 text-sm font-semibold text-neutral-900">Set precedence</h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className={labelCls}>Policy</label>

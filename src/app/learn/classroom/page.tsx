@@ -16,6 +16,7 @@ import "../classroom.css";
 export default function Page() {
   return (
     <DesignChrome>
+      <link rel="stylesheet" href="/fonts/fonts.css" />
       <Classroom />
     </DesignChrome>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, isValidElement } from "react";
 
 /* ─── MetricCard ─── */
 interface MetricCardProps {
@@ -9,12 +9,14 @@ interface MetricCardProps {
   delta?: string;
   deltaType?: "positive" | "negative" | "neutral";
   prefix?: string;
+  sub?: string;
 }
-export function MetricCard({ label, value, delta, deltaType = "neutral", prefix }: MetricCardProps) {
+export function MetricCard({ label, value, delta, deltaType = "neutral", prefix, sub }: MetricCardProps) {
   return (
     <div className="rounded-xl border border-neutral-100 bg-white p-5">
       <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">{label}</p>
       <p className="mt-2 text-3xl font-bold text-neutral-900">{prefix}{value}</p>
+      {sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}
       {delta && (
         <p className={`mt-1 text-xs font-medium ${deltaType === "positive" ? "text-emerald-600" : deltaType === "negative" ? "text-red-500" : "text-neutral-500"}`}>
           {delta}
@@ -171,8 +173,14 @@ export function BulkActionToolbar({ selectedCount, actions }: BulkActionToolbarP
 }
 
 /* ─── EmptyState ─── */
-interface EmptyStateProps { title: string; description: string; action?: { label: string; href: string }; }
+interface EmptyStateProps { title: string; description: string; action?: React.ReactNode | { label: string; href: string }; }
 export function EmptyState({ title, description, action }: EmptyStateProps) {
+  // Both caller styles are live: a { label, href } link object (rendered
+  // as the styled anchor) and a ready-made element (rendered as-is).
+  const linkAction =
+    action !== null && typeof action === "object" && !isValidElement(action as never) && "label" in (action as Record<string, unknown>) && "href" in (action as Record<string, unknown>)
+      ? (action as { label: string; href: string })
+      : null;
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-neutral-100">
@@ -182,11 +190,13 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
       </div>
       <h3 className="mt-4 text-sm font-semibold text-neutral-900">{title}</h3>
       <p className="mt-1 max-w-sm text-sm text-neutral-500">{description}</p>
-      {action && (
-        <a href={action.href} className="mt-4 rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
-          {action.label}
+      {linkAction ? (
+        <a href={linkAction.href} className="mt-4 rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5">
+          {linkAction.label}
         </a>
-      )}
+      ) : action ? (
+        <div className="mt-4">{action as React.ReactNode}</div>
+      ) : null}
     </div>
   );
 }

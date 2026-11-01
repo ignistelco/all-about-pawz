@@ -80,20 +80,20 @@ export default function SupportApprovalsPage() {
   };
 
   const row = (a: QueueAction, withDecide: boolean) => {
-    const badge = BADGE[a.status] ?? { label: a.status, cls: 'bg-stone-100 text-stone-600' };
+    const badge = BADGE[a.status] ?? { label: a.status, cls: 'bg-neutral-100 text-neutral-600' };
     return (
-      <div key={a.id} className="rounded-lg border border-stone-200 bg-white px-3 py-2.5">
+      <div key={a.id} className="rounded-lg border border-neutral-200 bg-white px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
-          <span className="font-medium text-stone-800">{TYPE_LABEL[a.actionType] ?? a.actionType}</span>
-          {a.amount != null && <span className="text-stone-600">${a.amount.toFixed(2)}</span>}
-          {a.targetRef && <span className="break-all text-[12px] text-stone-400">{a.targetRef}</span>}
+          <span className="font-medium text-neutral-800">{TYPE_LABEL[a.actionType] ?? a.actionType}</span>
+          {a.amount != null && <span className="text-neutral-600">${a.amount.toFixed(2)}</span>}
+          {a.targetRef && <span className="break-all text-[12px] text-neutral-400">{a.targetRef}</span>}
           <span className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.label}</span>
         </div>
-        <p className="mt-1 text-[12px] text-stone-500">
-          <Link href="/admin/messages" className="font-medium text-stone-700 hover:underline">{a.ticketRef}</Link>
+        <p className="mt-1 text-[12px] text-neutral-500">
+          <Link href="/admin/messages" className="font-medium text-neutral-700 hover:underline">{a.ticketRef}</Link>
           {' — '}{a.ticketSubject}
         </p>
-        <p className="mt-0.5 text-[11px] text-stone-400">
+        <p className="mt-0.5 text-[11px] text-neutral-400">
           Requested by {a.requestedByName ?? '—'} · {new Date(a.createdAt).toLocaleString()}
           {a.approvedByName ? ` · Approved by ${a.approvedByName}` : ''}
           {a.executedAt ? ` · Executed ${new Date(a.executedAt).toLocaleString()}` : ''}
@@ -105,18 +105,18 @@ export default function SupportApprovalsPage() {
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Reason for rejecting"
-                className="min-w-48 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                className="min-w-48 flex-1 rounded-lg border border-neutral-200 px-2 py-1 text-[12px]"
               />
               <button
                 onClick={() => decide(a, 'reject')}
                 disabled={busy}
-                className="rounded-md bg-red-600 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                className="rounded-lg bg-red-600 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
               >
                 Confirm reject
               </button>
               <button
                 onClick={() => { setRejectingId(null); setRejectReason(''); }}
-                className="rounded-md bg-stone-100 px-2.5 py-1 text-[12px] text-stone-600 hover:bg-stone-200"
+                className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[12px] text-neutral-600 hover:bg-neutral-200"
               >
                 Cancel
               </button>
@@ -126,14 +126,14 @@ export default function SupportApprovalsPage() {
               <button
                 onClick={() => decide(a, 'approve')}
                 disabled={busy}
-                className="rounded-md bg-emerald-600 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 Approve &amp; execute
               </button>
               <button
                 onClick={() => setRejectingId(a.id)}
                 disabled={busy}
-                className="rounded-md bg-stone-100 px-2.5 py-1 text-[12px] text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+                className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[12px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-50"
               >
                 Reject
               </button>
@@ -141,7 +141,7 @@ export default function SupportApprovalsPage() {
           )
         )}
         {withDecide && !authority?.canApprove && (
-          <p className="mt-1 text-[11px] text-stone-400">
+          <p className="mt-1 text-[11px] text-neutral-400">
             You can see this queue, but decisions need approver authority (support at full level, or the owner role).
           </p>
         )}
@@ -151,20 +151,20 @@ export default function SupportApprovalsPage() {
 
   return (
     <div className="mx-auto max-w-4xl p-6">
-      <Link href="/admin/messages" className="inline-flex items-center gap-1 text-[13px] text-stone-500 hover:text-stone-800">
+      <Link href="/admin/messages" className="inline-flex items-center gap-1 text-[13px] text-neutral-500 hover:text-neutral-800">
         <ChevronLeft className="h-4 w-4" /> Support desk
       </Link>
       <div className="mt-2 flex items-center gap-2">
-        <Scale className="h-5 w-5 text-stone-500" />
-        <h1 className="text-xl font-semibold text-stone-900">Action approvals</h1>
+        <Scale className="h-5 w-5 text-neutral-500" />
+        <h1 className="text-xl font-semibold text-neutral-900">Action approvals</h1>
         <button
           onClick={load}
-          className="ml-auto inline-flex items-center gap-1 rounded-md bg-stone-100 px-2.5 py-1.5 text-[12px] text-stone-600 hover:bg-stone-200"
+          className="ml-auto inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2.5 py-1.5 text-[12px] text-neutral-600 hover:bg-neutral-200"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
-      <p className="mt-1 text-[13px] leading-snug text-stone-500">
+      <p className="mt-1 text-[13px] leading-snug text-neutral-500">
         External actions requested from support tickets — refunds, store credits, listing takedowns,
         account changes — recorded on support_actions and executed only on approval.
         {thresholdCents != null
@@ -172,25 +172,25 @@ export default function SupportApprovalsPage() {
           : ''}
       </p>
       {notice && (
-        <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-800">{notice}</div>
+        <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800">{notice}</div>
       )}
 
-      <h2 className="mt-6 mb-2 text-[13px] font-semibold uppercase tracking-wide text-stone-500">
+      <h2 className="mt-6 mb-2 text-[13px] font-semibold uppercase tracking-wide text-neutral-500">
         Awaiting a decision{pending.length > 0 ? ` (${pending.length})` : ''}
       </h2>
       <div className="space-y-2">
         {pending.length === 0 && (
-          <p className="rounded-lg border border-dashed border-stone-200 px-3 py-4 text-[13px] text-stone-400">
+          <p className="rounded-lg border border-dashed border-neutral-200 px-3 py-4 text-[13px] text-neutral-400">
             Nothing is waiting. Actions that need approval land here the moment they are requested from a ticket.
           </p>
         )}
         {pending.map((a) => row(a, true))}
       </div>
 
-      <h2 className="mt-8 mb-2 text-[13px] font-semibold uppercase tracking-wide text-stone-500">Recently decided</h2>
+      <h2 className="mt-8 mb-2 text-[13px] font-semibold uppercase tracking-wide text-neutral-500">Recently decided</h2>
       <div className="space-y-2">
         {decided.length === 0 && (
-          <p className="rounded-lg border border-dashed border-stone-200 px-3 py-4 text-[13px] text-stone-400">
+          <p className="rounded-lg border border-dashed border-neutral-200 px-3 py-4 text-[13px] text-neutral-400">
             No actions have been decided yet.
           </p>
         )}

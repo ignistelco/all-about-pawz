@@ -22,7 +22,7 @@ type Partner = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 const emptyForm = {
   name: '',
@@ -100,8 +100,8 @@ export default function AdminInsurancePartnersPage() {
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">
         ← Telemedicine desk
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-gray-900">Insurance partners</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="mt-3 text-2xl font-semibold text-neutral-900">Insurance partners</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         The insurers the platform works with on pet-insurance claims (§7.2).
         The care team sees the active partners on their claims surface.
       </p>
@@ -113,37 +113,37 @@ export default function AdminInsurancePartnersPage() {
       ) : null}
 
       {partners === null ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <>
           {partners.length === 0 ? (
-            <p className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            <p className="mt-6 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
               No insurance partners recorded yet. Claims still record the
               insurer named on each claim; this register is where a partner&rsquo;s
               contacts and claims portal live once a relationship exists.
             </p>
           ) : (
-            <ul className="mt-6 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="mt-6 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {partners.map((p) => (
                 <li key={p.id} className="flex items-start justify-between gap-4 px-4 py-3">
                   <div>
-                    <span className="font-medium text-gray-900">{p.name}</span>
-                    <span className="text-gray-500">
+                    <span className="font-medium text-neutral-900">{p.name}</span>
+                    <span className="text-neutral-500">
                       {' '}
                       · {p.status}
                       {p.contactName ? ` · ${p.contactName}` : ''}
                       {p.contactEmail ? ` · ${p.contactEmail}` : ''}
                       {p.contactPhone ? ` · ${p.contactPhone}` : ''}
                     </span>
-                    <div className="text-xs text-gray-400">
+                    <div className="text-xs text-neutral-400">
                       {[p.website, p.claimsPortalUrl].filter(Boolean).join(' · ')}
                     </div>
-                    {p.notes ? <div className="text-gray-600">{p.notes}</div> : null}
+                    {p.notes ? <div className="text-neutral-600">{p.notes}</div> : null}
                   </div>
                   <button
                     onClick={() => toggleStatus(p)}
                     disabled={busy}
-                    className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                    className="shrink-0 rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                   >
                     {p.status === 'active' ? 'Deactivate' : 'Activate'}
                   </button>
@@ -152,8 +152,8 @@ export default function AdminInsurancePartnersPage() {
             </ul>
           )}
 
-          <form onSubmit={add} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
-            <h2 className="text-sm font-semibold text-gray-900">Record a partner</h2>
+          <form onSubmit={add} className="mt-8 space-y-3 rounded-lg border border-neutral-200 p-4">
+            <h2 className="text-sm font-semibold text-neutral-900">Record a partner</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {(
                 [
@@ -165,7 +165,7 @@ export default function AdminInsurancePartnersPage() {
                   ['claimsPortalUrl', 'Claims portal URL', false],
                 ] as const
               ).map(([key, label, required]) => (
-                <label key={key} className="block text-xs text-gray-500">
+                <label key={key} className="block text-xs text-neutral-500">
                   {label}
                   <input
                     className={inputCls}
@@ -175,7 +175,7 @@ export default function AdminInsurancePartnersPage() {
                   />
                 </label>
               ))}
-              <label className="block text-xs text-gray-500 sm:col-span-2">
+              <label className="block text-xs text-neutral-500 sm:col-span-2">
                 Notes
                 <input
                   className={inputCls}

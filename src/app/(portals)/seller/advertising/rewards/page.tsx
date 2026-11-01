@@ -65,15 +65,15 @@ function ReferralLinkPanel() {
         attribution attached, so visits and sales that start from it carry your store&apos;s
         referral stamp.
       </p>
-      {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       {link ? (
         <div className="flex flex-wrap items-center gap-2">
           <code className="min-w-0 flex-1 break-all rounded bg-muted px-3 py-2 text-xs">{link}</code>
-          <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+          <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted">
             {copied ? <Check className="h-4 w-4 text-green-700" /> : <Copy className="h-4 w-4" />}
             {copied ? "Copied" : "Copy link"}
           </button>
-          <button type="button" disabled={busy} onClick={generate} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={generate} className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
             Regenerate
           </button>
         </div>
@@ -82,7 +82,7 @@ function ReferralLinkPanel() {
           type="button"
           disabled={busy}
           onClick={generate}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {busy ? "Generating…" : "Generate referral link"}
         </button>

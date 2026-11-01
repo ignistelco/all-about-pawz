@@ -62,7 +62,7 @@ function StatusBadge({ status }: { status: string }) {
     pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
     rejected: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-    expired: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    expired: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
   };
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.expired}`}>

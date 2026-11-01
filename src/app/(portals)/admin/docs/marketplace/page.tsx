@@ -32,7 +32,7 @@ type Version = {
   published_by: string | null; published_at: string | null; created_at: string;
 };
 
-const inputCls = 'w-full rounded-md border px-2 py-1.5 text-[13px]';
+const inputCls = 'w-full rounded-lg border px-2 py-1.5 text-[13px]';
 const labelCls = 'block text-[12px] text-muted-foreground mb-1';
 
 function MarketplaceMode() {
@@ -129,7 +129,7 @@ function MarketplaceMode() {
         <section className="bg-card border border-border rounded-xl overflow-hidden lg:col-span-2">
           <div className="px-5 py-4 border-b border-border flex items-center justify-between">
             <h2 className="text-[14px] font-semibold">Marketplace policies</h2>
-            <button onClick={newDraft} className="rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">New draft</button>
+            <button onClick={newDraft} className="rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5">New draft</button>
           </div>
           {loading ? <p className="px-5 py-6 text-[13px] text-muted-foreground">Loading…</p>
             : policies.length === 0 ? <p className="px-5 py-6 text-[13px] text-muted-foreground">No marketplace policies authored yet. Draft the first one — sellers have nothing to accept until a policy is signed off and published from the desk.</p>
@@ -200,20 +200,20 @@ function MarketplaceMode() {
                   layer: form.layer || null, category: form.category || null,
                   body: form.body, severity: form.severity,
                 }, 'Policy saved — the desk now holds this text for review and sign-off.')}
-                  className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Save draft</button>
+                  className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Save draft</button>
               ) : (
                 <button disabled={busy || !form.title.trim() || !form.body.trim()} onClick={() => post({
                   action: 'create_policy', title: form.title, slug: form.slug || undefined,
                   layer: form.layer || undefined, category: form.category || undefined,
                   body: form.body, severity: form.severity,
                 }, 'Draft policy created — submit it for review when the text is ready.')}
-                  className="rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Create draft</button>
+                  className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Create draft</button>
               )}
               {editing && ((editing.review_state || 'draft') === 'draft' || editing.review_state === 'changes_requested') && (
                 <button disabled={busy} onClick={() => post({ action: 'submit_review', id: editing.id }, 'Submitted — the policy is in the desk\'s sign-off queue.')}
-                  className="rounded-md border px-4 py-2 text-[13px] font-medium hover:bg-muted disabled:opacity-50">Submit for review</button>
+                  className="rounded-lg border px-4 py-2 text-[13px] font-medium hover:bg-muted disabled:opacity-50">Submit for review</button>
               )}
-              <Link href="/admin/policies/marketplace" className="rounded-md border px-4 py-2 text-[13px] font-medium hover:bg-muted">
+              <Link href="/admin/policies/marketplace" className="rounded-lg border px-4 py-2 text-[13px] font-medium hover:bg-muted">
                 Sign-off &amp; publish — the governance desk
               </Link>
             </div>

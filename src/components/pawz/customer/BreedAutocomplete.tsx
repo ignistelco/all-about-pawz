@@ -144,7 +144,7 @@ export function BreedAutocomplete({
                 }}
                 onMouseEnter={() => setHighlight(i)}
                 className={cn(
-                  'flex w-full items-baseline justify-between gap-3 rounded-md px-2.5 py-2 text-left text-[13px]',
+                  'flex w-full items-baseline justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-[13px]',
                   i === highlight ? 'bg-accent text-accent-foreground' : 'text-foreground',
                 )}
               >

@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
         { status: 502 },
       )
     }
-    return NextResponse.json({ ok: true, ...result })
+    return NextResponse.json({ ...result, ok: true })
   } catch (e) {
     console.error("[self-serve/leashed POST]", e)
     return NextResponse.json(

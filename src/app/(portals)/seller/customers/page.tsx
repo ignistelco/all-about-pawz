@@ -88,7 +88,7 @@ export default function SellerCustomersPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Search by name or email"
-            className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background py-2 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -99,7 +99,7 @@ export default function SellerCustomersPage() {
               setSort(e.target.value)
               setPage(1)
             }}
-            className="rounded-md border bg-background px-2 py-2 text-sm text-foreground outline-none focus:border-primary"
+            className="rounded-lg border bg-background px-2 py-2 text-sm text-foreground outline-none focus:border-primary"
           >
             <option value="spend">Lifetime spend</option>
             <option value="recency">Most recent order</option>
@@ -177,7 +177,7 @@ export default function SellerCustomersPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" /> Prev
               </button>
@@ -185,7 +185,7 @@ export default function SellerCustomersPage() {
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 disabled:opacity-40"
               >
                 Next <ChevronRight className="h-4 w-4" />
               </button>

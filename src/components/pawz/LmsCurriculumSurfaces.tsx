@@ -336,7 +336,7 @@ export function PathwaysSurface() {
 // ============================================================================
 
 const authorInputCls =
-  'w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
+  'w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
 
 function CreateFormShell({
   title,
@@ -381,7 +381,7 @@ function CreateFormShell({
       <button
         type="submit"
         disabled={state.kind === 'saving'}
-        className="rounded-md bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+        className="rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       >
         {state.kind === 'saving' ? 'Saving…' : submitLabel}
       </button>

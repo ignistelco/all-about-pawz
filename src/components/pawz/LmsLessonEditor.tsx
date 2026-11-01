@@ -170,7 +170,7 @@ export function CourseStructureEditor({
         </p>
 
         {!modulesLive && (
-          <p className="mt-3 rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
+          <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
             Modules couldn&apos;t be read — the database didn&apos;t answer. Nothing is shown rather than a guessed order.
           </p>
         )}
@@ -254,7 +254,7 @@ export function CourseStructureEditor({
           </div>
 
           {!lessonsLive && (
-            <p className="mt-3 rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
+            <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
               Lessons couldn&apos;t be read — the database didn&apos;t answer.
             </p>
           )}
@@ -694,7 +694,7 @@ function BlocksEditor({ lesson }: { lesson: Row }) {
       </div>
 
       {res && !res.live && (
-        <p className="rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
           Blocks couldn&apos;t be read — the database didn&apos;t answer.
         </p>
       )}
@@ -1108,7 +1108,7 @@ function QuizCard({ quiz, course }: { quiz: Row; course: Row }) {
           const opts = questionOptions(q);
           const correct = correctIds(q);
           return (
-            <div key={String(link.id)} className="rounded-md bg-muted/30 px-3 py-2">
+            <div key={String(link.id)} className="rounded-lg bg-muted/30 px-3 py-2">
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[13px] text-foreground">
                   <span className="mr-1.5 text-muted-foreground">{i + 1}.</span>
@@ -1234,7 +1234,7 @@ function QuickChecksEditor({ course, lesson }: { course: Row; lesson: Row }) {
       </div>
 
       {res && !res.live && (
-        <p className="rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-400">
           Quick checks couldn&apos;t be read — the database didn&apos;t answer.
         </p>
       )}

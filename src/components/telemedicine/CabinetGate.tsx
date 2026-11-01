@@ -324,9 +324,9 @@ export default function CabinetGate({ apiBase }: { apiBase: string }) {
 
   const panel = 'bg-card border border-border rounded-xl shadow-card p-5';
   const inputCls =
-    'w-full rounded-md border border-input bg-background px-3 py-2 text-sm tracking-widest';
+    'w-full rounded-lg border border-input bg-background px-3 py-2 text-sm tracking-widest';
   const primaryBtn =
-    'inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50';
+    'inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50';
 
   if (loadError) {
     return (
@@ -364,13 +364,13 @@ export default function CabinetGate({ apiBase }: { apiBase: string }) {
             </p>
           </div>
           {state.gate === 'unlocked' && (
-            <button type="button" onClick={lockNow} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-[12px] font-medium">
+            <button type="button" onClick={lockNow} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[12px] font-medium">
               <Lock className="size-3.5" /> Lock now
             </button>
           )}
         </div>
         {notice && (
-          <p className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-[12px]">{notice}</p>
+          <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[12px]">{notice}</p>
         )}
 
         {state.gate === 'no_privilege' && (
@@ -425,8 +425,8 @@ export default function CabinetGate({ apiBase }: { apiBase: string }) {
             <p className="text-[12px] text-muted-foreground">
               Enter it manually (it is shown only now), or paste the full setup link into the app:
             </p>
-            <code className="block break-all rounded-md bg-muted px-3 py-2 text-[12px]">{enrollment.secret}</code>
-            <code className="block break-all rounded-md bg-muted px-3 py-2 text-[11px] text-muted-foreground">{enrollment.otpauthUri}</code>
+            <code className="block break-all rounded-lg bg-muted px-3 py-2 text-[12px]">{enrollment.secret}</code>
+            <code className="block break-all rounded-lg bg-muted px-3 py-2 text-[11px] text-muted-foreground">{enrollment.otpauthUri}</code>
             <input className={inputCls} inputMode="numeric" autoComplete="off" maxLength={6} placeholder="6-digit code from the app" value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))} />
             <button type="button" className={primaryBtn} disabled={busy || totpCode.length !== 6} onClick={submitConfirmEnroll}>
               Confirm authenticator
@@ -484,7 +484,7 @@ export default function CabinetGate({ apiBase }: { apiBase: string }) {
                   <Upload className="size-4 text-primary" /> Add a document to a visit
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select className="rounded-md border border-input bg-background px-2 py-2 text-sm" value={uploadSession} onChange={(e) => setUploadSession(e.target.value)}>
+                  <select className="rounded-lg border border-input bg-background px-2 py-2 text-sm" value={uploadSession} onChange={(e) => setUploadSession(e.target.value)}>
                     <option value="">Choose the visit…</option>
                     {state.consults.map((c) => (
                       <option key={c.id} value={c.id}>{consultLabel(c)}</option>
@@ -519,18 +519,18 @@ export default function CabinetGate({ apiBase }: { apiBase: string }) {
                       {f.uploadedByMe ? 'Uploaded by you' : f.uploadedByType === 'vet' ? 'Uploaded by your vet' : 'Uploaded by the pet owner'}
                     </p>
                   </div>
-                  <button type="button" className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-[12px]" disabled={busy} onClick={() => viewFile(f)}>
+                  <button type="button" className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[12px]" disabled={busy} onClick={() => viewFile(f)}>
                     <Eye className="size-3.5" /> View
                   </button>
                   {downloadFor === f.id ? (
                     <span className="inline-flex items-center gap-1">
-                      <input className="w-24 rounded-md border border-input bg-background px-2 py-1.5 text-[12px] tracking-widest" inputMode="numeric" maxLength={6} placeholder="Code" value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))} />
-                      <button type="button" className="rounded-md bg-primary px-2.5 py-1.5 text-[12px] text-primary-foreground" disabled={busy || totpCode.length !== 6} onClick={() => downloadFile(f)}>
+                      <input className="w-24 rounded-lg border border-input bg-background px-2 py-1.5 text-[12px] tracking-widest" inputMode="numeric" maxLength={6} placeholder="Code" value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))} />
+                      <button type="button" className="rounded-lg bg-primary px-2.5 py-1.5 text-[12px] text-primary-foreground" disabled={busy || totpCode.length !== 6} onClick={() => downloadFile(f)}>
                         Confirm
                       </button>
                     </span>
                   ) : (
-                    <button type="button" className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-[12px]" disabled={busy} onClick={() => { setDownloadFor(f.id); setTotpCode(''); }}>
+                    <button type="button" className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[12px]" disabled={busy} onClick={() => { setDownloadFor(f.id); setTotpCode(''); }}>
                       <Download className="size-3.5" /> Download
                     </button>
                   )}

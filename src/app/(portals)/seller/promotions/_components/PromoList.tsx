@@ -207,7 +207,7 @@ export default function PromoList({
     },
   ]
 
-  const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm"
 
   return (
     <div className="space-y-6">
@@ -216,7 +216,7 @@ export default function PromoList({
         <div className="flex justify-end">
           <button
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" /> Create promotion
           </button>
@@ -224,7 +224,7 @@ export default function PromoList({
       )}
 
       {formError && !creating && (
-        <p className="rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>
+        <p className="rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>
       )}
 
       {sellerCreate && creating && (
@@ -282,16 +282,16 @@ export default function PromoList({
               <input type="number" min={1} value={usageLimit} onChange={(e) => setUsageLimit(e.target.value)} className={inputCls} />
             </label>
           </div>
-          {formError && <p className="mt-4 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>}
+          {formError && <p className="mt-4 rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{formError}</p>}
           <div className="mt-5 flex gap-3">
             <button
               onClick={save}
               disabled={saving || !name.trim() || !value.trim() || !(Number(value) > 0)}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? "Saving…" : editingId ? "Save changes" : "Create promotion"}
             </button>
-            <button onClick={() => { setCreating(false); setEditingId(null) }} className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
+            <button onClick={() => { setCreating(false); setEditingId(null) }} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">
               Cancel
             </button>
           </div>

@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
       )
       return rows as QuoteRow[]
     })
-    const sorted = [...quotes].sort((a, b) => a.price_cents - b.price_cents)
+    const sorted = [...(quotes ?? [])].sort((a, b) => a.price_cents - b.price_cents)
     return NextResponse.json({
       medication,
       quotes: sorted.map((q) => ({
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
         const mine = await client.query(
           `SELECT id::text AS id FROM clinical.pharmacy_profiles
             WHERE tenant_id = $1 AND portal_user_id = $2::uuid LIMIT 1`,
-          [MASTER_TENANT(), user.id],
+          [MASTER_TENANT(), user.authUserId],
         )
         profileId = mine.rows[0]?.id || null
       }

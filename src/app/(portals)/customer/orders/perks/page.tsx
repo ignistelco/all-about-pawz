@@ -63,7 +63,7 @@ export default function PerksPage() {
         <p className="mt-1 text-[13px] text-muted-foreground">Points live in your account — one login, one portal.</p>
         <Link
           href="/access-customer?next=/customer/orders/perks"
-          className="mt-5 inline-flex h-11 items-center rounded-md border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
+          className="mt-5 inline-flex h-11 items-center rounded-lg border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
         >
           Sign in
         </Link>
@@ -111,14 +111,14 @@ export default function PerksPage() {
         <div className="mt-5 flex flex-wrap gap-2.5">
           <Link
             href="/book/appointment"
-            className="inline-flex h-11 items-center gap-2 rounded-md border border-border bg-card px-5 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
+            className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-card px-5 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
           >
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
             Book a groom
           </Link>
           <Link
             href="/shop"
-            className="inline-flex h-11 items-center gap-2 rounded-md border border-border bg-white px-5 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground"
+            className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-white px-5 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground"
           >
             <ShoppingBag className="h-4 w-4" aria-hidden="true" />
             Shop

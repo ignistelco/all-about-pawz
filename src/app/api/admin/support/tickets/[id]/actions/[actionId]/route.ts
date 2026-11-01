@@ -33,7 +33,7 @@ export async function POST(
   const decision = body.decision === "approve" ? "approve" : body.decision === "reject" ? "reject" : null
   if (!decision) return NextResponse.json({ error: "decision must be 'approve' or 'reject'" }, { status: 400 })
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const ticket = await getTicketById(c as any, tenantId, id)
       if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
       const userId = await getActorIdFromRequest(req)
@@ -52,7 +52,8 @@ export async function POST(
         actor, authority,
       )
       return NextResponse.json({ ok: true, action })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     if (error instanceof SupportActionError) {
       return NextResponse.json({ error: error.message }, { status: error.status })

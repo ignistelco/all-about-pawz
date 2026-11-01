@@ -207,7 +207,7 @@ export default function MyPrescriptionsPage() {
           </p>
           <Link
             href="/customer/health/telemedicine"
-            className="inline-flex h-10 items-center rounded-md bg-primary px-5 text-[13px] font-semibold text-primary-foreground mt-4"
+            className="inline-flex h-10 items-center rounded-lg bg-primary px-5 text-[13px] font-semibold text-primary-foreground mt-4"
           >
             Go to Telemedicine
           </Link>
@@ -280,7 +280,7 @@ export default function MyPrescriptionsPage() {
                   <button
                     type="button"
                     onClick={() => setCompareOpen(compareOpen === rx.id ? null : rx.id)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
                   >
                     <Scale className="size-3.5" /> Compare pharmacies
                   </button>
@@ -296,7 +296,7 @@ export default function MyPrescriptionsPage() {
                           'Refill requested — the pharmacy has it from here.',
                         )
                       }
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
                     >
                       <RefreshCw className="size-3.5" /> Request refill
                     </button>
@@ -362,7 +362,7 @@ export default function MyPrescriptionsPage() {
                                     type="button"
                                     disabled={payingRx === rx.id}
                                     onClick={() => void payRx(rx, q)}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                                   >
                                     <Truck className="size-3.5" />
                                     {payingRx === rx.id ? 'Opening…' : 'Pay & send Rx'}
@@ -402,7 +402,7 @@ export default function MyPrescriptionsPage() {
                                   `Transfer to ${p.pharmacyName} requested.`,
                                 )
                               }
-                              className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                              className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                             >
                               <ArrowLeftRight className="size-3.5" /> Send here
                             </button>
@@ -422,7 +422,7 @@ export default function MyPrescriptionsPage() {
                           setTransferTarget((t) => ({ ...t, [rx.id]: e.target.value }))
                         }
                         placeholder="Or name any pharmacy…"
-                        className="h-9 flex-1 min-w-[220px] rounded-md border border-border bg-background px-3 text-[13px]"
+                        className="h-9 flex-1 min-w-[220px] rounded-lg border border-border bg-background px-3 text-[13px]"
                       />
                       <button
                         type="button"
@@ -435,7 +435,7 @@ export default function MyPrescriptionsPage() {
                             'Transfer requested — recorded on this prescription.',
                           )
                         }
-                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
                       >
                         <ArrowLeftRight className="size-3.5" /> Request transfer
                       </button>

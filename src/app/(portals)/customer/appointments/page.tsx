@@ -12,7 +12,7 @@
 //
 // Design: salon tokens — cream surfaces, ink text, gold accents, white cards
 // with border-ink/10. Playfair headings via inline var(--font-display) (the
-// .pawz-theme scope forces Hanken on h1–h5, so the utility class alone is
+// .pawz-theme scope forces the Ads display face (Questrial) on h1–h5, so the utility class alone is
 // not enough inside the portal).
 // ============================================================================
 
@@ -790,9 +790,9 @@ export default function CustomerAppointmentsPage() {
                 }}
                 disabled={[{ before: new Date() }, isMonday]}
                 classNames={{
-                  today: 'bg-gold-light/40 rounded-md text-ink font-bold',
-                  selected: 'bg-brand-teal text-white rounded-md font-bold',
-                  day_selected: 'bg-brand-teal text-white hover:bg-brand-teal rounded-md font-bold',
+                  today: 'bg-gold-light/40 rounded-lg text-ink font-bold',
+                  selected: 'bg-brand-teal text-white rounded-lg font-bold',
+                  day_selected: 'bg-brand-teal text-white hover:bg-brand-teal rounded-lg font-bold',
                 }}
               />
             </div>
@@ -813,7 +813,7 @@ export default function CustomerAppointmentsPage() {
                     <Skeleton className="h-11 flex-1" />
                   </div>
                 ) : rNoTimes ? (
-                  <div className="rounded-md border border-gold/40 bg-gold-light/15 p-3.5 text-[12.5px] text-ink">
+                  <div className="rounded-lg border border-gold/40 bg-gold-light/15 p-3.5 text-[12.5px] text-ink">
                     No times that day — pick another day above.
                   </div>
                 ) : (
@@ -826,7 +826,7 @@ export default function CustomerAppointmentsPage() {
                         value={/AM$/i.test(rTime) ? rTime : ''}
                         onValueChange={(v) => setRTime(v)}
                       >
-                        <SelectTrigger className="h-11 w-full rounded-md border-ink/15 bg-white text-[13.5px] text-ink focus:ring-gold-deep">
+                        <SelectTrigger className="h-11 w-full rounded-lg border-ink/15 bg-white text-[13.5px] text-ink focus:ring-gold-deep">
                           <SelectValue
                             placeholder={rMorning.length ? 'AM times' : 'None'}
                           />
@@ -848,7 +848,7 @@ export default function CustomerAppointmentsPage() {
                         value={/PM$/i.test(rTime) ? rTime : ''}
                         onValueChange={(v) => setRTime(v)}
                       >
-                        <SelectTrigger className="h-11 w-full rounded-md border-ink/15 bg-white text-[13.5px] text-ink focus:ring-gold-deep">
+                        <SelectTrigger className="h-11 w-full rounded-lg border-ink/15 bg-white text-[13.5px] text-ink focus:ring-gold-deep">
                           <SelectValue
                             placeholder={rAfternoon.length ? 'PM times' : 'None'}
                           />
@@ -868,7 +868,7 @@ export default function CustomerAppointmentsPage() {
             )}
 
             {rError && (
-              <p className="rounded-md border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
+              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
                 {rError}
               </p>
             )}
@@ -914,7 +914,7 @@ export default function CustomerAppointmentsPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {cError && (
-            <p className="rounded-md border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
+            <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700">
               {cError}
             </p>
           )}
@@ -1040,7 +1040,7 @@ function QuestionnaireModal({
             aria-pressed={value === o.v}
             onClick={() => onChange(o.v)}
             className={cn(
-              'flex-1 rounded-md border px-3 py-2.5 text-[12.5px] font-semibold transition-colors',
+              'flex-1 rounded-lg border px-3 py-2.5 text-[12.5px] font-semibold transition-colors',
               value === o.v
                 ? 'border-gold-deep bg-gold-light/15 text-gold-deep'
                 : 'border-ink/12 bg-white text-ink-soft hover:border-gold-deep/60',
@@ -1085,7 +1085,7 @@ function QuestionnaireModal({
           )}
 
           {form.sedation === 'yes' && (
-            <div className="rounded-md border border-gold/40 bg-gold-light/20 p-3.5 text-[12px] leading-relaxed text-ink">
+            <div className="rounded-lg border border-gold/40 bg-gold-light/20 p-3.5 text-[12px] leading-relaxed text-ink">
               Please call us to reschedule — medicated pets can&apos;t be groomed
               the same day. (901) 722-1114.
             </div>
@@ -1104,7 +1104,7 @@ function QuestionnaireModal({
               onChange={(e) => set({ healthNotes: e.target.value })}
               rows={2}
               placeholder="Skin conditions, allergies, recent surgery, hip issues…"
-              className="rounded-md border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
+              className="rounded-lg border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
             />
           </div>
           <div className="space-y-2">
@@ -1120,7 +1120,7 @@ function QuestionnaireModal({
               onChange={(e) => set({ groomingGoals: e.target.value })}
               rows={2}
               placeholder="The look you want, length preferences, anything to keep long…"
-              className="rounded-md border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
+              className="rounded-lg border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
             />
           </div>
           <div className="space-y-2">
@@ -1136,7 +1136,7 @@ function QuestionnaireModal({
               onChange={(e) => set({ behaviorNotes: e.target.value })}
               rows={2}
               placeholder="Nervous with dryers, sensitive paws, loves treats…"
-              className="rounded-md border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
+              className="rounded-lg border-ink/15 text-[13px] text-ink placeholder:text-ink-soft/40 focus-visible:ring-gold-deep"
             />
           </div>
 
@@ -1153,7 +1153,7 @@ function QuestionnaireModal({
                 value={form.emergencyName}
                 onChange={(e) => set({ emergencyName: e.target.value })}
                 placeholder="Name"
-                className="h-10 rounded-md border-ink/15 text-[13px] focus-visible:ring-gold-deep"
+                className="h-10 rounded-lg border-ink/15 text-[13px] focus-visible:ring-gold-deep"
               />
             </div>
             <div className="space-y-2">
@@ -1169,7 +1169,7 @@ function QuestionnaireModal({
                 onChange={(e) => set({ emergencyPhone: e.target.value })}
                 placeholder="(901) 555-0100"
                 type="tel"
-                className="h-10 rounded-md border-ink/15 text-[13px] focus-visible:ring-gold-deep"
+                className="h-10 rounded-lg border-ink/15 text-[13px] focus-visible:ring-gold-deep"
               />
             </div>
             <div className="space-y-2">
@@ -1187,7 +1187,7 @@ function QuestionnaireModal({
                 value={form.vetName}
                 onChange={(e) => set({ vetName: e.target.value })}
                 placeholder="Clinic name"
-                className="h-10 rounded-md border-ink/15 text-[13px] focus-visible:ring-gold-deep"
+                className="h-10 rounded-lg border-ink/15 text-[13px] focus-visible:ring-gold-deep"
               />
             </div>
             <div className="space-y-2">
@@ -1203,14 +1203,14 @@ function QuestionnaireModal({
                 onChange={(e) => set({ vetPhone: e.target.value })}
                 placeholder="(901) 555-0100"
                 type="tel"
-                className="h-10 rounded-md border-ink/15 text-[13px] focus-visible:ring-gold-deep"
+                className="h-10 rounded-lg border-ink/15 text-[13px] focus-visible:ring-gold-deep"
               />
             </div>
           </div>
 
           <label
             htmlFor="q-authorize"
-            className="flex cursor-pointer items-start gap-2.5 rounded-md border border-ink/10 bg-cream/60 p-3.5"
+            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-ink/10 bg-cream/60 p-3.5"
           >
             <Checkbox
               id="q-authorize"

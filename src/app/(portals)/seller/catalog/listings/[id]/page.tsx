@@ -69,12 +69,6 @@ export default function ListingDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-    fetch("/api/seller/taxonomy", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.nodes)) setCategories(d.nodes)
-      })
-      .catch(() => {})
   }, [id])
 
   const reloadMedia = async () => {
@@ -263,7 +257,7 @@ export default function ListingDetailPage() {
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -272,7 +266,7 @@ export default function ListingDetailPage() {
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               rows={4}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -284,7 +278,7 @@ export default function ListingDetailPage() {
                 min="0"
                 value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -292,7 +286,7 @@ export default function ListingDetailPage() {
               <input
                 value={form.brand}
                 onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -304,7 +298,7 @@ export default function ListingDetailPage() {
                 value={form.compareAt}
                 onChange={(e) => setForm({ ...form, compareAt: e.target.value })}
                 placeholder="Was price, for a markdown"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Set this above the price to show the listing on sale with the compare-at price
@@ -320,7 +314,7 @@ export default function ListingDetailPage() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save Changes"}
           </button>
@@ -341,12 +335,12 @@ export default function ListingDetailPage() {
             type="button"
             onClick={runAiEdit}
             disabled={aiBusy}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {aiBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {aiBusy ? "Generating…" : "Improve with AI"}
           </button>
-          {aiNotice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{aiNotice}</p>}
+          {aiNotice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{aiNotice}</p>}
           {suggestion && (
             <div className="mt-4 space-y-3 rounded-lg border bg-muted/30 p-4">
               <div>
@@ -361,14 +355,14 @@ export default function ListingDetailPage() {
                 <button
                   type="button"
                   onClick={applySuggestion}
-                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   Apply to form
                 </button>
                 <button
                   type="button"
                   onClick={() => setSuggestion(null)}
-                  className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                  className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted"
                 >
                   Discard
                 </button>
@@ -402,7 +396,7 @@ export default function ListingDetailPage() {
                         type="button"
                         disabled={mediaBusy}
                         onClick={() => mediaAction("PATCH", m, { is_primary: true })}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                       >
                         <Star className="h-3 w-3" /> Set primary
                       </button>
@@ -413,7 +407,7 @@ export default function ListingDetailPage() {
                       onClick={() => {
                         if (window.confirm("Remove this media from the listing?")) mediaAction("DELETE", m)
                       }}
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
                     >
                       <Trash2 className="h-3 w-3" /> Remove
                     </button>
@@ -429,18 +423,18 @@ export default function ListingDetailPage() {
               value={mediaUrl}
               onChange={(e) => setMediaUrl(e.target.value)}
               placeholder="https://… image URL"
-              className="min-w-56 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+              className="min-w-56 flex-1 rounded-lg border bg-background px-3 py-2 text-sm"
             />
             <button
               type="button"
               onClick={addMedia}
               disabled={mediaBusy || !mediaUrl.trim()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               <ImagePlus className="h-4 w-4" /> Add image
             </button>
           </div>
-          {mediaNotice && <p className="mt-3 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{mediaNotice}</p>}
+          {mediaNotice && <p className="mt-3 rounded-lg bg-destructive/10 px-4 py-2 text-sm text-destructive">{mediaNotice}</p>}
         </section>
       )}
 
@@ -469,11 +463,11 @@ export default function ListingDetailPage() {
             type="button"
             onClick={() => setListingStatus(isActive ? "inactive" : "active")}
             disabled={statusBusy}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             {statusBusy ? "Working…" : isActive ? "Retire listing" : "Reactivate listing"}
           </button>
-          {statusNotice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{statusNotice}</p>}
+          {statusNotice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{statusNotice}</p>}
         </section>
       )}
 
@@ -487,7 +481,7 @@ export default function ListingDetailPage() {
             type="button"
             onClick={deleteListing}
             disabled={deleting}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" /> {deleting ? "Deleting…" : "Delete listing"}
           </button>

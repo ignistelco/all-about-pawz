@@ -321,7 +321,7 @@ export default function GroomerSchedulePage() {
       <button
         onClick={() => setOpenTool(openTool?.id === appt.id && openTool.tool === tool ? null : { id: appt.id, tool })}
         className={cn(
-          'inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer',
+          'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer',
           openTool?.id === appt.id && openTool.tool === tool
             ? 'bg-primary/10 border-primary/30 text-primary'
             : 'border-border text-muted-foreground hover:text-foreground hover:bg-accent',
@@ -355,7 +355,7 @@ export default function GroomerSchedulePage() {
                 <button
                   onClick={() => patch(appt, 'hold')}
                   disabled={busyId === appt.id}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-60 cursor-pointer"
                 >
                   <Pause className="size-3" /> Hold
                 </button>
@@ -365,7 +365,7 @@ export default function GroomerSchedulePage() {
                 return done ? (
                   <span
                     key={s.step}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-success/20 text-[11px] font-medium text-success"
                   >
                     <CheckCircle2 className="size-3" /> {s.label}
                   </span>
@@ -374,7 +374,7 @@ export default function GroomerSchedulePage() {
                     key={s.step}
                     onClick={() => patch(appt, 'sub_step', s.step)}
                     disabled={busyId === appt.id}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
                   >
                     {s.label}
                   </button>
@@ -383,14 +383,14 @@ export default function GroomerSchedulePage() {
               {(canSubStep || appt.status === 'completed') && (() => {
                 const imagesDone = (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL);
                 return imagesDone ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-success/20 text-[11px] font-medium text-success">
                     <CheckCircle2 className="size-3" /> {IMAGES_SENT_LABEL}
                   </span>
                 ) : (
                   <button
                     onClick={() => patch(appt, 'send_images')}
                     disabled={busyId === appt.id}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
                   >
                     <Camera className="size-3" /> {IMAGES_SENT_LABEL}
                   </button>
@@ -399,14 +399,14 @@ export default function GroomerSchedulePage() {
               {appt.status === 'completed' && (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL) && (() => {
                 const thankYouDone = (appt.sub_steps_done || []).includes(THANK_YOU_LABEL);
                 return thankYouDone ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-success/20 text-[11px] font-medium text-success">
                     <CheckCircle2 className="size-3" /> {THANK_YOU_LABEL}
                   </span>
                 ) : (
                   <button
                     onClick={() => patch(appt, 'send_thank_you')}
                     disabled={busyId === appt.id}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
                   >
                     <Send className="size-3" /> Send Thank You Note
                   </button>
@@ -416,13 +416,13 @@ export default function GroomerSchedulePage() {
                 <button
                   onClick={() => patch(appt, 'release')}
                   disabled={busyId === appt.id}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/30 bg-success/10 text-[11px] font-semibold text-success hover:bg-success/15 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-success/30 bg-success/10 text-[11px] font-semibold text-success hover:bg-success/15 disabled:opacity-60 cursor-pointer"
                 >
                   <Send className="size-3" /> Release to Front Desk
                 </button>
               )}
               {appt.status === 'completed' && released && (
-                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-success/20 text-[11px] font-medium text-success">
                   <CheckCircle2 className="size-3" /> Released {fmtTime(appt.pickup_notification_sent_at!)}
                 </span>
               )}

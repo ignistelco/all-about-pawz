@@ -119,14 +119,14 @@ export default function ProfilePage() {
         .
       </p>
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <span>Couldn't load your profile: {error}</span>
         </div>
       )}
       {notice && (
         <div
-          className={`mb-4 flex items-start gap-2 rounded-md border p-3 text-sm ${
+          className={`mb-4 flex items-start gap-2 rounded-lg border p-3 text-sm ${
             notice.kind === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -161,7 +161,7 @@ export default function ProfilePage() {
             value={form.display_name}
             onChange={set("display_name")}
             placeholder="Your storefront name"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div>
@@ -173,7 +173,7 @@ export default function ProfilePage() {
             value={form.legal_name}
             onChange={set("legal_name")}
             placeholder="Legal business name"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -186,7 +186,7 @@ export default function ProfilePage() {
               value={form.phone}
               onChange={set("phone")}
               placeholder="(555) 555-5555"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
             />
           </div>
           <div>
@@ -198,12 +198,12 @@ export default function ProfilePage() {
               value={form.website}
               onChange={set("website")}
               placeholder="https://…"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
             />
           </div>
         </div>
         {seller && (
-          <div className="grid gap-3 rounded-md bg-muted/50 p-4 text-sm">
+          <div className="grid gap-3 rounded-lg bg-muted/50 p-4 text-sm">
             {facts.map(([k, v]) => (
               <div key={k} className="flex justify-between">
                 <span className="text-muted-foreground">{k}</span>
@@ -216,7 +216,7 @@ export default function ProfilePage() {
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save profile"}
           </button>

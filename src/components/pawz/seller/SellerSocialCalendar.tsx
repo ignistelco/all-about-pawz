@@ -48,9 +48,9 @@ export function SellerSocialCalendar() {
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><CalendarDays className="h-5 w-5" /> Calendar</h2>
         <div className="flex items-center gap-2">
-          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="rounded-md border p-1.5"><ChevronLeft className="h-4 w-4" /></button>
+          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="rounded-lg border p-1.5"><ChevronLeft className="h-4 w-4" /></button>
           <span className="min-w-36 text-center text-sm font-medium">{cursor.toLocaleString(undefined, { month: "long", year: "numeric" })}</span>
-          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="rounded-md border p-1.5"><ChevronRight className="h-4 w-4" /></button>
+          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="rounded-lg border p-1.5"><ChevronRight className="h-4 w-4" /></button>
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1">

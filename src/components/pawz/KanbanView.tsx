@@ -181,7 +181,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setActiveMenuId(activeMenuId === appt.id ? null : appt.id)}
-                              className="p-1 hover:bg-muted/40 rounded-md text-muted-foreground/70 hover:text-muted-foreground transition cursor-pointer"
+                              className="p-1 hover:bg-muted/40 rounded-lg text-muted-foreground/70 hover:text-muted-foreground transition cursor-pointer"
                             >
                               <MoreHorizontal className="w-4 h-4" />
                             </button>
@@ -230,7 +230,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
 
                         {/* Service & Groomer Badges */}
                         <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2 text-[11px]">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted/40 text-foreground font-medium truncate">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-muted/40 text-foreground font-medium truncate">
                             <Scissors className="w-3 h-3 text-muted-foreground shrink-0" />
                             <span className="truncate">{appt.serviceName}</span>
                           </span>

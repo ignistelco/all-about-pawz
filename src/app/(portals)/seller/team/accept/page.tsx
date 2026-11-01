@@ -52,7 +52,7 @@ function AcceptInner() {
             </p>
             <button
               onClick={() => router.push("/seller/dashboard")}
-              className="mt-6 rounded-md bg-primary px-5 py-2 text-sm font-medium text-primary-foreground"
+              className="mt-6 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground"
             >
               Go to the dashboard
             </button>

@@ -177,7 +177,7 @@ export default function Step9Page() {
           <div className="max-w-sm space-y-2">
             <Label htmlFor="w9">Form W-9</Label>
             <div className="flex items-center gap-3">
-              <label className="cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+              <label className="cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">
                 Choose file
                 <input
                   type="file"
@@ -227,7 +227,7 @@ export default function Step9Page() {
               listed here and under Tax → Classifications.
             </p>
           ) : (
-            <ul className="divide-y rounded-md border">
+            <ul className="divide-y rounded-lg border">
               {[...classes.entries()].map(([klass, count]) => (
                 <li key={klass} className="flex items-center justify-between px-4 py-2.5 text-sm">
                   <span className="font-medium capitalize">{klass.replace(/_/g, " ")}</span>

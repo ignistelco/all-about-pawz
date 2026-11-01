@@ -78,7 +78,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
         <button
           onClick={handleSave}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer',
+            'inline-flex items-center gap-1.5 rounded-lg h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer',
             saved
               ? 'bg-success text-success-foreground'
               : 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -99,7 +99,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
       </div>
 
       {saveError && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
           Save was not confirmed by the server — your changes are not persisted yet.
         </div>
       )}
@@ -119,7 +119,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
                     value={form[field.key] || ''}
                     onChange={(e) => update(field.key, e.target.value)}
                     placeholder={field.placeholder}
-                    className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring transition-colors"
+                    className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring transition-colors"
                   />
                 </div>
               </div>
@@ -139,7 +139,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               step="0.01"
               value={form.payment_tax_rate_percent || ''}
               onChange={(e) => update('payment_tax_rate_percent', parseFloat(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
             <p className="text-[11px] text-muted-foreground mt-1.5">Your headline sales-tax rate — the register and online bookings price from it. Saving rebalances your tax rules; jurisdiction detail lives in Settings → Taxes.</p>
           </div>
@@ -150,7 +150,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               step="1"
               value={form.payment_commission_default_rate || ''}
               onChange={(e) => update('payment_commission_default_rate', parseInt(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
           </div>
           <div>
@@ -159,7 +159,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               type="number"
               value={form.payment_escrow_hold_days || ''}
               onChange={(e) => update('payment_escrow_hold_days', parseInt(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
           </div>
           <div>
@@ -168,7 +168,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               type="number"
               value={form.invoice_due_days || ''}
               onChange={(e) => update('invoice_due_days', parseInt(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
           </div>
           <div>
@@ -178,7 +178,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               step="0.1"
               value={form.invoice_late_fee_percent || ''}
               onChange={(e) => update('invoice_late_fee_percent', parseFloat(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
           </div>
           <div>
@@ -187,7 +187,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               type="number"
               value={form.invoice_late_fee_days || ''}
               onChange={(e) => update('invoice_late_fee_days', parseInt(e.target.value))}
-              className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
+              className="w-full h-9 bg-background border border-input rounded-lg px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
           </div>
         </div>

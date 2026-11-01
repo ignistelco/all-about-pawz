@@ -30,7 +30,8 @@ export const dynamic = "force-dynamic"
 // Gated: customers module, read. Tenant-scoped on the customer row.
 // ============================================================================
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const gate = await requireModuleApi("customers", "read")
   if (gate) return gate
 
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
                 preferred_groomer_id::text AS preferred_groomer_id
            FROM public.crm_customers
           WHERE id = $1::uuid AND tenant_id = $2`,
-        [params.id, tenant],
+        [id, tenant],
       )
       if (cust.rows.length === 0) return null
       const c = cust.rows[0]
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
                 preferred_payment_method,
                 preferred_groomer_id::text AS preferred_groomer_id
            FROM public.crm_customer_preferences WHERE customer_id = $1::uuid`,
-        [params.id],
+        [id],
       )
       const p = prefs.rows[0] || {}
 
@@ -78,7 +79,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
            FROM public.commerce_customer_addresses
           WHERE customer_id = $1::uuid
           ORDER BY is_default DESC, created_at DESC`,
-        [params.id],
+        [id],
       )
 
       const shop = await client.query(

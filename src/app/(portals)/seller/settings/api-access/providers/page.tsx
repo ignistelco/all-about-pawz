@@ -62,11 +62,11 @@ export default function ProvidersPage() {
           <form onSubmit={connect} className="space-y-3 rounded-xl border bg-card p-6">
             <h2 className="font-semibold">Connect a provider</h2>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-sm">Provider name<input required value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="e.g. Shipping service" /></label>
-              <label className="text-sm">Type<select value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2">{TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
-              <label className="text-sm">Account reference<input value={accountRef} onChange={(e) => setAccountRef(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="Your account ID with them" /></label>
+              <label className="text-sm">Provider name<input required value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="e.g. Shipping service" /></label>
+              <label className="text-sm">Type<select value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2">{TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+              <label className="text-sm">Account reference<input value={accountRef} onChange={(e) => setAccountRef(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" placeholder="Your account ID with them" /></label>
             </div>
-            <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Connect</button>
+            <button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Connect</button>
             {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
           </form>
           {providers.length === 0 ? (
@@ -79,7 +79,7 @@ export default function ProvidersPage() {
                     <p className="font-medium">{p.provider_name} <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">{p.provider_type}</span> <span className={`ml-1 rounded px-1.5 py-0.5 text-xs ${p.status === "connected" ? "bg-green-100 text-green-800" : "bg-muted text-muted-foreground"}`}>{p.status}</span></p>
                     <p className="text-sm text-muted-foreground">{p.account_ref ? `Account: ${p.account_ref} · ` : ""}Connected {fmtDateTime(p.created_at)}</p>
                   </div>
-                  {p.status === "connected" && <button disabled={busy} onClick={() => disconnect(p.id)} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50">Disconnect</button>}
+                  {p.status === "connected" && <button disabled={busy} onClick={() => disconnect(p.id)} className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50">Disconnect</button>}
                 </div>
               ))}
             </div>

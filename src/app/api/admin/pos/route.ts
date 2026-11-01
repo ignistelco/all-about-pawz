@@ -282,7 +282,7 @@ export async function POST(req: NextRequest) {
         recordId: String(saleId), actorUserId: actorId, ipAddress: req.headers.get("x-forwarded-for"),
         afterData: { reason: String(reason).trim(), reversalJournalEntryId: result.reversalJournalEntryId },
       }).catch(() => {})
-      return NextResponse.json({ ok: true, ...result })
+      return NextResponse.json({ ...result, ok: true })
     }
 
     if (action === "verify_pin") {

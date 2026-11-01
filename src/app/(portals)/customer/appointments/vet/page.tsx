@@ -207,19 +207,19 @@ export default function VetAppointmentsPage() {
         <div className="flex gap-2">
           <Link
             href="/customer/calendar"
-            className="inline-flex h-10 items-center rounded-md border border-border px-4 text-[13px] font-medium"
+            className="inline-flex h-10 items-center rounded-lg border border-border px-4 text-[13px] font-medium"
           >
             Calendar view
           </Link>
           <Link
             href="/customer/health/telemedicine/book?mode=book"
-            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-[13px] font-semibold text-primary-foreground"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-[13px] font-semibold text-primary-foreground"
           >
             <CalendarPlus className="size-4" /> Book a doctor
           </Link>
           <Link
             href="/customer/health/telemedicine/book?mode=request"
-            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border px-4 text-[13px] font-medium"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border px-4 text-[13px] font-medium"
           >
             <ClipboardList className="size-4" /> Request a doc
           </Link>
@@ -238,7 +238,7 @@ export default function VetAppointmentsPage() {
           </p>
           <Link
             href="/customer/health/telemedicine"
-            className="inline-flex h-10 items-center rounded-md bg-primary px-5 text-[13px] font-semibold text-primary-foreground mt-4"
+            className="inline-flex h-10 items-center rounded-lg bg-primary px-5 text-[13px] font-semibold text-primary-foreground mt-4"
           >
             Go to Telemedicine
           </Link>
@@ -336,7 +336,7 @@ export default function VetAppointmentsPage() {
                       <button
                         type="button"
                         onClick={() => setRescheduleFor(rescheduleFor === c.id ? null : c.id)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
                       >
                         <CalendarPlus className="size-3.5" /> Reschedule
                       </button>
@@ -346,14 +346,14 @@ export default function VetAppointmentsPage() {
                             type="button"
                             disabled={acting === c.id}
                             onClick={() => void consultAction(c.id, { action: 'cancel' })}
-                            className="inline-flex h-9 items-center rounded-md bg-destructive px-4 text-[12px] font-semibold text-white disabled:opacity-50"
+                            className="inline-flex h-9 items-center rounded-lg bg-destructive px-4 text-[12px] font-semibold text-white disabled:opacity-50"
                           >
                             {acting === c.id ? 'Cancelling…' : 'Confirm cancel'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmCancel(null)}
-                            className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-[12px] font-medium"
+                            className="inline-flex h-9 items-center rounded-lg border border-border px-3.5 text-[12px] font-medium"
                           >
                             Keep it
                           </button>
@@ -362,7 +362,7 @@ export default function VetAppointmentsPage() {
                         <button
                           type="button"
                           onClick={() => setConfirmCancel(c.id)}
-                          className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-[12px] font-medium text-destructive hover:border-destructive/50"
+                          className="inline-flex h-9 items-center rounded-lg border border-border px-3.5 text-[12px] font-medium text-destructive hover:border-destructive/50"
                         >
                           Cancel consult
                         </button>
@@ -374,7 +374,7 @@ export default function VetAppointmentsPage() {
                           type="datetime-local"
                           value={newTime}
                           onChange={(e) => setNewTime(e.target.value)}
-                          className="h-9 rounded-md border border-border bg-background px-3 text-[13px]"
+                          className="h-9 rounded-lg border border-border bg-background px-3 text-[13px]"
                         />
                         <button
                           type="button"
@@ -385,7 +385,7 @@ export default function VetAppointmentsPage() {
                               scheduledAt: new Date(newTime).toISOString(),
                             })
                           }
-                          className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                          className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                         >
                           {acting === c.id ? 'Saving…' : 'Save new time'}
                         </button>
@@ -406,7 +406,7 @@ export default function VetAppointmentsPage() {
                         type="button"
                         disabled={paying === c.id}
                         onClick={() => void payConsult(c)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                       >
                         <CreditCard className="size-3.5" />
                         {paying === c.id ? 'Opening checkout…' : `Pay consult fee ${feeLabel(c.grossConsultFeeCents, c.currency)}`}
@@ -426,14 +426,14 @@ export default function VetAppointmentsPage() {
                   <div className="flex flex-wrap gap-2">
                     <a
                       href={`/api/customer/telemedicine/records/${c.id}`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
                     >
                       <Download className="size-3.5" /> Download record
                     </a>
                     <button
                       type="button"
                       onClick={() => setShareFor(shareFor === c.id ? null : c.id)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
                     >
                       <Mail className="size-3.5" /> Share by email
                     </button>
@@ -450,13 +450,13 @@ export default function VetAppointmentsPage() {
                         value={shareEmail}
                         onChange={(e) => setShareEmail(e.target.value)}
                         placeholder="Email address — your regular vet, a family member…"
-                        className="h-9 flex-1 min-w-[240px] rounded-md border border-border bg-background px-3 text-[13px]"
+                        className="h-9 flex-1 min-w-[240px] rounded-lg border border-border bg-background px-3 text-[13px]"
                       />
                       <button
                         type="button"
                         disabled={sharing || !shareEmail}
                         onClick={() => share(c.id)}
-                        className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                        className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
                       >
                         {sharing ? 'Sending…' : 'Send record'}
                       </button>

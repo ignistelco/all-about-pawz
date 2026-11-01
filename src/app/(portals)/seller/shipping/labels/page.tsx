@@ -117,7 +117,7 @@ export default function LabelsPage() {
         title="Shipping labels"
         description="Buy carrier labels for orders waiting to ship, and review the labels you've purchased."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mb-8">
         <h2 className="mb-3 text-lg font-semibold">Buy a label</h2>
@@ -160,7 +160,7 @@ export default function LabelsPage() {
                         <button
                           onClick={() => buyLabel(id)}
                           disabled={buyingId !== null}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                         >
                           {buyingId === id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           Buy label & ship
@@ -249,14 +249,14 @@ export default function LabelsPage() {
                         <button
                           onClick={() => voidLabel(lid)}
                           disabled={voidingId !== null}
-                          className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                          className="rounded-lg border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
                         >
                           {voidingId === lid ? "Voiding…" : "Confirm void"}
                         </button>
                         <button
                           onClick={() => setConfirmVoidId(null)}
                           disabled={voidingId !== null}
-                          className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                          className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                         >
                           Keep label
                         </button>
@@ -264,7 +264,7 @@ export default function LabelsPage() {
                     ) : (
                       <button
                         onClick={() => setConfirmVoidId(lid)}
-                        className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                        className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted"
                       >
                         Void label
                       </button>

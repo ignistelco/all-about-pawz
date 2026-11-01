@@ -132,7 +132,7 @@ export function AppointmentCalendar({ endpoint, title, intro }: {
               <button
                 type="button"
                 onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border"
                 aria-label="Previous month"
               >
                 <ChevronLeft className="size-4" />
@@ -141,7 +141,7 @@ export function AppointmentCalendar({ endpoint, title, intro }: {
               <button
                 type="button"
                 onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border"
                 aria-label="Next month"
               >
                 <ChevronRight className="size-4" />
@@ -163,7 +163,7 @@ export function AppointmentCalendar({ endpoint, title, intro }: {
                     type="button"
                     onClick={() => setSelectedDay(isSelected ? null : cell.key)}
                     className={cn(
-                      'min-h-[64px] rounded-md border p-1.5 text-left align-top',
+                      'min-h-[64px] rounded-lg border p-1.5 text-left align-top',
                       isSelected ? 'border-primary bg-primary/10' : 'border-border hover:border-primary/40',
                     )}
                   >
@@ -229,17 +229,17 @@ function EventRow({ e }: { e: AppointmentCalendarEvent }) {
       </div>
       <div className="flex gap-2 shrink-0">
         {e.joinable && e.meetingUrl && (
-          <a href={e.meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground">
+          <a href={e.meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[12px] font-semibold text-primary-foreground">
             Join
           </a>
         )}
         {e.kind === 'live_session' && !e.joinable && (
-          <span className="inline-flex h-8 items-center rounded-md border border-border px-3 text-[12px] text-muted-foreground">
+          <span className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-[12px] text-muted-foreground">
             No video link yet
           </span>
         )}
         {e.href && (
-          <Link href={e.href} className="inline-flex h-8 items-center rounded-md border border-border px-3 text-[12px] font-medium">
+          <Link href={e.href} className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-[12px] font-medium">
             Open
           </Link>
         )}

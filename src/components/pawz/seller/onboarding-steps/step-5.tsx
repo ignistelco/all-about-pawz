@@ -73,7 +73,7 @@ export default function CustomerFavoritesPage() {
           <label
             key={p.id}
             className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors",
+              "flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors",
               placements[p.id] ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40"
             )}
           >

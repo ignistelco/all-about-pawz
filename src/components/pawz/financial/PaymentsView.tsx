@@ -452,7 +452,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
       />
 
       {actionMsg && (
-        <div className="mx-6 mt-4 rounded-md border border-border bg-card px-4 py-2 text-sm">{actionMsg}</div>
+        <div className="mx-6 mt-4 rounded-lg border border-border bg-card px-4 py-2 text-sm">{actionMsg}</div>
       )}
 
       {/* VIEW: OVERVIEW (FINANCIAL REGISTER) */}
@@ -477,7 +477,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                 <input
                   value={paymentsSearch}
                   onChange={(e) => setPaymentsSearch(e.target.value)}
-                  className="w-full bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full bg-background border border-input rounded-lg pl-9 pr-3 h-9 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   placeholder="Search txn ID, customer, reference..."
                   type="text"
                 />
@@ -485,7 +485,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
               <button
                 onClick={handleSendReminders}
                 disabled={remindersBusy}
-                className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
               >
                 <AlertTriangle className="size-4" />
                 {remindersBusy ? 'Sending…' : 'Send Reminders'}
@@ -493,14 +493,14 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
               <button
                 onClick={handleBatchExport}
                 disabled={exportBusy}
-                className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
               >
                 <FileText className="size-4" />
                 {exportBusy ? 'Exporting…' : 'Batch Export'}
               </button>
               <button
                 onClick={onOpenQuickPayment}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium justify-center"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium justify-center"
               >
                 <DollarSign className="size-4" />
                 Record Direct Payment
@@ -534,7 +534,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
               {filtersActive && (
                 <button
                   onClick={resetFilters}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 h-9 text-[13px] font-medium hover:bg-accent"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-background px-3 h-9 text-[13px] font-medium hover:bg-accent"
                 >
                   <RotateCcw className="size-3.5" />
                   Reset
@@ -652,7 +652,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                             onClick={() => handlePrintReceipt(p)}
                             disabled={actionBusy === `print-${p.dbId}`}
                             title="Print receipt"
-                            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
                           >
                             <Receipt className="size-3.5" />
                             {actionBusy === `print-${p.dbId}` ? '…' : 'Receipt'}
@@ -661,7 +661,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                             onClick={() => handleCreateInvoice(p)}
                             disabled={actionBusy === `inv-${p.dbId}`}
                             title="Create invoice from this payment"
-                            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
                           >
                             <FileText className="size-3.5" />
                             {actionBusy === `inv-${p.dbId}` ? '…' : 'Invoice'}
@@ -715,7 +715,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                         <button
                           onClick={() => handlePrintReceipt(p)}
                           disabled={actionBusy === `print-${p.dbId}`}
-                          className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                         >
                           <Receipt className="size-3.5" />
                           {actionBusy === `print-${p.dbId}` ? 'Working…' : 'Print Receipt'}
@@ -848,7 +848,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                     </strong>
                   </div>
                 </div>
-                <div className={cn('p-3 text-[11px] font-semibold uppercase text-center rounded-md border',
+                <div className={cn('p-3 text-[11px] font-semibold uppercase text-center rounded-lg border',
                   variance === 0 ? 'bg-success/10 border-success/20 text-success' : 'bg-warning/10 border-warning/20 text-warning')}>
                   {variance === 0 ? 'Till balanced' : `Variance: ${variance > 0 ? 'surplus' : 'deficit'} — supervisor review needed`}
                 </div>
@@ -922,7 +922,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                   value={checkoutSearch}
                   onChange={(e) => setCheckoutSearch(e.target.value)}
                   placeholder="Search customer, pet, service…"
-                  className="bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] w-64 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="bg-background border border-input rounded-lg pl-9 pr-3 h-9 text-[13px] w-64 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
             </div>

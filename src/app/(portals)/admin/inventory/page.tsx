@@ -40,7 +40,7 @@ export default function InventoryPage() {
           {/* §2.4.7 — partner-type quick actions (groomers, pharmacy, vets, sellers) */}
           <button
             onClick={() => setPartnerActionsOpen(true)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] font-medium hover:bg-accent cursor-pointer"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-[13px] font-medium hover:bg-accent cursor-pointer"
           >
             <Handshake className="size-4" /> Partner Actions
           </button>

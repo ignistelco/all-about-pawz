@@ -326,7 +326,7 @@ export default function SellerLivePage() {
         <SellerLoadError message={error} />
       ) : (
         <>
-          <p className="rounded-lg border border-border bg-stone-50 px-4 py-3 text-sm text-muted-foreground">
+          <p className="rounded-lg border border-border bg-neutral-50 px-4 py-3 text-sm text-muted-foreground">
             Live video runs on the provider you pick below — LiveKit by
             default, so a live no longer waits on the old streaming account. Create a
             live, broadcast from your browser, and buyers find you on{" "}
@@ -531,7 +531,7 @@ export default function SellerLivePage() {
                       <p className="mt-2 text-sm text-amber-800">{ingestError}</p>
                     )}
                     {openId === live.id && ingest && (
-                      <div className="mt-3 space-y-1 rounded-lg bg-stone-100 p-3 font-mono text-xs break-all">
+                      <div className="mt-3 space-y-1 rounded-lg bg-neutral-100 p-3 font-mono text-xs break-all">
                         <p>
                           <span className="font-sans font-semibold">Stream server:</span>{" "}
                           {ingest.rtmpUrl}
@@ -591,7 +591,7 @@ export default function SellerLivePage() {
                                 : live.mux_playback_id
                             if (!playbackId) {
                               return (
-                                <p className="mt-2 rounded-lg border border-border bg-stone-50 p-4 text-sm text-muted-foreground">
+                                <p className="mt-2 rounded-lg border border-border bg-neutral-50 p-4 text-sm text-muted-foreground">
                                   {live.status === "active"
                                     ? "Your stream is live on the storefront — the preview loads here as soon as Mux reports the stream."
                                     : "The video preview appears here once you start streaming — point your encoder at the ingest details above."}
@@ -642,7 +642,7 @@ export default function SellerLivePage() {
                                 <li key={p.listingId} className="flex flex-wrap items-center gap-2">
                                   <span className={isFeatured ? "font-semibold" : ""}>{p.title}</span>
                                   {isFeatured && (
-                                    <span className="rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                    <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[11px] font-semibold text-white">
                                       Featured
                                     </span>
                                   )}

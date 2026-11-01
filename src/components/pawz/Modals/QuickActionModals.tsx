@@ -824,7 +824,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="size-8 rounded-md hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer flex items-center justify-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="size-8 rounded-lg hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer flex items-center justify-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -1181,7 +1181,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                       type="checkbox"
                       checked={attestVaccines}
                       onChange={(e) => setAttestVaccines(e.target.checked)}
-                      className="rounded-md border-border accent-black"
+                      className="rounded-lg border-border accent-black"
                     />
                     <div>
                       <p className="font-semibold text-foreground uppercase text-[11px]">Vaccinations Current</p>
@@ -1193,7 +1193,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                       type="checkbox"
                       checked={attestDematting}
                       onChange={(e) => setAttestDematting(e.target.checked)}
-                      className="rounded-md border-border accent-black"
+                      className="rounded-lg border-border accent-black"
                     />
                     <div>
                       <p className="font-semibold text-foreground uppercase text-[11px]">De-Matting Authorization</p>
@@ -1566,7 +1566,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search commands, orders, clients, pets, or navigate..."
-                className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground font-sans focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
+                className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-lg text-[13px] text-foreground font-sans focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
               />
               <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hidden sm:inline">
                 ESC
@@ -1635,7 +1635,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                     onNavigateSection(item.sec as DawgNavSection);
                     onClose();
                   }}
-                  className="w-full text-left px-2.5 py-2 rounded-md hover:bg-accent hover:text-accent-foreground text-foreground text-[13px] font-medium transition-colors flex items-center justify-between border border-transparent hover:border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring"
+                  className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-accent hover:text-accent-foreground text-foreground text-[13px] font-medium transition-colors flex items-center justify-between border border-transparent hover:border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring"
                 >
                   <span>{item.label}</span>
                   <span className="text-[10px] uppercase tabular-nums text-muted-foreground">Jump →</span>

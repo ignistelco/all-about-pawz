@@ -66,23 +66,23 @@ export default function SessionTimelinePage() {
           {error}
         </div>
       ) : !timeline ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <>
-          <h1 className="mt-3 text-2xl font-semibold text-gray-900">Session timeline</h1>
-          <p className="mt-1 text-sm text-gray-500">
+          <h1 className="mt-3 text-2xl font-semibold text-neutral-900">Session timeline</h1>
+          <p className="mt-1 text-sm text-neutral-500">
             {timeline.session.status}
             {timeline.session.patientState ? ` · ${timeline.session.patientState}` : ''}
             {timeline.session.urgencyLevel ? ` · ${timeline.session.urgencyLevel}` : ''}
             {timeline.session.chiefComplaint ? ` · ${timeline.session.chiefComplaint}` : ''}
           </p>
 
-          <ol className="mt-6 space-y-0 border-l-2 border-gray-200">
+          <ol className="mt-6 space-y-0 border-l-2 border-neutral-200">
             {timeline.events.map((e, i) => (
               <li key={i} className="relative py-2 pl-6">
                 <span className="absolute -left-[5px] top-3.5 h-2 w-2 rounded-full bg-orange-500" />
-                <div className="text-sm font-medium text-gray-900">{e.label}</div>
-                <div className="text-xs text-gray-400">
+                <div className="text-sm font-medium text-neutral-900">{e.label}</div>
+                <div className="text-xs text-neutral-400">
                   {new Date(e.at).toLocaleString()} · {e.kind}
                   {e.detail ? ` · ${e.detail}` : ''}
                 </div>
@@ -90,21 +90,21 @@ export default function SessionTimelinePage() {
             ))}
           </ol>
           {timeline.events.length === 0 ? (
-            <p className="mt-4 text-sm text-gray-500">
+            <p className="mt-4 text-sm text-neutral-500">
               No events recorded for this session yet.
             </p>
           ) : null}
 
-          <h2 className="mt-8 text-base font-semibold text-gray-900">Participants</h2>
+          <h2 className="mt-8 text-base font-semibold text-neutral-900">Participants</h2>
           {timeline.participants.length === 0 ? (
-            <p className="mt-2 text-sm text-gray-500">
+            <p className="mt-2 text-sm text-neutral-500">
               No video participants recorded — attendance lands here when the
               video provider reports it after a session.
             </p>
           ) : (
-            <ul className="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {timeline.participants.map((p, i) => (
-                <li key={i} className="px-4 py-2 text-gray-700">
+                <li key={i} className="px-4 py-2 text-neutral-700">
                   {p.displayName ?? 'Participant'}
                   {p.email ? ` · ${p.email}` : ''}
                   {p.joinTime ? ` · joined ${new Date(p.joinTime).toLocaleTimeString()}` : ''}
@@ -115,8 +115,8 @@ export default function SessionTimelinePage() {
             </ul>
           )}
 
-          <h2 className="mt-8 text-base font-semibold text-gray-900">Transcript</h2>
-          <p className="mt-2 text-sm text-gray-600">
+          <h2 className="mt-8 text-base font-semibold text-neutral-900">Transcript</h2>
+          <p className="mt-2 text-sm text-neutral-600">
             {timeline.transcript.recorded
               ? `Recorded${timeline.transcript.messageCount != null ? ` · ${timeline.transcript.messageCount} messages` : ''}${timeline.transcript.fetchedAt ? ` · fetched ${new Date(timeline.transcript.fetchedAt).toLocaleString()}` : ''}.`
               : 'No chat transcript recorded for this session.'}

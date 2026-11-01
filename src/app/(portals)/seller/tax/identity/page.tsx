@@ -54,7 +54,7 @@ export default function TaxIdentityPage() {
           )}
           <Link
             href="/seller/account/company-info"
-            className="mt-4 inline-flex rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            className="mt-4 inline-flex rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             {data.taxIdLast4 ? "Update in Company Info" : "Add in Company Info"}
           </Link>

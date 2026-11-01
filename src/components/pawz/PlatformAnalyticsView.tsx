@@ -40,7 +40,7 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="border border-border/60 rounded-md p-3 bg-background">
+    <div className="border border-border/60 rounded-lg p-3 bg-background">
       <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="text-lg font-bold mt-0.5">{value}</div>
       {sub && <div className="text-[11px] text-muted-foreground mt-0.5">{sub}</div>}
@@ -141,7 +141,7 @@ export const PlatformAnalyticsView: React.FC = () => {
           <BarChart3 className="w-5 h-5" />
           <h1 className="text-lg font-bold">Analytics Admin — Platform · Seller · Customer</h1>
         </div>
-        <Link href="/admin/analytics/explorer" className="text-[12px] font-semibold border border-border rounded-md px-3 py-1.5 bg-card hover:bg-muted/40 flex items-center gap-1.5">
+        <Link href="/admin/analytics/explorer" className="text-[12px] font-semibold border border-border rounded-lg px-3 py-1.5 bg-card hover:bg-muted/40 flex items-center gap-1.5">
           <Compass className="w-3.5 h-3.5" /> I4 · Data Explorer
         </Link>
       </div>
@@ -178,7 +178,7 @@ export const PlatformAnalyticsView: React.FC = () => {
             Definitions are configuration from the tree&apos;s text; targets/thresholds are unset — no delivered text names a number for any KPI.
           </p>
           <button onClick={compute} disabled={computing}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0">
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0">
             <RefreshCw className="w-3 h-3" /> {computing ? 'COMPUTING…' : 'RUN KPI COMPUTE'}
           </button>
         </div>
@@ -186,7 +186,7 @@ export const PlatformAnalyticsView: React.FC = () => {
 
         {sellers.sellers.length === 0 && <p className="text-[12px] text-muted-foreground">No sellers recorded for this tenant.</p>}
         {sellers.sellers.map((s: Any) => (
-          <div key={s.id} className="border border-border/60 rounded-md p-3 bg-background mb-2">
+          <div key={s.id} className="border border-border/60 rounded-lg p-3 bg-background mb-2">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[13px]">{s.name ?? s.id} <span className="text-muted-foreground font-normal">· {s.status} · {s.sellerType}</span></div>
               <div className="text-[11px] text-muted-foreground">
@@ -255,7 +255,7 @@ export const PlatformAnalyticsView: React.FC = () => {
             configured → the rate is reported, no alert is written.
           </p>
           <button onClick={evaluateAlerts} disabled={evaluating}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0">
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0">
             <RefreshCw className="w-3 h-3" /> {evaluating ? 'EVALUATING…' : 'RUN ALERT EVALUATION'}
           </button>
         </div>
@@ -279,14 +279,14 @@ export const PlatformAnalyticsView: React.FC = () => {
               </div>
             )}
             {perfAlerts.alerts.map((a: Any) => (
-              <div key={a.id} className="border border-border/60 rounded-md p-3 bg-background mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div key={a.id} className="border border-border/60 rounded-lg p-3 bg-background mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[12px]">
                   <strong>{a.seller_name ?? a.seller_id}</strong> · {a.kpi_key} — {a.metric_value}% vs threshold {a.threshold}%
                   <span className="text-muted-foreground"> · {a.status} · {a.created_at ? String(a.created_at).slice(0, 10) : ''} · source: {a.detail?.attribution_source ?? 'recorded'}</span>
                 </div>
                 {a.status === 'open' && (
                   <button onClick={() => acknowledgeAlert(a.id)}
-                    className="border border-border px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer hover:bg-muted/40">Acknowledge</button>
+                    className="border border-border px-2.5 py-1 text-[11px] font-semibold rounded-lg cursor-pointer hover:bg-muted/40">Acknowledge</button>
                 )}
               </div>
             ))}
@@ -297,7 +297,7 @@ export const PlatformAnalyticsView: React.FC = () => {
       {/* ── I3 · Customer Analytics ───────────────────────────────────── */}
       <Section icon={<Users className="w-4 h-4" />} title="I3 · Customer Analytics">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="border border-border/60 rounded-md p-3 bg-background">
+          <div className="border border-border/60 rounded-lg p-3 bg-background">
             <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Cohorts (by first-record month)</div>
             {customers.cohorts.map((c: Any) => (
               <div key={c.cohort} className="text-[12px] flex justify-between py-0.5">
@@ -306,7 +306,7 @@ export const PlatformAnalyticsView: React.FC = () => {
               </div>
             ))}
           </div>
-          <div className="border border-border/60 rounded-md p-3 bg-background">
+          <div className="border border-border/60 rounded-lg p-3 bg-background">
             <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Lifetime value</div>
             <div className="text-[12px]">Recorded on CRM records: {money(customers.lifetimeValue.recordedSum)} total
               ({customers.lifetimeValue.recordedPositiveCustomers} of {customers.lifetimeValue.customers} customers above $0)</div>
@@ -315,7 +315,7 @@ export const PlatformAnalyticsView: React.FC = () => {
               <div key={r.customerId} className="text-[12px] flex justify-between py-0.5"><span>{r.name || r.customerId}</span><span>{money(r.spend)} · {r.orders} order(s)</span></div>
             ))}
           </div>
-          <div className="border border-border/60 rounded-md p-3 bg-background">
+          <div className="border border-border/60 rounded-lg p-3 bg-background">
             <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Churn (90-day)</div>
             <div className="text-[12px]">Ever active: {customers.churn.everActive} · Active in last 90d: {customers.churn.activeLast90d}</div>
             <div className="text-[12px]">Churned: {customers.churn.churned90d} · Never active: {customers.churn.neverActive}</div>

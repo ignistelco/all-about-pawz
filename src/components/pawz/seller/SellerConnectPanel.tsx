@@ -121,7 +121,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
         </div>
       </div>
       <div className="px-6 py-4">
-        {notice && <p className="mb-3 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+        {notice && <p className="mb-3 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
         {actionError && <p className="mb-3 text-sm text-destructive">{actionError}</p>}
         {!connect ? (
           <p className="text-sm text-muted-foreground">
@@ -143,7 +143,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
               type="button"
               onClick={start}
               disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {busy === "start" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Connect payout account with Stripe
@@ -161,7 +161,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
                 type="button"
                 onClick={start}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {busy === "start" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Continue Stripe setup
@@ -170,7 +170,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
                 type="button"
                 onClick={refresh}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
                 {busy === "sync" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -193,7 +193,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
                 type="button"
                 onClick={start}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {busy === "start" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Open Stripe setup
@@ -202,7 +202,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
                 type="button"
                 onClick={refresh}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
                 {busy === "sync" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -231,7 +231,7 @@ export function SellerConnectPanel({ returnTo }: { returnTo: "wizard" | "methods
               type="button"
               onClick={refresh}
               disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
               {busy === "sync" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

@@ -34,7 +34,7 @@ export type CampaignsData = {
 
 type CatalogData = { listings: Record<string, unknown>[] }
 
-const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
+const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm"
 const labelCls = "block text-sm font-medium"
 
 export function CampaignCreateForm({
@@ -90,8 +90,8 @@ export function CampaignCreateForm({
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border bg-card p-5">
       <h3 className="font-semibold">Create campaign</h3>
-      {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-      {done && <p className="rounded-md bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{done}</p>}
+      {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {done && <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{done}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={labelCls}>
           Campaign name
@@ -134,7 +134,7 @@ export function CampaignCreateForm({
           <input type="date" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className={inputCls} />
         </label>
       </div>
-      <button type="submit" disabled={busy || !name.trim()} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+      <button type="submit" disabled={busy || !name.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
         {busy ? "Creating…" : "Create campaign (draft)"}
       </button>
     </form>
@@ -199,7 +199,7 @@ export function CampaignTable({
 
   return (
     <div className="space-y-3">
-      {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <SellerTable
         columns={[
           { key: "name", label: "Campaign", render: (r) => field(r, "name") },

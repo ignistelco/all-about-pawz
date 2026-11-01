@@ -79,7 +79,7 @@ export default function EditCampaignPage({ params }: { params: Promise<{ id: str
       const [detail, pl, cats] = await Promise.all([
         fetchCampaignDetail(id),
         fetch("/api/ads/placements").then((r) => (r.ok ? r.json() : { placements: [] })),
-        fetch("/api/shop/categories").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+        fetch("/api/shop/categories").then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<any>,
       ]);
       const c = detail.campaign;
       setStatus(c.status ?? "draft");

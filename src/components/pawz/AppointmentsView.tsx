@@ -1045,7 +1045,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground font-sans">
       {/* Toast banner */}
       {toastMessage && (
-        <div className="fixed top-4 right-4 z-50 bg-card text-foreground px-4 py-2.5 border border-border rounded-md shadow-popover flex items-center gap-2.5 text-[13px] font-medium animate-in fade-in slide-in-from-top-3">
+        <div className="fixed top-4 right-4 z-50 bg-card text-foreground px-4 py-2.5 border border-border rounded-lg shadow-popover flex items-center gap-2.5 text-[13px] font-medium animate-in fade-in slide-in-from-top-3">
           <CheckCircle2 className="w-4 h-4 text-success" />
           <span>{toastMessage}</span>
         </div>
@@ -1099,7 +1099,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 URL.revokeObjectURL(url);
                 showToast(`Exported ${filteredAppointments.length} appointments to CSV.`);
               }}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Download className="size-3.5" />
               <span>Export</span>
@@ -1110,7 +1110,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 setSelectedAppointmentForQuickActions(appointmentsList[0] || null);
                 setIsGlobalQuickActionsOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Zap className="size-3.5 text-quick" />
               <span>Quick Actions</span>
@@ -1118,7 +1118,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             <button
               type="button"
               onClick={() => handleAddNewAppointment()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Plus className="size-4" />
               <span>Book Appointment</span>
@@ -1229,7 +1229,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center gap-1 rounded-md bg-muted hover:bg-accent text-muted-foreground hover:text-accent-foreground h-8 px-2.5 text-[12px] font-medium transition-colors duration-150 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-muted hover:bg-accent text-muted-foreground hover:text-accent-foreground h-8 px-2.5 text-[12px] font-medium transition-colors duration-150 cursor-pointer"
                 >
                   <X className="size-3.5" />
                   <span>Reset</span>
@@ -1241,7 +1241,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowStatusLegend(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer"
             >
               <Info className="size-3.5" />
               <span>Status Legend</span>
@@ -1273,7 +1273,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               </span>
               <button
                 onClick={() => { loadAppointments(); loadWaitlist(); showToast('Appointment list refreshed from the server.'); }}
-                className="p-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-accent-foreground transition-colors cursor-pointer border border-transparent hover:border-border"
+                className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-accent-foreground transition-colors cursor-pointer border border-transparent hover:border-border"
                 title="Refresh"
                 aria-label="Refresh appointment list"
               >

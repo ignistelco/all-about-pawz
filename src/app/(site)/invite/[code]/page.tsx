@@ -91,14 +91,7 @@ export default async function InvitePage({
 
   let products: InviteProduct[] = [];
   if (invite.product_ids.length) {
-    const rows = await pgQueryStrict<{
-      id: string;
-      name: string;
-      brand: string | null;
-      slug: string | null;
-      price: number | null;
-      image: string | null;
-    }>(
+    const rows = await pgQueryStrict<InviteProduct>(
       `SELECT i.id, i.name, i.brand, i.metadata->>'slug' AS slug,
               p.price::float AS price,
               (SELECT m.url FROM public.commerce_product_media m
@@ -112,10 +105,11 @@ export default async function InvitePage({
       [MASTER_TENANT_ID, invite.product_ids],
     ).catch(() => []);
     // Preserve the curator's chosen order.
-    const byId = new Map(rows.map((r) => [r.id, r]));
+    const byId = new Map<string, InviteProduct>();
+    for (const r of rows) byId.set(r.id, r);
     products = invite.product_ids
       .map((id) => byId.get(id))
-      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .filter((r): r is InviteProduct => Boolean(r))
       .map((r) => ({
         id: r.id,
         name: r.name,

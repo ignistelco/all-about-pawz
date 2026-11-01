@@ -31,7 +31,7 @@ type TicketEntry = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 export default function TelemedSupportPage() {
   const [topics, setTopics] = useState<Record<string, Topic>>({});
@@ -115,8 +115,8 @@ export default function TelemedSupportPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Support</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Support</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         One desk for everything — connection trouble, prescription errors,
         credentialing, payouts. Your tickets and the desk&rsquo;s replies live
         here.
@@ -133,10 +133,10 @@ export default function TelemedSupportPage() {
         </div>
       ) : null}
 
-      <form onSubmit={file} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
-        <h2 className="text-sm font-semibold text-gray-900">File a ticket</h2>
+      <form onSubmit={file} className="mt-8 space-y-3 rounded-lg border border-neutral-200 p-4">
+        <h2 className="text-sm font-semibold text-neutral-900">File a ticket</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Topic
             <select
               className={inputCls}
@@ -151,7 +151,7 @@ export default function TelemedSupportPage() {
               ))}
             </select>
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Priority
             <select
               className={inputCls}
@@ -164,7 +164,7 @@ export default function TelemedSupportPage() {
               <option value="urgent">Urgent</option>
             </select>
           </label>
-          <label className="block text-xs text-gray-500 sm:col-span-2">
+          <label className="block text-xs text-neutral-500 sm:col-span-2">
             Subject (optional)
             <input
               className={inputCls}
@@ -172,7 +172,7 @@ export default function TelemedSupportPage() {
               onChange={(e) => setForm({ ...form, subject: e.target.value })}
             />
           </label>
-          <label className="block text-xs text-gray-500 sm:col-span-2">
+          <label className="block text-xs text-neutral-500 sm:col-span-2">
             What&rsquo;s happening?
             <textarea
               className={inputCls}
@@ -192,22 +192,22 @@ export default function TelemedSupportPage() {
         </button>
       </form>
 
-      <h2 className="mt-10 text-base font-semibold text-gray-900">Your tickets</h2>
+      <h2 className="mt-10 text-base font-semibold text-neutral-900">Your tickets</h2>
       {tickets === null ? (
-        <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        <p className="mt-3 text-sm text-neutral-500">Loading…</p>
       ) : tickets.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        <p className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
           No tickets yet. Anything you file appears here with the desk&rsquo;s replies.
         </p>
       ) : (
         <div className="mt-3 space-y-3">
           {tickets.map(({ ticket, messages }) => (
-            <div key={ticket.id} className="rounded-lg border border-gray-200 px-4 py-3 text-sm">
+            <div key={ticket.id} className="rounded-lg border border-neutral-200 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-gray-900">
+                <span className="font-medium text-neutral-900">
                   {ticket.ticketRef} · {ticket.subject}
                 </span>
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-neutral-500">
                   {ticket.status} · {ticket.priority} · opened{' '}
                   {new Date(ticket.createdAt).toLocaleDateString()}
                 </span>
@@ -218,11 +218,11 @@ export default function TelemedSupportPage() {
                     key={m.id ?? i}
                     className={
                       m.direction === 'outbound'
-                        ? 'rounded-md bg-gray-50 px-3 py-2 text-gray-700'
-                        : 'rounded-md bg-orange-50 px-3 py-2 text-gray-800'
+                        ? 'rounded-lg bg-neutral-50 px-3 py-2 text-neutral-700'
+                        : 'rounded-lg bg-orange-50 px-3 py-2 text-neutral-800'
                     }
                   >
-                    <div className="text-xs text-gray-400">
+                    <div className="text-xs text-neutral-400">
                       {m.direction === 'outbound' ? 'Support desk' : 'You'}
                       {m.createdAt ? ` · ${new Date(m.createdAt).toLocaleString()}` : ''}
                     </div>
@@ -240,7 +240,7 @@ export default function TelemedSupportPage() {
                 <button
                   onClick={() => reply(ticket.id)}
                   disabled={busy}
-                  className="shrink-0 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-neutral-300 px-3 py-2 text-xs font-medium text-neutral-700 disabled:opacity-50"
                 >
                   Send
                 </button>

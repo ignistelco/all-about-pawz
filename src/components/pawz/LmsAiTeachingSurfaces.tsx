@@ -134,7 +134,6 @@ function entityRef(type: any, id: any): string {
 }
 
 
-type Row = Record<string, any>;
 type ListState = { rows: Row[] | null; live: boolean };
 
 function useLmsList(url: string): ListState {

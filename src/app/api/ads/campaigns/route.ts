@@ -254,7 +254,7 @@ export async function POST(req: Request) {
     const creativesIn = Array.isArray(body.creatives)
       ? (body.creatives as CreativeInput[])
       : [];
-    const creatives = [];
+    const creatives: any[] = [];
     for (const c of creativesIn) {
       const assetUrl = String(c.asset_url ?? "").trim();
       const clickUrl = String(c.click_url ?? "").trim();

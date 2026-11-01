@@ -1411,13 +1411,13 @@ export function CommunicationBar() {
           maxLength={2000}
           placeholder="Write a message…"
           aria-label="Write a message"
-          className="min-w-0 flex-1 resize-none rounded-md border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
+          className="min-w-0 flex-1 resize-none rounded-lg border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
         />
         <button
           type="button"
           onClick={() => void send()}
           disabled={sending || !text.trim()}
-          className="shrink-0 rounded-md bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
         >
           {sending ? 'Sending…' : 'Send'}
         </button>
@@ -1577,14 +1577,14 @@ export function TutorWelcomePortalPanel({
             rows={2}
             maxLength={1000}
             placeholder="What do you need help with?"
-            className="mt-1.5 w-full resize-none rounded-md border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
+            className="mt-1.5 w-full resize-none rounded-lg border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void act('hand')}
               disabled={busy !== null}
-              className="rounded-md bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              className="rounded-lg bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
               {busy === 'hand' ? 'Raising…' : '✋ Raise hand'}
             </button>
@@ -1592,7 +1592,7 @@ export function TutorWelcomePortalPanel({
               type="button"
               onClick={() => void act('human')}
               disabled={busy !== null}
-              className="rounded-md border border-[#007C7D] px-4 py-2 text-[13px] font-semibold text-[#007C7D] hover:bg-[#F1F4EE] disabled:opacity-50"
+              className="rounded-lg border border-[#007C7D] px-4 py-2 text-[13px] font-semibold text-[#007C7D] hover:bg-[#F1F4EE] disabled:opacity-50"
             >
               {busy === 'human' ? 'Sending…' : 'Request a human'}
             </button>

@@ -99,7 +99,7 @@ export function ModuleNav({
             onClick={() => onNavigate(item.id)}
             title={item.label}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 h-7 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap',
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 h-7 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap',
               isActive
                 ? 'text-primary'
                 : 'text-muted-foreground hover:text-foreground'

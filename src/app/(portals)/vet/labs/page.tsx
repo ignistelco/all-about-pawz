@@ -20,7 +20,7 @@ type Lab = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 export default function VetLabsPage() {
   const [labs, setLabs] = useState<Lab[] | null>(null);
@@ -96,8 +96,8 @@ export default function VetLabsPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Lab results</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Lab results</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         Tests ordered for patients, pending first. Owners see results on their
         own Lab Results page as soon as you enter them.
       </p>
@@ -109,19 +109,19 @@ export default function VetLabsPage() {
       ) : null}
 
       {labs === null ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <>
           {labs.length === 0 ? (
-            <p className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            <p className="mt-6 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
               No lab orders yet.
             </p>
           ) : (
             <ul className="mt-6 space-y-3">
               {labs.map((l) => (
-                <li key={l.id} className="rounded-lg border border-gray-200 px-4 py-3 text-sm">
+                <li key={l.id} className="rounded-lg border border-neutral-200 px-4 py-3 text-sm">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="font-medium text-gray-900">
+                    <span className="font-medium text-neutral-900">
                       {l.testName}
                       {l.petName ? ` · ${l.petName}` : ''}
                     </span>
@@ -135,13 +135,13 @@ export default function VetLabsPage() {
                       {l.status}
                     </span>
                   </div>
-                  <div className="mt-1 text-xs text-gray-500">
+                  <div className="mt-1 text-xs text-neutral-500">
                     Ordered {new Date(l.orderedAt).toLocaleString()}
                     {l.resultedAt ? ` · resulted ${new Date(l.resultedAt).toLocaleString()}` : ''}
                     {' '}· pet {l.petId}
                   </div>
                   {l.resultSummary ? (
-                    <p className="mt-2 text-gray-700">{l.resultSummary}</p>
+                    <p className="mt-2 text-neutral-700">{l.resultSummary}</p>
                   ) : (
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                       <input
@@ -163,7 +163,7 @@ export default function VetLabsPage() {
                         <button
                           onClick={() => enterResult(l, true)}
                           disabled={busy}
-                          className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 disabled:opacity-50"
+                          className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-medium text-neutral-700 disabled:opacity-50"
                         >
                           Save + mark reviewed
                         </button>
@@ -175,10 +175,10 @@ export default function VetLabsPage() {
             </ul>
           )}
 
-          <form onSubmit={placeOrder} className="mt-8 space-y-3 rounded-lg border border-gray-200 p-4">
-            <h2 className="text-sm font-semibold text-gray-900">Order a test</h2>
+          <form onSubmit={placeOrder} className="mt-8 space-y-3 rounded-lg border border-neutral-200 p-4">
+            <h2 className="text-sm font-semibold text-neutral-900">Order a test</h2>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-xs text-gray-500">
+              <label className="block text-xs text-neutral-500">
                 Patient (pet id, from the patient record)
                 <input
                   className={inputCls}
@@ -187,7 +187,7 @@ export default function VetLabsPage() {
                   required
                 />
               </label>
-              <label className="block text-xs text-gray-500">
+              <label className="block text-xs text-neutral-500">
                 Test name
                 <input
                   className={inputCls}
@@ -197,7 +197,7 @@ export default function VetLabsPage() {
                   required
                 />
               </label>
-              <label className="block text-xs text-gray-500">
+              <label className="block text-xs text-neutral-500">
                 Consult id (optional)
                 <input
                   className={inputCls}

@@ -503,6 +503,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
       const outcome = await withPg((client) =>
         applyConsultCheckoutCompleted(client, getStripe(), session),
       )
+      if (!outcome) throw new Error("consult checkout apply returned no result (database unavailable)")
       console.log(
         `[stripe/webhook] telemed consult checkout: session=${session?.id} applied=${outcome.applied}${outcome.reason ? ` reason=${outcome.reason}` : ""}`,
       )
@@ -1153,7 +1154,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
       const cartItems = await resolveCartItems(supabase, session, commerceOrderId)
       if (runPaidEffects && cartItems.length > 0) {
         const { decrementInventoryForCartItems } = await import("@/lib/enterprise/catalog")
-        await decrementInventoryForCartItems(cartItems, commerceOrderId)
+        await decrementInventoryForCartItems(cartItems, String(commerceOrderId))
       }
 
       // 3b. Queue dropship items for the supplier-orders desk.
@@ -1441,7 +1442,7 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
       const outcome = await withPg((client) =>
         applyConsultRefundByPaymentIntent(client, piId, fullRefund),
       )
-      if (outcome.applied) {
+      if (outcome?.applied) {
         console.log(`[stripe/webhook] telemed consult refund applied: pi=${piId}`)
       }
     }

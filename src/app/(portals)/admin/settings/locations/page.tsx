@@ -30,7 +30,7 @@ type LocationRow = {
 type TenantOpt = { id: string; name: string; slug: string; tenant_type: string };
 
 const TYPE_BADGES: Record<string, string> = {
-  internal: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
+  internal: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200',
   franchise: 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal',
   master: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
 };
@@ -193,7 +193,7 @@ export default function LocationsPage() {
             <button
               key={t}
               onClick={() => setTypeFilter(t)}
-              className={`px-3 py-1 rounded-md text-xs font-medium capitalize ${typeFilter === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+              className={`px-3 py-1 rounded-lg text-xs font-medium capitalize ${typeFilter === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
             >
               {t}
             </button>
@@ -243,7 +243,7 @@ export default function LocationsPage() {
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{addr(l) || '—'}</td>
                   <td className="px-4 py-3">
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${l.is_active ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800'}`}>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${l.is_active ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800'}`}>
                       {l.is_active ? 'Active' : 'Inactive'}
                     </span>
                   </td>

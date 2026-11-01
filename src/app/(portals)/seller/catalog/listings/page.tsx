@@ -137,13 +137,13 @@ export default function CatalogListingsPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/seller/catalog/listings/bulk"
-            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             <FileSpreadsheet className="h-4 w-4" /> Bulk CSV
           </Link>
           <Link
             href="/seller/catalog/listings/new"
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" /> Add listing
           </Link>
@@ -158,25 +158,25 @@ export default function CatalogListingsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name…"
-            className="w-full rounded-md border bg-background py-2 pl-10 pr-4 text-sm"
+            className="w-full rounded-lg border bg-background py-2 pl-10 pr-4 text-sm"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-md border bg-background px-3 py-2 text-sm"
+          className="rounded-lg border bg-background px-3 py-2 text-sm"
         >
           {STATUS_OPTIONS.map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
         {selected.size > 0 && (
-          <span className="inline-flex items-center gap-2 rounded-md bg-muted px-3 py-1.5 text-sm">
+          <span className="inline-flex items-center gap-2 rounded-lg bg-muted px-3 py-1.5 text-sm">
             {selected.size} selected
             <button
               onClick={deleteSelected}
               disabled={bulkBusy}
-              className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" /> {bulkBusy ? "Deleting…" : "Delete selected"}
             </button>
@@ -192,7 +192,7 @@ export default function CatalogListingsPage() {
       </div>
 
       {bulkNotice && (
-        <div className="rounded-md border bg-muted/40 p-3 text-sm">{bulkNotice}</div>
+        <div className="rounded-lg border bg-muted/40 p-3 text-sm">{bulkNotice}</div>
       )}
 
       {loading ? (
@@ -262,7 +262,7 @@ export default function CatalogListingsPage() {
                       href={`/seller/catalog/listings/${l.id}`}
                       className="flex items-center gap-3 font-medium hover:text-primary"
                     >
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
                         {l.image ? (
                           <img src={l.image} alt="" className="h-full w-full object-contain" />
                         ) : (

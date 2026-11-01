@@ -31,7 +31,7 @@ const EXEMPTION_TYPES = [
 ] as const
 
 const inputCls =
-  "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+  "w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
 
 export default function TaxClassificationsPage() {
   const { data, loading, error, reload } = useSellerApi<TaxData>("/api/seller/tax")
@@ -206,7 +206,7 @@ export default function TaxClassificationsPage() {
             type="button"
             onClick={file}
             disabled={filing || !form.certificate_ref.trim()}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {filing ? "Filing…" : "File certificate"}
           </button>

@@ -22,8 +22,8 @@ type Variant = {
   intl_prices: IntlPrice[];
 };
 
-const inputCls = 'rounded-md border px-2 py-1.5 text-[13px] w-full';
-const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted';
+const inputCls = 'rounded-lg border px-2 py-1.5 text-[13px] w-full';
+const btn = 'rounded-lg border px-2 py-1 text-[12px] font-medium hover:bg-muted';
 
 // G3 · Bundle definitions + variant-group management. The APIs
 // (/api/admin/catalog/bundles, .../variants) were built first; this is
@@ -181,7 +181,7 @@ export default function CatalogBundlesPage() {
               </select>
             </label>
           </div>
-          <button onClick={createBundle} disabled={!createForm.name.trim()} className="mt-3 rounded-md border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Create bundle</button>
+          <button onClick={createBundle} disabled={!createForm.name.trim()} className="mt-3 rounded-lg border border-border bg-card px-4 py-2 text-[13px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50">Create bundle</button>
         </div>
       </section>
 
@@ -190,7 +190,7 @@ export default function CatalogBundlesPage() {
           <div className="px-5 py-4 border-b border-border flex items-center justify-between">
             <h2 className="text-[14px] font-semibold">{selected.name} — components</h2>
             <div className="flex items-center gap-2">
-              <select value={selected.status} className="rounded-md border px-2 py-1 text-[12px]"
+              <select value={selected.status} className="rounded-lg border px-2 py-1 text-[12px]"
                 onChange={async (e) => { try { await post(`/api/admin/catalog/bundles/${selected.id}`, 'PATCH', { status: e.target.value }); await loadDetail(selected.id); await loadBundles(); } catch (err: any) { setError(err.message); } }}>
                 <option value="draft">draft</option><option value="active">active</option><option value="archived">archived</option>
               </select>
@@ -218,7 +218,7 @@ export default function CatalogBundlesPage() {
                     <td className="px-5 py-3 font-medium">{c.item_name}{!c.item_active && <span className="text-muted-foreground"> (inactive)</span>}</td>
                     <td className="px-5 py-3 font-mono text-[12px]">{c.sku_code ?? '—'}</td>
                     <td className="px-5 py-3">
-                      <input type="number" min={1} defaultValue={c.quantity} className="w-20 rounded-md border px-2 py-1 text-[13px]"
+                      <input type="number" min={1} defaultValue={c.quantity} className="w-20 rounded-lg border px-2 py-1 text-[13px]"
                         onBlur={async (e) => {
                           const q = Math.max(1, Math.trunc(Number(e.target.value)) || 1);
                           if (q === c.quantity) return;
@@ -247,7 +247,7 @@ export default function CatalogBundlesPage() {
               </label>
               <button className={btn} onClick={searchItems}>Search</button>
               <label className="text-[12px] text-muted-foreground">Qty
-                <input type="number" min={1} className="w-20 rounded-md border px-2 py-1.5 text-[13px]" value={addQty} onChange={(e) => setAddQty(e.target.value)} />
+                <input type="number" min={1} className="w-20 rounded-lg border px-2 py-1.5 text-[13px]" value={addQty} onChange={(e) => setAddQty(e.target.value)} />
               </label>
             </div>
             {itemHits.length > 0 && (
@@ -350,9 +350,9 @@ function VariantRow({ v, post, onError, onSaved }: {
       <div className="flex flex-wrap items-end gap-2 mt-3">
         <button className={btn} disabled={busy} onClick={saveIntl}>Save international layer</button>
         <label className="text-[12px] text-muted-foreground">Currency
-          <input className="w-20 rounded-md border px-2 py-1 text-[13px] uppercase" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="EUR" /></label>
+          <input className="w-20 rounded-lg border px-2 py-1 text-[13px] uppercase" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="EUR" /></label>
         <label className="text-[12px] text-muted-foreground">Price
-          <input className="w-24 rounded-md border px-2 py-1 text-[13px]" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></label>
+          <input className="w-24 rounded-lg border px-2 py-1 text-[13px]" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></label>
         <button className={btn} disabled={busy || !currency || !price} onClick={savePrice}>Set price</button>
       </div>
     </div>

@@ -60,8 +60,8 @@ export function SelfServePrompts() {
         <div className="flex items-start gap-3 rounded-xl border border-[#f05a24]/40 bg-[#fdf3ef] p-4">
           <FileText className="mt-0.5 h-5 w-5 shrink-0 text-[#f05a24]" />
           <div className="text-sm">
-            <p className="font-semibold text-stone-900">Tax form required</p>
-            <p className="mt-0.5 text-stone-700">
+            <p className="font-semibold text-neutral-900">Tax form required</p>
+            <p className="mt-0.5 text-neutral-700">
               Your recorded earnings are ${Number(state.taxForm?.recordedEarnings ?? 0).toFixed(2)} — past the
               $2,000 mark where the tax form deferred at signup comes due. It is required to keep selling and
               be paid. Our team opened ticket {state.taxForm?.ticketRef ?? ""} for it — send your completed
@@ -74,8 +74,8 @@ export function SelfServePrompts() {
         <div className="flex items-start gap-3 rounded-xl border border-[#f05a24]/40 bg-[#fdf3ef] p-4">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#f05a24]" />
           <div className="text-sm">
-            <p className="font-semibold text-stone-900">Payout name mismatch</p>
-            <p className="mt-0.5 text-stone-700">
+            <p className="font-semibold text-neutral-900">Payout name mismatch</p>
+            <p className="mt-0.5 text-neutral-700">
               The name on your Stripe payout account does not match the legal name you registered with.
               Names must match across your ID, bank account, and registration — our team has the ticket and
               will work through it with you.
@@ -95,7 +95,7 @@ export function SelfServePrompts() {
             <button
               onClick={startPayout}
               disabled={linking}
-              className="mt-2 rounded-md bg-[#087b72] px-4 py-2 text-sm font-medium text-white hover:bg-[#06665e] disabled:opacity-50"
+              className="mt-2 rounded-lg bg-[#087b72] px-4 py-2 text-sm font-medium text-white hover:bg-[#06665e] disabled:opacity-50"
             >
               {linking ? "Opening Stripe…" : "Set up payouts with Stripe"}
             </button>

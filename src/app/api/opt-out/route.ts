@@ -157,12 +157,12 @@ export async function POST(req: NextRequest) {
     if (type === "marketing-preferences") {
       try {
         const { suppressMarketing } = await import("@/lib/marketing-suppression")
-        const channels =
+        const channels: string[] =
           choice.value === "promotional-email"
-            ? (["email"] as const)
+            ? ["email"]
             : choice.value === "marketing-sms"
-              ? (["sms"] as const)
-              : (["email", "sms"] as const)
+              ? ["sms"]
+              : ["email", "sms"]
         for (const ch of channels) {
           if (ch === "email") await suppressMarketing(email, "email", "opt_out_form", choice.value)
           if (ch === "sms" && values.phone) await suppressMarketing(values.phone, "sms", "opt_out_form", choice.value)

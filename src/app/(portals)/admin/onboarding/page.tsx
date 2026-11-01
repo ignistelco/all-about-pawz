@@ -25,7 +25,7 @@ const STATE_BADGE: Record<string, string> = {
   ACTIVE: "bg-emerald-100 text-emerald-900",
   RESTRICTED: "bg-orange-100 text-orange-900",
   SUSPENDED: "bg-red-100 text-red-900",
-  OFFBOARDED: "bg-stone-200 text-stone-700",
+  OFFBOARDED: "bg-neutral-200 text-neutral-700",
 }
 
 export default function AdminOnboardingQueuePage() {
@@ -74,14 +74,14 @@ export default function AdminOnboardingQueuePage() {
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <label className="text-sm">
           <span className="mr-2 font-medium text-muted-foreground">State</span>
-          <select value={state} onChange={(e) => setState(e.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-sm">
+          <select value={state} onChange={(e) => setState(e.target.value)} className="rounded-lg border bg-background px-2 py-1.5 text-sm">
             <option value="">All states</option>
             {states.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
         <label className="text-sm">
           <span className="mr-2 font-medium text-muted-foreground">Type</span>
-          <select value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-sm">
+          <select value={type} onChange={(e) => setType(e.target.value)} className="rounded-lg border bg-background px-2 py-1.5 text-sm">
             <option value="">All types</option>
             {types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -129,13 +129,13 @@ export default function AdminOnboardingQueuePage() {
                   </td>
                   <td className="px-4 py-3">{c.type}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${STATE_BADGE[c.state] || "bg-stone-100 text-stone-800"}`}>
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${STATE_BADGE[c.state] || "bg-neutral-100 text-neutral-800"}`}>
                       {c.state}
                     </span>
                   </td>
                   <td className="px-4 py-3">
                     {c.gates_passed}/{c.gates_total} passed
-                    <div className="mt-1 h-1.5 w-24 overflow-hidden rounded bg-stone-200">
+                    <div className="mt-1 h-1.5 w-24 overflow-hidden rounded bg-neutral-200">
                       <div
                         className="h-full"
                         style={{

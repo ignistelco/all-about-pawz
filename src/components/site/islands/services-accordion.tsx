@@ -156,7 +156,7 @@ export function ServicesAccordion() {
                   {/* CTA column — encourage checkout */}
                   <div className="flex flex-col justify-center gap-3 border-l border-gold/25 pl-6">
                     <p className="text-[11.5px] leading-[1.6] text-ink-soft">Pamper your pup with<br />a grooming package.</p>
-                    <Link href="/book" className="btn-gold self-start">GET PACKAGE</Link>
+                    <Link href="/book/appointment" className="btn-gold self-start">GET PACKAGE</Link>
                   </div>
                 </div>
               </div>

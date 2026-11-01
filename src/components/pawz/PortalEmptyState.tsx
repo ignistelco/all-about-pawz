@@ -44,7 +44,7 @@ export function PortalEmptyState({
         {cta && (
           <Link
             href={cta.href}
-            className="mt-7 inline-flex h-11 items-center justify-center rounded-md border border-border bg-white px-7 text-[12.5px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-secondary"
+            className="mt-7 inline-flex h-11 items-center justify-center rounded-lg border border-border bg-white px-7 text-[12.5px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-secondary"
           >
             {cta.label}
           </Link>

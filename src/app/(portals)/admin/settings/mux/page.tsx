@@ -144,7 +144,7 @@ export default function MuxSettingsPage() {
           Register this URL in the Mux dashboard (Settings → Webhooks) so stream
           states and finished recordings land on the platform's records:
         </p>
-        <p className="mt-2 rounded bg-stone-100 p-3 font-mono text-sm break-all">{WEBHOOK_URL}</p>
+        <p className="mt-2 rounded bg-neutral-100 p-3 font-mono text-sm break-all">{WEBHOOK_URL}</p>
         <p className="mt-2 text-sm text-muted-foreground">
           Subscribe it to the live-stream and asset events (at minimum:
           video.live_stream.active, video.live_stream.idle,

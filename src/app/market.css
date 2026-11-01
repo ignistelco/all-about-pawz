@@ -355,13 +355,19 @@ html:has(.pawz-market) {
   .pawz-market .catalog-ad-rail:has(> aside) {
     display: block;
     position: sticky;
-    top: 95px;
+    /* Same chrome-clearance fix as the category rail (2026-10-29). */
+    top: 120px;
   }
 }
 .pawz-market .category-sidebar {
   position: sticky;
-  top: 95px;
-  max-height: calc(100vh - 110px);
+  /* OWNER FIX 2026-10-29: the persistent market chrome (global header +
+     utility strip) measures ~113px tall; top: 95px pinned the rail head
+     ("Brands" / "Browse categories" + the Filter toggle) under the strip.
+     Pin 120px — below the chrome — and keep the max-height in step so the
+     rail's internal scrollbar still reaches every facet. */
+  top: 120px;
+  max-height: calc(100vh - 136px);
   overflow-y: auto;
   padding: 4px 14px 18px 0;
   border-right: 1px solid #e1e4e6;
@@ -1987,16 +1993,28 @@ html:has(.pawz-market) {
   align-items: center;
   gap: 2px;
   margin-top: 12px;
-  font-size: 11px;
+  font-size: 12px;
   color: #656b70;
 }
+/* OWNER FIX 2026-10-29 (second pass): the crumbs ARE links in the DOM, but
+   gray text with a hairline underline still read as static text (owner:
+   "In production right now a breadcrumb is navigable — you have removed
+   that navigable option"). Every crumb now renders in the design's LINK
+   language — teal, solid underline, real hit area — so navigability is
+   unmistakable before hover; hover darkens and thickens the stroke. */
 .pawz-market .category-crumb a {
-  color: #656b70;
-  text-decoration: none;
-}
-.pawz-market .category-crumb a:hover {
   color: #087b72;
   text-decoration: underline;
+  text-decoration-color: #087b72;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  padding: 4px 2px;
+  margin: -4px -2px;
+}
+.pawz-market .category-crumb a:hover {
+  color: #05564f;
+  text-decoration-color: #05564f;
+  text-decoration-thickness: 2px;
 }
 .pawz-market .category-blurb {
   margin: 10px 0 0;
@@ -2443,6 +2461,141 @@ html:has(.pawz-market) {
    they ride between the product grid and the teal newsletter band).
    Ported from the comp's final layer, scoped to .pawz-market.
    ========================================================================== */
+
+/* ---- Sponsored Listings (owner ticket 2026-10-29: "Add sponsored
+   listings. And sponsored shops. We're selling advertising here.") —
+   the sellable ad band. FULL BLEED: no wrapper margins, no card chrome
+   around the section — the slots are the cards, the section is a band. ---- */
+.pawz-market .sponsored-section {
+  background: #fff;
+  border-bottom: 1px solid #e8e9e6;
+  padding: clamp(48px, 6vw, 76px) 0;
+}
+.pawz-market .sponsored-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 30px;
+  margin-bottom: 26px;
+}
+.pawz-market .sponsored-head h2 {
+  font: 400 clamp(2.2rem, 4vw, 3.4rem) / 0.98 var(--serif);
+  letter-spacing: -0.055em;
+  margin: 12px 0 0;
+}
+.pawz-market .sponsored-head > p {
+  max-width: 400px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #62696d;
+}
+.pawz-market .sponsored-listings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.pawz-market .sponsored-shops {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+.pawz-market .sponsored-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  min-height: 168px;
+}
+.pawz-market .sponsored-slot.house {
+  border: 1px dashed #c9cdd0;
+  background: #fafaf8;
+}
+.pawz-market .sponsored-slot.sold {
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.pawz-market .sponsored-tag {
+  font: 650 9px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #8a9094;
+}
+.pawz-market .sponsored-house-head {
+  margin: 4px 0 0;
+  font: 400 clamp(1.25rem, 1.6vw, 1.55rem) / 1.15 var(--serif);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.pawz-market .sponsored-house-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #62696d;
+  max-width: 340px;
+}
+.pawz-market .sponsored-house-cta {
+  margin-top: auto;
+  padding-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--teal);
+  font: 10px var(--mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+.pawz-market .sponsored-house-cta:hover {
+  text-decoration: underline;
+}
+.pawz-market .sponsored-ad-link {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  color: inherit;
+}
+.pawz-market .sponsored-ad-link img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+.pawz-market .sponsored-ad-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pawz-market .sponsored-ad-copy strong {
+  font: 400 1.15rem / 1.2 var(--serif);
+  letter-spacing: -0.02em;
+}
+.pawz-market .sponsored-ad-copy small {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #62696d;
+}
+.pawz-market .sponsored-ad-copy .sponsored-cta {
+  font: 650 10px var(--mono);
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--teal);
+  margin-top: 4px;
+}
+@media (max-width: 900px) {
+  .pawz-market .sponsored-listings {
+    grid-template-columns: 1fr;
+  }
+  .pawz-market .sponsored-shops {
+    grid-template-columns: 1fr;
+  }
+  .pawz-market .sponsored-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+}
 
 .pawz-market .loyalty-band {
   padding: clamp(56px, 7vw, 92px) 0;

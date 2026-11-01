@@ -81,7 +81,7 @@ export default function SingleListingPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border bg-card p-6">
         {error && (
-          <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div>
+          <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>
         )}
         <div>
           <label className="mb-1.5 block text-sm font-medium">Product name *</label>
@@ -89,7 +89,7 @@ export default function SingleListingPage() {
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             placeholder="e.g. Organic Chicken Dog Treats"
           />
         </div>
@@ -99,7 +99,7 @@ export default function SingleListingPage() {
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             rows={4}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             placeholder="Describe your product..."
           />
         </div>
@@ -113,7 +113,7 @@ export default function SingleListingPage() {
               min="0"
               value={form.price}
               onChange={(e) => setForm({ ...form, price: e.target.value })}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               placeholder="0.00"
             />
           </div>
@@ -122,7 +122,7 @@ export default function SingleListingPage() {
             <input
               value={form.brand}
               onChange={(e) => setForm({ ...form, brand: e.target.value })}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               placeholder="Brand name"
             />
           </div>
@@ -132,7 +132,7 @@ export default function SingleListingPage() {
           <input
             value={form.sku}
             onChange={(e) => setForm({ ...form, sku: e.target.value })}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
             placeholder="Unique SKU"
           />
         </div>
@@ -143,7 +143,7 @@ export default function SingleListingPage() {
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {saving ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Create Listing"}
         </button>

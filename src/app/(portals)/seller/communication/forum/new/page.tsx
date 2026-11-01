@@ -37,7 +37,7 @@ export default function NewForumThreadPage() {
         description="Post a question or tip for the seller community."
       />
       {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -52,7 +52,7 @@ export default function NewForumThreadPage() {
             onChange={(e) => setTitle(e.target.value)}
             required
             placeholder="e.g. Tips for shipping frozen treats"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div>
@@ -66,21 +66,21 @@ export default function NewForumThreadPage() {
             required
             rows={6}
             placeholder="Write your post…"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={() => router.back()}
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={posting}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {posting && <Loader2 className="h-4 w-4 animate-spin" />}
             Post thread

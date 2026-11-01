@@ -126,7 +126,7 @@ export default function AdminDocsVersions({ params }: { params: Promise<{ id: st
             return (
               <div key={v.id} className="border border-border rounded-xl p-4 bg-card">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-bold">v{v.version_number}</span>
+                  <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-bold">v{v.version_number}</span>
                   <span className="text-[13px] font-semibold">{v.title}</span>
                   <span className="ml-auto text-[12px] text-muted-foreground">
                     {new Date(v.published_at).toLocaleString()}{v.published_by ? ` · ${v.published_by}` : ''}

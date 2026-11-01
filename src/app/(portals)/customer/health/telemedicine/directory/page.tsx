@@ -215,7 +215,7 @@ function VetDirectoryPageInner() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search by practice name or city…"
-            className="w-full h-10 rounded-md border border-border bg-background pl-9 pr-3 text-[13px]"
+            className="w-full h-10 rounded-lg border border-border bg-background pl-9 pr-3 text-[13px]"
           />
         </div>
         <input
@@ -224,12 +224,12 @@ function VetDirectoryPageInner() {
           placeholder="ZIP code"
           inputMode="numeric"
           aria-label="ZIP code — show practices near you, nearest first"
-          className="h-10 w-28 rounded-md border border-border bg-background px-3 text-[13px]"
+          className="h-10 w-28 rounded-lg border border-border bg-background px-3 text-[13px]"
         />
         <select
           value={state}
           onChange={(e) => setState(e.target.value)}
-          className="h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+          className="h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
         >
           <option value="">All states</option>
           {stateOptions.map((s) => (
@@ -239,7 +239,7 @@ function VetDirectoryPageInner() {
         <select
           value={region}
           onChange={(e) => setRegion(e.target.value)}
-          className="h-10 rounded-md border border-border bg-background px-3 text-[13px]"
+          className="h-10 rounded-lg border border-border bg-background px-3 text-[13px]"
         >
           <option value="">All areas</option>
           {regionOptions.map((r) => (
@@ -250,7 +250,7 @@ function VetDirectoryPageInner() {
           type="button"
           onClick={() => setEmergency(!emergency)}
           className={cn(
-            'h-10 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors',
+            'h-10 px-3 rounded-lg border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors',
             emergency
               ? 'bg-destructive text-destructive-foreground border-destructive'
               : 'bg-card border-border hover:border-destructive/40',

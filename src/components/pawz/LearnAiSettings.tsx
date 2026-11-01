@@ -108,7 +108,7 @@ export default function LearnAiSettings() {
           id="learn-ai-model"
           value={selectedModel}
           onChange={(e) => void chooseModel(e.target.value)}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+          className="rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
         >
           <option value="">Automatic (recommended)</option>
           {models.map((m) => (

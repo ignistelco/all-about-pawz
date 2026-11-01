@@ -90,7 +90,7 @@ export default function WfsInboundPage() {
 
   return (
     <div className="space-y-4">
-      {notice && <p className="rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
 
       <div className="rounded-xl border bg-card p-4">
         <h2 className="font-semibold">Create an inbound shipment</h2>
@@ -132,7 +132,7 @@ export default function WfsInboundPage() {
                       }
                       placeholder={String(r.available ?? 0)}
                       aria-label={`Quantity for ${String(r.sku || "SKU")}`}
-                      className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm"
+                      className="w-24 rounded-lg border bg-background px-2 py-1.5 text-sm"
                       disabled={!selected.has(id)}
                     />
                   </div>
@@ -146,7 +146,7 @@ export default function WfsInboundPage() {
                   value={carrier}
                   onChange={(e) => setCarrier(e.target.value)}
                   placeholder="e.g. UPS"
-                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  className="rounded-lg border bg-background px-3 py-2 text-sm"
                 />
               </label>
               <label className="block">
@@ -157,14 +157,14 @@ export default function WfsInboundPage() {
                   value={tracking}
                   onChange={(e) => setTracking(e.target.value)}
                   placeholder="If already booked"
-                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  className="rounded-lg border bg-background px-3 py-2 text-sm"
                 />
               </label>
               <button
                 type="button"
                 onClick={createShipment}
                 disabled={saving || selected.size === 0}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving ? "Creating…" : "Create shipment"}
               </button>

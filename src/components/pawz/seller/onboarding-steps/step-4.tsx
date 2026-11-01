@@ -257,7 +257,7 @@ export default function Step4Page() {
             {SELLER_TYPES.map((t) => (
               <label
                 key={t.id}
-                className="flex cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5 hover:bg-muted/40"
+                className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5 hover:bg-muted/40"
               >
                 <input type="radio" name="seller_type" value={t.id} required defaultChecked={seed.sellerType === t.id} className="mt-1 accent-primary" />
                 <span>
@@ -318,7 +318,7 @@ export default function Step4Page() {
           </p>
           <div className="space-y-3">
             {DOCUMENTS.map((doc) => (
-              <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4">
+              <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                 <div>
                   <p className="text-sm font-semibold">
                     {doc.label} {doc.required && <span className="text-destructive">*</span>}
@@ -342,7 +342,7 @@ export default function Step4Page() {
                     </p>
                   )}
                 </div>
-                <label className="cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+                <label className="cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">
                   Choose file
                   <input
                     type="file"
@@ -413,7 +413,7 @@ export default function Step4Page() {
           <button
             type="button"
             onClick={() => setPos((rows) => [...rows, { number: "", supplier: "", amount: "" }])}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             Add another purchase order
           </button>

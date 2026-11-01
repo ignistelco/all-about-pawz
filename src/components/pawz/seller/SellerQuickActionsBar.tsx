@@ -18,7 +18,7 @@ export function SellerQuickActionsBar({ section }: { section: string }) {
   const actions = sellerActionsForSurface(SECTION_ALIASES[section] || section);
   if (section === "dashboard") {
     return (
-      <div className="border-b border-border bg-card px-4 py-2 lg:px-6">
+      <div className="border-b border-border bg-card px-5 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
             <Zap className="size-3.5" /> Quick Actions
@@ -38,7 +38,7 @@ export function SellerQuickActionsBar({ section }: { section: string }) {
   }
   if (!actions.length) return null;
   return (
-    <div className="border-b border-border bg-card px-4 py-2 lg:px-6">
+    <div className="border-b border-border bg-card px-5 py-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
           <Zap className="size-3.5" /> Quick Actions

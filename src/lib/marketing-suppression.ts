@@ -48,12 +48,12 @@ export async function unsuppressMarketing(contact: string, channel: MarketingCha
 export async function isMarketingSuppressed(contact: string, channel: MarketingChannel): Promise<boolean> {
   const c = norm(contact)
   if (!c) return false
-  const rows = await withPg(async (client) => {
+  const rows = (await withPg(async (client) => {
     const { rows } = await client.query(
       `SELECT 1 FROM public.marketing_suppressions WHERE tenant_id = $1 AND contact = $2 AND channel = $3 LIMIT 1`,
       [TENANT_ID(), c, channel],
     )
     return rows
-  }).catch(() => [])
+  }).catch(() => [])) ?? []
   return rows.length > 0
 }

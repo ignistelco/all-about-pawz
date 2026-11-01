@@ -58,8 +58,8 @@ export default function AdminTelemedDemandPage() {
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">
         ← Telemedicine desk
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-gray-900">Partner growth — demand queue</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="mt-3 text-2xl font-semibold text-neutral-900">Partner growth — demand queue</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         Owners who asked for care where no bookable vet exists yet. Recruit
         where the demand already is.
       </p>
@@ -69,64 +69,64 @@ export default function AdminTelemedDemandPage() {
           {error}
         </div>
       ) : !queue ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <>
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-gray-200 px-4 py-3">
-              <div className="text-xs uppercase tracking-wide text-gray-400">Leads</div>
-              <div className="mt-1 text-lg font-semibold text-gray-900">{queue.totals.leads}</div>
+            <div className="rounded-lg border border-neutral-200 px-4 py-3">
+              <div className="text-xs uppercase tracking-wide text-neutral-400">Leads</div>
+              <div className="mt-1 text-lg font-semibold text-neutral-900">{queue.totals.leads}</div>
             </div>
-            <div className="rounded-lg border border-gray-200 px-4 py-3">
-              <div className="text-xs uppercase tracking-wide text-gray-400">Unrouted</div>
-              <div className="mt-1 text-lg font-semibold text-gray-900">{queue.totals.unrouted}</div>
+            <div className="rounded-lg border border-neutral-200 px-4 py-3">
+              <div className="text-xs uppercase tracking-wide text-neutral-400">Unrouted</div>
+              <div className="mt-1 text-lg font-semibold text-neutral-900">{queue.totals.unrouted}</div>
             </div>
             {queue.byStatus.map((s) => (
-              <div key={s.status} className="rounded-lg border border-gray-200 px-4 py-3">
-                <div className="text-xs uppercase tracking-wide text-gray-400">{s.status}</div>
-                <div className="mt-1 text-lg font-semibold text-gray-900">{s.count}</div>
+              <div key={s.status} className="rounded-lg border border-neutral-200 px-4 py-3">
+                <div className="text-xs uppercase tracking-wide text-neutral-400">{s.status}</div>
+                <div className="mt-1 text-lg font-semibold text-neutral-900">{s.count}</div>
               </div>
             ))}
           </div>
 
           {queue.unroutedByZip3.length > 0 ? (
             <>
-              <h2 className="mt-8 text-base font-semibold text-gray-900">Unrouted demand by area (ZIP3)</h2>
-              <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+              <h2 className="mt-8 text-base font-semibold text-neutral-900">Unrouted demand by area (ZIP3)</h2>
+              <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
                 {queue.unroutedByZip3.map((z) => (
-                  <li key={z.zip3} className="flex justify-between px-4 py-2 text-gray-700">
+                  <li key={z.zip3} className="flex justify-between px-4 py-2 text-neutral-700">
                     <span>{z.zip3}xx</span>
-                    <span className="font-medium text-gray-900">{z.count}</span>
+                    <span className="font-medium text-neutral-900">{z.count}</span>
                   </li>
                 ))}
               </ul>
             </>
           ) : null}
 
-          <h2 className="mt-8 text-base font-semibold text-gray-900">Leads</h2>
+          <h2 className="mt-8 text-base font-semibold text-neutral-900">Leads</h2>
           {queue.leads.length === 0 ? (
-            <p className="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            <p className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
               No demand leads yet. When an owner asks for care in an area with
               no bookable vet, the request lands here.
             </p>
           ) : (
-            <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {queue.leads.map((l) => (
                 <li key={l.id} className="px-4 py-3">
-                  <span className="font-medium text-gray-900">
+                  <span className="font-medium text-neutral-900">
                     {l.ownerName ?? 'Pet owner'}
                     {l.petName ? ` · ${l.petName}` : ''}
                     {l.petSpecies ? ` (${l.petSpecies}${l.petBreed ? `, ${l.petBreed}` : ''})` : ''}
                   </span>
-                  <span className="text-gray-500">
+                  <span className="text-neutral-500">
                     {' '}
                     · {l.status} · {l.urgency}
                     {l.ownerZip ? ` · ZIP ${l.ownerZip}` : ''}
                     {l.routedPractice?.name ? ` · routed to ${l.routedPractice.name}` : ' · unrouted'}
                     {l.consentToContact ? ' · consented to contact' : ' · no contact consent'}
                   </span>
-                  {l.need ? <div className="text-gray-600">{l.need}</div> : null}
-                  <div className="text-xs text-gray-400">
+                  {l.need ? <div className="text-neutral-600">{l.need}</div> : null}
+                  <div className="text-xs text-neutral-400">
                     {[l.ownerEmail, l.ownerPhone].filter(Boolean).join(' · ')}
                   </div>
                 </li>

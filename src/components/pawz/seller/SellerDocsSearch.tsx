@@ -45,7 +45,7 @@ export function SellerDocsSearch({ groups }: { groups: SellerDocIndexGroup[] }) 
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search help articles…"
-          className="w-full rounded-md border bg-card py-2.5 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+          className="w-full rounded-lg border bg-card py-2.5 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
         />
       </div>
 

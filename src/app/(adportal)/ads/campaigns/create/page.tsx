@@ -113,7 +113,7 @@ export default function CreateCampaignPage() {
       .catch(() => {});
     fetch("/api/shop/categories")
       .then((r) => (r.ok ? r.json() : {}))
-      .then((d) => setTree(d.tree ?? d.categories ?? []))
+      .then((d: any) => setTree(d.tree ?? d.categories ?? []))
       .catch(() => setTree([]));
   }, []);
 

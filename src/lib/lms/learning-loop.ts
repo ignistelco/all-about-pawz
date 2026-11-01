@@ -1062,7 +1062,7 @@ export async function submitQuizAttempt(
       result: {
         completion: true,
         success: isPassed,
-        score: { scaled: Math.round((percentage / 100) * 1000) / 1000, raw: score, max: totalMax },
+        score: { ...(percentage != null ? { scaled: Math.round((percentage / 100) * 1000) / 1000 } : {}), raw: score, max: totalMax },
       },
       context: { courseId: String(quiz.course_id), attemptId },
     });

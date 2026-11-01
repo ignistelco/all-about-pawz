@@ -179,7 +179,7 @@ export function PreCheckInPetPrompt() {
                 setBreedId(id);
               }}
               placeholder="Start typing — Goldendoodle, Lab, rescue mix…"
-              className="h-11 rounded-md text-[13.5px]"
+              className="h-11 rounded-lg text-[13.5px]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -195,7 +195,7 @@ export function PreCheckInPetPrompt() {
                 value={weight}
                 onChange={(e) => setWeight(e.target.value)}
                 placeholder="30"
-                className="h-11 rounded-md text-[13.5px]"
+                className="h-11 rounded-lg text-[13.5px]"
               />
             </div>
             <div className="space-y-2">
@@ -207,7 +207,7 @@ export function PreCheckInPetPrompt() {
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="h-11 rounded-md text-[13.5px]"
+                className="h-11 rounded-lg text-[13.5px]"
               />
             </div>
           </div>

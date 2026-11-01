@@ -74,7 +74,7 @@ export default function ReportsPage() {
           <select
             value={type}
             onChange={(e) => setType(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
           >
             {TYPES.map((t) => (
               <option key={t.id} value={t.id}>{t.label}</option>
@@ -86,7 +86,7 @@ export default function ReportsPage() {
           <select
             value={range}
             onChange={(e) => setRange(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
           >
             {RANGES.map((r) => (
               <option key={r.id} value={r.id}>{r.label}</option>
@@ -97,7 +97,7 @@ export default function ReportsPage() {
           type="button"
           onClick={run}
           disabled={running}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           Run report
@@ -105,7 +105,7 @@ export default function ReportsPage() {
         {type !== "traffic" ? (
           <a
             href={`/api/seller/analytics/export?type=${type}&range=${range}`}
-            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             <Download className="h-4 w-4" />
             Download CSV
@@ -117,7 +117,7 @@ export default function ReportsPage() {
         )}
         {runError && <p className="w-full text-sm text-destructive">{runError}</p>}
         {lastResult && (
-          <div className="w-full rounded-md border bg-background p-3 text-sm">
+          <div className="w-full rounded-lg border bg-background p-3 text-sm">
             <span className="font-medium">Latest run: </span>
             {lastResult.status === "failed"
               ? lastResult.failure || "Failed"

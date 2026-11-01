@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { pgConnectionString } from "@/lib/pg";
 import { refreshGridCards } from "@/lib/shop/grid-refresh";
 import { TENANT_ID } from "@/lib/crm/enterprise";
@@ -49,7 +49,7 @@ async function run() {
     // app's warm render pool keeps serving. Retry acquisition with
     // backoff before giving up: a refresh that dies on the first
     // checkout helps nobody, and the work itself is idempotent.
-    let client = null as Awaited<ReturnType<typeof pool.connect>> | null;
+    let client: PoolClient | null = null;
     let lastConnectErr: unknown = null;
     for (let attempt = 0; attempt < 6 && !client; attempt++) {
       try {

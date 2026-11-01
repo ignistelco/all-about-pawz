@@ -199,7 +199,7 @@ export const CmsWizardThemeScreen: React.FC<ScreenProps> = ({
                   type="checkbox"
                   checked={showReviews}
                   onChange={(e) => setShowReviews(e.target.checked)}
-                  className="w-4 h-4 rounded-md accent-black cursor-pointer"
+                  className="w-4 h-4 rounded-lg accent-black cursor-pointer"
                 />
               </label>
 
@@ -212,7 +212,7 @@ export const CmsWizardThemeScreen: React.FC<ScreenProps> = ({
                   type="checkbox"
                   checked={showPricingEstimate}
                   onChange={(e) => setShowPricingEstimate(e.target.checked)}
-                  className="w-4 h-4 rounded-md accent-black cursor-pointer"
+                  className="w-4 h-4 rounded-lg accent-black cursor-pointer"
                 />
               </label>
 
@@ -225,7 +225,7 @@ export const CmsWizardThemeScreen: React.FC<ScreenProps> = ({
                   type="checkbox"
                   checked={showVaccineNotice}
                   onChange={(e) => setShowVaccineNotice(e.target.checked)}
-                  className="w-4 h-4 rounded-md accent-black cursor-pointer"
+                  className="w-4 h-4 rounded-lg accent-black cursor-pointer"
                 />
               </label>
             </div>
@@ -416,7 +416,7 @@ const AiPageBuilderPanel: React.FC<{ showToast: (msg: string) => void }> = ({ sh
     } finally { setApplying(false); }
   };
 
-  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-md';
+  const inputCls = 'w-full bg-card border border-border px-3 py-2 text-[13px] focus:outline-none rounded-lg';
   return (
     <div className="border-t border-border p-6 space-y-4">
       <div>
@@ -431,13 +431,13 @@ const AiPageBuilderPanel: React.FC<{ showToast: (msg: string) => void }> = ({ sh
         placeholder="Brief: what is this page for, who is it for, what should it say?" className={inputCls} />
       <div className="flex items-center gap-3">
         <button onClick={generate} disabled={generating || !brief.trim()}
-          className="border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+          className="border border-border bg-card text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 px-4 py-2 text-[12px] uppercase font-semibold rounded-lg disabled:opacity-50 cursor-pointer">
           {generating ? 'Generating…' : 'Generate Draft'}
         </button>
         {genError && <span className="text-[12px] text-destructive">{genError}</span>}
       </div>
       {draft && (
-        <div className="border border-border rounded-md p-4 space-y-3 bg-muted/20">
+        <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/20">
           <div>
             <div className="text-lg font-semibold">{draft.headline}</div>
             <div className="text-[12px] text-muted-foreground">{draft.subheadline}</div>
@@ -452,12 +452,12 @@ const AiPageBuilderPanel: React.FC<{ showToast: (msg: string) => void }> = ({ sh
           {draft.parseNote && <p className="text-[11px] text-warning">{draft.parseNote}</p>}
           <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
             <select value={targetPageId} onChange={(e) => setTargetPageId(e.target.value)}
-              className="bg-card border border-border px-2 py-2 text-[12px] rounded-md cursor-pointer">
+              className="bg-card border border-border px-2 py-2 text-[12px] rounded-lg cursor-pointer">
               <option value="">— apply to page —</option>
               {pages.map((p) => <option key={p.id} value={p.id}>{p.title} (/{p.slug})</option>)}
             </select>
             <button onClick={apply} disabled={applying || !targetPageId}
-              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase font-semibold rounded-md disabled:opacity-50 cursor-pointer">
+              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase font-semibold rounded-lg disabled:opacity-50 cursor-pointer">
               {applying ? 'Applying…' : 'Apply Draft to Page'}
             </button>
           </div>

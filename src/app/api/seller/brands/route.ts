@@ -222,6 +222,7 @@ export async function POST(req: NextRequest) {
               proof_type: proofType,
             },
           });
+          if (!t) throw new Error("Support ticket could not be filed for the brand proof.");
           ticketRef = t.ticketRef;
           await c.query(
             `UPDATE public.seller_brand_authorizations SET ticket_ref = $2, updated_at = now()

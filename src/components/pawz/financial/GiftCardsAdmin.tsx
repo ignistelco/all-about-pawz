@@ -38,7 +38,7 @@ type StoreCredit = {
 };
 
 const money = (n: number | string) => `$${Number(n).toFixed(2)}`;
-const btn = 'h-8 px-3 rounded-md border border-border bg-background text-[12px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50';
+const btn = 'h-8 px-3 rounded-lg border border-border bg-background text-[12px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50';
 
 type CardTab = 'designs' | 'cards' | 'digital' | 'physical' | 'credits' | 'depleted';
 
@@ -218,7 +218,7 @@ export function GiftCardsAdmin() {
             <p className="text-[12px] text-muted-foreground">
               Upload artwork at 1600 × 1009 px (credit-card shape), JPG or WebP under 300 KB. Keep the bottom-left calm: the amount and names print there.
             </p>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Design name, e.g. Spring Paws" className="w-full h-9 rounded-md border border-input bg-background px-3 text-[13px]" />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Design name, e.g. Spring Paws" className="w-full h-9 rounded-lg border border-input bg-background px-3 text-[13px]" />
             <input id="gc-design-file" type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-[12px]" />
             <div><button disabled={busy || !file || !name.trim()} className={btn}>{busy ? 'Uploading…' : 'Save design'}</button></div>
             {msg && <p className="text-[12px] text-muted-foreground">{msg}</p>}
@@ -271,13 +271,13 @@ export function GiftCardsAdmin() {
             ))}
           </div>
           <div className="mt-4 flex flex-wrap gap-2 items-center">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search card number, recipient, sender…" className="w-full max-w-sm h-9 rounded-md border border-input bg-background px-3 text-[13px]" />
-            <select value={formatFilter} onChange={(e) => setFormatFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-[12px]" aria-label="Card type filter">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search card number, recipient, sender…" className="w-full max-w-sm h-9 rounded-lg border border-input bg-background px-3 text-[13px]" />
+            <select value={formatFilter} onChange={(e) => setFormatFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-[12px]" aria-label="Card type filter">
               <option value="all">Type: All</option>
               <option value="digital">Digital</option>
               <option value="physical">Physical</option>
             </select>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-[12px]" aria-label="Status filter">
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-[12px]" aria-label="Status filter">
               <option value="all">Status: All</option>
               <option value="active">Active</option>
               <option value="partially_redeemed">Partially redeemed</option>
@@ -287,12 +287,12 @@ export function GiftCardsAdmin() {
               <option value="cancelled">Cancelled</option>
               <option value="replaced">Replaced</option>
             </select>
-            <select value={balanceFilter} onChange={(e) => setBalanceFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-[12px]" aria-label="Balance filter">
+            <select value={balanceFilter} onChange={(e) => setBalanceFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-[12px]" aria-label="Balance filter">
               <option value="all">Balance: All</option>
               <option value="with_balance">With balance</option>
               <option value="zero">Zero balance</option>
             </select>
-            <select value={issuedFilter} onChange={(e) => setIssuedFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-[12px]" aria-label="Issued filter">
+            <select value={issuedFilter} onChange={(e) => setIssuedFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-[12px]" aria-label="Issued filter">
               <option value="all">Issued: All</option>
               <option value="mtd">This month</option>
               <option value="30d">Last 30 days</option>
@@ -306,7 +306,7 @@ export function GiftCardsAdmin() {
               <tbody>
                 {shown.map((c) => {
                   const busyKey = (label: string) => cardBusy === `${c.id}:${label}`;
-                  const smallBtn = 'h-7 px-2 rounded-md border border-border bg-background text-[11px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50 whitespace-nowrap';
+                  const smallBtn = 'h-7 px-2 rounded-lg border border-border bg-background text-[11px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50 whitespace-nowrap';
                   const act = (label: string, fn: () => Promise<unknown>) =>
                     runCardAction(c.id, label, fn);
                   return (

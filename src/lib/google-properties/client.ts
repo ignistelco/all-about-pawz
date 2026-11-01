@@ -164,6 +164,13 @@ export type PropertyTables = {
   syncRuns: boolean
 }
 
+/** Shared per-leg sync context: the resolved service account plus
+ *  which property tables are installed. */
+export interface LegContext {
+  sa: ServiceAccount
+  tables: PropertyTables
+}
+
 const NO_TABLES: PropertyTables = {
   searchConsoleDaily: false,
   searchConsoleSitemaps: false,

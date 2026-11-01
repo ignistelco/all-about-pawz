@@ -79,7 +79,7 @@ export default function ReportTypePage({
           <select
             value={range}
             onChange={(e) => setRange(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            className="rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
           >
             {RANGES.map((r) => (
               <option key={r.id} value={r.id}>{r.label}</option>
@@ -90,21 +90,21 @@ export default function ReportTypePage({
           type="button"
           onClick={run}
           disabled={running}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           Run report
         </button>
         <a
           href={`/api/seller/analytics/export?type=${reportType}&range=${range}`}
-          className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
         >
           <Download className="h-4 w-4" />
           Download CSV
         </a>
         {runError && <p className="w-full text-sm text-destructive">{runError}</p>}
         {lastSummary && (
-          <p className="w-full rounded-md border bg-background p-3 text-sm">
+          <p className="w-full rounded-lg border bg-background p-3 text-sm">
             <span className="font-medium">Latest run: </span>
             {lastSummary}
           </p>

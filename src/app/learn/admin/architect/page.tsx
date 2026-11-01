@@ -41,8 +41,8 @@ export default function AdminArchitectPage() {
         <CardHeader><CardTitle className="text-base">Draft New Content</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <div><label className="text-sm font-medium mb-1.5 block">Pathway</label><select value={pathway} onChange={e => setPathway(e.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm">{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select></div>
-            <div><label className="text-sm font-medium mb-1.5 block">Operation</label><select value={operation} onChange={e => setOperation(e.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm">{OPERATIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
+            <div><label className="text-sm font-medium mb-1.5 block">Pathway</label><select value={pathway} onChange={e => setPathway(e.target.value)} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm">{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select></div>
+            <div><label className="text-sm font-medium mb-1.5 block">Operation</label><select value={operation} onChange={e => setOperation(e.target.value)} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm">{OPERATIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
           </div>
           <div><label className="text-sm font-medium mb-1.5 block">Brief</label><Textarea value={brief} onChange={e => setBrief(e.target.value)} placeholder="Describe what you want the AI to draft…" className="min-h-[100px]" /></div>
           <Button onClick={run} disabled={loading || !brief.trim()}>{loading ? <><Loader2 className="size-4 mr-2 animate-spin" /> Drafting…</> : 'Generate Draft'}</Button>
@@ -56,7 +56,7 @@ export default function AdminArchitectPage() {
               <>
                 <div className="flex items-center gap-2"><Badge variant="secondary">{result.status || 'draft'}</Badge>{result.guardrails && <span className="text-xs text-muted-foreground">{result.guardrails.length} guardrails</span>}</div>
                 {result.content && <div className="space-y-2 text-sm">{result.content.title && <p className="font-semibold text-base">{result.content.title}</p>}{result.content.summary && <p className="text-muted-foreground">{result.content.summary}</p>}{result.content.objectives && <div><p className="font-medium mt-2">Objectives:</p><ul className="list-disc pl-5 space-y-0.5">{result.content.objectives.map((o: string, i: number) => <li key={i}>{o}</li>)}</ul></div>}</div>}
-                {result.guardrails && result.guardrails.length > 0 && <div className="rounded-md bg-muted p-3 space-y-1"><p className="text-xs font-semibold uppercase text-muted-foreground">Human Accountability Checklist</p>{result.guardrails.map((g: string, i: number) => <p key={i} className="text-xs text-muted-foreground">• {g}</p>)}</div>}
+                {result.guardrails && result.guardrails.length > 0 && <div className="rounded-lg bg-muted p-3 space-y-1"><p className="text-xs font-semibold uppercase text-muted-foreground">Human Accountability Checklist</p>{result.guardrails.map((g: string, i: number) => <p key={i} className="text-xs text-muted-foreground">• {g}</p>)}</div>}
               </>
             )}
           </CardContent>

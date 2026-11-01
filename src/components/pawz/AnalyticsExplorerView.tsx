@@ -137,8 +137,8 @@ export const AnalyticsExplorerView: React.FC = () => {
         <h2 className="font-semibold text-sm mb-2">Ask in plain language</h2>
         <div className="flex gap-2">
           <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. orders by status this month"
-            className="flex-1 border border-border rounded-md px-3 py-2 text-sm bg-background" />
-          <button onClick={translate} disabled={translating} className="px-3 py-2 text-[11px] font-semibold rounded-md bg-primary text-primary-foreground cursor-pointer disabled:opacity-50">{translating ? 'TRANSLATING…' : 'TRANSLATE'}</button>
+            className="flex-1 border border-border rounded-lg px-3 py-2 text-sm bg-background" />
+          <button onClick={translate} disabled={translating} className="px-3 py-2 text-[11px] font-semibold rounded-lg bg-primary text-primary-foreground cursor-pointer disabled:opacity-50">{translating ? 'TRANSLATING…' : 'TRANSLATE'}</button>
         </div>
         <p className="text-[11px] text-muted-foreground mt-2">{meta.nlGate}</p>
         {nlMsg && <p className="text-[11px] text-foreground mt-1">{nlMsg}</p>}
@@ -150,22 +150,22 @@ export const AnalyticsExplorerView: React.FC = () => {
         <div className="flex flex-wrap gap-2 items-end">
           <label className="text-[11px]">Table
             <select value={bTable} onChange={(e) => { setBTable(e.target.value); setBCols([]); setBFilterCol(''); }}
-              className="block border border-border rounded-md px-2 py-1.5 text-sm bg-background mt-1">
+              className="block border border-border rounded-lg px-2 py-1.5 text-sm bg-background mt-1">
               {Object.keys(meta.builderTables).map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>
           <label className="text-[11px]">Filter column
             <select value={bFilterCol} onChange={(e) => setBFilterCol(e.target.value)}
-              className="block border border-border rounded-md px-2 py-1.5 text-sm bg-background mt-1">
+              className="block border border-border rounded-lg px-2 py-1.5 text-sm bg-background mt-1">
               <option value="">(none)</option>
               {tableCols.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
             </select>
           </label>
           <label className="text-[11px]">Equals
             <input value={bFilterVal} onChange={(e) => setBFilterVal(e.target.value)}
-              className="block border border-border rounded-md px-2 py-1.5 text-sm bg-background mt-1" />
+              className="block border border-border rounded-lg px-2 py-1.5 text-sm bg-background mt-1" />
           </label>
-          <button onClick={() => setSql(builderSql)} className="px-3 py-1.5 text-[11px] font-semibold rounded-md border border-border bg-background hover:bg-muted/40 cursor-pointer">USE IN EDITOR</button>
+          <button onClick={() => setSql(builderSql)} className="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-border bg-background hover:bg-muted/40 cursor-pointer">USE IN EDITOR</button>
         </div>
         <div className="flex flex-wrap gap-1.5 mt-2">
           {tableCols.map((c) => (
@@ -182,22 +182,22 @@ export const AnalyticsExplorerView: React.FC = () => {
       <div className="border border-border rounded-lg p-4 bg-card mb-4">
         <h2 className="font-semibold text-sm mb-2">SQL (read-only)</h2>
         <textarea value={sql} onChange={(e) => setSql(e.target.value)} rows={4}
-          className="w-full border border-border rounded-md px-3 py-2 text-[12px] font-mono bg-background" />
+          className="w-full border border-border rounded-lg px-3 py-2 text-[12px] font-mono bg-background" />
         <div className="flex items-center gap-2 mt-2">
           <button onClick={() => run(sql)} disabled={busy}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
             <Play className="w-3 h-3" /> {busy ? 'RUNNING…' : 'RUN QUERY'}
           </button>
           <input value={saveName} onChange={(e) => setSaveName(e.target.value)} placeholder="Save as…"
-            className="border border-border rounded-md px-2 py-1.5 text-[12px] bg-background" />
+            className="border border-border rounded-lg px-2 py-1.5 text-[12px] bg-background" />
           <select value={saveSchedule} onChange={(e) => setSaveSchedule(e.target.value)}
-            className="border border-border rounded-md px-2 py-1.5 text-[12px] bg-background">
+            className="border border-border rounded-lg px-2 py-1.5 text-[12px] bg-background">
             <option value="">No schedule</option>
             <option value="daily">Daily export</option>
             <option value="weekly">Weekly export</option>
           </select>
           <button onClick={save} disabled={!saveName.trim()}
-            className="px-3 py-1.5 text-[11px] font-semibold rounded-md border border-border bg-background hover:bg-muted/40 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
+            className="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-border bg-background hover:bg-muted/40 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
             <Save className="w-3 h-3" /> SAVE QUERY
           </button>
           {saveMsg && <span className="text-[11px]">{saveMsg}</span>}
@@ -230,7 +230,7 @@ export const AnalyticsExplorerView: React.FC = () => {
         <p className="text-[11px] text-muted-foreground mb-2">{meta.scheduledExports}</p>
         {meta.savedQueries.length === 0 && <p className="text-[12px] text-muted-foreground">No saved queries yet.</p>}
         {meta.savedQueries.map((q: Any) => (
-          <div key={q.id} className="border border-border/60 rounded-md p-3 bg-background mb-2">
+          <div key={q.id} className="border border-border/60 rounded-lg p-3 bg-background mb-2">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[13px]">{q.name}
                 {q.schedule && (q.schedule === 'daily' || q.schedule === 'weekly'
@@ -239,11 +239,11 @@ export const AnalyticsExplorerView: React.FC = () => {
               </div>
               <div className="flex gap-2">
                 <button onClick={() => run(q.sql, q.id)} disabled={busy}
-                  className="px-2 py-1 text-[11px] font-semibold rounded-md border border-border hover:bg-muted/40 flex items-center gap-1 cursor-pointer disabled:opacity-50">
+                  className="px-2 py-1 text-[11px] font-semibold rounded-lg border border-border hover:bg-muted/40 flex items-center gap-1 cursor-pointer disabled:opacity-50">
                   <Play className="w-3 h-3" /> RUN NOW
                 </button>
                 <button onClick={() => del(q.id)}
-                  className="px-2 py-1 text-[11px] font-semibold rounded-md border border-border hover:bg-muted/40 flex items-center gap-1 cursor-pointer">
+                  className="px-2 py-1 text-[11px] font-semibold rounded-lg border border-border hover:bg-muted/40 flex items-center gap-1 cursor-pointer">
                   <Trash2 className="w-3 h-3" /> DELETE
                 </button>
               </div>

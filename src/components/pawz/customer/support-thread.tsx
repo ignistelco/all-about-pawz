@@ -265,15 +265,15 @@ export function SupportThread() {
                     <span className="block mt-2">
                       <input value={flagReason} onChange={(e) => setFlagReason(e.target.value)}
                         placeholder="Why are you reporting this? (optional)"
-                        className="w-full rounded-md border border-border bg-background px-2 py-1 text-[12px] text-foreground" />
+                        className="w-full rounded-lg border border-border bg-background px-2 py-1 text-[12px] text-foreground" />
                       {flagError && <span className="block text-[11px] text-destructive mt-1">{flagError}</span>}
                       <span className="flex gap-2 mt-1.5">
                         <button onClick={() => submitFlag(m.id)} disabled={flagBusy}
-                          className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer">
+                          className="rounded-lg bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer">
                           {flagBusy ? 'Reporting…' : 'Send report'}
                         </button>
                         <button onClick={() => { setFlaggingId(null); setFlagError(null); }}
-                          className="rounded-md border border-border px-2 py-0.5 text-[11px] font-medium cursor-pointer">Cancel</button>
+                          className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-medium cursor-pointer">Cancel</button>
                       </span>
                     </span>
                   ) : (
@@ -299,7 +299,7 @@ export function SupportThread() {
                 <span className="font-medium text-foreground">{a.filename || 'Untitled file'}</span>
                 {a.sizeBytes !== null && <span className="text-muted-foreground">{fmtBytes(a.sizeBytes)}</span>}
                 {a.scanStatus === 'clean' ? (
-                  <button onClick={() => download(a)} className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 cursor-pointer">
+                  <button onClick={() => download(a)} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 cursor-pointer">
                     <Download className="size-3.5" /> Download
                   </button>
                 ) : a.scanStatus === 'pending' ? (

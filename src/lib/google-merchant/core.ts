@@ -109,6 +109,12 @@ export type MerchantCatalogItem = {
   shortDescription: string | null
   price: number
   inStock: boolean
+  /** The variant's live count, when the catalog holds one (the CJ
+   *  inventory sync's stock_quantity). Pushed as the product's
+   *  quantity custom attribute — Merchant Center requires the count
+   *  on every product; its absence is what kept the catalog from
+   *  publishing. Null = no count recorded yet = attribute omitted. */
+  stockQuantity?: number | null
   image: string | null
   additionalImages?: string[] | null
   familyKey?: string | null
@@ -127,6 +133,10 @@ export type MerchantProductAttributes = {
   condition: string
   brand?: string
   itemGroupId?: string
+  /** Generic-form attributes (the API's sanctioned way to submit a
+   *  data-spec attribute with no dedicated field). Carries the
+   *  product's quantity count. */
+  customAttributes?: { name: string; value: string }[]
 }
 
 export type MerchantProductInput = {
@@ -209,6 +219,15 @@ export function catalogItemToProductInput(
   const brand = String(item.brand ?? "").trim()
   if (brand) attributes.brand = brand
   if (opts.itemGroupId) attributes.itemGroupId = opts.itemGroupId
+  // The count. Included in the content hash (the hash covers the whole
+  // input), so a count change alone re-pushes the product on the next
+  // incremental run — Google's standing "update your products" ask is
+  // answered by the number itself moving.
+  if (item.stockQuantity != null && Number.isFinite(Number(item.stockQuantity))) {
+    attributes.customAttributes = [
+      { name: "quantity", value: String(Math.max(0, Math.trunc(Number(item.stockQuantity)))) },
+    ]
+  }
   return {
     offerId: merchantOfferId(item.slug),
     contentLanguage: MERCHANT_CONTENT_LANGUAGE,

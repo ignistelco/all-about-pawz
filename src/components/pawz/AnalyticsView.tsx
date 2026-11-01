@@ -68,7 +68,7 @@ function ReportCard({ def }: { def: ReportDef }) {
         <button
           onClick={run}
           disabled={busy}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           <Play className="w-3 h-3" /> {busy ? 'RUNNING…' : 'RUN REPORT'}
         </button>

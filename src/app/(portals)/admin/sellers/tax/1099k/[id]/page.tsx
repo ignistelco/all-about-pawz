@@ -60,7 +60,7 @@ export default function Generated1099KPage({ params }: { params: Promise<{ id: s
           <ArrowLeft className="size-4" /> Back to seller tax desk
         </Link>
         {gen && (
-          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted">
+          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium hover:bg-muted">
             <Printer className="size-3.5" /> Print / save PDF
           </button>
         )}

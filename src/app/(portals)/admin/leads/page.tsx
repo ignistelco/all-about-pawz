@@ -68,7 +68,7 @@ function StatusBadge({ status }: { status: string }) {
     booked: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
     booking_pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     lost: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-    no_response: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    no_response: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
   };
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.no_response}`}>
@@ -161,7 +161,7 @@ export default function LeadsPage() {
     return (
       <div className="p-8">
         <h1 className="text-xl font-bold">Leads</h1>
-        <p className="mt-2 text-sm text-zinc-500">
+        <p className="mt-2 text-sm text-neutral-500">
           The <code>crm_leads</code> table has not been created yet. Run the SQL from the 2.4 gaps package in the Supabase SQL Editor.
         </p>
       </div>
@@ -175,16 +175,16 @@ export default function LeadsPage() {
           <h1 className="text-xl font-bold flex items-center gap-2">
             <UserPlus className="h-5 w-5" /> Leads
           </h1>
-          <p className="text-sm text-zinc-500">Partner applications and inbound leads with follow-up workflow.</p>
+          <p className="text-sm text-neutral-500">Partner applications and inbound leads with follow-up workflow.</p>
         </div>
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && load()}
             placeholder="Search name, email…"
-            className="rounded-lg border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            className="rounded-lg border border-neutral-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
         </div>
       </div>
@@ -197,7 +197,7 @@ export default function LeadsPage() {
             className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
               status === s
                 ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
-                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
             }`}
           >
             {s.replace('_', ' ')} ({counts[s] ?? 0})
@@ -205,10 +205,10 @@ export default function LeadsPage() {
         ))}
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="mt-4 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800">
         <table className="w-full text-sm">
-          <thead className="bg-zinc-50 dark:bg-zinc-900/60">
-            <tr className="text-left text-xs uppercase tracking-wide text-zinc-500">
+          <thead className="bg-neutral-50 dark:bg-neutral-900/60">
+            <tr className="text-left text-xs uppercase tracking-wide text-neutral-500">
               <th className="px-4 py-3">Contact</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Status</th>
@@ -219,28 +219,28 @@ export default function LeadsPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-400">Loading…</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-neutral-400">Loading…</td></tr>
             ) : leads.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-400">No leads yet. Partner applications will appear here automatically.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-neutral-400">No leads yet. Partner applications will appear here automatically.</td></tr>
             ) : (
               leads.map((l) => (
                 <tr
                   key={l.id}
                   onClick={() => setSelected(l)}
-                  className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/40"
+                  className="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900/40"
                 >
                   <td className="px-4 py-3">
                     <div className="font-medium">{l.contact_name}</div>
-                    <div className="text-xs text-zinc-500">{l.email}{l.phone ? ` · ${l.phone}` : ''}</div>
+                    <div className="text-xs text-neutral-500">{l.email}{l.phone ? ` · ${l.phone}` : ''}</div>
                   </td>
                   <td className="px-4 py-3 text-xs">{SOURCE_LABELS[l.lead_source] || l.lead_source}</td>
                   <td className="px-4 py-3"><StatusBadge status={l.status} /></td>
-                  <td className="px-4 py-3 text-xs text-zinc-500">
+                  <td className="px-4 py-3 text-xs text-neutral-500">
                     {l.booking_outcome ? (
                       <span className="capitalize">{l.booking_outcome.replace('_', ' ')}{l.booking_outcome === 'lost' && l.lost_reason ? ` · ${LOST_REASONS.find((r) => r.value === l.lost_reason)?.label || l.lost_reason}` : ''}</span>
                     ) : '—'}
                   </td>
-                  <td className="px-4 py-3 text-xs text-zinc-500">
+                  <td className="px-4 py-3 text-xs text-neutral-500">
                     {l.next_follow_up_at ? (
                       <span className="inline-flex items-center gap-1">
                         <CalendarClock className="h-3.5 w-3.5" />
@@ -248,7 +248,7 @@ export default function LeadsPage() {
                       </span>
                     ) : '—'}
                   </td>
-                  <td className="px-4 py-3 text-xs text-zinc-500">{new Date(l.created_at).toLocaleDateString()}</td>
+                  <td className="px-4 py-3 text-xs text-neutral-500">{new Date(l.created_at).toLocaleDateString()}</td>
                 </tr>
               ))
             )}
@@ -258,13 +258,13 @@ export default function LeadsPage() {
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setSelected(null)}>
-          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-zinc-900" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-neutral-900" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-bold">{selected.contact_name}</h2>
-            <p className="text-sm text-zinc-500">{selected.email}{selected.phone ? ` · ${selected.phone}` : ''}</p>
-            {selected.notes && <p className="mt-3 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-800">{selected.notes}</p>}
+            <p className="text-sm text-neutral-500">{selected.email}{selected.phone ? ` · ${selected.phone}` : ''}</p>
+            {selected.notes && <p className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm dark:bg-neutral-800">{selected.notes}</p>}
 
             <div className="mt-4">
-              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Status</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Status</label>
               <div className="mt-1 flex flex-wrap gap-2">
                 {STATUSES.filter((s) => s !== 'all').map((s) => (
                   <button
@@ -274,7 +274,7 @@ export default function LeadsPage() {
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
                       selected.status === s
                         ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                        : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
                     }`}
                   >
                     {s.replace('_', ' ')}
@@ -285,12 +285,12 @@ export default function LeadsPage() {
 
             {/* B.1.15.1 lead owner — assignable; validated server-side against crm_staff */}
             <div className="mt-4">
-              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Lead Owner</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Lead Owner</label>
               <select
                 value={selected.lead_owner_id || ''}
                 disabled={saving}
                 onChange={(e) => save({ lead_owner_id: e.target.value || null } as Partial<Lead>)}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+                className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
               >
                 <option value="">— Unassigned —</option>
                 {staffOptions.map((s) => (
@@ -303,18 +303,18 @@ export default function LeadsPage() {
             </div>
 
             <div className="mt-4">
-              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Next follow-up</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Next follow-up</label>
               <input
                 type="date"
                 defaultValue={selected.next_follow_up_at ? selected.next_follow_up_at.slice(0, 10) : ''}
                 onChange={(e) => e.target.value && save({ next_follow_up_at: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+                className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
               />
             </div>
 
             {/* B.1.16 booking outcome + B.1.17 lost reason — stored on the lead row */}
             <div className="mt-4">
-              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Booking Outcome</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Booking Outcome</label>
               <div className="mt-1 flex flex-wrap gap-2">
                 {BOOKING_OUTCOMES.map((o) => (
                   <button
@@ -324,7 +324,7 @@ export default function LeadsPage() {
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                       selected.booking_outcome === o.value
                         ? 'bg-brand-teal/10 text-brand-teal dark:bg-brand-teal/20 dark:text-brand-teal'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                        : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
                     }`}
                   >
                     {o.label}
@@ -333,7 +333,7 @@ export default function LeadsPage() {
               </div>
               {selected.booking_outcome === 'lost' && (
                 <div className="mt-3">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Lost Reason</label>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Lost Reason</label>
                   <div className="mt-1 flex flex-wrap gap-2">
                     {LOST_REASONS.map((r) => (
                       <button
@@ -343,7 +343,7 @@ export default function LeadsPage() {
                         className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                           selected.lost_reason === r.value
                             ? 'bg-red-600 text-white'
-                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                            : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
                         }`}
                       >
                         {r.label}
@@ -355,30 +355,30 @@ export default function LeadsPage() {
             </div>
 
             {/* B.1.15 lead fields on record (read-only facts from the lead row) */}
-            <div className="mt-4 grid grid-cols-3 gap-3 text-xs text-zinc-500">
+            <div className="mt-4 grid grid-cols-3 gap-3 text-xs text-neutral-500">
               <div>
                 <div className="font-semibold uppercase tracking-wide">First Contact</div>
-                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.first_contact_at ? new Date(selected.first_contact_at).toLocaleDateString() : '—'}</div>
+                <div className="mt-0.5 text-sm text-neutral-700 dark:text-neutral-300">{selected.first_contact_at ? new Date(selected.first_contact_at).toLocaleDateString() : '—'}</div>
               </div>
               <div>
                 <div className="font-semibold uppercase tracking-wide">Last Activity</div>
-                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.last_activity_at ? new Date(selected.last_activity_at).toLocaleDateString() : '—'}</div>
+                <div className="mt-0.5 text-sm text-neutral-700 dark:text-neutral-300">{selected.last_activity_at ? new Date(selected.last_activity_at).toLocaleDateString() : '—'}</div>
               </div>
               <div>
                 <div className="font-semibold uppercase tracking-wide">Conversion Date</div>
-                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.conversion_date ? new Date(selected.conversion_date).toLocaleDateString() : '—'}</div>
+                <div className="mt-0.5 text-sm text-neutral-700 dark:text-neutral-300">{selected.conversion_date ? new Date(selected.conversion_date).toLocaleDateString() : '—'}</div>
               </div>
             </div>
 
             {/* B.1.15.4 activity feed — crm_lead_activities rows for this lead */}
             {activities.length > 0 && (
               <div className="mt-4">
-                <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Recent Activity</div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Recent Activity</div>
                 <ul className="mt-1 space-y-1">
                   {activities.slice(0, 8).map((a) => (
-                    <li key={a.id} className="flex items-baseline justify-between gap-3 text-xs text-zinc-600 dark:text-zinc-300">
+                    <li key={a.id} className="flex items-baseline justify-between gap-3 text-xs text-neutral-600 dark:text-neutral-300">
                       <span className="capitalize">{a.activity_type.replace('_', ' ')}{a.notes ? ` — ${a.notes.slice(0, 60)}` : ''}</span>
-                      <span className="shrink-0 text-zinc-400">{new Date(a.occurred_at).toLocaleDateString()}</span>
+                      <span className="shrink-0 text-neutral-400">{new Date(a.occurred_at).toLocaleDateString()}</span>
                     </li>
                   ))}
                 </ul>
@@ -387,7 +387,7 @@ export default function LeadsPage() {
 
             <button
               onClick={() => setSelected(null)}
-              className="mt-6 w-full rounded-lg bg-zinc-100 py-2 text-sm font-semibold dark:bg-zinc-800"
+              className="mt-6 w-full rounded-lg bg-neutral-100 py-2 text-sm font-semibold dark:bg-neutral-800"
             >
               Close
             </button>

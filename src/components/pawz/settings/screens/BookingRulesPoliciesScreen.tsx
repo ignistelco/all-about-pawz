@@ -172,13 +172,13 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Business & Holiday Hours</h2>
           <p className="text-[13px] text-muted-foreground mt-1">Weekly salon operating hours, weekend blocks, and annual holiday blackout calendar.</p>
         </div>
-        <button onClick={handleSave} className={cn('inline-flex items-center gap-1.5 rounded-md h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer', saved ? 'bg-success text-success-foreground' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
+        <button onClick={handleSave} className={cn('inline-flex items-center gap-1.5 rounded-lg h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer', saved ? 'bg-success text-success-foreground' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
           {saved ? (<><CheckCircle2 className="size-4" /> Saved!</>) : (<><Save className="size-4" /> Save Changes</>)}
         </button>
       </div>
 
       {saveError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
           <AlertTriangle className="size-4 shrink-0" /> {saveError}
         </div>
       )}
@@ -201,16 +201,16 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setHours((prev) => ({ ...prev, [day.name]: { ...h, closed: !h.closed } }))}
-                  className={cn('inline-flex items-center justify-center h-7 px-2 rounded-md border text-[12px] font-medium cursor-pointer transition-colors', h.closed ? 'bg-muted text-muted-foreground border-border' : 'bg-success/10 text-success border-success/20')}
+                  className={cn('inline-flex items-center justify-center h-7 px-2 rounded-lg border text-[12px] font-medium cursor-pointer transition-colors', h.closed ? 'bg-muted text-muted-foreground border-border' : 'bg-success/10 text-success border-success/20')}
                 >
                   {h.closed ? 'Closed' : 'Open'}
                 </button>
                 {!h.closed && (
                   <div className="flex items-center gap-2">
                     <Clock className="size-3.5 text-muted-foreground" />
-                    <input type="time" value={h.open} onChange={(e) => setHours((prev) => ({ ...prev, [day.name]: { ...h, open: e.target.value } }))} className="h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <input type="time" value={h.open} onChange={(e) => setHours((prev) => ({ ...prev, [day.name]: { ...h, open: e.target.value } }))} className="h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
                     <span className="text-[13px] text-muted-foreground">to</span>
-                    <input type="time" value={h.close} onChange={(e) => setHours((prev) => ({ ...prev, [day.name]: { ...h, close: e.target.value } }))} className="h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <input type="time" value={h.close} onChange={(e) => setHours((prev) => ({ ...prev, [day.name]: { ...h, close: e.target.value } }))} className="h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
                   </div>
                 )}
               </div>
@@ -240,7 +240,7 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
                   {b.blackout_date}{b.end_date && b.end_date !== b.blackout_date ? ` → ${b.end_date}` : ''}
                 </span>
                 <span className="flex-1 text-[13px] text-foreground">{b.name}</span>
-                <button onClick={() => handleDeleteBlackout(b)} className="inline-flex items-center justify-center size-7 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer" title="Remove blackout">
+                <button onClick={() => handleDeleteBlackout(b)} className="inline-flex items-center justify-center size-7 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer" title="Remove blackout">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -248,10 +248,10 @@ export const BookingRulesPoliciesScreen: React.FC<ScreenProps> = ({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-border">
-          <input type="date" value={newBlackout.date} onChange={(e) => setNewBlackout((p) => ({ ...p, date: e.target.value }))} className="h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
-          <input type="date" value={newBlackout.endDate} onChange={(e) => setNewBlackout((p) => ({ ...p, endDate: e.target.value }))} title="End date (optional)" className="h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
-          <input type="text" value={newBlackout.name} onChange={(e) => setNewBlackout((p) => ({ ...p, name: e.target.value }))} placeholder="Holiday name" className="flex-1 min-w-[160px] h-8 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
-          <button onClick={handleAddBlackout} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium cursor-pointer">
+          <input type="date" value={newBlackout.date} onChange={(e) => setNewBlackout((p) => ({ ...p, date: e.target.value }))} className="h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+          <input type="date" value={newBlackout.endDate} onChange={(e) => setNewBlackout((p) => ({ ...p, endDate: e.target.value }))} title="End date (optional)" className="h-8 bg-background border border-input rounded-lg px-2 text-[13px] tabular-nums focus:outline-none focus:ring-2 focus:ring-ring" />
+          <input type="text" value={newBlackout.name} onChange={(e) => setNewBlackout((p) => ({ ...p, name: e.target.value }))} placeholder="Holiday name" className="flex-1 min-w-[160px] h-8 bg-background border border-input rounded-lg px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+          <button onClick={handleAddBlackout} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-8 px-3 text-[12px] font-medium cursor-pointer">
             <Plus className="size-3.5" /> Add Holiday
           </button>
         </div>

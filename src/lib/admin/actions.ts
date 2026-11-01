@@ -135,6 +135,7 @@ export type AppointmentAction =
   | "apt_duplicate"
   | "apt_send_reminder"
   | "apt_follow_up"
+  | "apt_log_call"
   | "apt_add_to_waitlist"
   | "apt_check_in"
   | "apt_in_service"

@@ -31,6 +31,7 @@ import {
   LearnEmptyState,
   LearnSectionShell,
   LearnSectionStates,
+  prettyDate,
   prettyDateTime,
   useLearnSection,
 } from '@/components/pawz/customer/learn-sections';

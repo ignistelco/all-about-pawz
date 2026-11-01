@@ -100,7 +100,7 @@ export const StatementsView: React.FC = () => {
           </p>
         </div>
         <button onClick={() => setShowDrawer(true)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+          className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
           <Plus className="size-4" /> Generate Statement
         </button>
       </div>

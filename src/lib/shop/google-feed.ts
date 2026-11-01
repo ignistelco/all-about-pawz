@@ -43,6 +43,10 @@ export type GoogleFeedItem = {
   compareAt: number | null
   shippingCost: number | null
   inStock: boolean
+  /** The variant's live count (erp_product_variants.attributes
+   *  stock_quantity — for CJ products, the CJ inventory sync's number).
+   *  Null when no count has ever been recorded for the variant. */
+  stockQuantity: number | null
   image: string | null
   additionalImages: string[]
   barcode: string | null
@@ -63,6 +67,7 @@ export const getGoogleFeedItems = unstable_cache(
       compare_at: string | number | null
       shipping_cost: string | number | null
       in_stock: boolean
+      stock_quantity: string | number | null
       image: string | null
       all_images: string[] | null
       barcode: string | null
@@ -81,6 +86,7 @@ export const getGoogleFeedItems = unstable_cache(
            cp.compare_at_price AS compare_at,
            cp.shipping_cost AS shipping_cost,
            COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
+           (ev.attributes->>'stock_quantity')::int AS stock_quantity,
            es.barcode AS barcode,
            COALESCE(ci.metadata->>'cj_pid', ci.metadata->>'family_key') AS family_key,
            ROW_NUMBER() OVER (
@@ -102,7 +108,7 @@ export const getGoogleFeedItems = unstable_cache(
            AND COALESCE(cp.price, es.unit_price) > 0
        )
        SELECT i.id::text AS id, i.slug, i.name, i.brand, i.description, i.short_description,
-              i.price, i.compare_at, i.shipping_cost, i.in_stock, i.barcode,
+              i.price, i.compare_at, i.shipping_cost, i.in_stock, i.stock_quantity, i.barcode,
               i.family_key,
               (SELECT m.url FROM commerce_product_media m
                 WHERE m.catalog_item_id = i.id
@@ -136,6 +142,10 @@ export const getGoogleFeedItems = unstable_cache(
         compareAt: r.compare_at != null ? Number(r.compare_at) : null,
         shippingCost: r.shipping_cost != null ? Number(r.shipping_cost) : null,
         inStock: r.in_stock !== false,
+        stockQuantity:
+          r.stock_quantity != null && Number.isFinite(Number(r.stock_quantity))
+            ? Math.max(0, Math.trunc(Number(r.stock_quantity)))
+            : null,
         image,
         // Every media URL except the primary (order preserved).
         additionalImages: allImages.filter((u) => u !== image),
@@ -179,6 +189,12 @@ function itemXml(item: GoogleFeedItem): string {
   ]
   if (item.image) lines.push(`      <g:image_link>${xmlEscape(item.image)}</g:image_link>`)
   lines.push(`      <g:availability>${item.inStock ? "in_stock" : "out_of_stock"}</g:availability>`)
+  // The count itself, when the catalog holds one (Merchant Center asks
+  // for it on every product; a missing count is what kept the catalog
+  // unpublished). Omitted only when no count has ever been recorded.
+  if (item.stockQuantity != null) {
+    lines.push(`      <g:quantity>${item.stockQuantity}</g:quantity>`)
+  }
   if (onSale) {
     lines.push(`      <g:price>${money(item.compareAt as number)}</g:price>`)
     lines.push(`      <g:sale_price>${money(item.price)}</g:sale_price>`)

@@ -612,7 +612,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navButtonClass = (isActive: boolean) =>
     cn(
-      'group/item relative w-full flex items-center rounded-md text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
+      'group/item relative w-full flex items-center rounded-lg text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
       isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2',
       isActive
         ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
@@ -624,7 +624,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // parent/child pattern: header label + indented child rows).
   const customerLinkClass = (isActive: boolean, isChild: boolean) =>
     cn(
-      'group/item relative flex w-full items-center rounded-md text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
+      'group/item relative flex w-full items-center rounded-lg text-[13px] leading-none transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar',
       isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2',
       !isCollapsed && isChild && 'pl-9',
       isActive
@@ -646,26 +646,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <aside
           className={cn(
             'fixed top-0 bottom-0 left-0 z-50 flex flex-col flex-shrink-0 h-screen overflow-hidden select-none bg-sidebar text-sidebar-foreground transition-[width,transform] duration-200 ease-in-out',
-            mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0',
-            isCollapsed ? 'lg:w-16' : 'lg:w-64'
+            mobileOpen ? 'translate-x-0 w-60' : '-translate-x-full lg:translate-x-0',
+            isCollapsed ? 'lg:w-16' : 'lg:w-60'
           )}
         >
           {/* Brand Header — sticky at top. Subtitle is per-variant so each
               door has its own identity (not the generic "Service Portal"). */}
           <div
             className={cn(
-              'sticky top-0 z-10 flex items-center justify-between flex-shrink-0 bg-sidebar/95 backdrop-blur-sm',
-              isCollapsed ? 'flex-col gap-2 p-3' : 'p-3.5'
+              'sticky top-0 z-10 flex items-center justify-between flex-shrink-0 border-b border-sidebar-border bg-sidebar',
+              isCollapsed ? 'flex-col gap-2 px-3 h-14' : 'h-14 px-5'
             )}
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="size-4 text-brand-foreground">
-                <PawPrint className="h-4 w-4" />
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/icons/icon-512.png"
+                alt="All About Pawz"
+                className="h-9 w-9 shrink-0 rounded-full object-contain"
+              />
               {!isCollapsed && (
                 <div className="min-w-0">
-                  <h1 className="truncate font-bar text-sm font-semibold leading-none tracking-tight text-sidebar-foreground">
-                    All About Pawz
+                  <h1 className="truncate font-bar text-[15px] font-semibold leading-none tracking-tight text-sidebar-foreground">
+                    all about pawz
                   </h1>
                   <p className="mt-1 text-[10px] font-medium text-sidebar-foreground/60">
                     {config.subtitle}
@@ -677,7 +680,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={onCloseMobile}
               type="button"
               aria-label="Close Mobile Navigation"
-              className="lg:hidden inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground cursor-pointer"
+              className="lg:hidden inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -689,7 +692,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               children always visible and indented).
               admin/groomer/seller/lms: the section-id groups exactly as
               before — collapsible categories, store-driven active state. */}
-          <nav className="custom-scrollbar flex-1 overflow-y-auto py-2 text-sidebar-foreground">
+          <nav className="custom-scrollbar flex-1 overflow-y-auto py-1 text-sidebar-foreground">
             {variant === 'customer'
               ? CUSTOMER_NAV.map((block, bIdx) => {
                   const isChild = Boolean(block.category);
@@ -837,7 +840,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       !isCollapsed &&
                       item.children &&
                       item.children.length > 0 ? (
-                        <ul className="mt-0.5 space-y-0.5">
+                        <ul className="mt-0.5 space-y-0.5 ml-4 border-l border-sidebar-border">
                           {item.children.map((child) => {
                             const childActive =
                               !child.href.includes('#') &&
@@ -849,7 +852,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   <span
                                     title={lockedReason}
                                     aria-disabled="true"
-                                    className="flex w-full cursor-not-allowed items-center rounded-md py-1.5 pr-3 pl-9 text-[12px] leading-none text-sidebar-foreground/40"
+                                    className="flex w-full cursor-not-allowed items-center rounded-lg py-[6px] pr-3 pl-3 text-[13px] leading-none text-sidebar-foreground/40"
                                   >
                                     {child.label}
                                   </span>
@@ -859,7 +862,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     onClick={onCloseMobile}
                                     aria-current={childActive ? 'page' : undefined}
                                     className={cn(
-                                      'flex w-full items-center rounded-md py-1.5 pr-3 pl-9 text-[12px] leading-none transition-colors duration-150',
+                                      'flex w-full items-center rounded-lg py-[6px] pr-3 pl-3 text-[13px] leading-none transition-colors duration-150',
                                       childActive
                                         ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
                                         : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground'

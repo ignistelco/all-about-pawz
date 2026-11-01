@@ -910,10 +910,10 @@ async function forwardDisputeEvidenceToStripe(job: {
           "This order wasn't charged through Stripe, so there is no Stripe dispute to receive evidence — your response is on file with the platform.",
       };
     }
-    const charges = await stripe.charges.list({ payment_intent: pi, limit: 1 });
-    const charge = charges.data[0];
-    const disputeId =
-      typeof charge?.dispute === "string" ? charge.dispute : charge?.dispute?.id;
+    // The current Stripe API no longer embeds the dispute on the
+    // Charge object — disputes are listed by payment intent instead.
+    const disputes = await stripe.disputes.list({ payment_intent: pi, limit: 1 });
+    const disputeId = disputes.data[0]?.id;
     if (!disputeId) {
       return {
         status: "no_stripe_dispute",
@@ -1183,9 +1183,18 @@ export async function PATCH(req: NextRequest) {
     // Dispute responses only: forward the evidence to the Stripe
     // dispute (B6.5) and record the outcome ON the case, so the seller
     // and the desk can both see whether Stripe has the evidence.
-    if (disputeForwardJob) {
-      const forward = await forwardDisputeEvidenceToStripe(disputeForwardJob);
-      const job = disputeForwardJob;
+    // disputeForwardJob is assigned inside the withPg callback above;
+    // TS cannot narrow a closure-assigned variable, so read it through
+    // an explicitly typed local (the assignment has happened — withPg
+    // resolved before this point).
+    const job = disputeForwardJob as {
+      disputeId: string;
+      orderId: string | null;
+      notes: string;
+      evidenceUrl: string;
+    } | null;
+    if (job) {
+      const forward = await forwardDisputeEvidenceToStripe(job);
       await withPg(async (c) => {
         const sellerId = await authedSeller(c, tenant, email);
         if (!sellerId) return;

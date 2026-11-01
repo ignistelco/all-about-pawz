@@ -98,7 +98,7 @@ function RemediationPlans({
     }
   }
 
-  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
 
   return (
     <div className="rounded-xl border bg-card p-5">
@@ -110,13 +110,13 @@ function RemediationPlans({
           <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Submit a remediation plan
           </button>
         )}
       </div>
-      {notice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {plans.length === 0 && !showForm ? (
         <p className="mt-2 text-sm text-muted-foreground">
           No remediation plans on your record. If a KPI slips or a violation lands, you can submit
@@ -194,7 +194,7 @@ function RemediationPlans({
               type="button"
               onClick={submit}
               disabled={busy || !requirements.trim() || !deadline}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Submit plan
@@ -202,7 +202,7 @@ function RemediationPlans({
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
               Cancel
             </button>

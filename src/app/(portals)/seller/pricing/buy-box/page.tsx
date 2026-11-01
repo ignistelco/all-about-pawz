@@ -76,7 +76,7 @@ export default function BuyBoxPage() {
         title="Buy Box"
         description="Your offers as the buy box evaluates them: price, listing state, and your standing against every other offer for the same SKU."
       />
-      {notice && <p className="rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {loading ? (
         <SellerLoading />
       ) : error || !data ? (
@@ -121,7 +121,7 @@ export default function BuyBoxPage() {
                     type="button"
                     onClick={() => matchLowest(r)}
                     disabled={busyId === String(r.id)}
-                    className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    className="rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
                     {busyId === String(r.id) ? "Matching…" : `Match lowest (${fmtCents(lowest)})`}
                   </button>

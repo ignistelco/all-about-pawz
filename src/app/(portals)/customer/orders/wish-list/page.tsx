@@ -113,7 +113,7 @@ export default function WishListPage() {
                             setAddedId(p.id);
                             setTimeout(() => setAddedId((cur) => (cur === p.id ? null : cur)), 1800);
                           }}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[11px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-[11px] font-bold uppercase tracking-wide text-brand-teal transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {addedId === p.id ? <><Check className="size-3.5" /> Added</> : 'Add to Bag'}
                         </button>

@@ -44,9 +44,9 @@ function money(cents: number) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-gray-200 px-4 py-3">
-      <div className="text-xs uppercase tracking-wide text-gray-400">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-gray-900">{value}</div>
+    <div className="rounded-lg border border-neutral-200 px-4 py-3">
+      <div className="text-xs uppercase tracking-wide text-neutral-400">{label}</div>
+      <div className="mt-1 text-lg font-semibold text-neutral-900">{value}</div>
     </div>
   );
 }
@@ -73,8 +73,8 @@ export default function VetEarningsPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Earnings</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Earnings</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         Computed from your consults, charges, and payouts — nothing here is a
         stored counter.
       </p>
@@ -84,11 +84,11 @@ export default function VetEarningsPage() {
           {error}
         </div>
       ) : !earnings ? (
-        <p className="mt-6 text-sm text-gray-500">Loading…</p>
+        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
       ) : (
         <>
           {earnings.sessions.consults === 0 ? (
-            <p className="mt-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            <p className="mt-6 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
               No consults yet, so no earnings yet. When a consult completes and
               its charge records, the split appears here.
             </p>
@@ -117,10 +117,10 @@ export default function VetEarningsPage() {
 
           {earnings.monthly.length > 0 ? (
             <>
-              <h2 className="mt-8 text-base font-semibold text-gray-900">By month</h2>
-              <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+              <h2 className="mt-8 text-base font-semibold text-neutral-900">By month</h2>
+              <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
                 {earnings.monthly.map((m) => (
-                  <li key={m.month} className="flex justify-between px-4 py-2 text-gray-700">
+                  <li key={m.month} className="flex justify-between px-4 py-2 text-neutral-700">
                     <span>{m.month}</span>
                     <span>
                       earned {money(m.earnedCents)} · paid out {money(m.paidOutCents)}
@@ -131,21 +131,21 @@ export default function VetEarningsPage() {
             </>
           ) : null}
 
-          <h2 className="mt-8 text-base font-semibold text-gray-900">Payouts</h2>
+          <h2 className="mt-8 text-base font-semibold text-neutral-900">Payouts</h2>
           {payouts.length === 0 ? (
-            <p className="mt-3 text-sm text-gray-500">
+            <p className="mt-3 text-sm text-neutral-500">
               No payouts recorded. Payouts are released by the platform on the
               schedule shown on each payout once a charge settles.
             </p>
           ) : (
-            <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+            <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
               {payouts.map((p) => (
-                <li key={p.id} className="flex justify-between px-4 py-3 text-gray-700">
+                <li key={p.id} className="flex justify-between px-4 py-3 text-neutral-700">
                   <span>
                     {money(p.amountCents)} {p.currency.toUpperCase()} · {p.status}
                     {p.frozenAt ? ' · frozen' : ''}
                   </span>
-                  <span className="text-gray-500">
+                  <span className="text-neutral-500">
                     release {new Date(p.scheduledReleaseAt).toLocaleDateString()}
                     {p.releaseDue ? ' · due' : ''}
                   </span>

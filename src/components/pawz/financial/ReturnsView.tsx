@@ -217,7 +217,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
             <input
               type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search RMA #, order #, customer..."
-              className="w-full h-8 pl-8 pr-3 text-[13px] bg-card border border-border text-foreground placeholder-gray-400 focus:outline-none"
+              className="w-full h-8 pl-8 pr-3 text-[13px] bg-card border border-border text-foreground placeholder-neutral-400 focus:outline-none"
             />
           </div>
         </div>

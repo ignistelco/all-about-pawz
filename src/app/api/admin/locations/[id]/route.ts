@@ -8,10 +8,10 @@ import { withPg } from "@/lib/crm/enterprise";
  * DELETE -> remove a location (blocked when it is the tenant's only primary).
  */
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireAdminApi();
   if (gate) return gate;
-  const id = params.id;
+  const { id } = await params;
 
   let body: any = {};
   try {
@@ -79,10 +79,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireAdminApi();
   if (gate) return gate;
-  const id = params.id;
+  const { id } = await params;
 
   try {
     const data = await withPg(async (client) => {

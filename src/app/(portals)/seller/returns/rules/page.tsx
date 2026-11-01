@@ -49,7 +49,7 @@ function RuleSection({ section, rules, onAdd, onToggle, onDelete, busyId }: {
         {section.key !== "__other" && (
           <button
             onClick={() => onAdd(section.key)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
             <Plus className="h-4 w-4" /> Add rule
           </button>
@@ -59,7 +59,7 @@ function RuleSection({ section, rules, onAdd, onToggle, onDelete, busyId }: {
         {mine.length === 0 ? (
           <p className="text-sm text-muted-foreground">No {section.title.toLowerCase()} rules yet.</p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-lg border">
             {mine.map((r: any, i: number) => (
               <li key={field(r, "id") + i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className={r.is_active === false ? "text-muted-foreground" : ""}>
@@ -75,14 +75,14 @@ function RuleSection({ section, rules, onAdd, onToggle, onDelete, busyId }: {
                   <button
                     onClick={() => onToggle(r)}
                     disabled={busyId !== null}
-                    className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                    className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                   >
                     {busyId === field(r, "id") ? "Working…" : r.is_active === false ? "Activate" : "Deactivate"}
                   </button>
                   <button
                     onClick={() => onDelete(r)}
                     disabled={busyId !== null}
-                    className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                    className="rounded-lg border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
                   >
                     Delete
                   </button>
@@ -218,7 +218,7 @@ export default function ReturnRulesPage() {
       />
 
       {notice && (
-        <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm text-muted-foreground">{notice}</p>
+        <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm text-muted-foreground">{notice}</p>
       )}
 
       {loading ? (
@@ -280,7 +280,7 @@ export default function ReturnRulesPage() {
               <select
                 value={exListingId}
                 onChange={(e) => setExListingId(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="">Shop-wide request — no specific listing</option>
                 {listings.map((l) => (
@@ -296,7 +296,7 @@ export default function ReturnRulesPage() {
                 value={exReason}
                 onChange={(e) => setExReason(e.target.value)}
                 rows={3}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 placeholder="e.g. Live reptiles can't be re-shipped safely once delivered — asking to exempt them from the 30-day return window."
               />
             </label>
@@ -304,14 +304,14 @@ export default function ReturnRulesPage() {
               <button
                 onClick={requestExemption}
                 disabled={exSaving || !exReason.trim()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {exSaving && <Loader2 className="h-4 w-4 animate-spin" />} Request exemption
               </button>
             </div>
           </div>
           {data.exemption_requests.length > 0 && (
-            <ul className="mt-4 divide-y rounded-md border">
+            <ul className="mt-4 divide-y rounded-lg border">
               {data.exemption_requests.map((x: any) => (
                 <li key={String(x.id)} className="px-4 py-2.5 text-sm">
                   <span className="font-medium capitalize">{String(x.status || "pending").replace(/_/g, " ")}</span>
@@ -342,7 +342,7 @@ export default function ReturnRulesPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Keep items under $10"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               />
             </label>
             {addingType === "item_level" && (
@@ -351,7 +351,7 @@ export default function ReturnRulesPage() {
                 <select
                   value={listingId}
                   onChange={(e) => setListingId(e.target.value)}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="">Choose a listing…</option>
                   {listings.map((l) => (
@@ -375,7 +375,7 @@ export default function ReturnRulesPage() {
                   value={maxAmount}
                   onChange={(e) => setMaxAmount(e.target.value)}
                   placeholder="e.g. 10.00"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 />
               </label>
             )}
@@ -385,20 +385,20 @@ export default function ReturnRulesPage() {
                 value={ruleNote}
                 onChange={(e) => setRuleNote(e.target.value)}
                 placeholder="e.g. Final sale — no returns"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               />
             </label>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setAddingType(null)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
               >
                 Cancel
               </button>
               <button
                 onClick={save}
                 disabled={saving || !name.trim() || (addingType === "item_level" && !listingId)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save rule
               </button>

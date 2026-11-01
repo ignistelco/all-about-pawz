@@ -55,7 +55,7 @@ export function PolicyAcceptanceProvider({ children }: { children: ReactNode }) 
   return (
     <PolicyAcceptanceContext.Provider value={{ data, busyId, accept }}>
       {notice && (
-        <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+        <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -97,7 +97,7 @@ export function PolicyAcceptance({ slug, title }: { slug: string; title: string 
           type="button"
           disabled={ctx.busyId === policyId}
           onClick={() => void ctx.accept(policyId, title)}
-          className="ml-auto rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="ml-auto rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {ctx.busyId === policyId ? "Recording…" : "Accept policy"}
         </button>

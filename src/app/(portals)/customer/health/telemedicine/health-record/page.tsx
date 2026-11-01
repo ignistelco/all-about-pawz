@@ -252,13 +252,13 @@ export default function HealthRecordPage() {
                   <div className="flex shrink-0 gap-2 text-xs">
                     <button
                       onClick={() => toggleMed(m)}
-                      className="rounded-md border border-border px-2 py-1 hover:bg-muted"
+                      className="rounded-lg border border-border px-2 py-1 hover:bg-muted"
                     >
                       {m.isActive ? 'Mark stopped' : 'Resume'}
                     </button>
                     <button
                       onClick={() => removeMed(m)}
-                      className="rounded-md border border-border px-2 py-1 text-red-600 hover:bg-red-50"
+                      className="rounded-lg border border-border px-2 py-1 text-red-600 hover:bg-red-50"
                     >
                       Delete
                     </button>
@@ -361,7 +361,7 @@ export default function HealthRecordPage() {
                   </div>
                   <button
                     onClick={() => removeAllergy(a)}
-                    className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                    className="shrink-0 rounded-lg border border-border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
                   >
                     Delete
                   </button>

@@ -141,7 +141,7 @@ export default function MethodsPage() {
           type="button"
           onClick={() => setDefault(m)}
           disabled={busyId === String(m.id)}
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {busyId === String(m.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           Set as default
@@ -153,7 +153,7 @@ export default function MethodsPage() {
     )
   }
 
-  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
 
   return (
     <div>
@@ -161,7 +161,7 @@ export default function MethodsPage() {
         title="Payment Methods"
         description="How you receive payouts. At least one payout method is required."
       />
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {actionError && <p className="mb-4 text-sm text-destructive">{actionError}</p>}
       <div className="mb-6">
         <SellerConnectPanel returnTo="methods" />
@@ -182,7 +182,7 @@ export default function MethodsPage() {
                   <button
                     type="button"
                     onClick={() => setShowBankForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                   >
                     <Plus className="h-4 w-4" /> {rows.length > 0 ? "Update bank account" : "Add bank account"}
                   </button>
@@ -220,7 +220,7 @@ export default function MethodsPage() {
                       type="button"
                       onClick={saveBank}
                       disabled={bankBusy || !bankName.trim() || accountLast4.length !== 4}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                     >
                       {bankBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                       Save bank account
@@ -228,7 +228,7 @@ export default function MethodsPage() {
                     <button
                       type="button"
                       onClick={() => setShowBankForm(false)}
-                      className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                      className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
                     >
                       Cancel
                     </button>

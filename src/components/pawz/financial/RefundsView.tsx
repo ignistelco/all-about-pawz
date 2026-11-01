@@ -438,7 +438,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
+                className="w-full bg-background border border-input rounded-lg pl-9 pr-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
                 placeholder="Search dispute ID, customer, acquirer ARN..."
                 type="text"
               />
@@ -499,7 +499,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
             <button
               onClick={syncDisputes}
               disabled={syncBusy}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50"
             >
               <span>{syncBusy ? 'Syncing…' : 'Sync Stripe Disputes'}</span>
             </button>
@@ -507,7 +507,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               onClick={() => {
                 setShowIssueModal(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Initiate Internal Refund</span>
             </button>
@@ -529,7 +529,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <select
                 value={policy.policy_mode}
                 onChange={(e) => setPolicy((p) => ({ ...p, policy_mode: e.target.value }))}
-                className="w-full max-w-xs bg-card border border-input rounded-md px-3 h-9 text-[13px]"
+                className="w-full max-w-xs bg-card border border-input rounded-lg px-3 h-9 text-[13px]"
               >
                 <option value="strict">Strict — no refunds on no-shows inside the window</option>
                 <option value="standard">Standard — manager approval for exceptions</option>
@@ -541,7 +541,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <input
                 value={policy.no_show_window_hours}
                 onChange={(e) => setPolicy((p) => ({ ...p, no_show_window_hours: e.target.value.replace(/[^0-9]/g, '') }))}
-                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+                className="w-28 bg-background border border-input rounded-lg px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
               />
             </div>
             <div>
@@ -549,7 +549,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <input
                 value={policy.chargeback_fee_cents}
                 onChange={(e) => setPolicy((p) => ({ ...p, chargeback_fee_cents: e.target.value.replace(/[^0-9]/g, '') }))}
-                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+                className="w-28 bg-background border border-input rounded-lg px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
               />
             </div>
             <div>
@@ -557,13 +557,13 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <input
                 value={policy.approval_required_above_cents}
                 onChange={(e) => setPolicy((p) => ({ ...p, approval_required_above_cents: e.target.value.replace(/[^0-9]/g, '') }))}
-                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+                className="w-28 bg-background border border-input rounded-lg px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
               />
             </div>
             <button
               onClick={savePolicy}
               disabled={policyBusy}
-              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
             >
               {policyBusy ? 'SAVING…' : 'SAVE REFUND POLICIES'}
             </button>
@@ -752,7 +752,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                     onChange={(e) => setEvidenceNotes(e.target.value)}
                     rows={4}
                     placeholder="e.g. Groom completed 2026-10-10 11:00, signed intake on file, 24h cancellation policy acknowledged at booking."
-                    className="w-full bg-card border border-input rounded-md px-3 py-2 text-[12px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full bg-card border border-input rounded-lg px-3 py-2 text-[12px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
 
@@ -761,14 +761,14 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                   <button
                     onClick={handleAcceptDispute}
                     disabled={!!actionBusy || selectedDispute.kind !== 'dispute'}
-                    className="border border-border bg-card hover:bg-destructive/5 hover:text-destructive px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
+                    className="border border-border bg-card hover:bg-destructive/5 hover:text-destructive px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Accept' ? 'WORKING…' : 'ACCEPT DISPUTE (CONCEDE)'}
                   </button>
                   <button
                     onClick={handleRebut}
                     disabled={!!actionBusy || selectedDispute.kind !== 'dispute'}
-                    className="border border-border bg-primary text-primary-foreground hover:bg-muted/40 hover:text-foreground px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
+                    className="border border-border bg-primary text-primary-foreground hover:bg-muted/40 hover:text-foreground px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Rebuttal' ? 'WORKING…' : 'SUBMIT REBUTTAL'}
                   </button>
@@ -781,7 +781,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                   <button
                     disabled={!!actionBusy || selectedDispute.kind !== 'refund'}
                     onClick={() => selectedDispute && runRefundAction('Approve', selectedDispute.id, () => approveRefund.mutateAsync({ refund_id: selectedDispute.uuid }))}
-                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Approve' ? 'WORKING…' : 'APPROVE REFUND'}
                   </button>
@@ -792,7 +792,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                       const reason = window.prompt('Rejection reason:', 'Duplicate request') || 'Rejected';
                       runRefundAction('Reject', selectedDispute.id, () => rejectRefund.mutateAsync({ refund_id: selectedDispute.uuid, reason }));
                     }}
-                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Reject' ? 'WORKING…' : 'REJECT REFUND'}
                   </button>
@@ -803,7 +803,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                       const notes = window.prompt('Dispute notes:', '') || '';
                       runRefundAction('Dispute', selectedDispute.id, () => disputeRefund.mutateAsync({ refund_id: selectedDispute.uuid, notes }));
                     }}
-                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Dispute' ? 'WORKING…' : 'OPEN DISPUTE'}
                   </button>
@@ -850,7 +850,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                   });
                   if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
                 }}
-                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-lg cursor-pointer"
               >Print</button>
             </div>
           </div>
@@ -881,12 +881,12 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               )}
               <div>
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">TARGET INVOICE / TXN REFERENCE //*</label>
-                <input value={formTxn} onChange={(e) => setFormTxn(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="e.g. TXN-901842" />
+                <input value={formTxn} onChange={(e) => setFormTxn(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg" type="text" placeholder="e.g. TXN-901842" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">REFUND REASON CATEGORY //*</label>
-                  <select value={formReason} onChange={(e) => setFormReason(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md">
+                  <select value={formReason} onChange={(e) => setFormReason(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg">
                     <option value="requested_by_customer">01 // CUSTOMER SATISFACTION REFUND</option>
                     <option value="duplicate">04 // DUPLICATE TXN REVERSION</option>
                     <option value="fraudulent">10 // FRAUDULENT</option>
@@ -894,7 +894,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                 </div>
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">REVERSAL AMOUNT ($USD) //*</label>
-                  <input value={formAmount} onChange={(e) => setFormAmount(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="50.00" />
+                  <input value={formAmount} onChange={(e) => setFormAmount(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg" type="text" placeholder="50.00" />
                 </div>
               </div>
               <div>
@@ -918,21 +918,21 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               {formPayout === 'store_credit' && (
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">CUSTOMER ID (UUID) FOR THE STORE CREDIT</label>
-                  <input value={formCustomerId} onChange={(e) => setFormCustomerId(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="Optional — leave blank for an unassigned credit" />
+                  <input value={formCustomerId} onChange={(e) => setFormCustomerId(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-lg" type="text" placeholder="Optional — leave blank for an unassigned credit" />
                 </div>
               )}
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex items-center justify-between">
               <button 
                 onClick={() => setShowIssueModal(false)}
-                className="border border-border bg-card hover:bg-muted px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer"
+                className="border border-border bg-card hover:bg-muted px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-lg cursor-pointer"
               >
                 ABORT
               </button>
               <button
                 onClick={submitRefund}
                 disabled={submitting}
-                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-lg cursor-pointer disabled:opacity-50"
               >
                 {submitting ? 'PROCESSING…' : 'AUTHORIZE REFUND'}
               </button>

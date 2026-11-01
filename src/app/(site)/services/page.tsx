@@ -39,7 +39,7 @@ export default function ServicesPage() {
             <p className="mt-4 max-w-[290px] text-[12px] leading-[1.75] text-on-dark-muted">
               From breed-specific haircuts to relaxing spa baths, we offer a full range of grooming services tailored to your dog&apos;s unique needs.
             </p>
-            <Link href="/book" className="btn-gold mt-6">BOOK APPOINTMENT</Link>
+            <Link href="/book/appointment" className="btn-gold mt-6">BOOK APPOINTMENT</Link>
           </div>
           <FeaturedServicesGrid />
         </div>

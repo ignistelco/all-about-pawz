@@ -100,7 +100,7 @@ export default function CatalogMediaPage() {
     }
   }
 
-  const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
+  const inputCls = "w-full rounded-lg border bg-background px-3 py-2 text-sm"
 
   return (
     <div className="space-y-6">
@@ -149,12 +149,12 @@ export default function CatalogMediaPage() {
             listing editor.
           </p>
         )}
-        {notice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+        {notice && <p className="mt-3 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
         <button
           type="button"
           onClick={add}
           disabled={saving || !productId || !url.trim()}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           <Plus className="h-4 w-4" /> {saving ? "Adding…" : "Add media"}
         </button>
@@ -191,7 +191,7 @@ export default function CatalogMediaPage() {
                     <button
                       type="button"
                       onClick={() => setPrimary(m)}
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                      className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted"
                     >
                       <Star className="h-3 w-3" /> Set primary
                     </button>
@@ -199,7 +199,7 @@ export default function CatalogMediaPage() {
                   <button
                     type="button"
                     onClick={() => remove(m)}
-                    className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
+                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
                   >
                     <Trash2 className="h-3 w-3" /> Remove
                   </button>

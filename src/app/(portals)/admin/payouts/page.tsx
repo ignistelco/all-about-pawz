@@ -28,8 +28,8 @@ const STATUS_STYLES: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800',
   on_hold: 'bg-orange-100 text-orange-800',
   failed: 'bg-red-100 text-red-700',
-  paid: 'bg-stone-200 text-stone-700',
-  cancelled: 'bg-stone-200 text-stone-500',
+  paid: 'bg-neutral-200 text-neutral-700',
+  cancelled: 'bg-neutral-200 text-neutral-500',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -53,7 +53,7 @@ function fmtDate(v: string | null): string {
 
 function StatusBadge({ status }: { status: string }) {
   return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLES[status] || 'bg-stone-100 text-stone-600'}`}>
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLES[status] || 'bg-neutral-100 text-neutral-600'}`}>
       {STATUS_LABELS[status] || status}
     </span>
   );
@@ -188,7 +188,7 @@ export default function PayoutsPage() {
   };
 
   const rowActions = (p: Payout) => {
-    const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted disabled:opacity-50';
+    const btn = 'rounded-lg border px-2 py-1 text-[12px] font-medium hover:bg-muted disabled:opacity-50';
     const busy = acting === p.id;
     return (
       <div className="flex flex-wrap gap-1.5">
@@ -280,7 +280,7 @@ export default function PayoutsPage() {
           <button
             onClick={runAccrual}
             disabled={running}
-            className="rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
+            className="rounded-lg border border-border bg-card px-3 py-2 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
           >
             {running ? 'Running…' : 'Accrue delivered earnings'}
           </button>
@@ -289,12 +289,12 @@ export default function PayoutsPage() {
               type="month"
               value={stmtMonth}
               onChange={(e) => setStmtMonth(e.target.value)}
-              className="rounded-md border border-border bg-background px-2 py-1.5 text-[12px]"
+              className="rounded-lg border border-border bg-background px-2 py-1.5 text-[12px]"
             />
             <button
               onClick={generateStatements}
               disabled={running || !stmtMonth}
-              className="rounded-md border px-3 py-2 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+              className="rounded-lg border px-3 py-2 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
             >
               Generate statements
             </button>

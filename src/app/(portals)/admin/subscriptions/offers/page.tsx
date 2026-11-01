@@ -167,10 +167,10 @@ export default function AdminSubscriptionOffersPage() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
       )}
       {notice && (
-        <div className="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">{notice}</div>
+        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">{notice}</div>
       )}
 
       <section>
@@ -183,7 +183,7 @@ export default function AdminSubscriptionOffersPage() {
             activated, every My Account catalog reads empty.
           </p>
         ) : (
-          <ul className="mt-3 divide-y rounded-md border">
+          <ul className="mt-3 divide-y rounded-lg border">
             {offers.map((offer) => (
               <li key={offer.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div>
@@ -210,7 +210,7 @@ export default function AdminSubscriptionOffersPage() {
         )}
       </section>
 
-      <section className="rounded-md border p-4">
+      <section className="rounded-lg border p-4">
         <h2 className="text-lg font-semibold">{editingId ? 'Edit offer' : 'New offer'}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
@@ -226,7 +226,7 @@ export default function AdminSubscriptionOffersPage() {
             <Label htmlFor="sub-category">Category</Label>
             <select
               id="sub-category"
-              className="mt-1 block h-9 w-full rounded-md border bg-background px-3 text-sm"
+              className="mt-1 block h-9 w-full rounded-lg border bg-background px-3 text-sm"
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value })}
             >
@@ -249,7 +249,7 @@ export default function AdminSubscriptionOffersPage() {
             <Label htmlFor="sub-cadence">Cadence</Label>
             <select
               id="sub-cadence"
-              className="mt-1 block h-9 w-full rounded-md border bg-background px-3 text-sm"
+              className="mt-1 block h-9 w-full rounded-lg border bg-background px-3 text-sm"
               value={form.cadence}
               onChange={(e) => setForm({ ...form, cadence: e.target.value })}
             >

@@ -74,7 +74,7 @@ function fmtTime(ts: string): string {
 }
 
 const inputCls =
-  'bg-background border border-input rounded-md px-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring w-full';
+  'bg-background border border-input rounded-lg px-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring w-full';
 
 export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) => {
   const [staffList, setStaffList] = useState<StaffRow[]>([]);
@@ -219,7 +219,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
             <button
               onClick={buildSchedule}
               disabled={actionBusy || !today}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-muted h-9 px-3.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-muted h-9 px-3.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50"
             >
               <CalendarPlus className="size-4" />
               Build Schedule (7 Days)
@@ -227,7 +227,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
           )}
           <button
             onClick={() => setShowAddForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             {showAddForm ? <X className="size-4" /> : <Plus className="size-4" />}
             Add Team Member
@@ -252,7 +252,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
               <input aria-label="Last name" placeholder="Last name *" value={addForm.last_name} onChange={(e) => setAddForm({ ...addForm, last_name: e.target.value })} className={inputCls} />
               <input aria-label="Email" placeholder="Email" type="email" value={addForm.email} onChange={(e) => setAddForm({ ...addForm, email: e.target.value })} className={inputCls} />
               <input aria-label="Role" placeholder="Role (e.g. groomer)" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} className={inputCls} />
-              <button onClick={submitAddMember} disabled={actionBusy} className="inline-flex items-center justify-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium disabled:opacity-50">
+              <button onClick={submitAddMember} disabled={actionBusy} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium disabled:opacity-50">
                 {actionBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add Member
               </button>
             </div>
@@ -274,7 +274,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by name or role..."
-                className="bg-background border border-input rounded-md pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
+                className="bg-background border border-input rounded-lg pl-8 pr-3 h-8 text-[12px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors w-64 max-w-full"
               />
             </div>
             <div className="relative inline-flex">
@@ -282,7 +282,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                 aria-label="Filter by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
-                className="appearance-none bg-background border border-input hover:border-primary/40 rounded-md pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="appearance-none bg-background border border-input hover:border-primary/40 rounded-lg pl-3 pr-8 h-8 text-[12px] font-medium text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {ROLE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -356,7 +356,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                   </span>
                 </div>
 
-                <div className="border border-border rounded-md p-3 space-y-2 text-[12px] bg-muted/30">
+                <div className="border border-border rounded-lg p-3 space-y-2 text-[12px] bg-muted/30">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-muted-foreground">
                       <Clock className="size-3.5" /> Shift Today
@@ -420,10 +420,10 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                           <input aria-label="End time" type="text" placeholder="17:00" value={assignForm.ends_at} onChange={(e) => setAssignForm({ ...assignForm, ends_at: e.target.value })} className={inputCls} />
                         </div>
                         <div className="flex gap-2">
-                          <button onClick={() => submitAssignShift(staff.id)} disabled={actionBusy} className="flex-1 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3 text-[12px] font-medium disabled:opacity-50">
+                          <button onClick={() => submitAssignShift(staff.id)} disabled={actionBusy} className="flex-1 inline-flex items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3 text-[12px] font-medium disabled:opacity-50">
                             Save Shift
                           </button>
-                          <button onClick={() => setAssignFor(null)} className="inline-flex items-center justify-center rounded-md border border-border h-8 px-3 text-[12px] font-medium">
+                          <button onClick={() => setAssignFor(null)} className="inline-flex items-center justify-center rounded-lg border border-border h-8 px-3 text-[12px] font-medium">
                             Cancel
                           </button>
                         </div>
@@ -431,7 +431,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                     ) : (
                       <button
                         onClick={() => { setAssignFor(staff.id); setAssignForm({ shift_date: today, starts_at: '09:00', ends_at: '17:00' }); }}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-border hover:bg-muted h-8 px-3 text-[12px] font-medium transition-colors"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-border hover:bg-muted h-8 px-3 text-[12px] font-medium transition-colors"
                       >
                         <Clock className="size-3.5" /> Assign Shift
                       </button>
@@ -452,7 +452,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
           ) : (
             <div className="space-y-2">
               {incidents.map((inc) => (
-                <div key={inc.id} className="border border-border rounded-md p-3 bg-muted/30">
+                <div key={inc.id} className="border border-border rounded-lg p-3 bg-muted/30">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[12px] font-semibold text-foreground">{inc.staff_name || 'Team member'}</span>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border border-border bg-background text-foreground uppercase tracking-wide">{inc.severity}</span>

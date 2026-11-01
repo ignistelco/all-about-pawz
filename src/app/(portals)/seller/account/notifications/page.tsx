@@ -168,7 +168,7 @@ export default function AccountNotificationsPage() {
 
       {storeMissing ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               Preference toggles are built and waiting on their database store
@@ -187,7 +187,7 @@ export default function AccountNotificationsPage() {
       ) : (
         <>
           {notice && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
               {notice}
             </div>
           )}
@@ -222,14 +222,14 @@ export default function AccountNotificationsPage() {
                   value={emailDraft}
                   onChange={(e) => setEmailDraft(e.target.value)}
                   placeholder={seller?.email ? String(seller.email) : "you@example.com"}
-                  className="w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
+                  className="w-full max-w-sm rounded-lg border bg-background px-3 py-2 text-sm"
                   aria-label="Notification email address"
                 />
                 <button
                   type="button"
                   onClick={saveEmail}
                   disabled={savingEmail || emailDraft.trim() === notifyEmail}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
                   {savingEmail ? "Saving…" : "Save"}
                 </button>

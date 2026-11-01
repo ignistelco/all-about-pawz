@@ -121,8 +121,8 @@ export default function SellerReviewQueuePage() {
         </div>
       </div>
 
-      {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-      {notice && <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">{notice}</div>}
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {notice && <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{notice}</div>}
 
       {loading ? (
         <p className="text-[13px] text-muted-foreground">Loading the three queues…</p>

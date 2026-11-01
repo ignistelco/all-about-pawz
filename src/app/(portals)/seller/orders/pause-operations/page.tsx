@@ -126,7 +126,7 @@ export default function PauseOperationsPage() {
 
         {notice && (
           <div
-            className={`flex items-start gap-2 rounded-md border p-3 text-sm ${
+            className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
               notice.kind === "ok"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
                 : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -149,7 +149,7 @@ export default function PauseOperationsPage() {
                 type="date"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               />
             </label>
             <label className="block">
@@ -158,7 +158,7 @@ export default function PauseOperationsPage() {
                 type="date"
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               />
             </label>
           </div>
@@ -171,7 +171,7 @@ export default function PauseOperationsPage() {
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={3}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
               placeholder="Anything to remember about this pause — pending orders, a contact while you're away…"
             />
           </label>
@@ -181,14 +181,14 @@ export default function PauseOperationsPage() {
                 <button
                   onClick={() => submit("resume")}
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   <Play className="h-4 w-4" /> {saving ? "Working…" : "Resume operations"}
                 </button>
                 <button
                   onClick={() => submit("pause")}
                   disabled={invalidRange || saving}
-                  className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                  className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
                 >
                   Update pause window
                 </button>
@@ -197,7 +197,7 @@ export default function PauseOperationsPage() {
               <button
                 onClick={() => submit("pause")}
                 disabled={invalidRange || saving}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 <Palmtree className="h-4 w-4" /> {saving ? "Working…" : "Pause operations"}
               </button>

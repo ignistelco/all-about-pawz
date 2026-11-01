@@ -31,7 +31,7 @@ type CarePackage = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900';
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
@@ -193,8 +193,8 @@ export default function VetListingsPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Listings &amp; packages</h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <h1 className="text-2xl font-semibold text-neutral-900">Listings &amp; packages</h1>
+      <p className="mt-1 text-sm text-neutral-500">
         The consult types you offer and the care packages you sell beside them.
         Active entries present on your public storefront. The consult fee itself
         is set by the platform — packages are your own offers on top of it.
@@ -206,10 +206,10 @@ export default function VetListingsPage() {
         </div>
       ) : null}
 
-      <h2 className="mt-10 text-base font-semibold text-gray-900">Service listings — consult types &amp; durations</h2>
-      <form onSubmit={addListing} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
+      <h2 className="mt-10 text-base font-semibold text-neutral-900">Service listings — consult types &amp; durations</h2>
+      <form onSubmit={addListing} className="mt-4 space-y-3 rounded-lg border border-neutral-200 p-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="block text-xs text-gray-500 sm:col-span-2">
+          <label className="block text-xs text-neutral-500 sm:col-span-2">
             Consult type
             <input
               className={inputCls}
@@ -219,7 +219,7 @@ export default function VetListingsPage() {
               required
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Duration (minutes)
             <input
               type="number"
@@ -233,7 +233,7 @@ export default function VetListingsPage() {
             />
           </label>
         </div>
-        <label className="block text-xs text-gray-500">
+        <label className="block text-xs text-neutral-500">
           Description (optional)
           <input
             className={inputCls}
@@ -252,17 +252,17 @@ export default function VetListingsPage() {
       </form>
 
       {listings === null ? (
-        <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        <p className="mt-3 text-sm text-neutral-500">Loading…</p>
       ) : listings.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        <p className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
           No listings yet. Add the first consult type above.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+        <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
           {listings.map((l) => (
             <li key={l.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-gray-700">
-                <span className="font-medium text-gray-900">{l.name}</span> · {l.durationMinutes} min
+              <span className="text-neutral-700">
+                <span className="font-medium text-neutral-900">{l.name}</span> · {l.durationMinutes} min
                 {l.description ? ` · ${l.description}` : ''}
                 {l.isActive ? '' : ' · paused'}
               </span>
@@ -270,14 +270,14 @@ export default function VetListingsPage() {
                 <button
                   onClick={() => toggleListing(l)}
                   disabled={busy}
-                  className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                  className="rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                 >
                   {l.isActive ? 'Pause' : 'Activate'}
                 </button>
                 <button
                   onClick={() => removeListing(l)}
                   disabled={busy}
-                  className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                  className="rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                 >
                   Remove
                 </button>
@@ -287,10 +287,10 @@ export default function VetListingsPage() {
         </ul>
       )}
 
-      <h2 className="mt-12 text-base font-semibold text-gray-900">Packages &amp; follow-up plans</h2>
-      <form onSubmit={addPackage} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4">
+      <h2 className="mt-12 text-base font-semibold text-neutral-900">Packages &amp; follow-up plans</h2>
+      <form onSubmit={addPackage} className="mt-4 space-y-3 rounded-lg border border-neutral-200 p-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Package name
             <input
               className={inputCls}
@@ -300,7 +300,7 @@ export default function VetListingsPage() {
               required
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Price (USD)
             <input
               type="number"
@@ -313,7 +313,7 @@ export default function VetListingsPage() {
               required
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Follow-up consults included
             <input
               type="number"
@@ -324,7 +324,7 @@ export default function VetListingsPage() {
               onChange={(e) => setPackageForm({ ...packageForm, followUpCount: e.target.value })}
             />
           </label>
-          <label className="block text-xs text-gray-500">
+          <label className="block text-xs text-neutral-500">
             Valid for (days, blank = no expiry)
             <input
               type="number"
@@ -336,7 +336,7 @@ export default function VetListingsPage() {
             />
           </label>
         </div>
-        <label className="block text-xs text-gray-500">
+        <label className="block text-xs text-neutral-500">
           What&apos;s included (optional)
           <input
             className={inputCls}
@@ -345,7 +345,7 @@ export default function VetListingsPage() {
             placeholder="Two follow-up video consults and message check-ins"
           />
         </label>
-        <label className="block text-xs text-gray-500">
+        <label className="block text-xs text-neutral-500">
           Description (optional)
           <input
             className={inputCls}
@@ -363,17 +363,17 @@ export default function VetListingsPage() {
       </form>
 
       {packages === null ? (
-        <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        <p className="mt-3 text-sm text-neutral-500">Loading…</p>
       ) : packages.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+        <p className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500">
           No packages yet. Add the first plan above.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+        <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 text-sm">
           {packages.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-gray-700">
-                <span className="font-medium text-gray-900">{p.name}</span> · {money(p.priceCents)}
+              <span className="text-neutral-700">
+                <span className="font-medium text-neutral-900">{p.name}</span> · {money(p.priceCents)}
                 {p.followUpCount > 0 ? ` · ${p.followUpCount} follow-up${p.followUpCount === 1 ? '' : 's'}` : ''}
                 {p.validityDays ? ` · valid ${p.validityDays} days` : ''}
                 {p.includes ? ` · ${p.includes}` : ''}
@@ -383,14 +383,14 @@ export default function VetListingsPage() {
                 <button
                   onClick={() => togglePackage(p)}
                   disabled={busy}
-                  className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                  className="rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                 >
                   {p.isActive ? 'Pause' : 'Activate'}
                 </button>
                 <button
                   onClick={() => removePackage(p)}
                   disabled={busy}
-                  className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 disabled:opacity-50"
+                  className="rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-600 disabled:opacity-50"
                 >
                   Remove
                 </button>

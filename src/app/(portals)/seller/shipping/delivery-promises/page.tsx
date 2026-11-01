@@ -84,9 +84,9 @@ export default function DeliveryPromisesPage() {
         description="The handling and transit times shown to customers at checkout."
       />
 
-      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {notice && <p className="mb-4 rounded-lg bg-muted px-4 py-2 text-sm">{notice}</p>}
       {defaultPromise && (
-        <p className="mb-4 rounded-md border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
+        <p className="mb-4 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
           Current default promise: delivered within {field(defaultPromise, "promised_days")} days
           {defaultPromise.region ? ` (${String(defaultPromise.region)})` : ""}. Saving below replaces it as the
           promise new orders are judged against.
@@ -102,7 +102,7 @@ export default function DeliveryPromisesPage() {
               min={0}
               value={handlingDays}
               onChange={(e) => setHandlingDays(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             />
           </label>
           <label className="block">
@@ -112,7 +112,7 @@ export default function DeliveryPromisesPage() {
               min={0}
               value={transitDays}
               onChange={(e) => setTransitDays(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
             />
           </label>
         </div>
@@ -121,7 +121,7 @@ export default function DeliveryPromisesPage() {
           <select
             value={region}
             onChange={(e) => setRegion(e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
           >
             <option value="">All regions — no specific market</option>
             {(data?.markets || []).map((m) => (
@@ -149,7 +149,7 @@ export default function DeliveryPromisesPage() {
         <button
           onClick={save}
           disabled={saving}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save promise
         </button>
@@ -185,7 +185,7 @@ export default function DeliveryPromisesPage() {
               <button
                 onClick={() => deletePromise(p)}
                 disabled={busyId !== null}
-                className="mt-3 rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                className="mt-3 rounded-lg border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
               >
                 {busyId === String(p.id) ? "Working…" : "Remove"}
               </button>

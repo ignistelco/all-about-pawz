@@ -38,7 +38,7 @@ export function PortalThemeApplier() {
     (async () => {
       try {
         const res = await fetch("/api/account/theme", { cache: "no-store" });
-        if (!res.ok) return; // signed out / unavailable → default gray
+        if (!res.ok) return; // signed out / unavailable → default white
         const json = await res.json().catch(() => ({}));
         if (!cancelled) apply(isPortalTheme(json?.theme) ? json.theme : null);
       } catch {

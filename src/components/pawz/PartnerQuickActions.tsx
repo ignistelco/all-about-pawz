@@ -168,7 +168,7 @@ export const PartnerQuickActions: React.FC<{ open: boolean; onClose: () => void 
               decision record — groomer activations, vet and pharmacy credentialing, seller feed items.
             </p>
           </div>
-          <button onClick={onClose} className="cursor-pointer rounded-md p-1 hover:bg-accent" aria-label="Close">
+          <button onClick={onClose} className="cursor-pointer rounded-lg p-1 hover:bg-accent" aria-label="Close">
             <X className="size-4" />
           </button>
         </div>
@@ -189,7 +189,7 @@ export const PartnerQuickActions: React.FC<{ open: boolean; onClose: () => void 
         </div>
 
         <div className="flex-1 overflow-y-auto p-4">
-          {msg && <p className="mb-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-[13px] text-foreground">{msg}</p>}
+          {msg && <p className="mb-3 rounded-lg border border-border bg-muted/50 px-3 py-2 text-[13px] text-foreground">{msg}</p>}
           {loading ? (
             <p className="flex items-center gap-2 py-8 justify-center text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading the queue…</p>
           ) : rows.length === 0 ? (

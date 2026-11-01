@@ -217,7 +217,7 @@ export default function PharmacyPayoutsPage() {
                 Per-Rx dispensing fee ($)
                 <input
                   required
-                  className="w-28 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-28 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={fee}
                   onChange={(e) => setFee(e.target.value)}
                   inputMode="decimal"
@@ -226,7 +226,7 @@ export default function PharmacyPayoutsPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Payment reference
                 <input
-                  className="w-48 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-48 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={externalRef}
                   onChange={(e) => setExternalRef(e.target.value)}
                   placeholder="ACH trace, check no…"
@@ -235,7 +235,7 @@ export default function PharmacyPayoutsPage() {
               <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
                 Note
                 <input
-                  className="w-56 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
+                  className="w-56 rounded-lg border border-border bg-background px-2 py-1.5 text-[13px] text-foreground"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
@@ -243,7 +243,7 @@ export default function PharmacyPayoutsPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-md bg-[#126e68] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#0e5a55] disabled:opacity-50"
+                className="rounded-lg bg-[#126e68] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#0e5a55] disabled:opacity-50"
               >
                 Record payout batch
               </button>

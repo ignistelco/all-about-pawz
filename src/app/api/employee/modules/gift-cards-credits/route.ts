@@ -276,7 +276,7 @@ export async function POST(req: NextRequest) {
     });
     if (out) {
       for (const entry of glEntries) {
-        await postEmployeeGl(resolveTenantId(req), entry).catch((e) =>
+        await postEmployeeGl(resolveTenantId(req), { source: entry.entryType, sourceId: entry.referenceId, reference: entry.referenceType, memo: entry.description, lines: entry.lines }).catch((e) =>
           console.error("[employee gift-cards GL]", e.message),
         );
       }

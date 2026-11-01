@@ -87,40 +87,40 @@ export function SellerSocialComposer() {
         {chosen.map((a) => (
           <div key={a.id} className="flex flex-wrap gap-2 text-sm">
             <span className="w-28 capitalize">{a.platform}</span>
-            {a.platform === "slack" && <input placeholder="#channel" className="rounded-md border bg-background px-2 py-1.5" value={opts[a.id]?.channel ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], channel: e.target.value } }))} />}
-            {a.platform === "reddit" && <input placeholder="r/subreddit" className="rounded-md border bg-background px-2 py-1.5" value={opts[a.id]?.subreddit ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], subreddit: e.target.value } }))} />}
-            {a.platform === "pinterest" && <input placeholder="Board ID" className="rounded-md border bg-background px-2 py-1.5" value={opts[a.id]?.boardId ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], boardId: e.target.value } }))} />}
-            {needsTitle && ["youtube", "reddit", "pinterest", "wordpress", "wordpress_self"].includes(a.platform) && <input placeholder="Title for this platform" className="min-w-52 flex-1 rounded-md border bg-background px-2 py-1.5" value={opts[a.id]?.title ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], title: e.target.value } }))} />}
+            {a.platform === "slack" && <input placeholder="#channel" className="rounded-lg border bg-background px-2 py-1.5" value={opts[a.id]?.channel ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], channel: e.target.value } }))} />}
+            {a.platform === "reddit" && <input placeholder="r/subreddit" className="rounded-lg border bg-background px-2 py-1.5" value={opts[a.id]?.subreddit ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], subreddit: e.target.value } }))} />}
+            {a.platform === "pinterest" && <input placeholder="Board ID" className="rounded-lg border bg-background px-2 py-1.5" value={opts[a.id]?.boardId ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], boardId: e.target.value } }))} />}
+            {needsTitle && ["youtube", "reddit", "pinterest", "wordpress", "wordpress_self"].includes(a.platform) && <input placeholder="Title for this platform" className="min-w-52 flex-1 rounded-lg border bg-background px-2 py-1.5" value={opts[a.id]?.title ?? ""} onChange={(e) => setOpts((o) => ({ ...o, [a.id]: { ...o[a.id], title: e.target.value } }))} />}
           </div>
         ))}
-        <textarea rows={4} placeholder="Write your post…" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea rows={4} placeholder="Write your post…" className="w-full rounded-lg border bg-background px-3 py-2 text-sm" value={body} onChange={(e) => setBody(e.target.value)} />
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">Promote a listing (optional)</span>
-            <select className="w-full rounded-md border bg-background px-2 py-2" value={listingId} onChange={(e) => setListingId(e.target.value)}>
+            <select className="w-full rounded-lg border bg-background px-2 py-2" value={listingId} onChange={(e) => setListingId(e.target.value)}>
               <option value="">None</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select></label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">Or a link URL</span>
-            <input placeholder="https://…" className="w-full rounded-md border bg-background px-2 py-2" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} /></label>
+            <input placeholder="https://…" className="w-full rounded-lg border bg-background px-2 py-2" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} /></label>
         </div>
         <div className="space-y-1">
           {media.map((m, i) => (
-            <input key={i} placeholder="Media URL (image or video, publicly reachable)" className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={m}
+            <input key={i} placeholder="Media URL (image or video, publicly reachable)" className="w-full rounded-lg border bg-background px-2 py-1.5 text-sm" value={m}
               onChange={(e) => setMedia((arr) => arr.map((x, j) => (j === i ? e.target.value : x)))} />
           ))}
           <button onClick={() => setMedia((arr) => [...arr, ""])} className="text-xs underline">Add another media URL</button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex overflow-hidden rounded-md border">
+          <div className="inline-flex overflow-hidden rounded-lg border">
             {(["now", "draft", "schedule"] as const).map((w) => (
               <button key={w} onClick={() => setWhen(w)} className={`px-3 py-1.5 text-sm ${when === w ? "bg-primary text-primary-foreground" : ""}`}>{w === "now" ? "Publish now" : w === "draft" ? "Draft" : "Schedule"}</button>
             ))}
           </div>
           {when === "schedule" && <>
-            <input type="datetime-local" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
-            {slotIso && <button onClick={() => setScheduledAt(slotIso.slice(0, 16))} className="inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-sm"><Clock className="h-4 w-4" /> Next slot: {new Date(slotIso).toLocaleString()}</button>}
+            <input type="datetime-local" className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+            {slotIso && <button onClick={() => setScheduledAt(slotIso.slice(0, 16))} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-sm"><Clock className="h-4 w-4" /> Next slot: {new Date(slotIso).toLocaleString()}</button>}
           </>}
-          <button disabled={busy} onClick={submit} className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+          <button disabled={busy} onClick={submit} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
             {when === "now" ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} {busy ? "Working…" : when === "now" ? "Publish" : when === "schedule" ? "Schedule post" : "Save draft"}
           </button>
         </div>

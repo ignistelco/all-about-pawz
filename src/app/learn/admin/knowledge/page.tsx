@@ -35,7 +35,7 @@ export default function AdminKnowledgePage() {
       </div>
       <div className="flex items-center gap-2">
         <span className="text-sm text-muted-foreground">Filter:</span>
-        <select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"><option value="">All Pathways</option>{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select>
+        <select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-input bg-background px-3 py-1.5 text-sm"><option value="">All Pathways</option>{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select>
         <span className="text-xs text-muted-foreground ml-2">{chunks.length} chunks</span>
       </div>
       {showForm && (
@@ -43,7 +43,7 @@ export default function AdminKnowledgePage() {
           <CardContent className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <Input placeholder="Source ID" value={newChunk.sourceId} onChange={e => setNewChunk({ ...newChunk, sourceId: e.target.value })} />
-              <select value={newChunk.pathwayCode} onChange={e => setNewChunk({ ...newChunk, pathwayCode: e.target.value })} className="rounded-md border border-input bg-background px-3 py-2 text-sm">{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select>
+              <select value={newChunk.pathwayCode} onChange={e => setNewChunk({ ...newChunk, pathwayCode: e.target.value })} className="rounded-lg border border-input bg-background px-3 py-2 text-sm">{PATHWAYS.map(p => <option key={p}>{p}</option>)}</select>
               <Input placeholder="Module Code" value={newChunk.moduleCode} onChange={e => setNewChunk({ ...newChunk, moduleCode: e.target.value })} />
             </div>
             <Textarea placeholder="Paste curriculum text…" value={newChunk.text} onChange={e => setNewChunk({ ...newChunk, text: e.target.value })} className="min-h-[120px]" />

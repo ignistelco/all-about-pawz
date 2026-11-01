@@ -209,7 +209,7 @@ export const FailedPaymentsList: React.FC = () => {
                             onClick={() => handleCopyLink(p)}
                             disabled={busy}
                             title="Copy retry payment link"
-                            className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors disabled:opacity-50"
                           >
                             {busy ? <Loader2 className="size-3 animate-spin" /> : copiedId === p.id ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
                             {copiedId === p.id ? 'Copied' : 'Link'}
@@ -219,7 +219,7 @@ export const FailedPaymentsList: React.FC = () => {
                               <button
                                 onClick={() => handleSendEmail(p)}
                                 disabled={busy}
-                                className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-2 py-1.5 text-[11px] font-medium hover:bg-primary/90 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg bg-primary text-primary-foreground px-2 py-1.5 text-[11px] font-medium hover:bg-primary/90 disabled:opacity-50"
                               >
                                 {busy ? <Loader2 className="size-3 animate-spin" /> : <Mail className="size-3" />}
                                 Confirm send
@@ -236,7 +236,7 @@ export const FailedPaymentsList: React.FC = () => {
                               onClick={() => p.customer_email ? setConfirmEmailId(p.id) : setActionError('No customer email on file — cannot send.')}
                               disabled={busy}
                               title="Send failure email to customer"
-                              className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors disabled:opacity-50"
                             >
                               {emailedId === p.id ? <Check className="size-3 text-success" /> : <Mail className="size-3" />}
                               {emailedId === p.id ? 'Sent' : 'Email'}
@@ -245,7 +245,7 @@ export const FailedPaymentsList: React.FC = () => {
                           <button
                             onClick={() => setExpandedId(expanded ? null : p.id)}
                             title="View diagnostics"
-                            className="inline-flex items-center rounded-md border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors"
+                            className="inline-flex items-center rounded-lg border border-input px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition-colors"
                           >
                             {expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
                           </button>

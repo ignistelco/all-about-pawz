@@ -342,7 +342,7 @@ function SubscriptionsInner() {
                 type="button"
                 disabled={busy}
                 onClick={openChangePlan}
-                className="h-10 rounded-md border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-gold-deep hover:text-gold-deep disabled:opacity-50"
+                className="h-10 rounded-lg border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-gold-deep hover:text-gold-deep disabled:opacity-50"
               >
                 Change plan
               </button>
@@ -353,7 +353,7 @@ function SubscriptionsInner() {
                   type="button"
                   disabled={busy}
                   onClick={() => manage(membership.id, 'pause')}
-                  className="h-10 rounded-md border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground disabled:opacity-50"
+                  className="h-10 rounded-lg border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground disabled:opacity-50"
                 >
                   Pause
                 </button>
@@ -361,7 +361,7 @@ function SubscriptionsInner() {
                   type="button"
                   disabled={busy}
                   onClick={() => manage(membership.id, 'cancel_at_end')}
-                  className="h-10 rounded-md border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+                  className="h-10 rounded-lg border border-border bg-white px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50"
                 >
                   Cancel at period end
                 </button>
@@ -372,7 +372,7 @@ function SubscriptionsInner() {
                 type="button"
                 disabled={busy}
                 onClick={() => manage(membership.id, 'resume')}
-                className="h-10 rounded-md border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
+                className="h-10 rounded-lg border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
               >
                 Keep it going
               </button>
@@ -382,7 +382,7 @@ function SubscriptionsInner() {
                 type="button"
                 disabled={busy}
                 onClick={() => manage(membership.id, 'unpause')}
-                className="h-10 rounded-md border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
+                className="h-10 rounded-lg border border-border bg-card px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50"
               >
                 Resume
               </button>
@@ -493,7 +493,7 @@ function SubscriptionsInner() {
                   type="button"
                   disabled={busy || !changeTarget || changeTarget.monthlyPriceCents == null || changeSamePlan}
                   onClick={confirmChangePlan}
-                  className="flex h-11 items-center justify-center gap-2 rounded-md border border-border bg-card px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   Confirm change
@@ -502,7 +502,7 @@ function SubscriptionsInner() {
                   type="button"
                   disabled={busy}
                   onClick={() => setChangeOpen(false)}
-                  className="h-11 rounded-md border border-border bg-white px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground disabled:opacity-50"
+                  className="h-11 rounded-lg border border-border bg-white px-6 text-[11px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -612,7 +612,7 @@ function SubscriptionsInner() {
                   id="sub-dog"
                   value={dogId}
                   onChange={(e) => setDogId(e.target.value)}
-                  className="mt-2 h-11 w-full rounded-md border border-border bg-white px-3 text-[14px] text-foreground focus:border-gold-deep focus:outline-none focus:ring-2 focus:ring-gold-deep/30 sm:w-72"
+                  className="mt-2 h-11 w-full rounded-lg border border-border bg-white px-3 text-[14px] text-foreground focus:border-gold-deep focus:outline-none focus:ring-2 focus:ring-gold-deep/30 sm:w-72"
                 >
                   {pets.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -646,7 +646,7 @@ function SubscriptionsInner() {
               type="button"
               disabled={busy || !selectedPlan || selectedPlan.monthlyPriceCents == null}
               onClick={startMembership}
-              className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+              className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-6 text-[12px] font-bold uppercase tracking-[0.1em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {selectedPlan?.monthlyPriceCents == null

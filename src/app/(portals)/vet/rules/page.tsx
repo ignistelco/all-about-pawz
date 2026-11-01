@@ -15,9 +15,9 @@ function Rule({
   children: React.ReactNode;
 }) {
   return (
-    <section className="mt-6 rounded-lg border border-gray-200 p-4">
-      <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-      <div className="mt-2 space-y-2 text-sm leading-relaxed text-gray-700">
+    <section className="mt-6 rounded-lg border border-neutral-200 p-4">
+      <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
+      <div className="mt-2 space-y-2 text-sm leading-relaxed text-neutral-700">
         {children}
       </div>
     </section>
@@ -27,10 +27,10 @@ function Rule({
 export default function TelemedRulesPage() {
   return (
     <div className="mx-auto max-w-3xl px-6 py-8">
-      <h1 className="text-2xl font-semibold text-gray-900">
+      <h1 className="text-2xl font-semibold text-neutral-900">
         Verification &amp; prescribing rules
       </h1>
-      <p className="mt-1 text-sm text-gray-500">
+      <p className="mt-1 text-sm text-neutral-500">
         What the platform actually enforces, in plain language. If a rule
         isn&rsquo;t enforced in code, it isn&rsquo;t stated here as if it were.
       </p>

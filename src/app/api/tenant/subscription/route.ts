@@ -19,7 +19,7 @@ export async function GET() {
   const admin = await sessionForPortal("admin");
   if (admin.user) user = admin.user as any;
   if (!user) {
-    const employee = await sessionForPortal("employee");
+    const employee = await sessionForPortal("groomer");
     if (employee.user) user = employee.user as any;
   }
   if (!user) return NextResponse.json({ error: "Sign-in required." }, { status: 401 });

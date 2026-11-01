@@ -70,6 +70,7 @@ import { GlobalSiteHeader } from '@/components/site/global-header';
 import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chrome';
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
+import { MarketEditorial } from "@/components/site/market/MarketEditorial"
 import { AdSlot } from '@/components/ads/ad-slot';
 
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal' | 'Aquatics';
@@ -358,7 +359,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
               for the animals who make your life better.
             </p>
             <div className="hero-ctas">
-              <a className="cta-dark" href="#start">
+              <a className="cta-dark" href="#shop">
                 FIND YOUR NEXT STEP&nbsp;&nbsp;↗
               </a>
               <button
@@ -372,130 +373,23 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
-        {/* COLLECTION GRID — PAWZ letter tiles (owner mockup home-mockup__6;
-            part of the one connected hero, between the photo hero and the
-            campaign band). */}
-        <section
-          className="collection-grid"
-          aria-label="PAWZ letter collection"
-        >
-          <span className="grid-title">PAWZ letter collection</span>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-p.jpg"
-              alt="Person wearing a cream shirt with a large P"
-              data-parallax="0.09"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-a.jpg"
-              alt="Person wearing an olive shirt with a large A"
-              data-parallax="0.12"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-w.jpg"
-              alt="Person wearing a blue shirt with a large W"
-              data-parallax="0.08"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-          <a className="tile" href="/shop">
-            <img
-              src="/images/home-tile-z.jpg"
-              alt="Person wearing a rose shirt with a large Z"
-              data-parallax="0.1"
-            />
-            <span className="tile-label">
-              <small>Shop now ↗</small>
-            </span>
-          </a>
-        </section>
-
-        {/* CAMPAIGN BAND (owner mockup — part of the hero). */}
-        <section className="campaign">
-          <div className="campaign-copy">
-            <span className="eyebrow">MEET THE NEW OBSESSION</span>
-            <h2>
-              BIG
-              <br />
-              PERSONALITY.
-              <br />
-              BETTER FINDS.
-            </h2>
-            <p>
-              For the zoomies, the slow mornings, the long walks, and every
-              moment in between.
-            </p>
-            <a className="pill" href="/shop">
-              DISCOVER THE EDIT&nbsp;&nbsp;↗
+        {/* BOOK A GROOM BAND (owner directive 2026-10-30 — black banner
+            in the old campaign band slot directly below the hero, routes straight into grooming
+            booking; added without removing any section). */}
+        <section className="book-band" aria-label="Book a groom">
+          <div className="book-band-inner">
+            <div>
+              <span className="eyebrow">THE SALON</span>
+              <h2>Book a groom.</h2>
+              <p>Bath, haircut, and spa — straight into booking, no detours.</p>
+            </div>
+            <a className="book-band-btn" href="/book/appointment">
+              BOOK A GROOM&nbsp;&nbsp;↗
             </a>
           </div>
         </section>
 
-        {/* INTRO / NEEDS BAND (TEAL — the mockup hero stops at this green
-            band; same four needs and destinations as the intent section it
-            replaces). */}
-        <section className="intro" id="start">
-          <div className="intro-head">
-            <h2>What brings you here today?</h2>
-            <p>
-              Start with what you need. We&apos;ll shape the next step around
-              you.
-            </p>
-          </div>
-          <div className="needs">
-            <a className="need" href="/book/appointment">
-              <div className="need-top">
-                <span className="need-num">01</span>
-                <h3>I need care</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Grooming, veterinary services, appointments</p>
-            </a>
-            <a className="need" href="/shop">
-              <div className="need-top">
-                <span className="need-num">02</span>
-                <h3>I&apos;m shopping</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Find essentials for your animal</p>
-            </a>
-            <a className="need" href="/e-triage/onboard">
-              <div className="need-top">
-                <span className="need-num">03</span>
-                <h3>I have a concern</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Start guided pet-care triage</p>
-            </a>
-            <a className="need" href="/learn">
-              <div className="need-top">
-                <span className="need-num">04</span>
-                <h3>I want to learn</h3>
-                <span className="arrow">↗</span>
-              </div>
-              <p>Clear answers, useful lessons, better care</p>
-            </a>
-          </div>
-        </section>
-
-        {/* home_hero_secondary (Ads v2) — below the complete hero unit:
-            hero + letter tiles + campaign band + needs band stay one
-            composition (owner correction 2026-10-23); the ad sits under it. */}
-        <AdSlot placement="home_hero_secondary" />
-
-        {/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
+{/* SECTION 2 (CONVERTED TO WHITE BACKGROUND): SHOP BY ANIMAL */}
         <section className="content section" id="shop">
           <div className="container">
             <div className="sectionhead">
@@ -634,7 +528,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </div>
         </section>
 
-        {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
+                {/* SHOP BY CATEGORY — full-bleed department mosaic (owner add
             2026-10-25, her Shop by Category reference: tall feature tile,
             labels on the photo, hairline gaps, edge to edge). Tiles are
             REAL taxonomy departments with their live hero images and
@@ -747,6 +641,107 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
               />
               <span className="catlabel">Collars & Leashes</span>
             </Link>
+          </div>
+        </section>
+
+        {/* SECTION 3: PRODUCTS — the REAL catalog grid (owner directive
+            2026-10-20: 4 columns × max 2 rows, capped at 8 — the ONE shared
+            MarketProductCard with exactly 7 elements, no description on the
+            card; clicking a card opens the shared PDP quick-look).
+            OWNER MOVE 2026-10-28: the grid renders directly beneath the
+            Shop-by-category section. */}
+        <section className="content section" id="products">
+          <div className="container">
+            <div className="sectionhead">
+              <div>
+                <h2>
+                  Good choices for <em>everyday care.</em>
+                </h2>
+              </div>
+              <p>
+                Real products from the live marketplace — pricing and stock
+                straight from the catalog, with quick checkout.
+              </p>
+            </div>
+
+            <div className="toolbar">
+              <div
+                className="filters"
+                role="group"
+                aria-label="Filter products"
+              >
+                {(
+                  [
+                    'All',
+                    'Dog',
+                    'Cat',
+                    'Bird',
+                    'Reptiles',
+                    'Small Animal',
+                  ] as FilterKey[]
+                ).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`chip ${activeFilter === f ? 'active' : ''}`}
+                    onClick={() => setActiveFilter(f)}
+                  >
+                    {f === 'All'
+                      ? 'All products'
+                      : f === 'Small Animal'
+                      ? 'Small animal'
+                      : f}
+                  </button>
+                ))}
+              </div>
+              <span
+                className="productcount"
+                id="productCount"
+                aria-live="polite"
+              >
+                {String(filteredProducts.length).padStart(2, '0')} product
+                {filteredProducts.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+          </div>
+
+          {filteredProducts.length > 0 ? (
+            /* .pawz-market scopes the ONE shared card's stylesheet — the
+               same MarketProductCard the /shop grid and every category
+               page render; the provider bridges the landing's toast + the
+               real AI opener into the shared card/overlay. FULL-BLEED
+               (owner reimagine 2026-10-25): the grid sits OUTSIDE the
+               container and runs edge to edge like her Shop the Latest
+               reference; the head and toolbar above stay containered.
+               #latestMarket — the Shop the Latest margin treatment
+               (landing.css) targets THIS wrapper by id, not by
+               .pawz-market, so the MarketEditorial wrapper (same class,
+               no margin) stays full bleed (owner fix 2026-10-29). */
+            <div className="pawz-market" id="latestMarket">
+              <div className="products marketgrid" id="productGrid">
+                {filteredProducts.slice(0, 8).map((p) => (
+                  <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="container">
+              <div className="findempty" role="status">
+                <p>
+                  Browse every department in the{' '}
+                  <Link href="/shop">full marketplace</Link>.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="container">
+            <div className="center">
+              <Link className="btn primary" href="/shop">
+                Explore the marketplace <span>↗</span>
+              </Link>
+            </div>
           </div>
         </section>
 
@@ -949,101 +944,6 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
           </div>
         </section>
 
-        {/* SECTION 3: PRODUCTS — the REAL catalog grid (owner directive
-            2026-10-20: 4 columns × max 2 rows, capped at 8 — the ONE shared
-            MarketProductCard with exactly 7 elements, no description on the
-            card; clicking a card opens the shared PDP quick-look). */}
-        <section className="content section" id="products">
-          <div className="container">
-            <div className="sectionhead">
-              <div>
-                <h2>
-                  Good choices for <em>everyday care.</em>
-                </h2>
-              </div>
-              <p>
-                Real products from the live marketplace — pricing and stock
-                straight from the catalog, with quick checkout.
-              </p>
-            </div>
-
-            <div className="toolbar">
-              <div
-                className="filters"
-                role="group"
-                aria-label="Filter products"
-              >
-                {(
-                  [
-                    'All',
-                    'Dog',
-                    'Cat',
-                    'Bird',
-                    'Reptiles',
-                    'Small Animal',
-                  ] as FilterKey[]
-                ).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    className={`chip ${activeFilter === f ? 'active' : ''}`}
-                    onClick={() => setActiveFilter(f)}
-                  >
-                    {f === 'All'
-                      ? 'All products'
-                      : f === 'Small Animal'
-                      ? 'Small animal'
-                      : f}
-                  </button>
-                ))}
-              </div>
-              <span
-                className="productcount"
-                id="productCount"
-                aria-live="polite"
-              >
-                {String(filteredProducts.length).padStart(2, '0')} product
-                {filteredProducts.length === 1 ? '' : 's'}
-              </span>
-            </div>
-
-          </div>
-
-          {filteredProducts.length > 0 ? (
-            /* .pawz-market scopes the ONE shared card's stylesheet — the
-               same MarketProductCard the /shop grid and every category
-               page render; the provider bridges the landing's toast + the
-               real AI opener into the shared card/overlay. FULL-BLEED
-               (owner reimagine 2026-10-25): the grid sits OUTSIDE the
-               container and runs edge to edge like her Shop the Latest
-               reference; the head and toolbar above stay containered. */
-            <div className="pawz-market">
-              <div className="products marketgrid" id="productGrid">
-                {filteredProducts.slice(0, 8).map((p) => (
-                  <MarketProductCard key={`${p.id}-${p.slug}`} item={p} />
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="container">
-              <div className="findempty" role="status">
-                <p>
-                  Browse every department in the{' '}
-                  <Link href="/shop">full marketplace</Link>.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="container">
-            <div className="center">
-              <Link className="btn primary" href="/shop">
-                Explore the marketplace <span>↗</span>
-              </Link>
-            </div>
-          </div>
-        </section>
-
         {/* CARE SERVICES SECTION (WHITE) */}
         <section className="content section white" id="care">
           <div className="container">
@@ -1070,7 +970,7 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
                   Explore grooming services and appointment options, starting with
                   Memphis and expanding to the wider marketplace.
                 </p>
-                <a className="textlink" href="#start">
+                <a className="textlink" href="#shop">
                   Explore grooming <span>↗</span>
                 </a>
               </article>
@@ -1209,6 +1109,15 @@ export function AapawzLanding({ products = EMPTY_LANDING_BUCKETS }: { products?:
             </div>
           </div>
         </section>
+
+        {/* OWNER PLACEMENT 2026-10-28: the three /shop editorial bands
+            ("More ways to care." / "A little refresh." / "The details
+            matter.") close the HOME page too — the same journey every
+            shop category page ends with (MarketEditorial, single source).
+            The wrapper class comes from MarketEditorial itself
+            (.pawz-market) since this landing's root only carries
+            .pawz-landing. */}
+        <MarketEditorial />
 
         {/* NEWSLETTER — REMOVED here (owner directive 2026-10-22: the page
             rendered the teal band TWICE — a double email bar). The ONE

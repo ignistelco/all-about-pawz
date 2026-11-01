@@ -387,7 +387,7 @@ export function PromoBuilderScreen() {
                           type="button"
                           onClick={() => startEdit(p)}
                           aria-label={`Edit ${p.code}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         >
                           <Pencil className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -395,7 +395,7 @@ export function PromoBuilderScreen() {
                           type="button"
                           onClick={() => togglePublish(p)}
                           aria-label={p.status === 'published' ? `Unpublish ${p.code}` : `Publish ${p.code}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         >
                           {p.status === 'published' ? (
                             <PowerOff className="h-4 w-4" aria-hidden="true" />
@@ -459,7 +459,7 @@ export function PromoBuilderScreen() {
                   id="promo-kind"
                   value={draft.kind}
                   onChange={(e) => setDraft({ ...draft, kind: e.target.value as Draft['kind'] })}
-                  className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-[14px]"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-[14px]"
                 >
                   <option value="standard">Standard</option>
                   <option value="cause">Cause</option>
@@ -471,7 +471,7 @@ export function PromoBuilderScreen() {
                   id="promo-type"
                   value={draft.promo_type}
                   onChange={(e) => setDraft({ ...draft, promo_type: e.target.value as PromoType, value: e.target.value === 'free_addon' ? 'Teeth Brushing' : '15' })}
-                  className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-[14px]"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-[14px]"
                 >
                   <option value="percent_off">Percent off</option>
                   <option value="dollars_off">Dollars off</option>
@@ -525,7 +525,7 @@ export function PromoBuilderScreen() {
                 id="promo-eligibility"
                 value={draft.eligibility}
                 onChange={(e) => setDraft({ ...draft, eligibility: e.target.value as Eligibility })}
-                className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-[14px]"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-[14px]"
               >
                 <option value="all">All customers</option>
                 <option value="new">New accounts only</option>

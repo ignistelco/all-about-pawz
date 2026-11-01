@@ -248,13 +248,13 @@ export function WizardStepShell({
       {!loaded ? (
         <p className="text-sm text-muted-foreground">Loading your application progress…</p>
       ) : loadError ? (
-        <div className="rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950 dark:text-red-200">
+        <div className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950 dark:text-red-200">
           Couldn&apos;t load your onboarding progress ({loadError}). Saving is unavailable until
           your saved state can be read — reload to try again.
         </div>
       ) : !unlocked ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-md border p-4">
+          <div className="flex items-start gap-3 rounded-lg border p-4">
             <Lock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
             <div>
               <p className="text-sm font-semibold">This step unlocks in order</p>
@@ -266,7 +266,7 @@ export function WizardStepShell({
           </div>
           <Link
             href={wizardHref(resumeStep)}
-            className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Resume at Step {resumeStep}: {SELLER_ONBOARDING_STEPS[resumeStep - 1].label}
             <ArrowRight className="h-4 w-4" />
@@ -285,7 +285,7 @@ export function WizardStepShell({
           </Alert>
 
           {saved && (
-            <div className="flex items-center gap-2 rounded-md bg-green-50 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:text-green-200">
+            <div className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:text-green-200">
               <Check className="h-4 w-4" /> Saved to your application.
               {step < SELLER_ONBOARDING_TOTAL ? " Taking you to the next step…" : ""}
             </div>
@@ -296,7 +296,7 @@ export function WizardStepShell({
               {step > 1 ? (
                 <Link
                   href={wizardHref(step - 1)}
-                  className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
+                  className="inline-flex items-center gap-1 rounded-lg border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
                 >
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Link>
@@ -308,7 +308,7 @@ export function WizardStepShell({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {saving ? "Saving…" : submitLabel}
                 {step < SELLER_ONBOARDING_TOTAL && <ArrowRight className="h-4 w-4" />}
@@ -316,7 +316,7 @@ export function WizardStepShell({
               {step === SELLER_ONBOARDING_TOTAL && saved && (
                 <Link
                   href="/seller/dashboard"
-                  className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                  className="inline-flex items-center gap-1 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
                 >
                   Go to seller dashboard <ArrowRight className="h-4 w-4" />
                 </Link>

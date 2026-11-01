@@ -302,7 +302,7 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           eventClick={handleEventClick}
           select={handleDateSelect}
           height={680}
-          eventClassNames="cursor-pointer hover:opacity-90 font-medium text-[13px] rounded-md shadow-xs p-1"
+          eventClassNames="cursor-pointer hover:opacity-90 font-medium text-[13px] rounded-lg shadow-xs p-1"
         />
       </div>
 

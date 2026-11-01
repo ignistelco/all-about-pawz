@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   if (denied) return denied
   const tenantId = resolveTenantId(req)
   try {
-    return await withPg(async (c) => {
+    const __out = await withPg(async (c) => {
       const userId = await getActorIdFromRequest(req)
       const staff = userId ? await resolveActingStaff() : null
       const [pending, executed, rejected, failed, authority, thresholdCents] = await Promise.all([
@@ -37,7 +37,8 @@ export async function GET(req: NextRequest) {
         .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
         .slice(0, 25)
       return NextResponse.json({ pending, decided, authority, thresholdCents })
-    })
+    });
+    return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   } catch (error) {
     console.error("[api/admin/support/actions]", error)
     return NextResponse.json(

@@ -301,12 +301,12 @@ export const Header: React.FC<HeaderProps> = ({
     : 'User';
 
   const iconButtonClass =
-    'rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground h-9 w-9 flex items-center justify-center transition-colors duration-150 text-topbar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-topbar';
+    'rounded-lg hover:bg-sidebar-accent hover:text-sidebar-accent-foreground h-9 w-9 flex items-center justify-center transition-colors duration-150 text-topbar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-topbar';
 
   return (
-    <header className="sticky top-0 z-30 flex-shrink-0 select-none bg-topbar text-topbar-foreground">
+    <header className="sticky top-0 z-30 flex-shrink-0 select-none border-b border-topbar-border bg-topbar text-topbar-foreground">
       {/* Top bar — global utilities only (no duplicate brand, no page CTAs) */}
-      <div className="h-14 px-3 sm:px-4 flex items-center justify-between gap-2">
+      <div className="h-14 px-5 flex items-center justify-between gap-2">
         {/* Left: main-site nav + mobile menu + sidebar toggle */}
         <div className="flex items-center gap-2">
           {/* MAIN SITE navigation — the public site's nav in a drawer, so a
@@ -378,7 +378,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Search trigger — desktop */}
           <button
             onClick={onOpenSearch}
-            className="hidden sm:flex items-center gap-2 rounded-md border border-input bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[13px] text-muted-foreground transition-colors duration-150 w-56 max-w-[14rem] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="hidden sm:flex items-center gap-2 rounded-lg border border-input bg-background hover:bg-accent hover:text-accent-foreground h-9 px-3 text-[13px] text-muted-foreground transition-colors duration-150 w-56 max-w-[14rem] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <Search className="size-4 shrink-0" />
             <span className="flex-1 text-left">Search</span>
@@ -401,7 +401,7 @@ export const Header: React.FC<HeaderProps> = ({
           <Popover>
             <PopoverTrigger asChild>
               <button
-                className="hidden md:flex items-center gap-1.5 rounded-md border border-input bg-background hover:bg-accent h-9 px-3 text-[13px] text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="hidden md:flex items-center gap-1.5 rounded-lg border border-input bg-background hover:bg-accent h-9 px-3 text-[13px] text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="Pick a date"
                 title="Pick a date"
               >
@@ -530,13 +530,13 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 onClick={onSwitchToCustomer}
-                className="rounded-md border border-border bg-background hover:bg-accent h-9 px-3 text-[13px] text-foreground transition-colors duration-150"
+                className="rounded-lg border border-border bg-background hover:bg-accent h-9 px-3 text-[13px] text-foreground transition-colors duration-150"
               >
                 Customer
               </button>
               <button
                 onClick={onSwitchToGroomer}
-                className="rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3 text-[13px] font-medium shadow-card transition-colors duration-150"
+                className="rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3 text-[13px] font-medium shadow-card transition-colors duration-150"
               >
                 Groomer
               </button>
@@ -630,7 +630,7 @@ export const Header: React.FC<HeaderProps> = ({
               <Link
                 href="/book/appointment"
                 onClick={() => setSiteNavOpen(false)}
-                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-4 text-[10.5px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
+                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-[10.5px] font-bold tracking-[0.14em] text-brand-teal transition-colors hover:border-brand-teal/60 hover:bg-brand-teal/5"
               >
                 <CalendarDays className="h-4 w-4" aria-hidden="true" />
                 BOOK APPOINTMENT
@@ -670,7 +670,7 @@ export const Header: React.FC<HeaderProps> = ({
               <Link
                 href="/customer/dashboard"
                 onClick={() => setSiteNavOpen(false)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-ink/15 text-[10.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:border-gold-deep/50 hover:text-gold-deep"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-ink/15 text-[10.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:border-gold-deep/50 hover:text-gold-deep"
               >
                 <LayoutGrid className="h-4 w-4" aria-hidden="true" />
                 BACK TO MY ACCOUNT

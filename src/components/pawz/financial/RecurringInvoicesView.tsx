@@ -170,11 +170,11 @@ export const RecurringInvoicesView: React.FC = () => {
         </div>
         <div className="flex gap-2">
           <button onClick={runNow} disabled={running}
-            className="inline-flex items-center gap-2 rounded-md border border-border h-9 px-3.5 text-[13px] font-medium cursor-pointer hover:bg-muted/30 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-lg border border-border h-9 px-3.5 text-[13px] font-medium cursor-pointer hover:bg-muted/30 disabled:opacity-50">
             <Play className="size-4" /> {running ? 'Running…' : 'Run Due Now'}
           </button>
           <button onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+            className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
             <Plus className="size-4" /> New Template
           </button>
         </div>

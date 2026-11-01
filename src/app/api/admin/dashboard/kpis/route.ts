@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("analytics", "read");
   if (gate) return gate;
 
-  return withPg(async (client) => {
+  const __out = await withPg(async (client) => {
     // Scope = the caller's resolved active tenant (lib/admin/
     // tenant-resolution): their identity-bound switcher selection when
     // entitled, otherwise their membership home — master for the
@@ -219,4 +219,5 @@ export async function GET(req: NextRequest) {
       },
     });
   });
+  return __out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 }

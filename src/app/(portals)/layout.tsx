@@ -32,16 +32,16 @@ export const dynamic = "force-dynamic";
 // paints instantly, fresh data arrives in the background.
 // ============================================================================
 
-/* Montserrat — sidebar + topbar (--font-bar); Hanken Grotesk — canvas /
- * content (--font-sans). Weights 400-700 (variable), display=swap — the
- * same faces and contract as the previous configuration, self-hosted.
- * NOTE: The client spec calls for Laski Sans Regular (commercial, Type
- * Network). Hanken Grotesk is the closest free humanist alternative. */
+/* Ad Center type system (portal unification, owner directive 2026-10-26):
+ * DM Sans everywhere (--font-bar = sidebar/topbar, --font-sans = canvas),
+ * Questrial for headings (--font-display) — the exact stacks declared in
+ * (adportal)/globals.css for /ads, self-hosted via /fonts/fonts.css. */
 const PORTAL_FONT_CSS = "/fonts/fonts.css";
 
 const fontVars = {
-  "--font-bar": "'Montserrat'",
-  "--font-sans": "'Hanken Grotesk'",
+  "--font-bar": "'DM Sans'",
+  "--font-sans": "'DM Sans'",
+  "--font-display": "'Questrial'",
 } as CSSProperties;
 
 export default function PortalsLayout({

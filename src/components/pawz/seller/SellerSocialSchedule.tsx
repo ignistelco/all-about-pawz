@@ -48,13 +48,13 @@ export function SellerSocialSchedule() {
         <h3 className="font-medium">Posting slots</h3>
         {slots.length === 0 ? <p className="text-sm text-muted-foreground">No slots yet. Slots are your regular posting times — the composer can drop a post into the next one.</p> : (
           <ul className="divide-y">
-            {slots.map((s) => <li key={s.id} className="flex items-center justify-between py-2 text-sm"><span>{DAYS[s.weekday]} · {s.time_local.slice(0, 5)}{s.label ? ` · ${s.label}` : ""}</span><button onClick={() => delSlot(s.id)} className="rounded-md border px-2 py-0.5 text-xs"><Trash2 className="h-3 w-3" /></button></li>)}
+            {slots.map((s) => <li key={s.id} className="flex items-center justify-between py-2 text-sm"><span>{DAYS[s.weekday]} · {s.time_local.slice(0, 5)}{s.label ? ` · ${s.label}` : ""}</span><button onClick={() => delSlot(s.id)} className="rounded-lg border px-2 py-0.5 text-xs"><Trash2 className="h-3 w-3" /></button></li>)}
           </ul>)}
         <div className="flex flex-wrap gap-2">
-          <select className="rounded-md border bg-background px-2 py-1.5 text-sm" value={slotForm.weekday} onChange={(e) => setSlotForm((f) => ({ ...f, weekday: Number(e.target.value) }))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
-          <input type="time" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={slotForm.timeLocal} onChange={(e) => setSlotForm((f) => ({ ...f, timeLocal: e.target.value }))} />
-          <input placeholder="Label (optional)" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={slotForm.label} onChange={(e) => setSlotForm((f) => ({ ...f, label: e.target.value }))} />
-          <button onClick={addSlot} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Add slot</button>
+          <select className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={slotForm.weekday} onChange={(e) => setSlotForm((f) => ({ ...f, weekday: Number(e.target.value) }))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
+          <input type="time" className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={slotForm.timeLocal} onChange={(e) => setSlotForm((f) => ({ ...f, timeLocal: e.target.value }))} />
+          <input placeholder="Label (optional)" className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={slotForm.label} onChange={(e) => setSlotForm((f) => ({ ...f, label: e.target.value }))} />
+          <button onClick={addSlot} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Add slot</button>
         </div>
       </div>
       <div className="space-y-3 rounded-xl border bg-card p-4">
@@ -65,28 +65,28 @@ export function SellerSocialSchedule() {
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <span>{s.name} — {s.frequency} · {String(s.time_local).slice(0, 5)} · {s.status}</span>
                 <span className="flex gap-1">
-                  {s.status === "active" ? <button onClick={() => setSeriesStatus(s.id, "paused")} className="rounded-md border px-2 py-0.5 text-xs">Pause</button> : <button onClick={() => setSeriesStatus(s.id, "active")} className="rounded-md border px-2 py-0.5 text-xs">Resume</button>}
-                  <button onClick={() => delSeries(s.id)} className="rounded-md border px-2 py-0.5 text-xs"><Trash2 className="h-3 w-3" /></button>
+                  {s.status === "active" ? <button onClick={() => setSeriesStatus(s.id, "paused")} className="rounded-lg border px-2 py-0.5 text-xs">Pause</button> : <button onClick={() => setSeriesStatus(s.id, "active")} className="rounded-lg border px-2 py-0.5 text-xs">Resume</button>}
+                  <button onClick={() => delSeries(s.id)} className="rounded-lg border px-2 py-0.5 text-xs"><Trash2 className="h-3 w-3" /></button>
                 </span>
               </li>
             ))}
           </ul>)}
         <div className="grid gap-2 sm:grid-cols-2">
-          <input placeholder="Series name" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={seriesForm.name} onChange={(e) => setSeriesForm((f) => ({ ...f, name: e.target.value }))} />
-          <select className="rounded-md border bg-background px-2 py-1.5 text-sm" value={seriesForm.accountId} onChange={(e) => setSeriesForm((f) => ({ ...f, accountId: e.target.value }))}>
+          <input placeholder="Series name" className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={seriesForm.name} onChange={(e) => setSeriesForm((f) => ({ ...f, name: e.target.value }))} />
+          <select className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={seriesForm.accountId} onChange={(e) => setSeriesForm((f) => ({ ...f, accountId: e.target.value }))}>
             <option value="">Pick an account</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.platform} — {a.display_name ?? ""}</option>)}
           </select>
-          <textarea placeholder="Post text for every occurrence" rows={2} className="rounded-md border bg-background px-2 py-1.5 text-sm sm:col-span-2" value={seriesForm.body} onChange={(e) => setSeriesForm((f) => ({ ...f, body: e.target.value }))} />
-          <select className="rounded-md border bg-background px-2 py-1.5 text-sm" value={seriesForm.frequency} onChange={(e) => setSeriesForm((f) => ({ ...f, frequency: e.target.value }))}>
+          <textarea placeholder="Post text for every occurrence" rows={2} className="rounded-lg border bg-background px-2 py-1.5 text-sm sm:col-span-2" value={seriesForm.body} onChange={(e) => setSeriesForm((f) => ({ ...f, body: e.target.value }))} />
+          <select className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={seriesForm.frequency} onChange={(e) => setSeriesForm((f) => ({ ...f, frequency: e.target.value }))}>
             <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
           </select>
           <span className="flex gap-2">
-            {seriesForm.frequency === "weekly" && <select className="rounded-md border bg-background px-2 py-1.5 text-sm" value={seriesForm.weekday} onChange={(e) => setSeriesForm((f) => ({ ...f, weekday: Number(e.target.value) }))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}
-            <input type="time" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={seriesForm.timeLocal} onChange={(e) => setSeriesForm((f) => ({ ...f, timeLocal: e.target.value }))} />
+            {seriesForm.frequency === "weekly" && <select className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={seriesForm.weekday} onChange={(e) => setSeriesForm((f) => ({ ...f, weekday: Number(e.target.value) }))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}
+            <input type="time" className="rounded-lg border bg-background px-2 py-1.5 text-sm" value={seriesForm.timeLocal} onChange={(e) => setSeriesForm((f) => ({ ...f, timeLocal: e.target.value }))} />
           </span>
         </div>
-        <button onClick={addSeries} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Create series</button>
+        <button onClick={addSeries} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Create series</button>
       </div>
     </section>
   )

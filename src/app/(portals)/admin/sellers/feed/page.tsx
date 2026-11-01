@@ -37,7 +37,7 @@ const statusBadge = (s: string) => {
   const styles: Record<string, string> = {
     pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-    rejected: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    rejected: 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
     suspended: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
   };
   return (
@@ -144,7 +144,7 @@ export default function SellerFeedPage() {
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`px-4 py-2 rounded-md text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer ${
+            className={`px-4 py-2 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer ${
               tab === t.id ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -170,7 +170,7 @@ export default function SellerFeedPage() {
                 <button
                   key={s}
                   onClick={() => setStatus(s)}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium capitalize cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-medium capitalize cursor-pointer ${
                     status === s ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >

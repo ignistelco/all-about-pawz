@@ -150,7 +150,7 @@ export default function FeatureFlagsPage() {
                       )
                     }
                     className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                      f.enabled ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'
+                      f.enabled ? 'bg-emerald-100 text-emerald-900' : 'bg-neutral-200 text-neutral-700'
                     }`}
                   >
                     {f.enabled ? 'ON' : 'OFF'}

@@ -132,7 +132,7 @@ export function PolicyAcceptances() {
                       <button
                         onClick={() => accept(p.id)}
                         disabled={accepting === p.id}
-                        className="rounded-md border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50 shrink-0"
+                        className="rounded-lg border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-brand-teal hover:border-brand-teal/60 hover:bg-brand-teal/5 disabled:opacity-50 shrink-0"
                       >
                         {accepting === p.id ? 'Recording…' : mine ? `Re-accept v${p.currentVersion}` : 'Accept policy'}
                       </button>

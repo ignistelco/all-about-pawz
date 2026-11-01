@@ -304,21 +304,21 @@ export default function SellerDetailPage() {
             <ActivitySection icon={Package} title="Listings" count={activity?.counts.listings ?? 0} emptyMessage="No listings yet. Product listings for this seller will appear here.">
               {(activity?.listings ?? []).map((l) => (
                 <ActivityRow key={l.id}
-                  left={<><span className="font-medium">{l.title || l.sku || 'Untitled listing'}</span>{l.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{l.status}</span> : null}</>}
+                  left={<><span className="font-medium">{l.title || l.sku || 'Untitled listing'}</span>{l.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 capitalize">{l.status}</span> : null}</>}
                   right={`${fmtMoney(l.price)}${l.stock != null ? ` · ${l.stock} in stock` : ''}`} />
               ))}
             </ActivitySection>
             <ActivitySection icon={ShoppingBag} title="Orders" count={activity?.counts.orders ?? 0} emptyMessage="No orders yet. Orders placed with this seller will appear here.">
               {(activity?.orders ?? []).map((o) => (
                 <ActivityRow key={o.id}
-                  left={<><span className="font-medium">{o.order_number}</span>{o.customer_name ? <span className="text-muted-foreground"> · {o.customer_name}</span> : null}{o.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{o.status}</span> : null}</>}
+                  left={<><span className="font-medium">{o.order_number}</span>{o.customer_name ? <span className="text-muted-foreground"> · {o.customer_name}</span> : null}{o.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 capitalize">{o.status}</span> : null}</>}
                   right={fmtMoney(o.total)} />
               ))}
             </ActivitySection>
             <ActivitySection icon={Wallet} title="Payouts" count={activity?.counts.payouts ?? 0} emptyMessage="No payouts yet. Payout history for this seller will appear here.">
               {(activity?.payouts ?? []).map((p) => (
                 <ActivityRow key={p.id}
-                  left={<><span className="font-medium">{fmtMoney(p.amount)}</span>{p.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{p.status}</span> : null}</>}
+                  left={<><span className="font-medium">{fmtMoney(p.amount)}</span>{p.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 capitalize">{p.status}</span> : null}</>}
                   right={p.paid_at ? `Paid ${new Date(p.paid_at).toLocaleDateString()}` : p.scheduled_at ? `Scheduled ${new Date(p.scheduled_at).toLocaleDateString()}` : new Date(p.created_at).toLocaleDateString()} />
               ))}
             </ActivitySection>
@@ -340,7 +340,7 @@ export default function SellerDetailPage() {
                         <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize ${
                           v.severity === 'critical' ? 'bg-red-100 text-red-800' :
                           v.severity === 'high' ? 'bg-orange-100 text-orange-800' :
-                          v.severity === 'low' ? 'bg-zinc-100 text-zinc-700' :
+                          v.severity === 'low' ? 'bg-neutral-100 text-neutral-700' :
                           'bg-amber-100 text-amber-800'
                         }`}>{v.severity}</span>
                       </div>

@@ -166,7 +166,7 @@ export default function SecurityPage() {
         <h2 className="flex items-center gap-2 font-semibold">
           <ShieldCheck className="h-4 w-4" /> Sign-in
         </h2>
-        <div className="grid gap-3 rounded-md bg-muted/50 p-4 text-sm">
+        <div className="grid gap-3 rounded-lg bg-muted/50 p-4 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">Sign-in email</span>
             <span>{seller?.email ? String(seller.email) : "—"}</span>
@@ -181,7 +181,7 @@ export default function SecurityPage() {
           </div>
         </div>
 
-        <form onSubmit={changePassword} className="space-y-3 rounded-md border p-4">
+        <form onSubmit={changePassword} className="space-y-3 rounded-lg border p-4">
           <p className="flex items-center gap-2 text-sm font-semibold">
             <KeyRound className="h-4 w-4" /> Change your password
           </p>
@@ -191,7 +191,7 @@ export default function SecurityPage() {
           </p>
           {pwNotice && (
             <p
-              className={`rounded-md border p-3 text-sm ${
+              className={`rounded-lg border p-3 text-sm ${
                 pwNotice.kind === "ok"
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
                   : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -212,7 +212,7 @@ export default function SecurityPage() {
                 required
                 value={currentPw}
                 onChange={(e) => setCurrentPw(e.target.value)}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               />
             </div>
             <div>
@@ -227,7 +227,7 @@ export default function SecurityPage() {
                 minLength={8}
                 value={newPw}
                 onChange={(e) => setNewPw(e.target.value)}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               />
             </div>
           </div>
@@ -235,7 +235,7 @@ export default function SecurityPage() {
             <button
               type="submit"
               disabled={pwSaving}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {pwSaving ? "Changing…" : "Change password"}
             </button>
@@ -249,12 +249,12 @@ export default function SecurityPage() {
           <Smartphone className="h-4 w-4" /> Two-factor authentication
         </h2>
         {mfaError ? (
-          <p className="rounded-md bg-muted/50 p-4 text-sm text-muted-foreground">{mfaError}</p>
+          <p className="rounded-lg bg-muted/50 p-4 text-sm text-muted-foreground">{mfaError}</p>
         ) : !mfa ? (
           <SellerLoading label="Loading two-factor status…" />
         ) : (
           <>
-            <div className="flex items-center justify-between rounded-md bg-muted/50 p-4">
+            <div className="flex items-center justify-between rounded-lg bg-muted/50 p-4">
               <div>
                 <p className="text-sm font-medium">
                   Status: {verifiedFactors.length > 0 ? "on" : "not enabled"}
@@ -270,7 +270,7 @@ export default function SecurityPage() {
                   type="button"
                   disabled={mfaBusy}
                   onClick={startEnroll}
-                  className="shrink-0 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {mfaBusy ? "Starting…" : "Enroll authenticator"}
                 </button>
@@ -278,7 +278,7 @@ export default function SecurityPage() {
             </div>
 
             {verifiedFactors.map((f) => (
-              <div key={f.id} className="flex items-center justify-between rounded-md border p-4 text-sm">
+              <div key={f.id} className="flex items-center justify-between rounded-lg border p-4 text-sm">
                 <span>
                   <span className="font-medium">{f.friendly_name || "Authenticator app"}</span>
                   <span className="block text-xs text-muted-foreground">
@@ -297,7 +297,7 @@ export default function SecurityPage() {
             ))}
 
             {enroll && (
-              <form onSubmit={verifyEnroll} className="space-y-3 rounded-md border p-4">
+              <form onSubmit={verifyEnroll} className="space-y-3 rounded-lg border p-4">
                 <p className="text-sm font-semibold">Scan with your authenticator app</p>
                 <div className="flex flex-wrap items-start gap-4">
                   <Image
@@ -306,13 +306,13 @@ export default function SecurityPage() {
                     width={160}
                     height={160}
                     unoptimized
-                    className="rounded-md border bg-white p-2"
+                    className="rounded-lg border bg-white p-2"
                   />
                   <div className="min-w-56 flex-1 space-y-2 text-sm">
                     <p className="text-muted-foreground">
                       Or enter this secret manually:
                     </p>
-                    <code className="block break-all rounded-md bg-muted/60 p-2 text-xs">{enroll.secret}</code>
+                    <code className="block break-all rounded-lg bg-muted/60 p-2 text-xs">{enroll.secret}</code>
                     <label htmlFor="mfa-code" className="block font-medium">
                       6-digit code from the app
                     </label>
@@ -324,7 +324,7 @@ export default function SecurityPage() {
                       pattern="[0-9]{6}"
                       value={code}
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      className="w-40 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                      className="w-40 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                     />
                   </div>
                 </div>
@@ -332,14 +332,14 @@ export default function SecurityPage() {
                   <button
                     type="button"
                     onClick={() => setEnroll(null)}
-                    className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                    className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={mfaBusy}
-                    className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
                     {mfaBusy ? "Verifying…" : "Verify & turn on"}
                   </button>
@@ -349,7 +349,7 @@ export default function SecurityPage() {
 
             {mfaNotice && (
               <p
-                className={`flex items-start gap-2 rounded-md border p-3 text-sm ${
+                className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
                   mfaNotice.kind === "ok"
                     ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
                     : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"

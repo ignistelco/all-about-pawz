@@ -139,7 +139,7 @@ export function OrdersTable({
   // APIs refuse acknowledge/ship/label purchases while paused, and the
   // seller sees why here instead of hitting unexplained refusals.
   const pauseBanner = paused ? (
-    <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+    <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
       Operations are paused — acknowledging, shipping, and label purchases are on hold until you{" "}
       <Link href="/seller/orders/pause-operations" className="font-medium underline">
         resume operations

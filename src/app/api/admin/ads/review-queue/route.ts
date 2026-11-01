@@ -39,7 +39,7 @@ export async function GET() {
                  c.updated_at ASC
         LIMIT 200`,
     );
-    const campaigns = [];
+    const campaigns: any[] = [];
     for (const r of rows) {
       const campaign = {
         ...(r as unknown as CampaignRow),
