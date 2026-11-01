@@ -2584,10 +2584,27 @@ html:has(.pawz-landing) {
   color: #171916; cursor: pointer; padding: 4px 8px; margin: -4px -8px 0 0;
 }
 .pawz-landing .sitenav { overflow-y: auto; padding: 10px 24px 28px; }
-.pawz-landing .sitenav-group { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+.pawz-landing .sitenav-group { padding: 2px 0 8px; border-bottom: 1px solid var(--line); }
 .pawz-landing .sitenav-label {
   font: 10px var(--mono); letter-spacing: .14em; text-transform: uppercase;
   color: #888e86; font-weight: 700; margin-bottom: 6px;
+}
+/* Section accordion heads (owner directive 2026-11-01): the category is
+   the row — ALL CAPS, full-strength ink, tapped to expand via the +
+   button (— while open). No chevrons. */
+.pawz-landing .sitenav-head {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 12px 0; margin: 0;
+  background: none; border: 0; cursor: pointer; text-align: left;
+  font: inherit; color: #171916;
+}
+.pawz-landing .sitenav-head .sitenav-label {
+  font-family: inherit; font-size: 15px; font-weight: 650;
+  letter-spacing: .05em; color: #171916; margin-bottom: 0;
+}
+.pawz-landing .sitenav-plus {
+  flex: none; width: 30px; text-align: center;
+  font-size: 24px; line-height: 1; font-weight: 400; color: #171916;
 }
 .pawz-landing .sitenav-link {
   display: block; padding: 8px 0; font-size: 15px; font-weight: 550;

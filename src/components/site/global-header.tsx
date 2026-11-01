@@ -233,6 +233,12 @@ export function GlobalSiteHeader({
   // BOTTOM-rail hamburger is the PAGE NAVIGATION — it opens the sitenav
   // drawer below. Two hamburgers, two distinct jobs. ----
   const [navOpen, setNavOpen] = useState(false)
+  // Section accordions (owner directive 2026-11-01): each SITE_NAV group
+  // is a collapsed row — an ALL-CAPS category line with a + button that
+  // expands it (— while open). No chevrons.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  const toggleGroup = (group: string) =>
+    setOpenGroups((s) => ({ ...s, [group]: !s[group] }))
   const openNav = () => {
     setNavOpen(true)
     document.body.classList.add("lock")
@@ -551,21 +557,35 @@ export function GlobalSiteHeader({
               open so it reads the freshest saved zip on every open;
               the desktop bar stays the every-visit detection owner. */}
           {navOpen && <ShopDrawerDelivery onNavigate={closeNav} />}
-          {SITE_NAV.map((g) => (
-            <div className="sitenav-group" key={g.group}>
-              <div className="sitenav-label">{g.group}</div>
-              {g.links.map((l) => (
-                <Link
-                  key={l.label}
-                  href={l.href}
-                  className="sitenav-link"
-                  onClick={closeNav}
+          {SITE_NAV.map((g) => {
+            const open = !!openGroups[g.group]
+            return (
+              <div className="sitenav-group" key={g.group}>
+                <button
+                  type="button"
+                  className="sitenav-head"
+                  aria-expanded={open}
+                  onClick={() => toggleGroup(g.group)}
                 >
-                  {l.label}
-                </Link>
-              ))}
-            </div>
-          ))}
+                  <span className="sitenav-label">{g.group}</span>
+                  <span className="sitenav-plus" aria-hidden="true">
+                    {open ? "−" : "+"}
+                  </span>
+                </button>
+                {open &&
+                  g.links.map((l) => (
+                    <Link
+                      key={l.label}
+                      href={l.href}
+                      className="sitenav-link"
+                      onClick={closeNav}
+                    >
+                      {l.label}
+                    </Link>
+                  ))}
+              </div>
+            )
+          })}
           <button
             type="button"
             className="sitenav-ai"
