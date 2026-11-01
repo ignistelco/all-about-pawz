@@ -2578,7 +2578,7 @@ html:has(.pawz-landing) {
 /* ============ SITE NAVIGATION DRAWER (hamburger menu, owner directive
    2026-10-21) — the full site map with sub-level groups; the ONLY place
    secondary navigation lives. ============ */
-.pawz-landing .sitenav-drawer { background: #ffffff !important; }
+.pawz-landing .sitenav-drawer { background: #ffffff !important; box-shadow: none; }
 .pawz-landing .sitenav-close {
   background: transparent; border: 0; font-size: 28px; line-height: 1;
   color: #171916; cursor: pointer; padding: 4px 8px; margin: -4px -8px 0 0;
