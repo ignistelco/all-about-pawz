@@ -2745,3 +2745,5 @@ html:has(.pawz-landing) {
   margin-left: auto;
   margin-right: auto;
 }
+
+/* deploy trigger 2026-11-01: nav accordion + shadow removal (owner directive) */
