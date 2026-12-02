@@ -10,12 +10,65 @@
 // in one place so new seller routes can't drift from it.
 // ---------------------------------------------------------------------------
 
+import { cookies } from "next/headers";
 import { withPgStrict, TENANT_ID } from "@/lib/crm/enterprise";
-import {
-  authedEmail,
-  authedSeller,
-  sellerScopedRows,
-} from "@/app/api/seller/returns/route";
+import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth";
+
+// Session → seller helpers, moved here verbatim from the deleted
+// /api/seller/returns route (2026-12-02: seller portal removed, no
+// sellers). The sellers tables still exist; the remaining callers
+// (livekit token, dropship pipe) need these to resolve a session.
+export async function authedSeller(c: any, tenant: string, email: string) {
+  const r = await c.query(
+    `SELECT id FROM public.sellers WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1`,
+    [tenant, email],
+  );
+  return r.rows[0]?.id ? String(r.rows[0].id) : null;
+}
+
+export async function authedEmail(): Promise<string | null> {
+  const store = await cookies();
+  const payload = verifySessionToken(store.get(SESSION_COOKIE_NAME)?.value);
+  return payload ? ((payload as any).email || "") : null;
+}
+
+// Probe whether a table exists, and if so pull the seller's rows using
+// whatever scoping column the table actually has (seller_id or metadata).
+// Tables that don't exist — or can't be scoped to this seller — come back
+// as empty arrays so pages render honest empty states, never fake data.
+export async function sellerScopedRows(
+  c: any,
+  table: string,
+  sellerId: string,
+  orderBy = "created_at DESC",
+): Promise<{ exists: boolean; rows: any[] }> {
+  const t = await c.query(
+    `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1 LIMIT 1`,
+    [table],
+  );
+  if (!t.rows.length) return { exists: false, rows: [] };
+  const cols = await c.query(
+    `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1`,
+    [table],
+  );
+  const names = new Set(cols.rows.map((r: any) => r.column_name));
+  const hasCreatedAt = names.has("created_at");
+  let where = "";
+  const params: any[] = [];
+  if (names.has("seller_id")) {
+    where = "WHERE seller_id::text = $1";
+    params.push(sellerId);
+  } else if (names.has("metadata")) {
+    where = "WHERE metadata->>'seller_id' = $1";
+    params.push(sellerId);
+  } else {
+    // No seller scoping available — refuse to leak other sellers' rows.
+    return { exists: true, rows: [] };
+  }
+  const order = hasCreatedAt ? `ORDER BY ${orderBy}` : "";
+  const { rows } = await c.query(`SELECT * FROM public.${table} ${where} ${order} LIMIT 100`, params);
+  return { exists: true, rows };
+}
 
 /**
  * sellerScopedRows (returns route) answers { exists, rows }; seller routes
