@@ -1,6 +1,5 @@
 import { PageHeader } from "@/components/site/site-chrome"
 import { BagClient, type BagProduct, type BagRating } from "@/components/site/islands/bag-client"
-import { AdSlot } from "@/components/ads/ad-slot"
 import { repo } from "@/lib/repo"
 
 // ---------------------------------------------------------------------------
@@ -59,7 +58,6 @@ export default async function BagPage() {
             cross-sell placement, below the bag itself. Renders
             nothing when no campaign serves into it. */}
         <div style={{ marginTop: 32, maxWidth: 480 }}>
-          <AdSlot placement="cart_cross_sell" />
         </div>
       </section>
     </>

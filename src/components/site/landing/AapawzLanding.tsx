@@ -71,7 +71,6 @@ import { MarketChromeProvider, MarketFooter } from '@/components/site/market/chr
 import { HashProductRedirect } from '@/components/site/market/hash-product-redirect';
 import { QuickAddModal } from '@/components/site/quick-add-modal';
 import { MarketEditorial } from "@/components/site/market/MarketEditorial"
-import { AdSlot } from '@/components/ads/ad-slot';
 
 type AnimalKey = 'Dog' | 'Cat' | 'Bird' | 'Reptiles' | 'Small Animal' | 'Aquatics';
 type FilterKey = 'All' | AnimalKey;

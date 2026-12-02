@@ -42,7 +42,6 @@ import type { MarketProduct, MarketUnifiedNode } from "@/lib/shop/market-data"
 import { MarketChrome } from "./chrome"
 import { MarketProductCard } from "./MarketProductCard"
 import { MarketEditorial } from "./MarketEditorial"
-import { AdSlot } from "@/components/ads/ad-slot"
 
 // ------------------------------- constants ---------------------------------
 
@@ -327,7 +326,6 @@ export function Marketplace({
                         nothing unless a campaign targets plp_in_grid. */}
                     {items.length > 4 ? (
                       <div className="plp-in-grid-slot">
-                        <AdSlot placement="plp_in_grid" />
                       </div>
                     ) : null}
                     {items.slice(8).map((p) => (
@@ -350,7 +348,6 @@ export function Marketplace({
                   {/* Ad Center below-grid slot (BL-5) — beneath the grid
                       and its pagination, per the reserved layout. */}
                   <div className="plp-below-grid-slot">
-                    <AdSlot placement="plp_below_grid" />
                   </div>
                 </>
               ) : (
@@ -395,14 +392,12 @@ export function Marketplace({
                 when a campaign actually serves into plp_right_rail
                 (see market.css :has rules); never above the content. */}
             <aside className="catalog-ad-rail" aria-label="Sponsored">
-              <AdSlot placement="plp_right_rail" />
               {/* shop_sidebar (Ads v2 finish): the shop layout has no
                   left ad slot — the left column is the filter sidebar
                   per Sunny's ruled layout (sidebar left = filters,
                   ads far right and between cards, never above
                   content) — so shop_sidebar mounts here, in the
                   right rail stack under plp_right_rail. */}
-              <AdSlot placement="shop_sidebar" />
             </aside>
           </div>
         </div>

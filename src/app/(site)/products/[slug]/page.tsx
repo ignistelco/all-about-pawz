@@ -8,7 +8,6 @@ import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { ProductRouteView, type PdpRouteRecord } from "@/components/site/market/ProductRouteView"
 import { SearchHome, queryFromSegments } from "@/components/site/shop/search-home"
-import { AdSlot } from "@/components/ads/ad-slot"
 
 // ---------------------------------------------------------------------------
 // Product detail ROUTE — /products/[slug] (owner directive 2026-10-21:
@@ -280,7 +279,6 @@ export default async function ProductPage({ params }: Params) {
         <ProductRouteView record={record} />
         {/* Ad Center slot — renders nothing unless an active campaign
             targets the pdp_below_gallery placement. */}
-        <AdSlot placement="pdp_below_gallery" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}

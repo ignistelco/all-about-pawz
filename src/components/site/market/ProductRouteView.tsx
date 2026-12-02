@@ -8,7 +8,6 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { displayTitle, money } from "./market-ui"
 import { useMarketChrome } from "./chrome"
 import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
-import { AdSlot } from "@/components/ads/ad-slot"
 import { portalSessionUserFrom, type PortalSessionUser } from "@/components/site/account-nav"
 import { loadSessionBootstrap } from "@/lib/session-bootstrap"
 
@@ -607,7 +606,6 @@ export function ProductRouteView({ record }: { record: PdpRouteRecord }) {
               mounts as its last element, under the product details.
               Renders nothing when no campaign serves into it. */}
           <div style={{ marginTop: 24 }}>
-            <AdSlot placement="pdp_sidebar" />
           </div>
         </div>
       </section>

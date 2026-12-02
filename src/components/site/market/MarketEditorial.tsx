@@ -1,6 +1,5 @@
 import Link from "next/link"
 
-import { MarketSponsored } from "@/components/site/market/MarketSponsored"
 
 // ---------------------------------------------------------------------------
 // MarketEditorial — the marketplace editorial journey that closes /shop
@@ -36,7 +35,6 @@ import { MarketSponsored } from "@/components/site/market/MarketSponsored"
 export function MarketEditorial() {
   return (
     <div className="pawz-market">
-      <MarketSponsored />
       <section className="loyalty-band" id="loyalty" aria-labelledby="loyalty-title">
         <div className="container">
           <div className="loyalty-intro">

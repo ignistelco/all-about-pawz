@@ -1,18 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import {
-  BadgePercent,
-  Check,
-  GraduationCap,
-  LayoutGrid,
-  Megaphone,
-  Pill,
-  Scissors,
-  ShieldCheck,
-  Stethoscope,
-  Users,
-} from 'lucide-react';
+import { Check, ShieldCheck, Users } from 'lucide-react';
 import {
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -34,18 +23,10 @@ import { loadSessionBootstrap } from '@/lib/session-bootstrap';
 // this component never decides access, it only offers what the
 // identity already holds.
 //
-// M5 doors: affiliate renders from its live grant like every other
-// scope. Teach is NOT a grant scope — it rides the vet grant (see
-// lib/pawz-auth's door header): for a vet-grant holder, this
-// component additionally asks /api/vet/teach/access, and ONLY when
-// that gate says the identity may author does it offer "Teach
-// Studio", which switches through the vet grant to /vet/teach. The
-// teach authorization itself stays server-side in that gate.
-//
-// Rendered inside the shared Header's user dropdown, so every portal shell
-// (admin / customer / employee / seller / telemed) carries the same
-// switcher. Renders nothing when the identity holds a single portal, when
-// signed out, or when the session read fails — no mock doors, ever.
+// Rendered inside the shared Header's user dropdown, so both portal shells
+// (admin / customer) carry the same switcher. Renders nothing when the
+// identity holds a single portal, when signed out, or when the session
+// read fails — no mock doors, ever.
 // ============================================================================
 
 type HeldGrant = { scope: string; role: string };
@@ -53,28 +34,14 @@ type Door = { scope: string; label: string; destination: string };
 
 const SCOPE_META: Record<string, { label: string; icon: React.ElementType }> = {
   admin: { label: 'Admin', icon: ShieldCheck },
-  employee: { label: 'Employee Portal', icon: Scissors },
   customer: { label: 'Customer Portal', icon: Users },
-  seller: { label: 'Seller Center', icon: LayoutGrid },
-  vet: { label: 'Vet Portal', icon: Stethoscope },
-  pharmacy: { label: 'Pharmacy Portal', icon: Pill },
-  ads: { label: 'Ad Center', icon: Megaphone },
-  affiliate: { label: 'Affiliate Portal', icon: BadgePercent },
-  teach: { label: 'Teach Studio', icon: GraduationCap },
 };
 
 // Mirrors autoDestination in lib/pawz-auth — used ONLY if a switch response
 // ever arrives without its redirectTo (the route returns one today).
 const FALLBACK_DESTINATION: Record<string, string> = {
   admin: '/admin/dashboard',
-  employee: '/employee/dashboard',
   customer: '/customer/dashboard',
-  seller: '/seller/dashboard',
-  vet: '/vet/dashboard',
-  pharmacy: '/vet/pharmacy',
-  ads: '/ads',
-  affiliate: '/affiliate/dashboard',
-  teach: '/vet/teach',
 };
 
 export function PortalSwitcher() {
@@ -82,7 +49,6 @@ export function PortalSwitcher() {
   const [failed, setFailed] = useState(false);
   const [activeScope, setActiveScope] = useState<string | null>(null);
   const [grants, setGrants] = useState<HeldGrant[]>([]);
-  const [teachOffered, setTeachOffered] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,20 +92,6 @@ export function PortalSwitcher() {
             : held;
         setActiveScope(user.scope || null);
         setGrants(entries);
-        // Teach door (M5): offered only to a vet-grant holder whom
-        // the teach gate itself authorizes. The gate call is cheap
-        // and fail-closed — any failure simply hides the Teach entry.
-        if (held.some((g) => g.scope === 'vet')) {
-          try {
-            const res = await fetch('/api/vet/teach/access', { cache: 'no-store' });
-            if (alive && res.ok) {
-              const body = await res.json().catch(() => null);
-              if (body?.ok) setTeachOffered(true);
-            }
-          } catch {
-            // fail-closed: no Teach entry
-          }
-        }
       } catch {
         if (alive) setFailed(true);
       } finally {
@@ -185,13 +137,7 @@ export function PortalSwitcher() {
     );
   }
 
-  // The Teach entry is not a grant — it is the vet grant's lens —
-  // so it joins the list only when the teach gate authorized it, and
-  // it is what makes a vet-only identity with teach eligibility see
-  // a switcher at all.
-  const entries: HeldGrant[] = teachOffered
-    ? [...grants, { scope: 'teach', role: '' }]
-    : grants;
+  const entries: HeldGrant[] = grants;
 
   // Signed out, unreadable session, or a single-portal identity: no
   // switcher. The one held portal is where the user already is.
