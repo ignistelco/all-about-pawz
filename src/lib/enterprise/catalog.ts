@@ -208,21 +208,54 @@ export async function listCatalogProductsPage(opts: {
   offset: number
   source: CatalogSource
   q?: string
+  /** Taxonomy node ids (uuid strings) — restrict to items linked to one of these nodes. */
+  nodeIds?: string[]
 }): Promise<{ products: CatalogProduct[]; total: number }> {
   const limit = Math.max(1, Math.min(200, Math.floor(opts.limit) || 50))
   const offset = Math.max(0, Math.floor(opts.offset) || 0)
   const q = (opts.q || "").trim().replace(/[%_]/g, "")
   const like = `%${q}%`
+  const nodeIds = (opts.nodeIds ?? []).filter(Boolean)
+  // Dynamic param indices: the node filter and the search term are each
+  // appended only when present, so $N always points at the right value.
+  const nodeClause = (idx: number) =>
+    idx > 0
+      ? ` AND EXISTS (SELECT 1 FROM public.commerce_catalog_item_taxonomy t WHERE t.item_id = ci.id AND t.node_id = ANY($${idx}::text[]))`
+      : ""
+  const likeClause = (idx: number) =>
+    idx > 0 ? ` AND (ci.name ILIKE $${idx} OR sku.sku ILIKE $${idx})` : ""
   return (await withPg(async (client) => {
+    const countParams: any[] = [DEFAULT_TENANT()]
+    let nodeIdx = 0
+    if (nodeIds.length > 0) {
+      countParams.push(nodeIds)
+      nodeIdx = countParams.length
+    }
+    let likeIdx = 0
+    if (q) {
+      countParams.push(like)
+      likeIdx = countParams.length
+    }
     const countRes = await client.query(
       `SELECT count(*)::int AS n FROM public.commerce_catalog_items ci
          JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
-        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true ${sourceClause(opts.source)}${q ? ` AND (ci.name ILIKE $2 OR sku.sku ILIKE $2)` : ``}`,
-      q ? [DEFAULT_TENANT(), like] : [DEFAULT_TENANT()],
+        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true ${sourceClause(opts.source)}${nodeClause(nodeIdx)}${likeClause(likeIdx)}`,
+      countParams,
     )
+    const listParams: any[] = [DEFAULT_TENANT(), limit, offset]
+    let listNodeIdx = 0
+    if (nodeIds.length > 0) {
+      listParams.push(nodeIds)
+      listNodeIdx = listParams.length
+    }
+    let listLikeIdx = 0
+    if (q) {
+      listParams.push(like)
+      listLikeIdx = listParams.length
+    }
     const { rows } = await client.query(
-      `${LIST_SQL} ${sourceClause(opts.source)}${q ? ` AND (ci.name ILIKE $4 OR sku.sku ILIKE $4)` : ``} ${LIST_ORDER} LIMIT $2 OFFSET $3`,
-      q ? [DEFAULT_TENANT(), limit, offset, like] : [DEFAULT_TENANT(), limit, offset],
+      `${LIST_SQL} ${sourceClause(opts.source)}${nodeClause(listNodeIdx)}${likeClause(listLikeIdx)} ${LIST_ORDER} LIMIT $2 OFFSET $3`,
+      listParams,
     )
     return { products: rows.map(rowToCatalogProduct), total: countRes.rows[0]?.n ?? 0 }
   })) ?? { products: [], total: 0 }

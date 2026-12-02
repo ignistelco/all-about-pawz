@@ -9,6 +9,7 @@ import {
   createCatalogProduct,
   type CatalogProductInput,
 } from "@/lib/enterprise/catalog"
+import { resolveUnifiedMarketScope } from "@/lib/shop/market-data"
 import { repo } from "@/lib/repo"
 
 // ============================================================================
@@ -80,8 +81,21 @@ export async function GET(req: NextRequest) {
     const limit = Math.max(1, Math.min(200, parseInt(sp.get("limit") || "50", 10) || 50))
     const rawSource = sp.get("source")
     const source = rawSource === "dropship" || rawSource === "instore" ? rawSource : "all"
+    // Category scope: the admin sidebar passes the selected node's shop
+    // href (e.g. /shop/nutrition-and-feeding/feeding-and-watering). Resolve
+    // it to taxonomy node ids the same way the storefront does; aisle
+    // (3-segment) hrefs fall back to their parent sub's scope.
+    let nodeIds: string[] | undefined
+    const scopeParam = sp.get("scope") || undefined
+    if (scopeParam) {
+      const segments = scopeParam.replace(/^\/shop\//, "").split("/").filter(Boolean).slice(0, 2)
+      if (segments.length > 0) {
+        const scope = await resolveUnifiedMarketScope(segments).catch(() => null)
+        if (scope) nodeIds = scope.nodeIds
+      }
+    }
     const [{ products, total }, counts] = await Promise.all([
-      listCatalogProductsPage({ limit, offset: (page - 1) * limit, source, q: sp.get("q") || undefined }),
+      listCatalogProductsPage({ limit, offset: (page - 1) * limit, source, q: sp.get("q") || undefined, nodeIds }),
       countCatalogProductsBySource(),
     ])
     return NextResponse.json({

@@ -44,25 +44,67 @@ function subtreeActive(current: string, node: MarketUnifiedNode): boolean {
   return (node.children ?? []).some((c) => subtreeActive(current, c))
 }
 
+/** When onSelect is set (the admin panel), a row is a button that reports
+ *  the node instead of navigating — the same sidebar, same tree, same
+ *  styling, no navigation. Otherwise rows are real crawlable <Link>s. */
+function SidebarRowLink({
+  node,
+  href,
+  className,
+  active,
+  onSelect,
+  children,
+}: {
+  node: MarketUnifiedNode | null
+  href: string
+  className: string
+  active: boolean
+  onSelect?: (node: MarketUnifiedNode | null) => void
+  children: React.ReactNode
+}) {
+  if (onSelect) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(node)}
+        className={className}
+        aria-current={active ? "page" : undefined}
+      >
+        {children}
+      </button>
+    )
+  }
+  return (
+    <Link href={href} className={className} aria-current={active ? "page" : undefined}>
+      {children}
+    </Link>
+  )
+}
+
 export function MarketUnifiedSidebar({
   nodes,
   currentPath,
   allRow,
+  onSelect,
 }: {
   nodes: MarketUnifiedNode[]
   /** The current route ("" on the /shop landing — everything collapsed). */
   currentPath: string | null
   /** Optional "All Products" reset row (the /shop landing affordance). */
   allRow?: boolean
+  /** When set, rows report the clicked node instead of navigating (admin panel). */
+  onSelect?: (node: MarketUnifiedNode | null) => void
 }) {
   return (
     <div className="taxonomy-tree" id="taxonomyTree">
       {allRow && (
         <div className="sidebar-group">
-          <Link
+          <SidebarRowLink
+            node={null}
             href="/shop"
             className={`sidebar-category link ${!currentPath || currentPath === "/shop" ? "active" : ""}`}
-            aria-current={!currentPath || currentPath === "/shop" ? "page" : undefined}
+            active={!currentPath || currentPath === "/shop"}
+            onSelect={onSelect}
           >
             <span className="sidebar-left">
               <span className="side-icon" aria-hidden="true">
@@ -70,11 +112,17 @@ export function MarketUnifiedSidebar({
               </span>
               <span>All Products</span>
             </span>
-          </Link>
+          </SidebarRowLink>
         </div>
       )}
       {nodes.map((node) => (
-        <UnifiedRow key={node.key} node={node} currentPath={currentPath ?? ""} depth={0} />
+        <UnifiedRow
+          key={node.key}
+          node={node}
+          currentPath={currentPath ?? ""}
+          depth={0}
+          onSelect={onSelect}
+        />
       ))}
     </div>
   )
@@ -84,10 +132,12 @@ function UnifiedRow({
   node,
   currentPath,
   depth,
+  onSelect,
 }: {
   node: MarketUnifiedNode
   currentPath: string
   depth: number
+  onSelect?: (node: MarketUnifiedNode | null) => void
 }) {
   const active = isActive(currentPath, node)
   const trail = subtreeActive(currentPath, node)
@@ -105,16 +155,18 @@ function UnifiedRow({
     return (
       <div className="sidebar-group">
         <div className="sidebar-category-row">
-          <Link
+          <SidebarRowLink
+            node={node}
             href={node.href}
             className={`sidebar-category link ${active ? "active" : ""}`}
-            aria-current={active ? "page" : undefined}
+            active={active}
+            onSelect={onSelect}
           >
             <span className="sidebar-left">
               {icon}
               <span>{node.label}</span>
             </span>
-          </Link>
+          </SidebarRowLink>
           {hasChildren && (
             <button
               type="button"
@@ -130,7 +182,13 @@ function UnifiedRow({
         {hasChildren && expanded && (
           <div className="sidebar-subitems">
             {node.children!.map((child) => (
-              <UnifiedRow key={child.key} node={child} currentPath={currentPath} depth={depth + 1} />
+              <UnifiedRow
+                key={child.key}
+                node={child}
+                currentPath={currentPath}
+                depth={depth + 1}
+                onSelect={onSelect}
+              />
             ))}
           </div>
         )}
@@ -144,15 +202,17 @@ function UnifiedRow({
     return (
       <div>
         <div className="sidebar-category-row">
-          <Link
+          <SidebarRowLink
+            node={node}
             href={node.href}
             className={`sidebar-subcategory link ${active ? "active" : ""}`}
-            aria-current={active ? "page" : undefined}
+            active={active}
+            onSelect={onSelect}
           >
             <span className="sidebar-left">
               <span>{node.label}</span>
             </span>
-          </Link>
+          </SidebarRowLink>
           <button
             type="button"
             className="side-expander sub"
@@ -166,7 +226,13 @@ function UnifiedRow({
         {expanded && (
           <div className="sidebar-subitems nested">
             {node.children!.map((child) => (
-              <UnifiedRow key={child.key} node={child} currentPath={currentPath} depth={depth + 1} />
+              <UnifiedRow
+                key={child.key}
+                node={child}
+                currentPath={currentPath}
+                depth={depth + 1}
+                onSelect={onSelect}
+              />
             ))}
           </div>
         )}
@@ -175,12 +241,14 @@ function UnifiedRow({
   }
 
   return (
-    <Link
+    <SidebarRowLink
+      node={node}
       href={node.href}
       className={`sidebar-subcategory link${depth > 1 ? " deep" : ""} ${active ? "active" : ""}`}
-      aria-current={active ? "page" : undefined}
+      active={active}
+      onSelect={onSelect}
     >
       {node.label}
-    </Link>
+    </SidebarRowLink>
   )
 }

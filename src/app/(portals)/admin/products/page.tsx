@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { PromotionDealForm } from '@/components/pawz/PromotionDealForm';
+import { MarketUnifiedSidebar } from '@/components/site/market/MarketUnifiedSidebar';
+import type { MarketUnifiedNode } from '@/lib/shop/market-data';
 
 // ============================================================================
 // Admin → Products
@@ -95,6 +97,9 @@ export default function ProductsPage({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'dropship' | 'instore'>('all');
+  // Category rail — the same unified tree the marketing shop renders.
+  const [tree, setTree] = useState<MarketUnifiedNode[] | null>(null);
+  const [selectedNode, setSelectedNode] = useState<MarketUnifiedNode | null>(null);
   const PAGE_SIZE = 50;
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -110,8 +115,9 @@ export default function ProductsPage({
   const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
+      const scope = selectedNode ? `&scope=${encodeURIComponent(selectedNode.href)}` : '';
       const res = await fetch(
-        `/api/admin/products?page=${page}&limit=${PAGE_SIZE}&source=${sourceFilter}`,
+        `/api/admin/products?page=${page}&limit=${PAGE_SIZE}&source=${sourceFilter}${scope}`,
         { cache: 'no-store' },
       );
       if (res.ok) {
@@ -125,7 +131,7 @@ export default function ProductsPage({
     } finally {
       setLoading(false);
     }
-  }, [page, sourceFilter]);
+  }, [page, sourceFilter, selectedNode]);
 
   const loadBrands = useCallback(async () => {
     try {
@@ -151,11 +157,24 @@ export default function ProductsPage({
     }
   }, []);
 
+  const loadTree = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/catalog/tree', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        setTree(Array.isArray(json.nodes) ? json.nodes : []);
+      }
+    } catch (e) {
+      console.error('Failed to load category tree', e);
+    }
+  }, []);
+
   useEffect(() => {
     loadProducts();
     loadBrands();
     loadCategories();
-  }, [loadProducts, loadBrands, loadCategories]);
+    loadTree();
+  }, [loadProducts, loadBrands, loadCategories, loadTree]);
 
   function flash(msg: string) {
     setToast(msg);
@@ -181,12 +200,14 @@ export default function ProductsPage({
     }
   }
 
-  async function toggleHidden(p: Product) {
-    await patchProduct(p, { is_hidden: !p.is_hidden });
+  // Publish = visible on the storefront AND not hidden in the catalog.
+  // Hide = visible off; the card stays in the catalog to re-publish.
+  async function publishProduct(p: Product) {
+    await patchProduct(p, { visible: true, is_hidden: false });
   }
 
-  async function toggleVisible(p: Product) {
-    await patchProduct(p, { visible: !p.visible });
+  async function hideProduct(p: Product) {
+    await patchProduct(p, { visible: false });
   }
 
   async function toggleFeatured(p: Product) {
@@ -306,7 +327,7 @@ export default function ProductsPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Products</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {products.length} products · {brands.length} brands · {categories.length} categories
+            {selectedNode ? `${selectedNode.label} · ` : ''}{products.length} products · {brands.length} brands · {categories.length} categories
           </p>
         </div>
         <button
@@ -349,6 +370,21 @@ export default function ProductsPage({
         ))}
       </div>
 
+      <div className="flex gap-6 items-start">
+        <aside className="w-64 shrink-0 sticky top-6">
+          {tree && (
+            <MarketUnifiedSidebar
+              nodes={tree}
+              currentPath={selectedNode?.href ?? null}
+              allRow
+              onSelect={(node) => {
+                setSelectedNode(node);
+                setPage(1);
+              }}
+            />
+          )}
+        </aside>
+        <div className="flex-1 min-w-0">
       <div className="border border-border rounded-lg overflow-hidden overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -360,7 +396,7 @@ export default function ProductsPage({
               <th className="p-3 text-left">Price</th>
               <th className="p-3 text-left">Stock</th>
               <th className="p-3 text-left">Category</th>
-              <th className="p-3 text-left">Visible</th>
+              <th className="p-3 text-left">Publish</th>
               <th className="p-3 text-left">Featured</th>
               <th className="p-3 text-left">Actions</th>
             </tr>
@@ -403,17 +439,23 @@ export default function ProductsPage({
                 <td className="p-3">{p.stock ?? p.inventory_count ?? 0}</td>
                 <td className="p-3">{p.category || '—'}</td>
                 <td className="p-3">
-                  <button
-                    onClick={() => toggleVisible(p)}
-                    disabled={busy}
-                    className={`px-2 py-1 rounded text-xs font-semibold ${
-                      p.visible
-                        ? 'bg-green-100 text-green-700'
-                        : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {p.visible ? 'Visible' : 'Hidden'}
-                  </button>
+                  {p.visible ? (
+                    <button
+                      onClick={() => hideProduct(p)}
+                      disabled={busy}
+                      className="px-2 py-1 rounded text-xs font-semibold bg-muted text-muted-foreground"
+                    >
+                      Hide
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => publishProduct(p)}
+                      disabled={busy}
+                      className="px-2 py-1 rounded text-xs font-semibold bg-green-100 text-green-700"
+                    >
+                      Publish
+                    </button>
+                  )}
                 </td>
                 <td className="p-3">
                   <button
@@ -489,6 +531,8 @@ export default function ProductsPage({
           >
             Next →
           </button>
+        </div>
+      </div>
         </div>
       </div>
 
