@@ -1,8 +1,0 @@
-/*
- * Developer dashboard utilities that the root theme does not generate.
- * --surface is defined inside .devdocs-scope (globals.css), so this
- * utility resolves against the scope the dashboard layout applies.
- */
-@utility bg-surface {
-  background-color: var(--surface);
-}
