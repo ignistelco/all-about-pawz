@@ -13,12 +13,6 @@ import { validateGiftCardForCheckout, redeemGiftCardForOrder, type GiftCardRow }
 import { finalizeQuickOrderPaid } from "@/lib/shop/quick-order"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
-import { buildDestinationChargeIntentPayload } from "@/lib/stripe-connect-payloads"
-import {
-  resolveSellerDestinationCharge,
-  stampDestinationChargeOnOrder,
-  type SellerDestinationCharge,
-} from "@/lib/sellers/connect"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
@@ -444,62 +438,9 @@ export async function POST(req: NextRequest) {
     //    receipt sent. The client gets giftCardOnly and goes straight to
     //    the confirmation.
     // ------------------------------------------------------------------
-    // ------------------------------------------------------------------
-    // 3d. DESTINATION CHARGE (BL-1 — the decided money model): same
-    //     rule as the hosted checkout (see /api/shop/checkout §3d).
-    //     When the whole order belongs to ONE third-party seller with a
-    //     charges-enabled Connect account, the PaymentIntent is created
-    //     from the payload library's destination-charge builder — the
-    //     application fee (the payments layer's referral fee, resolved
-    //     the accrual engine's own way) is stripped at the charge and
-    //     the net transfers to the seller's account, locked by its
-    //     payout-delay window. The builder's card-only
-    //     payment_method_types default (written for the POS /
-    //     payment-link legs) is replaced by this surface's
-    //     automatic_payment_methods — the Payment Element needs wallet
-    //     methods too; every money field comes from the builder.
-    //     A gift-card tender keeps the order on the direct charge: the
-    //     Stripe charge then covers only part of the order total, and
-    //     a destination transfer priced on the full total would move
-    //     money the charge never collected — the collect-then-transfer
-    //     leg carries gift-card orders whole, as it does today.
-    //     Failure-isolated exactly like attribution above.
-    // ------------------------------------------------------------------
-    let destinationCharge: SellerDestinationCharge | null = null
-    if (
-      commerceOrder?.id &&
-      attributedSellerId &&
-      giftCardAppliedCents === 0 &&
-      stripeDueCents > 0 &&
-      stripeDueCents === totalCents
-    ) {
-      try {
-        const pgc = {
-          query: async (sql: string, params?: unknown[]) => ({
-            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-          }),
-        }
-        destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
-          tenantId: TENANT_ID,
-          sellerId: attributedSellerId,
-          amountCents: totalCents,
-        })
-      } catch (e: any) {
-        console.error("[shop/checkout] destination charge resolution failed:", e?.message)
-        destinationCharge = null
-      }
-    }
-    const destIntent = destinationCharge
-      ? buildDestinationChargeIntentPayload({
-          amountCents: totalCents,
-          applicationFeeCents: destinationCharge.applicationFeeCents,
-          destinationAccountId: destinationCharge.destinationAccountId,
-          tenantId: TENANT_ID,
-          sellerId: destinationCharge.sellerId,
-          orderId: String(commerceOrder?.id || commerceOrderId),
-          description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
-        })
-      : null
+    // Direct charge only (2026-12-02: Stripe Connect removed — the shop
+    // is the house's own storefront, so every order charges the
+    // platform's Stripe account directly, no destination, no fee split).
 
     let paymentIntent: Stripe.PaymentIntent | null = null
     if (giftCardOnly && !commerceOrder?.id) {
@@ -527,13 +468,7 @@ export async function POST(req: NextRequest) {
         ...(stripeCustomerId
           ? { customer: stripeCustomerId, setup_future_usage: "off_session" }
           : { receipt_email: String(email).toLowerCase() }),
-        ...(destIntent
-          ? {
-              application_fee_amount: destIntent.application_fee_amount,
-              transfer_data: destIntent.transfer_data,
-            }
-          : {}),
-        description: destIntent?.description || `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
+        description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
         metadata: {
           orderId: order?.id || "",
           commerceOrderId: commerceOrder?.id || commerceOrderId,
@@ -562,7 +497,6 @@ export async function POST(req: NextRequest) {
             : {}),
           // The payload library's PI metadata contract — the webhook's
           // destination-stamp backfill keys on it.
-          ...(destIntent ? destIntent.metadata : {}),
         },
       })
 
@@ -573,30 +507,6 @@ export async function POST(req: NextRequest) {
         } as any)
       }
 
-      // Record the destination charge on the order (BL-1): the stamp
-      // is the accrual engine's contract — a stamped order's net
-      // already moved at charge time, so accrual records it without
-      // creating a payout (no double payment). Failure-isolated: the
-      // webhook's destination-stamp backfill re-derives it from the
-      // PaymentIntent at paid time if this write didn't land.
-      if (commerceOrder?.id && destinationCharge) {
-        try {
-          const pgc = {
-            query: async (sql: string, params?: unknown[]) => ({
-              rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-            }),
-          }
-          await stampDestinationChargeOnOrder(pgc as any, {
-            tenantId: TENANT_ID,
-            orderId: String(commerceOrder.id),
-            sellerId: destinationCharge.sellerId,
-            stripeAccountId: destinationCharge.destinationAccountId,
-            applicationFeeCents: destinationCharge.applicationFeeCents,
-          })
-        } catch (e: any) {
-          console.error("[shop/checkout] destination charge stamp failed:", e?.message)
-        }
-      }
     } else if (commerceOrder?.id) {
       try {
         await finalizeQuickOrderPaid({

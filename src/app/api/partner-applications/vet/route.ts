@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { partnerAppRateLimited } from "@/lib/partner-applications"
-import { requestIp, requestUserAgent } from "@/lib/telemedicine/audit"
+import { requestIp, requestUserAgent } from "@/lib/admin/actor"
 import { submitVetApplication } from "@/lib/partner-wizard/vet-submit"
 import { attachIntakeCase } from "@/app/api/onboarding/_lib"
 

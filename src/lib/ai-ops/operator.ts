@@ -57,7 +57,6 @@
 // ---------------------------------------------------------------------------
 
 import { writeSellerAudit } from "@/lib/sellers/audit";
-import { buildCaseFreezeCall } from "@/lib/stripe-connect-payloads";
 import { sendEmail } from "@/lib/email";
 import { BRAND, esc, eyebrow, h1, p } from "@/lib/email/design";
 import {
@@ -834,14 +833,6 @@ async function executeResponse(
     if (status && ["released", "refunded", "reversed"].includes(status)) {
       throw new OperatorRefusal(`Case already closed by intervention ("${status}") — a closed case cannot be frozen.`, "state");
     }
-    let paymentIntentId: string | null = null;
-    if (kase.order_id) {
-      const { rows: ord } = await c.query(
-        `SELECT stripe_payment_intent_id FROM public.commerce_orders WHERE tenant_id = $1 AND id = $2`,
-        [tenant, String(kase.order_id)],
-      );
-      paymentIntentId = ord[0]?.stripe_payment_intent_id ?? null;
-    }
     const { rows: updated } = await c.query(
       `UPDATE public.seller_disputes
           SET status = 'frozen', updated_at = now()
@@ -850,18 +841,11 @@ async function executeResponse(
       [tenant, caseId, status],
     );
     if (updated.length === 0) throw new OperatorRefusal("Case changed underneath — retry.", "state");
-    const call = buildCaseFreezeCall({
-      disputeId: caseId,
-      tenantId: tenant,
-      sellerId: String(kase.seller_id),
-      orderId: kase.order_id ? String(kase.order_id) : null,
-      paymentIntentId,
-    });
     await writeSellerAudit(c as any, {
       tenantId: tenant, sellerId: String(kase.seller_id), actorId, ipAddress,
       action: "operator.payout_frozen", entityType: "seller_dispute", entityId: caseId,
       beforeState: { status },
-      afterState: { status: "frozen", from_task: task.id, citation, stripe_call: call },
+      afterState: { status: "frozen", from_task: task.id, citation },
     });
     result.case_id = caseId;
     result.case_kind = "seller_dispute";

@@ -3,7 +3,7 @@ import { pgQueryStrict } from "@/lib/pg"
 import { withPg } from "@/lib/crm/enterprise"
 import { emailOk, isMissingTable, str, tenantId } from "@/lib/partner-applications"
 import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
-import { conversionNotice, convertVetApplication, verdictFromAttestation } from "@/lib/telemedicine/signup-gate"
+import { conversionNotice, convertVetApplication, verdictFromAttestation } from "@/lib/vet/signup-gate"
 import { VCPR_ATTESTATION_VERSION, parseVcprAttestations } from "@/lib/telemed/shared"
 
 // vet-submit.ts — THE shared vet intake core, extracted verbatim from

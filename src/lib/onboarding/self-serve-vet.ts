@@ -38,7 +38,7 @@ import { provisionActivation } from "@/app/api/admin/onboarding/_provision";
 import type { DisplayCase, DisplayCapability } from "@/app/api/admin/onboarding/_shared";
 import { fileDeskTicket } from "./desk-ticket";
 import { evaluateVetEligibility, type VetEligibilityResult } from "./vet";
-import { SELF_SERVE_GRANT_SOURCE } from "./self-serve-seller";
+const SELF_SERVE_GRANT_SOURCE = "self_serve_onboarding";
 
 export interface VetStateRecord {
   state: string;

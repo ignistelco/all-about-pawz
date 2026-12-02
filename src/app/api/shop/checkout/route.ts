@@ -15,12 +15,6 @@ import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
-import { buildDestinationChargeIntentPayload } from "@/lib/stripe-connect-payloads"
-import {
-  resolveSellerDestinationCharge,
-  stampDestinationChargeOnOrder,
-  type SellerDestinationCharge,
-} from "@/lib/sellers/connect"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
@@ -509,65 +503,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ------------------------------------------------------------------
-    // 3d. DESTINATION CHARGE (BL-1 — the decided money model, Sunny
-    //     2026-10-14): when the whole order belongs to ONE third-party
-    //     seller who has a charges-enabled Stripe Connect account, the
-    //     charge rides payment_intent_data as a destination charge —
-    //     the payload library's exact fragment (application fee +
-    //     transfer_data.destination + its metadata contract): Stripe
-    //     strips the application fee (the payments layer's referral
-    //     fee, resolved by lib/sellers/connect the accrual engine's own
-    //     way) and the net transfers to the seller's account at charge
-    //     time, locked by the account's payout-delay window.
-    //     Everything else — first-party/platform orders, split
-    //     multi-seller orders, sellers not yet connected, orders whose
-    //     fee doesn't resolve — keeps today's direct charge, and the
-    //     collect-then-transfer leg (accrual → wallet → payout
-    //     execution) carries the money instead. A buyer is never
-    //     blocked by a seller's onboarding state.
-    //     Failure-isolated: a resolution/stamp failure logs and the
-    //     checkout completes as a direct charge; the webhook's
-    //     destination-stamp backfill covers a stamp that didn't land.
-    // ------------------------------------------------------------------
-    let destinationCharge: SellerDestinationCharge | null = null
-    if (commerceOrder?.id && attributedSellerId && totalCents > 0) {
-      try {
-        const pgc = {
-          query: async (sql: string, params?: unknown[]) => ({
-            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-          }),
-        }
-        destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
-          tenantId: TENANT_ID,
-          sellerId: attributedSellerId,
-          amountCents: totalCents,
-        })
-      } catch (e: any) {
-        console.error("[shop/checkout] destination charge resolution failed:", e?.message)
-        destinationCharge = null
-      }
-    }
-    const destIntent = destinationCharge
-      ? buildDestinationChargeIntentPayload({
-          amountCents: totalCents,
-          applicationFeeCents: destinationCharge.applicationFeeCents,
-          destinationAccountId: destinationCharge.destinationAccountId,
-          tenantId: TENANT_ID,
-          sellerId: destinationCharge.sellerId,
-          orderId: String(commerceOrder?.id || commerceOrderId),
-          description: `Order ${commerceOrder?.id || commerceOrderId} — All About Pawz`,
-        })
-      : null
+    // Direct charge only (2026-12-02: Stripe Connect removed — the shop
+    // is the house's own storefront, so the Checkout Session charges
+    // the platform's Stripe account directly, no destination, no fee split).
     const paymentIntentData = {
-      ...(destIntent
-        ? {
-            application_fee_amount: destIntent.application_fee_amount,
-            transfer_data: destIntent.transfer_data,
-            description: destIntent.description,
-            metadata: destIntent.metadata,
-          }
-        : {}),
       ...(stripeCustomerId ? { setup_future_usage: "off_session" as const } : {}),
     }
 
@@ -656,12 +595,6 @@ export async function POST(req: NextRequest) {
         // Stripe metadata; the webhook's conversion writer resolves it
         // when this order is paid.
         affiliate_code: affiliateCode,
-        ...(destinationCharge
-          ? {
-              seller_id: destinationCharge.sellerId,
-              destination_charge: "true",
-            }
-          : {}),
       },
       // The affiliate code rides the success return as a query param so
       // the confirmation page can stamp it on the GA4 purchase event
@@ -761,30 +694,6 @@ export async function POST(req: NextRequest) {
       } as any)
     }
 
-    // Record the destination charge on the order (BL-1): the stamp is
-    // the accrual engine's contract — a stamped order's net already
-    // moved at charge time, so accrual records it without creating a
-    // payout (no double payment). Failure-isolated: the webhook's
-    // destination-stamp backfill re-derives it from the PaymentIntent
-    // at paid time if this write didn't land.
-    if (commerceOrder?.id && destinationCharge) {
-      try {
-        const pgc = {
-          query: async (sql: string, params?: unknown[]) => ({
-            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-          }),
-        }
-        await stampDestinationChargeOnOrder(pgc as any, {
-          tenantId: TENANT_ID,
-          orderId: String(commerceOrder.id),
-          sellerId: destinationCharge.sellerId,
-          stripeAccountId: destinationCharge.destinationAccountId,
-          applicationFeeCents: destinationCharge.applicationFeeCents,
-        })
-      } catch (e: any) {
-        console.error("[shop/checkout] destination charge stamp failed:", e?.message)
-      }
-    }
 
     // Activity log (non-fatal)
     try {

@@ -487,31 +487,6 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
     return
   }
 
-  // ---- TELEMEDICINE CONSULT CHECKOUT (BL-2, §8.1) ----
-  // metadata.type telemedicine_consult_checkout: the live destination
-  // charge for a consult settled. Apply the succeeded outcome to the
-  // consultation_payments record through billing.ts's transition
-  // machine (actor "system") — this is the report that makes §14.6
-  // earnings, §17.1's split, and §17.3's payout scheduling real.
-  // Best-effort like the other non-shop legs: a failure logs and the
-  // desk can record the same state; the money fact is Stripe's.
-  if (stripeMetaType === "telemedicine_consult_checkout") {
-    try {
-      const { applyConsultCheckoutCompleted } = await import(
-        "@/lib/telemedicine/charge-execution"
-      )
-      const outcome = await withPg((client) =>
-        applyConsultCheckoutCompleted(client, getStripe(), session),
-      )
-      if (!outcome) throw new Error("consult checkout apply returned no result (database unavailable)")
-      console.log(
-        `[stripe/webhook] telemed consult checkout: session=${session?.id} applied=${outcome.applied}${outcome.reason ? ` reason=${outcome.reason}` : ""}`,
-      )
-    } catch (e: any) {
-      console.error("[stripe/webhook] telemed consult checkout failed:", e?.message)
-    }
-    return
-  }
 
   // ---- FREE SHIPPING CLUB (subscription mode) ----
   if (stripeMetaType === "shipping_club") {
@@ -900,54 +875,6 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] affiliate conversion failed:", e?.message)
       }
 
-      // 2a-bis. UNIFIED LINES (§19.3) — an order that carried consult /
-      //     prescription lines settles them now that it is paid: the
-      //     consult charge is recorded (if the admin leg has not
-      //     already) and transitioned to succeeded with this payment's
-      //     intent through telemedicine/billing's own writers; the
-      //     prescription is marked paid and routed to the pharmacy
-      //     whose published quote was charged. Failure-isolated and
-      //     idempotent (record is ON CONFLICT DO NOTHING; the
-      //     transition only fires from 'pending').
-      try {
-        const { data: ordRow } = await supabase
-          .from("commerce_orders")
-          .select("metadata")
-          .eq("id", commerceOrderId)
-          .single()
-        const unified = (ordRow?.metadata as any)?.unified_lines
-        if (Array.isArray(unified) && unified.length) {
-          const piId = typeof session?.payment_intent === "string" ? session.payment_intent : null
-          await withPg(async (client) => {
-            const { recordSessionCharge, getSessionCharge, transitionSessionCharge } = await import(
-              "@/lib/telemedicine/billing"
-            )
-            const auditReq = new Request("https://allaboutpawz.com/api/stripe/webhook")
-            for (const line of unified as any[]) {
-              if (line?.kind === "consult" && typeof line.refId === "string") {
-                await recordSessionCharge(client, TENANT_ID(), null, auditReq, line.refId).catch(() => null)
-                const charge = await getSessionCharge(client, TENANT_ID(), line.refId).catch(() => null)
-                if (charge && charge.status === "pending") {
-                  await transitionSessionCharge(client, TENANT_ID(), null, auditReq, charge.id, "succeed", {
-                    stripePaymentIntentId: piId,
-                  }).catch((e: any) => console.error("[stripe/webhook] unified consult transition failed:", e?.message))
-                }
-              } else if (line?.kind === "prescription" && typeof line.refId === "string") {
-                await client.query(
-                  `UPDATE clinical.prescriptions
-                      SET pharmacy_status = 'paid', pharmacy_order_id = $2,
-                          pharmacy_partner = COALESCE($3, pharmacy_partner), updated_at = now()
-                    WHERE id = $1::uuid`,
-                  [line.refId, String(commerceOrderId), line.pharmacyName || null],
-                )
-              }
-            }
-          })
-          console.log(`[stripe/webhook] unified lines settled: order=${commerceOrderId} lines=${unified.length}`)
-        }
-      } catch (e: any) {
-        console.error("[stripe/webhook] unified line settlement failed:", e?.message)
-      }
 
       // 2b. Seller attribution backfill (tree §5): converge any shop
       // order that reached payment without its seller stamp — created
@@ -993,43 +920,6 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] seller attribution failed:", e?.message)
       }
 
-      // 2c. Destination-charge stamp backfill (BL-1): when the charge
-      // that paid this order was a marketplace destination charge, the
-      // order carries metadata.destination_charge — the stamp the
-      // accrual engine reads to keep the order out of the
-      // collect-then-transfer leg (its net already moved to the
-      // seller's connected account at charge time). Checkout stamps it
-      // when the session/intent is created; this is the repair path
-      // for a stamp that didn't land, read back off the PaymentIntent
-      // itself (payload-library metadata + transfer_data). Idempotent
-      // and failure-isolated, like the attribution backfill above.
-      try {
-        const piId =
-          typeof session?.payment_intent === "string"
-            ? session.payment_intent
-            : null
-        const stripe = getStripe()
-        if (piId && stripe) {
-          const pi = await stripe.paymentIntents
-            .retrieve(piId)
-            .catch(() => null)
-          if (pi && pi.metadata?.type === "marketplace_destination_charge") {
-            const { stampDestinationChargeFromPaymentIntent } = await import(
-              "@/lib/sellers/connect"
-            )
-            await withPg(async (c) => {
-              await stampDestinationChargeFromPaymentIntent(
-                c as any,
-                TENANT_ID(),
-                String(commerceOrderId),
-                pi as any,
-              )
-            })
-          }
-        }
-      } catch (e: any) {
-        console.error("[stripe/webhook] destination charge stamp failed:", e?.message)
-      }
 
       // 2d. FULFILLMENT PLAN (contract step 8) — persist the order's
       //     seller/origin/package plan now that it is finalized paid:
@@ -1066,54 +956,6 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event, ctx: 
         console.error("[stripe/webhook] fulfillment plan failed:", e?.message)
       }
 
-      // 2e. SELLER SETTLEMENTS (contract step 11) — persist the
-      //     per-(order, seller) settlement records now that the
-      //     order is finalized paid: one record per seller with
-      //     lines on the order, gross share from the order's own
-      //     snapshot/lines, commission through the accrual engine's
-      //     fee resolver, net recorded against the order. Runs AFTER
-      //     the attribution backfill (2b: seller orders exist), the
-      //     destination stamp backfill (2c: a destination charge is
-      //     recognized as such) and the fulfillment plan (2d). Like
-      //     the plan it runs on EVERY finalization and keys on
-      //     (order, seller) identity — re-drives insert nothing
-      //     twice. Collect-leg settlements due immediately (no
-      //     recorded payout delay) execute their transfer in the
-      //     same pass; delayed ones wait for the settlement cron.
-      //     Failure-isolated like the other steps, logged loudly —
-      //     a missing settlement is a seller-money defect, never a
-      //     reason to strand a payment. Until migration 20261197 is
-      //     applied live, the writer's probe reports the store
-      //     absent and this step no-ops.
-      try {
-        const { recordOrderSettlements, executeDueSettlements } = await import(
-          "@/lib/settlement/settlement"
-        )
-        await withPg(async (c) => {
-          const rec = await recordOrderSettlements(c as any, {
-            tenantId: TENANT_ID(),
-            orderId: String(commerceOrderId),
-          })
-          if (rec.available && (rec.recorded > 0 || rec.blocked)) {
-            console.log(
-              `[stripe/webhook] settlements: order=${commerceOrderId} recorded=${rec.recorded} existing=${rec.existing} destination=${rec.destination}${rec.blocked ? ` blocked=${rec.blocked}` : ""}`,
-            )
-          }
-          if (rec.available && !rec.destination && (rec.recorded > 0 || rec.existing > 0)) {
-            const exec = await executeDueSettlements(c as any, {
-              tenantId: TENANT_ID(),
-              orderId: String(commerceOrderId),
-            })
-            if (exec.available && (exec.executed > 0 || exec.repaired > 0 || exec.failed > 0)) {
-              console.log(
-                `[stripe/webhook] settlement execution: order=${commerceOrderId} executed=${exec.executed} repaired=${exec.repaired} settledZero=${exec.settledZero} failed=${exec.failed}${exec.gate ? ` gate=${exec.gate}` : ""}`,
-              )
-            }
-          }
-        })
-      } catch (e: any) {
-        console.error("[stripe/webhook] seller settlements failed:", e?.message)
-      }
 
       // 2f. STRIPE TAX TRANSACTION — turn the order's persisted
       //     Stripe Tax calculation (quote-time, stamped into the
@@ -1419,36 +1261,6 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
 
   console.log(`[stripe/webhook] charge.refunded: id=${charge?.id} amount=$${refundAmount}`)
 
-  // ---- TELEMEDICINE CONSULT REFUND (BL-2, §17.5) ----
-  // A FULL refund of a consult charge (executed wherever it was
-  // executed — platform desk or Stripe dashboard) lands on the
-  // consultation_payments record through the same transition machine,
-  // which also cancels the charge's unreleased payout. Partial
-  // refunds are not applied (the record carries the full-refund
-  // state only). Best-effort: the platform ledger write below stands
-  // regardless.
-  try {
-    const piId =
-      typeof charge?.payment_intent === "string"
-        ? charge.payment_intent
-        : ((charge?.payment_intent as any)?.id ?? null)
-    if (piId) {
-      const { applyConsultRefundByPaymentIntent } = await import(
-        "@/lib/telemedicine/charge-execution"
-      )
-      const fullRefund =
-        Number(charge?.amount || 0) > 0 &&
-        Number(charge?.amount_refunded || 0) >= Number(charge?.amount || 0)
-      const outcome = await withPg((client) =>
-        applyConsultRefundByPaymentIntent(client, piId, fullRefund),
-      )
-      if (outcome?.applied) {
-        console.log(`[stripe/webhook] telemed consult refund applied: pi=${piId}`)
-      }
-    }
-  } catch (e: any) {
-    console.error("[stripe/webhook] telemed consult refund failed:", e?.message)
-  }
 
   // Write the refund to the ledger. Step 7 dedupe: the row is a plain
   // INSERT keyed by nothing, so a redelivery (or a worker re-drive)
@@ -1515,74 +1327,6 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
     console.error("[stripe/webhook] affiliate refund reversal failed:", e?.message)
   }
 
-  // ---- SELLER SETTLEMENT REVERSAL (contract step 11) ----
-  // Apportion the refund across the order's per-seller settlements
-  // and reverse what was transferred: each succeeded refund on the
-  // charge is applied by its own Stripe refund id (the reversal
-  // records key on (refund, settlement), so a redelivery or a later
-  // cumulative event never reverses twice), the platform commission
-  // on the refunded portion reverses at the rate it was charged, and
-  // a still-pending settlement is reduced in place instead. The
-  // order resolves through the PERSISTED provider mapping
-  // (commerce_orders.stripe_payment_intent_id), never metadata.
-  // Line-level refund detail is not carried by this event, so
-  // apportionment is by remaining gross share — the contract's
-  // fallback rule. Best-effort: the refund stands regardless.
-  try {
-    const piId =
-      typeof charge?.payment_intent === "string"
-        ? charge.payment_intent
-        : ((charge?.payment_intent as any)?.id ?? null)
-    if (piId) {
-      const { data: ordRows } = await supabase
-        .from("commerce_orders")
-        .select("id")
-        .eq("stripe_payment_intent_id", piId)
-        .limit(1)
-      const orderId = ordRows?.[0]?.id
-      if (orderId) {
-        const refundList = Array.isArray((charge as any)?.refunds?.data)
-          ? ((charge as any).refunds.data as any[]).filter(
-              (r) => r?.id && r?.status === "succeeded" && Number(r?.amount || 0) > 0,
-            )
-          : []
-        // The charge resource always carries its refunds list; the
-        // synthetic entry is a defensive fallback keyed on the
-        // cumulative refunded amount (the same identity the ledger
-        // guard above uses) — apportionment caps by remaining gross
-        // keep a cumulative over-ask from over-reversing.
-        const refundsToApply =
-          refundList.length > 0
-            ? refundList.map((r) => ({ id: String(r.id), amountCents: Math.round(Number(r.amount)) }))
-            : refundAmount > 0
-              ? [{ id: `charge_refunded:${charge.id}:${Math.round(refundAmount * 100)}`, amountCents: Math.round(refundAmount * 100) }]
-              : []
-        const chargeTransferId =
-          typeof (charge as any)?.transfer === "string" ? String((charge as any).transfer) : null
-        for (const r of refundsToApply) {
-          await withPg(async (c) => {
-            const { applyRefundToSettlements } = await import("@/lib/settlement/settlement")
-            const out = await applyRefundToSettlements(c as any, {
-              tenantId: TENANT_ID(),
-              orderId: String(orderId),
-              refund: {
-                stripeRefundId: r.id,
-                amountCents: r.amountCents,
-                chargeTransferId,
-              },
-            })
-            if (out.available && (out.allocations > 0 || out.failed > 0)) {
-              console.log(
-                `[stripe/webhook] settlement refund apportionment: order=${orderId} refund=${r.id} allocations=${out.allocations} reversedNet=$${(out.reversedNetCents / 100).toFixed(2)} unapportioned=$${(out.unapportionedCents / 100).toFixed(2)} failed=${out.failed}`,
-              )
-            }
-          })
-        }
-      }
-    }
-  } catch (e: any) {
-    console.error("[stripe/webhook] settlement refund apportionment failed:", e?.message)
-  }
 }
 
 // ============================================================================
@@ -1804,26 +1548,6 @@ async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
     `[stripe/webhook] account.updated: id=${account.id} charges=${account.charges_enabled} payouts=${account.payouts_enabled} details_submitted=${account.details_submitted}`,
   )
   await syncTenantStripeAccountByStripeId(supabase, account)
-  try {
-    const { syncTelemedVetConnectByStripeId } = await import(
-      "@/lib/telemedicine/connect"
-    )
-    await withPg((client) =>
-      syncTelemedVetConnectByStripeId(client, account),
-    )
-  } catch (e) {
-    console.error("[stripe/webhook] telemed vet connect sync failed:", e)
-  }
-  try {
-    const { syncSellerConnectByStripeId } = await import(
-      "@/lib/sellers/connect"
-    )
-    await withPg((client) =>
-      syncSellerConnectByStripeId(client as any, account),
-    )
-  } catch (e) {
-    console.error("[stripe/webhook] seller connect sync failed:", e)
-  }
 }
 
 async function handleShippingClubSubscription(event: Stripe.Event) {

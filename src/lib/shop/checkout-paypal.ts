@@ -166,21 +166,6 @@ async function ensurePlanForOrder(orderId: string): Promise<void> {
   }
 }
 
-async function ensureSettlementsForOrder(orderId: string): Promise<void> {
-  try {
-    const { recordOrderSettlements, executeDueSettlements } = await import("@/lib/settlement/settlement")
-    const client = {
-      query: async (text: string, params?: unknown[]) => ({ rows: await pgQuery(text, params as any[]) }),
-    }
-    const rec = await recordOrderSettlements(client as any, { tenantId: TENANT_ID, orderId })
-    if (rec.available && !rec.destination && (rec.recorded > 0 || rec.existing > 0)) {
-      await executeDueSettlements(client as any, { tenantId: TENANT_ID, orderId })
-    }
-  } catch (e: any) {
-    console.error("[shop/checkout/paypal] seller settlements failed:", e?.message)
-  }
-}
-
 async function ensureTaxTransactionForOrder(orderId: string): Promise<void> {
   try {
     const { ensureOrderTaxTransaction } = await import("@/lib/shop/checkout-tax")
@@ -214,7 +199,6 @@ export async function finalizePaypalOrder(
     providerRef: ctx.captureId || `paypal_${orderId}`,
   })
   await ensurePlanForOrder(orderId)
-  await ensureSettlementsForOrder(orderId)
   await ensureTaxTransactionForOrder(orderId)
   if (!finalized.alreadyPaid) {
     try {

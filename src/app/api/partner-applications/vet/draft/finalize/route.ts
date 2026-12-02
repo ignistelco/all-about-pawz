@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
-import { requestIp, requestUserAgent } from "@/lib/telemedicine/audit"
+import { requestIp, requestUserAgent } from "@/lib/admin/actor"
 import { loadDraft, finalizeDraft, WizardSchemaMissing } from "@/lib/partner-wizard/vet-draft"
 import { repointPartnerDocuments } from "@/lib/partner-wizard/vet-documents"
 import { submitVetApplication } from "@/lib/partner-wizard/vet-submit"

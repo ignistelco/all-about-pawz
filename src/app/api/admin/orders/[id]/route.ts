@@ -5,7 +5,6 @@ import { withPg } from "@/lib/crm/enterprise";
 import { loadOrder, loadOrderItems, parseMoney } from "@/lib/orders/lifecycle";
 import { pgQueryStrict } from "@/lib/pg";
 import { rollupSplitParentFulfillmentSafe } from "@/lib/sellers/order-split";
-import { listOrderSettlements } from "@/lib/settlement/settlement";
 
 const TABLE = "commerce_orders";
 const SCHEMA = "public";
@@ -58,12 +57,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       [tenant, id],
     ).catch(() => ({ rows: [{ open_cases: 0 }] as any[] }));
 
-    // Per-seller settlements for this order (contract step 11):
-    // every seller's gross / commission / net and settlement state,
-    // admin-side. Probe-guarded in the reader — [] until migration
-    // 20261197 is applied. Amounts are named *_cents.
-    const settlements = await listOrderSettlements(client as any, tenant, id).catch(() => []);
-
     const metadata = o.metadata && typeof o.metadata === "object" ? o.metadata : {};
     return {
       // snake_case order fields (the detail view's vocabulary)
@@ -92,7 +85,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       updated_at: o.updated_at,
       items,
       labels,
-      settlements,
       fulfillmentEvents: ev.rows,
       openCases: cc.rows[0]?.open_cases ?? 0,
     };

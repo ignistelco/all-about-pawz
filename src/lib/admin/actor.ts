@@ -68,3 +68,11 @@ export function requestIp(req: Request): string | null {
   if (xff) return xff.split(",")[0].trim() || null
   return req.headers.get("x-real-ip")
 }
+
+export function requestUserAgent(req: Request): string | null {
+  try {
+    return req.headers.get("user-agent")
+  } catch {
+    return null
+  }
+}

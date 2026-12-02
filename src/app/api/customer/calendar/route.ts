@@ -1,28 +1,28 @@
 import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { pgQuery } from "@/lib/pg"
 import { repo, ilikeLiteral } from "@/lib/repo"
-import { listMyConsults } from "@/lib/telemedicine/customer"
-import { telemedSession } from "@/lib/telemedicine/session"
+import { verifySessionToken, SESSION_COOKIE_NAME, sessionFromPayload } from "@/lib/pawz-auth"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 // ============================================================================
 // GET /api/customer/calendar — ONE appointment calendar for the customer:
-// vet consults (clinical.consultation_sessions, own) + grooming bookings
-// (public.bookings, own) + the LMS events the Learn calendar already
-// carried (live sessions, cohort events, assignment dues for enrolled
-// courses). The Learn calendar was LMS-only; the appointments pages
-// were list-only — this is the merged surface, and the list views stay
-// exactly as they were. Every leg is scoped to the signed-in person in
-// SQL; a leg that fails returns its events as [] and is named in
+// grooming bookings (public.bookings, own) + the LMS events the Learn
+// calendar already carried (live sessions, cohort events, assignment dues
+// for enrolled courses). The Learn calendar was LMS-only; the appointments
+// pages were list-only — this is the merged surface, and the list views
+// stay exactly as they were. Every leg is scoped to the signed-in person
+// in SQL; a leg that fails returns its events as [] and is named in
 // `partial`, never faked.
+// (2026-12-02: the vet-consult leg went with telemedicine.)
 // ============================================================================
 
 export interface CalendarEvent {
   id: string
-  kind: "vet_consult" | "grooming" | "live_session" | "cohort_event" | "assignment_due"
+  kind: "grooming" | "live_session" | "cohort_event" | "assignment_due"
   title: string
   detail: string | null
   startsAt: string | null
@@ -46,35 +46,14 @@ function bookingStart(date: string, time: string | null): string | null {
 }
 
 export async function GET() {
-  const { user, identity } = await telemedSession()
-  if (!user) {
+  const cookieStore = await cookies()
+  const payload = verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value)
+  const user = payload ? sessionFromPayload(payload) : null
+  if (!user || !user.email) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
   const events: CalendarEvent[] = []
   const partial: string[] = []
-
-  // Vet consults (own).
-  try {
-    const consults = identity?.crmCustomerId
-      ? await withPg((client) => listMyConsults(client, identity))
-      : []
-    for (const c of consults ?? []) {
-      events.push({
-        id: `consult-${c.id}`,
-        kind: "vet_consult",
-        title: `Vet consult — ${c.petName || "your pet"}${c.vetName ? ` with Dr. ${c.vetName}` : ""}`,
-        detail: c.chiefComplaint,
-        startsAt: c.scheduledAt,
-        endsAt: null,
-        status: c.status,
-        href: "/customer/appointments/vet",
-        meetingUrl: c.video?.joinUrl ?? null,
-        joinable: c.video?.state === "recorded" && Boolean(c.video?.joinUrl),
-      })
-    }
-  } catch {
-    partial.push("vet_consults")
-  }
 
   // Grooming bookings (own, by email or customer id — the same
   // scoping the appointments registry uses).

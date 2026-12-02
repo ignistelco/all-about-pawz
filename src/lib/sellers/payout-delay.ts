@@ -1,7 +1,13 @@
-import {
-  isPayoutDelayDays,
-  type PayoutDelayDays,
-} from "@/lib/stripe-connect-payloads";
+// Payout-delay bands, formerly in the deleted stripe-connect-payloads
+// library (2026-12-02: Stripe Connect removed). The policy reader below
+// is the only remaining user; the values are defined here now.
+export type PayoutDelayDays = 3 | 5 | 7;
+
+export const PAYOUT_DELAY_DAYS: readonly PayoutDelayDays[] = [3, 5, 7];
+
+export function isPayoutDelayDays(v: unknown): v is PayoutDelayDays {
+  return v === 3 || v === 5 || v === 7;
+}
 
 // ---------------------------------------------------------------------------
 // sellers/payout-delay.ts — the payout-delay policy + derivation for the

@@ -1,12 +1,25 @@
 import { NextRequest, NextResponse } from "next/server"
 import { sessionUserFromRequest } from "../../_lib"
-import { getOnboardingCase } from "@/lib/onboarding/self-serve-seller"
+import { pgQuery } from "@/lib/pg"
 import {
   completeSelfServeVet,
   getSelfServeVetProfileByUser,
   getVetCasePaths,
   type SelfServeVetInput,
 } from "@/lib/onboarding/self-serve-vet"
+
+/** The onboarding case, read for the door (ownership is the caller's
+ *  session check against user_id). Moved here from the deleted seller
+ *  onboarding engine — the vet door is its only remaining caller. */
+async function getOnboardingCase(caseId: string): Promise<any | null> {
+  const rows = await pgQuery<any>(
+    `SELECT id::text AS id, tenant_id::text AS tenant_id, user_id::text AS user_id,
+            applicant_email, type, state, metadata, created_at
+       FROM public.onboarding_cases WHERE id = $1::uuid LIMIT 1`,
+    [caseId],
+  ).catch(() => [] as any[]);
+  return rows[0] ?? null;
+}
 
 // /api/onboarding/self-serve/vet — the self-serve veterinarian door's
 // API (owner rulings 2026-10-23: one engine, four doors; DONE = IN;

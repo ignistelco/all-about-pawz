@@ -55,7 +55,6 @@ import { pgQueryStrict } from "@/lib/pg"
 import { buildCheckoutQuote, type CheckoutQuoteInput } from "@/lib/shop/checkout-quote"
 import type { CheckoutQuote } from "@/lib/shop/checkout-quote-core"
 import { attemptDecisionFor } from "@/lib/shop/checkout-quote-core"
-import { destinationTaxHoldbackCents } from "@/lib/shop/checkout-tax-core"
 import { ATTEMPT_TTL_MS, stateFromPaymentIntentStatus, type CheckoutState } from "@/lib/shop/checkout-state"
 import { recordShopRedemption } from "@/lib/shop/promo"
 import { sendOrderReceipt } from "@/lib/email"
@@ -63,12 +62,6 @@ import { redeemGiftCardForOrder } from "@/lib/gift-cards"
 import { finalizeQuickOrderPaid } from "@/lib/shop/quick-order"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { splitCommerceOrderBySeller } from "@/lib/sellers/order-split"
-import { buildDestinationChargeIntentPayload } from "@/lib/stripe-connect-payloads"
-import {
-  resolveSellerDestinationCharge,
-  stampDestinationChargeOnOrder,
-  type SellerDestinationCharge,
-} from "@/lib/sellers/connect"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 import { resolveTenantId } from "@/lib/tenant-id"
@@ -194,36 +187,6 @@ async function ensurePlanForGiftCardOrder(orderId: string): Promise<void> {
   }
 }
 
-/** Contract step 11 on the no-Stripe path: record the order's
- *  per-seller settlements (and execute any that are due immediately)
- *  for a paid gift-card-only order — the sellers are owed their
- *  shares even though no card payment exists; the platform pays
- *  from the gift-card liability it already holds. Same idempotency
- *  and failure isolation as the plan convergence above; the
- *  webhook's step 2e is the twin of this call. */
-async function ensureSettlementsForGiftCardOrder(orderId: string): Promise<void> {
-  try {
-    const { recordOrderSettlements, executeDueSettlements } = await import(
-      "@/lib/settlement/settlement"
-    )
-    const { pgQuery } = await import("@/lib/pg")
-    const client = {
-      query: async (text: string, params?: unknown[]) => ({
-        rows: await pgQuery(text, params as any[]),
-      }),
-    }
-    const rec = await recordOrderSettlements(client as any, {
-      tenantId: TENANT_ID,
-      orderId,
-    })
-    if (rec.available && !rec.destination && (rec.recorded > 0 || rec.existing > 0)) {
-      await executeDueSettlements(client as any, { tenantId: TENANT_ID, orderId })
-    }
-  } catch (e: any) {
-    console.error("[shop/checkout] seller settlements failed:", e?.message)
-  }
-}
-
 /** The tax twin of the two convergence helpers above: create the
  *  order's Stripe Tax transaction from its persisted calculation —
  *  a gift-card-paid order owes filing records exactly like a
@@ -264,7 +227,6 @@ async function finalizeGiftCardOnlyOrder(
       // step-8 fulfillment plan, so a plan failure on the first pass
       // is retried by any later finalize.
       await ensurePlanForGiftCardOrder(orderId)
-      await ensureSettlementsForGiftCardOrder(orderId)
       await ensureTaxTransactionForGiftCardOrder(orderId)
       return { ok: true }
     }
@@ -277,7 +239,6 @@ async function finalizeGiftCardOnlyOrder(
     })
     await redeemGiftCardForOrder(orderId)
     await ensurePlanForGiftCardOrder(orderId)
-    await ensureSettlementsForGiftCardOrder(orderId)
     await ensureTaxTransactionForGiftCardOrder(orderId)
     try {
       const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
@@ -783,49 +744,9 @@ export async function initCheckoutAttempt(
   const shippingAddress = record.shippingAddress
   const sessionEmail = record.sessionEmail
 
-  // -- Destination charge (single attributed seller only — the same
-  //    decided money model as the hosted + intent routes; a gift-card
-  //    tender keeps the order on the direct charge).
-  //    The fee resolves on the PRE-TAX total (merchandise − discount
-  //    + shipping): that is the seller's settlement basis exactly, and
-  //    it is what totalCents meant before tax could be added on top.
-  //    Under EXCLUSIVE tax behavior the platform additionally holds
-  //    the order's tax back in the application fee (the PI metadata
-  //    records the holdback; the order stamp keeps recording the
-  //    pure commission), so the seller's transfer is exactly their
-  //    settlement net and the tax never leaves the platform balance.
-  const preTaxTotalCents = Math.max(0, subtotalCents - discountCents + quote.shippingCents)
-  const orderTaxHoldbackCents = destinationTaxHoldbackCents(quote.taxBehavior, quote.taxCents)
-  let destinationCharge: SellerDestinationCharge | null = null
-  if (commerceOrder?.id && attributedSellerId && giftCardAppliedCents === 0 && stripeDueCents > 0 && stripeDueCents === totalCents) {
-    try {
-      const pgc = {
-        query: async (sql: string, params?: unknown[]) => ({
-          rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-        }),
-      }
-      destinationCharge = await resolveSellerDestinationCharge(pgc as any, {
-        tenantId: TENANT_ID,
-        sellerId: attributedSellerId,
-        amountCents: preTaxTotalCents,
-      })
-    } catch (e: any) {
-      console.error("[shop/checkout] destination charge resolution failed:", e?.message)
-      destinationCharge = null
-    }
-  }
-  const destIntent = destinationCharge
-    ? buildDestinationChargeIntentPayload({
-        amountCents: stripeDueCents,
-        applicationFeeCents: destinationCharge.applicationFeeCents,
-        destinationAccountId: destinationCharge.destinationAccountId,
-        tenantId: TENANT_ID,
-        sellerId: destinationCharge.sellerId,
-        orderId,
-        description: `Order ${orderId} — All About Pawz`,
-      })
-    : null
-  const destTaxHoldbackCents = destinationCharge ? orderTaxHoldbackCents : 0
+  // Direct charge only (2026-12-02: Stripe Connect removed — the shop
+  // is the house's own storefront, so every order charges the
+  // platform's Stripe account directly, no destination, no fee split).
 
   const giftCardOnly = quote.giftCardOnly
   let paymentIntent: Stripe.PaymentIntent | null = null
@@ -851,19 +772,7 @@ export async function initCheckoutAttempt(
       ...(stripeCustomerId
         ? { customer: stripeCustomerId, setup_future_usage: "off_session" as const }
         : { receipt_email: sessionEmail }),
-      ...(destIntent
-        ? {
-            // The marketplace commission PLUS the exclusive-tax
-            // holdback (0 under inclusive behavior): Stripe keeps
-            // both on the platform balance; only the commission is
-            // the seller's fee — the holdback is the tax the
-            // platform remits, recorded on the PI metadata and the
-            // order's tax record.
-            application_fee_amount: (destIntent.application_fee_amount ?? 0) + destTaxHoldbackCents,
-            transfer_data: destIntent.transfer_data,
-          }
-        : {}),
-      description: destIntent?.description || `Order ${orderId} — All About Pawz`,
+      description: `Order ${orderId} — All About Pawz`,
       metadata: {
         orderId,
         commerceOrderId: orderId,
@@ -878,8 +787,6 @@ export async function initCheckoutAttempt(
         ...(giftCardRow
           ? { gift_card_applied_cents: String(giftCardAppliedCents), gift_card_last4: giftCardRow.cardNumber.slice(-4) }
           : {}),
-        ...(destIntent ? destIntent.metadata : {}),
-        ...(destTaxHoldbackCents > 0 ? { tax_holdback_cents: String(destTaxHoldbackCents) } : {}),
       },
     })
 
@@ -893,24 +800,6 @@ export async function initCheckoutAttempt(
       } as any)
     }
 
-    if (commerceOrder?.id && destinationCharge) {
-      try {
-        const pgc = {
-          query: async (sql: string, params?: unknown[]) => ({
-            rows: await pgQueryStrict<Record<string, unknown>>(sql, params ?? []),
-          }),
-        }
-        await stampDestinationChargeOnOrder(pgc as any, {
-          tenantId: TENANT_ID,
-          orderId,
-          sellerId: destinationCharge.sellerId,
-          stripeAccountId: destinationCharge.destinationAccountId,
-          applicationFeeCents: destinationCharge.applicationFeeCents,
-        })
-      } catch (e: any) {
-        console.error("[shop/checkout] destination charge stamp failed:", e?.message)
-      }
-    }
   } else if (commerceOrder?.id && body?.finalize === true) {
     // Gift card covers everything AND the shopper explicitly
     // completed the order: finalize in-route (debit at paid time =
