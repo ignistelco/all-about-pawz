@@ -32,10 +32,9 @@ export const dynamic = "force-dynamic";
 // paints instantly, fresh data arrives in the background.
 // ============================================================================
 
-/* Ad Center type system (portal unification, owner directive 2026-10-26):
- * DM Sans everywhere (--font-bar = sidebar/topbar, --font-sans = canvas),
- * Questrial for headings (--font-display) — the exact stacks declared in
- * (adportal)/globals.css for /ads, self-hosted via /fonts/fonts.css. */
+/* Portal type system: DM Sans everywhere (--font-bar = sidebar/topbar,
+ * --font-sans = canvas), Questrial for headings (--font-display) —
+ * self-hosted via /fonts/fonts.css. */
 const PORTAL_FONT_CSS = "/fonts/fonts.css";
 
 const fontVars = {
